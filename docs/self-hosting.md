@@ -82,6 +82,20 @@ This is a filter, not authentication: anyone can send the header, so the limits 
 
 `--require-account` (`PLURAL_RELAY_REQUIRE_ACCOUNT=1`, only together with `--accounts-url`) turns the log into a rule: a host that opens a room without a valid certificate is closed with 4402 (no certificate), 4403 (expired, forged, malformed or for another computer) or 4503 (the accounts key has not arrived yet, so try again), each with a reason that tells the person to run `plural login`. Guests are never asked for anything, and `/healthz` says `{"ok": true, "accounts": "required"}` so a client can ask before it opens a room. Nothing else changes: a relay without the option, which is every self-hosted one by default, still lets everyone host. See ADR 0017.
 
+### A journal of who connected
+
+A relay keeps no record of its rooms unless you ask for one. Give it a file and it writes a line each time a host connects or leaves and each time a guest joins or leaves:
+
+```bash
+plural-host relay --journal /data/journal.db      # or PLURAL_RELAY_JOURNAL=/data/journal.db
+```
+
+A line holds the time, what happened, and the room, the host key, the address and the account as keyed hashes. The key is random and stays in the file, so the same host is the same value next week, and the file names no address, key, room or account. It never holds a frame, a prompt or a file. Someone who has the file can still test a guess against it, an address for example, so keep it as private as the team directory (plural creates it readable by its owner only), and tell the people who use your relay that you keep it.
+
+`plural-host relay-report --journal /data/journal.db` reads it: how many hosts there were, how many came back on another day, how many had a guest from another address and on how many days, and for the hosts first seen in each week, how many were active in each of the four weeks after. `--exclude <host>` leaves a host out, your own for example, and `--json` prints the same as JSON.
+
+A guest from an address the host itself has used is counted apart: it is most likely the host's own browser or second computer. Two people behind one office address look the same to the relay, so the count of guests from another address is a lower bound.
+
 ### Remote control
 
 A relay started with `--accounts-url` also joins a person's browser to their own computers (ADR 0020), at `/computer/{machine}`. It carries sealed messages it cannot read, and `/metrics` counts the computers connected. Without the option it offers none of this. A web client offers it only when built with `VITE_REMOTE=true`.

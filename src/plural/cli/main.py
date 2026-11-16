@@ -57,6 +57,11 @@ class _Group(LazyGroup):
         "whoami": LazyCommand(
             "plural.cli.account", "whoami", "Show the account this computer is linked to."
         ),
+        "relay-report": LazyCommand(
+            "plural.cli.relay_report",
+            "relay_report",
+            "Who used a relay, who came back and who brought someone else.",
+        ),
         "agent": LazyCommand("plural.cli.agent", "agent_app"),
         "remote": LazyCommand("plural.cli.remote", "remote_app"),
         "bridge": LazyCommand(
@@ -525,6 +530,14 @@ def relay(
             envvar="PLURAL_RELAY_REQUIRE_ACCOUNT",
         ),
     ] = False,
+    journal: Annotated[
+        Path | None,
+        typer.Option(
+            help="SQLite file for a journal of who connected and when, as hashes. Without it "
+            "the relay keeps none. Read it with `plural-host relay-report`.",
+            envvar="PLURAL_RELAY_JOURNAL",
+        ),
+    ] = None,
 ) -> None:
     import uvicorn
 
@@ -547,6 +560,7 @@ def relay(
             web_origins=[item.strip() for item in web_origins.split(",") if item.strip()],
             accounts_url=accounts_url.strip() or None,
             require_account=require_account,
+            journal=journal,
         ),
         host=bind,
         port=port,
