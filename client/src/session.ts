@@ -125,6 +125,7 @@ export class SessionClient implements Session {
       team: this.token === null && this.options.team ? await this.options.team(this.link.room, this.link.url) : null,
       token: this.token,
       since: this.projection.ready ? this.projection.state.last_seq : null,
+      handovers: this.projection.state.handovers,
     };
   }
 

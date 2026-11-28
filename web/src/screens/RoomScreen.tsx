@@ -339,7 +339,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
               </Alert.Content>
             </Alert>
           ) : null}
-          <Inbox items={items} state={state} approver={approver} send={send} onEdit={setEditing} answer={session.answer} />
+          <Inbox items={items} state={state} approver={approver} address={session.address()} send={send} onEdit={setEditing} answer={session.answer} />
           <div className={styles.presence}>
             {typers.length > 0 ? (
               <span>

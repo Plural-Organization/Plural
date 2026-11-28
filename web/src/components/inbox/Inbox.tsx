@@ -14,12 +14,13 @@ interface InboxProps {
   items: InboxItem[];
   state: SessionState;
   approver?: boolean;
+  address?: string | null;
   send: (command: Command) => void;
   onEdit: (proposal: ProposalView) => void;
   answer: (askId: string, value: string | null) => void;
 }
 
-export function Inbox({ items, state, approver = false, send, onEdit, answer }: InboxProps) {
+export function Inbox({ items, state, approver = false, address = null, send, onEdit, answer }: InboxProps) {
   const now = useNow(items.some((item) => item.kind === "approval"));
   const first = items[0];
   if (first === undefined) {
@@ -39,7 +40,7 @@ export function Inbox({ items, state, approver = false, send, onEdit, answer }: 
       ) : first.kind === "approval" ? (
         <ApprovalCard approval={first.approval} state={state} now={now} approver={approver} send={send} />
       ) : first.kind === "handover" ? (
-        <HandoverCard offer={first.offer} state={state} send={send} />
+        <HandoverCard offer={first.offer} state={state} address={address} send={send} />
       ) : (
         <ProposalCard proposal={first.proposal} state={state} send={send} onEdit={onEdit} />
       )}

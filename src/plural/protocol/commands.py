@@ -52,6 +52,8 @@ class SessionHello(Model):
     team: TeamProof | None = None
     token: str | None = None
     since: int | None = Field(default=None, ge=0)
+    # How many times the client saw the host's seat change hands: `since` counts in that host's log.
+    handovers: int = Field(default=0, ge=0)
 
 
 class HistoryGet(Model):

@@ -23,6 +23,7 @@ from plural.host.transport.relay_link import RelayLink
 from plural.protocol.commands import (
     ClientInfo,
     HostHandoverAnswer,
+    HostHandoverCancel,
     HostHandoverFetch,
     HostHandoverReady,
 )
@@ -37,13 +38,14 @@ from plural.protocol.events import (
 from plural.security.keys import load_or_create_host_key
 from plural.security.seal import SealError, SealKey
 from plural.security.tokens import TokenSigner
-from plural.storage.handover import HandoverError, HandoverManifest, unpack
-from plural.storage.sessions import delete_session, session_path
+from plural.storage.handover import HandoverError, HandoverManifest, Unpacked, discard, unpack
+from plural.storage.sessions import session_path
 
 CLIENT = ClientInfo(kind="takeover", version=__version__)
 # The old host packs the session when its agent is idle: wait that long for it.
 BUSY_PATIENCE_S = 600.0
 POLL_S = 1.0
+CANCEL_TIMEOUT_S = 5.0
 STEP_TIMEOUT_S = 30.0
 
 
@@ -76,6 +78,8 @@ class Takeover:
         self._snapshot = False
         self._failure: BaseException | None = None
         self.manifest: HandoverManifest | None = None
+        self._unpacked: Unpacked | None = None
+        self._accepted = False
         # What this person should know before the agent works here: the folder is not the old one.
         self.notes: list[str] = []
 
@@ -99,22 +103,26 @@ class Takeover:
                 host_key=signer.verifier.public_b64(),
             )
         )
+        self._accepted = True
         first = await self._fetch(0)
         parts = [first]
         for index in range(1, first.parts):
             parts.append(await self._fetch(index))
         blob = b"".join(base64.b64decode(part.data_b64) for part in parts)
         try:
-            plain = seal.open(blob)
-            manifest = await asyncio.to_thread(unpack, self._settings.state_dir, plain)
+            unpacked = await asyncio.to_thread(
+                unpack,
+                self._settings.state_dir,
+                seal.open(blob),
+                room=self._link.room,
+                own_key=signer.verifier.public_b64(),
+            )
         except (SealError, HandoverError) as error:
             raise TakeoverError(str(error)) from error
-        try:
-            self._check(manifest, me.id)
-            await asyncio.to_thread(self._remember, manifest, me.name)
-        except BaseException:
-            await asyncio.to_thread(delete_session, self._settings.state_dir, manifest.room)
-            raise
+        self._unpacked, manifest = unpacked, unpacked.manifest
+        if manifest.successor_id != me.id:
+            raise TakeoverError("the session that arrived is for someone else")
+        await asyncio.to_thread(self._remember, manifest, me.name)
         self.manifest = manifest
         self.notes = await self.compare(manifest)
         relay = self._link.url.removesuffix(f"/{self._link.room}")
@@ -140,6 +148,19 @@ class Takeover:
                 await self._reader
             self._reader = None
 
+    async def abort(self) -> None:
+        """After a takeover that failed: gives the offer back, so the old host goes on at once,
+        and leaves this computer's sessions as they were. Close the host built from the pack
+        first."""
+        if self._accepted:
+            # Best effort: an old host that is not told takes its seat back when the offer lapses.
+            with suppress(CommandRejected, ConnectionError, OSError, TimeoutError):
+                await asyncio.wait_for(self._client.send(HostHandoverCancel()), CANCEL_TIMEOUT_S)
+        await self.close()
+        if self._unpacked is not None:
+            await asyncio.to_thread(discard, self._settings.state_dir, self._unpacked)
+            self._unpacked = None
+
     async def compare(self, manifest: HandoverManifest) -> list[str]:
         """How this folder differs from where the old host's agent worked. It is never changed."""
         was, here = manifest.repo, await repo_facts(self._settings.workspace)
@@ -158,12 +179,6 @@ class Takeover:
                 f"the old host had {was.dirty} uncommitted change(s) that did not come along"
             )
         return notes
-
-    def _check(self, manifest: HandoverManifest, me_id: str) -> None:
-        if manifest.room != self._link.room:
-            raise TakeoverError("the session that arrived is for another room")
-        if manifest.successor_id != me_id:
-            raise TakeoverError("the session that arrived is for someone else")
 
     def _remember(self, manifest: HandoverManifest, name: str) -> None:
         """What the host that starts from this log needs and the log does not say."""

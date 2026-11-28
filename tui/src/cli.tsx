@@ -212,6 +212,11 @@ async function start(options: SessionOptions, joinLink: string | null, name: str
 /** How long a takeover may take: the old host waits for its agent to be idle before it packs the session. */
 const TAKEOVER_TIMEOUT_MS = 15 * 60_000;
 
+/** A takeover that failed leaves the person where they were: in the room, with the reason on screen. */
+function backToRoom(link: string, error: unknown): Target {
+  return { ...rejoin(link), note: `could not take the host over: ${problem(error)}` };
+}
+
 /** Start a host that takes the room over from the host that offered it, and be that host. */
 async function takingOver(link: string, name: string): Promise<Target> {
   progress.step("taking the host over…");
@@ -346,7 +351,7 @@ async function runOne(options: SessionOptions, joinLink: string | null, name: st
   Object.assign(process.env, agentEnv(settings, options));
   let target: Target;
   try {
-    target = takeover === null ? await start(options, joinLink, name) : await takingOver(takeover, name);
+    target = takeover === null ? await start(options, joinLink, name) : await takingOver(takeover, name).catch((error: unknown) => backToRoom(takeover, error));
   } catch (error) {
     fail(problem(error));
   }

@@ -145,6 +145,7 @@ export interface CommandsSchema {
  */
 export interface SessionHello {
   client: ClientInfo;
+  handovers?: number;
   invite?: string | null;
   join?: string | null;
   name?: string | null;

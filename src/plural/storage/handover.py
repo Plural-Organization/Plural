@@ -11,19 +11,24 @@ import shutil
 import sqlite3
 import tarfile
 import tempfile
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from time import time_ns
 from typing import Final
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from plural.storage.sessions import ROOM_ID, session_path
+from plural.storage.sessions import ROOM_ID, delete_session, session_path
 
 MANIFEST: Final = "manifest.json"
 DATABASE: Final = "session.db"
 ATTACHMENTS: Final = "attachments"
 # A transfer larger than this is a mistake or an attack, not a conversation.
 MAX_UNPACKED_BYTES: Final = 2 * 1024 * 1024 * 1024
+# What a computer already had under this session's id is renamed to end in this, never deleted.
+KEPT: Final = ".before-takeover-"
+_DATABASE_FILES: Final = ("", "-wal", "-shm")
 # Meta the new host starts its own: its link base, title and start are carried, its folder is not.
 _DROPPED_META: Final = ("workspace", "host_name")
 
@@ -92,8 +97,18 @@ def pack(data_dir: Path, manifest: HandoverManifest) -> bytes:
     return out.getvalue()
 
 
-def unpack(data_dir: Path, blob: bytes) -> HandoverManifest:
-    """Puts a packed session where this host keeps its sessions. Refuses one it already has."""
+@dataclass(frozen=True, slots=True)
+class Unpacked:
+    manifest: HandoverManifest
+    # The session this computer had under the same id, set aside; None when it had none.
+    kept: Path | None = None
+
+
+def unpack(data_dir: Path, blob: bytes, *, room: str, own_key: str) -> Unpacked:
+    """Puts a packed session where this host keeps its sessions.
+
+    A computer that hosted the room before, or tried to take it over, has a session under that id:
+    it is set aside, and `discard` puts it back if the takeover does not finish."""
     with tempfile.TemporaryDirectory(prefix="plural-handover-") as scratch:
         root = Path(scratch)
         total = 0
@@ -113,19 +128,57 @@ def unpack(data_dir: Path, blob: bytes) -> HandoverManifest:
             raise HandoverError("the transfer has no usable manifest") from error
         if ROOM_ID.fullmatch(manifest.room) is None:
             raise HandoverError("the transfer names a session id that is not one")
+        if manifest.room != room:
+            raise HandoverError("the session that arrived is for another room")
+        if manifest.host_key == own_key:
+            # Moving the session aside here would pull it from under the host that is serving it.
+            raise HandoverError("the old host uses this computer's key and data folder")
         database = root / DATABASE
         if not database.exists() or _sha256(database) != manifest.database_sha256:
             raise HandoverError("the event log did not arrive intact")
         target = session_path(data_dir, manifest.room)
-        if target.exists():
-            raise HandoverError(f"this computer already has the session {manifest.room}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(database, target)
-        _forget_the_old_machine(target)
-        attached = root / ATTACHMENTS
-        if attached.is_dir():
-            shutil.copytree(attached, data_dir.expanduser() / ATTACHMENTS / manifest.room)
-    return manifest
+        kept = _set_aside(target)
+        try:
+            shutil.move(database, target)
+            _forget_the_old_machine(target)
+            attached = root / ATTACHMENTS
+            if attached.is_dir():
+                shutil.copytree(
+                    attached,
+                    data_dir.expanduser() / ATTACHMENTS / manifest.room,
+                    dirs_exist_ok=True,
+                )
+        except BaseException:
+            discard(data_dir, Unpacked(manifest, kept))
+            raise
+    return Unpacked(manifest, kept)
+
+
+def discard(data_dir: Path, unpacked: Unpacked) -> None:
+    """Takes back an `unpack`: removes what arrived and restores what was there."""
+    room = unpacked.manifest.room
+    delete_session(data_dir, room)
+    if unpacked.kept is None:
+        shutil.rmtree(data_dir.expanduser() / ATTACHMENTS / room, ignore_errors=True)
+    else:
+        _rename_database(unpacked.kept, session_path(data_dir, room))
+
+
+def _set_aside(target: Path) -> Path | None:
+    if not target.exists():
+        return None
+    kept = target.with_name(f"{target.name}{KEPT}{time_ns()}")
+    _rename_database(target, kept)
+    return kept
+
+
+def _rename_database(source: Path, target: Path) -> None:
+    """Moves a database with its WAL files, which SQLite finds by the database's own name."""
+    for suffix in _DATABASE_FILES:
+        part = source.with_name(source.name + suffix)
+        if part.exists():
+            part.replace(target.with_name(target.name + suffix))
 
 
 def _check(member: tarfile.TarInfo) -> None:

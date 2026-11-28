@@ -321,6 +321,7 @@ async def _assemble(
     delegate.attach(lambda: loop)
     log.info("agent.models", main=settings.agent_label(), fast=helper.label if helper else "")
     previous_hosts = await _meta_json(store, "previous_hosts")
+    issued = await _meta_json(store, "issued_tokens")
     pending = await _meta_json(store, "handover_pending")
     handed_over = HostHandedOver.model_validate(pending) if pending else None
     displaced = asyncio.Event()
@@ -340,6 +341,7 @@ async def _assemble(
         clock=clock,
         token_ttl_s=settings.token_ttl_s,
         previous_hosts={str(key): str(value) for key, value in previous_hosts.items()},
+        issued={str(key): str(value) for key, value in issued.items()},
     )
     handover_desk = HandoverDesk(
         room=room,

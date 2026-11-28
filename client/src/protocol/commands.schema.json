@@ -1453,6 +1453,11 @@
         "client": {
           "$ref": "#/$defs/ClientInfo"
         },
+        "handovers": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
         "invite": {
           "anyOf": [
             {

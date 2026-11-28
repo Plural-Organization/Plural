@@ -264,18 +264,21 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         if settings.takeover
         else None
     )
-    if taking is not None:
-        settings = await taking.receive()
-    await ensure_signed_in(settings)
-    if settings.team:
-        ensure_ready(settings, TeamStore(settings.state_dir, settings.team_id))
+    plural_host = None
     try:
+        if taking is not None:
+            settings = await taking.receive()
+        await ensure_signed_in(settings)
+        if settings.team:
+            ensure_ready(settings, TeamStore(settings.state_dir, settings.team_id))
         plural_host = await build_host(settings)
         if taking is not None:
             await taking.finish(plural_host)
     except BaseException:
         if taking is not None:
-            await taking.close()
+            if plural_host is not None:
+                await plural_host.close()
+            await taking.abort()
         raise
     room_link = plural_host.room_link.link
     if machine:

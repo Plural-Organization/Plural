@@ -13,6 +13,8 @@ from plural.storage.handover import (
     HandoverError,
     HandoverManifest,
     RepoNote,
+    Unpacked,
+    discard,
     pack,
     unpack,
 )
@@ -38,6 +40,18 @@ def manifest(**over: object) -> HandoverManifest:
     return HandoverManifest(**{**fields, **over})  # type: ignore[arg-type]
 
 
+def arrive(data: Path, blob: bytes, *, room: str = ROOM, own_key: str = "key-b") -> Unpacked:
+    return unpack(data, blob, room=room, own_key=own_key)
+
+
+def events_in(path: Path) -> list[str]:
+    db = sqlite3.connect(path)
+    try:
+        return [row[0] for row in db.execute("SELECT payload FROM events ORDER BY seq")]
+    finally:
+        db.close()
+
+
 def make_session(data: Path, room: str = ROOM) -> None:
     path = session_path(data, room)
     path.parent.mkdir(parents=True)
@@ -61,7 +75,7 @@ def make_session(data: Path, room: str = ROOM) -> None:
 def test_a_session_travels_with_its_log_its_files_and_its_link(tmp_path: Path) -> None:
     old, new = tmp_path / "old", tmp_path / "new"
     make_session(old)
-    arrived = unpack(new, pack(old, manifest()))
+    arrived = arrive(new, pack(old, manifest())).manifest
     assert arrived.room == ROOM
     assert arrived.repo.head == "abc1234"
     db = sqlite3.connect(session_path(new, ROOM))
@@ -76,13 +90,52 @@ def test_a_session_travels_with_its_log_its_files_and_its_link(tmp_path: Path) -
     assert (new / "attachments" / ROOM / "a1.txt").read_text() == "a file someone attached"
 
 
-def test_a_computer_that_has_the_session_does_not_take_it_twice(tmp_path: Path) -> None:
+def computer_with_an_older_copy(tmp_path: Path) -> tuple[Path, bytes]:
+    """The pack of a session for a computer that holds an earlier one under the same id."""
     old, new = tmp_path / "old", tmp_path / "new"
     make_session(old)
     blob = pack(old, manifest())
-    unpack(new, blob)
-    with pytest.raises(HandoverError, match="already has"):
-        unpack(new, blob)
+    arrive(new, blob)
+    db = sqlite3.connect(session_path(new, ROOM))
+    db.execute("DELETE FROM events WHERE seq > 1")
+    db.commit()
+    db.close()
+    return new, blob
+
+
+def test_a_computer_that_had_the_session_takes_it_again_and_keeps_the_old_copy(
+    tmp_path: Path,
+) -> None:
+    new, blob = computer_with_an_older_copy(tmp_path)
+    unpacked = arrive(new, blob)
+    assert events_in(session_path(new, ROOM)) == ["one", "two", "three"]
+    assert unpacked.kept is not None
+    assert events_in(unpacked.kept) == ["one"]
+
+
+def test_a_takeover_that_does_not_finish_leaves_the_computer_as_it_was(tmp_path: Path) -> None:
+    new, blob = computer_with_an_older_copy(tmp_path)
+    discard(new, arrive(new, blob))
+    assert events_in(session_path(new, ROOM)) == ["one"]
+    assert [path.name for path in session_path(new, ROOM).parent.glob("*.db*")] == [f"{ROOM}.db"]
+
+    fresh = tmp_path / "fresh"
+    discard(fresh, arrive(fresh, blob))
+    assert not session_path(fresh, ROOM).exists()
+    assert not (fresh / "attachments" / ROOM).exists()
+
+
+@pytest.mark.parametrize(
+    ("over", "message"),
+    [({"room": "r_someother"}, "another room"), ({"own_key": "key-a"}, "data folder")],
+)
+def test_a_session_that_must_not_be_replaced_is_left_alone(
+    tmp_path: Path, over: dict[str, str], message: str
+) -> None:
+    new, blob = computer_with_an_older_copy(tmp_path)
+    with pytest.raises(HandoverError, match=message):
+        arrive(new, blob, **over)
+    assert events_in(session_path(new, ROOM)) == ["one"]
 
 
 def test_a_log_that_changed_on_the_way_is_refused(tmp_path: Path) -> None:
@@ -102,7 +155,7 @@ def test_a_log_that_changed_on_the_way_is_refused(tmp_path: Path) -> None:
             member.size = len(body)
             bent.addfile(member, io.BytesIO(body))
     with pytest.raises(HandoverError, match="intact"):
-        unpack(tmp_path / "new", out.getvalue())
+        arrive(tmp_path / "new", out.getvalue())
 
 
 @pytest.mark.parametrize("name", ["../escape", "/etc/passwd", "attachments/../../x", "other.txt"])
@@ -113,13 +166,13 @@ def test_a_pack_that_reaches_outside_its_folder_is_refused(tmp_path: Path, name:
         info.size = 1
         bad.addfile(info, io.BytesIO(b"x"))
     with pytest.raises(HandoverError):
-        unpack(tmp_path / "new", out.getvalue())
+        arrive(tmp_path / "new", out.getvalue())
     assert not (tmp_path / "escape").exists()
 
 
 def test_a_blob_that_is_not_a_tarball_is_refused(tmp_path: Path) -> None:
     with pytest.raises(HandoverError):
-        unpack(tmp_path / "new", b"not a tarball")
+        arrive(tmp_path / "new", b"not a tarball")
 
 
 def test_packing_a_session_that_is_not_there_says_so(tmp_path: Path) -> None:

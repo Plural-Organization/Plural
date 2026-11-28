@@ -282,8 +282,27 @@ from plural.storage.sessions import fork_session, read_session, session_path
 
 log = structlog.get_logger(__name__)
 
-# What a host that is being handed over refuses, so the log the successor holds is the whole of it.
+# What a host refuses once its successor has accepted: nothing new for the agent starts.
 NEW_WORK = (PromptSubmit, ProposalDecide, ContextCompact, CommandRun, SessionFork)
+
+# All a host still answers once the session is packed: reading, presence, the run's own answers and
+# the handover itself. Anything else would be written to a log the successor does not get.
+AFTER_PACK = (
+    HistoryGet,
+    AttachmentFetch,
+    TraceGet,
+    TypingSet,
+    CursorSet,
+    SelectionSet,
+    ApprovalRespond,
+    RunAbort,
+    HostHandoverOffer,
+    HostHandoverAnswer,
+    HostHandoverFetch,
+    HostHandoverReady,
+    HostHandoverCancel,
+)
+HANDING_OVER = "the host is being handed over; this waits for the new host"
 
 PLAN_NOTE = prompt("plan")
 MAX_REPLY_CHARS = 8000
@@ -669,8 +688,11 @@ class SessionActor:
             return
         participant = self._authenticate(connection, token)
         authorize(participant.role, command)
-        if self._desk is not None and self._desk.frozen and isinstance(command, NEW_WORK):
-            raise Conflict("the host is being handed over; this waits for the new host")
+        if self._desk is not None and (
+            (self._desk.frozen and isinstance(command, NEW_WORK))
+            or (self._desk.packed and not isinstance(command, AFTER_PACK))
+        ):
+            raise Conflict(HANDING_OVER)
         match command:
             case HistoryGet():
                 records = await self._store.read(before=command.before_seq, limit=command.limit)
@@ -968,6 +990,9 @@ class SessionActor:
                 await self._attach(participant, command)
 
     async def _hello(self, connection: Connection, hello: SessionHello) -> None:
+        if hello.token is None and self._desk is not None and self._desk.packed:
+            # Someone new now would be unknown to the successor. Refused before an invite is spent.
+            raise Conflict(HANDING_OVER)
         if hello.team is not None:
             admission = await self._admit_team(hello.team)
         else:
@@ -977,7 +1002,10 @@ class SessionActor:
         if isinstance(admission, NeedsApproval):
             await self._knock(connection, admission)
             return
-        await self._welcome(connection, admission, since=hello.since)
+        # After a handover the old host may have written events this log has other ones for, so a
+        # client that has not seen the move cannot be caught up from its `since`.
+        since = hello.since if hello.handovers == self._state.handovers else None
+        await self._welcome(connection, admission, since=since)
 
     async def _admit_team(self, proof: TeamProof) -> Admission:
         if self._team is None:
@@ -1003,6 +1031,8 @@ class SessionActor:
         if known is None and self._connected() >= self._max_participants:
             raise Forbidden("the room is full")
         known = known or admission.participant
+        if self._gateway.remember(admission.token):
+            await self._store.set_meta("issued_tokens", json.dumps(self._gateway.issued))
         if not known.connected:
             joined = known.model_copy(update={"connected": True})
             await self._emit(ParticipantJoined(participant=joined), actor_id=participant_id)
@@ -1700,6 +1730,8 @@ class SessionActor:
             if author is None or author.role is Role.VIEWER
             else "the prompt is empty"
             if not text
+            else HANDING_OVER
+            if self._desk is not None and self._desk.frozen
             else None
         )
         if author is not None and problem is None:
@@ -2101,6 +2133,8 @@ class SessionActor:
             self._inbox.put(BriefingReady(ask, written, as_of))
 
     async def _import_briefing(self, host: Participant, command: BriefingImport) -> None:
+        if self._desk is not None and self._desk.packed:
+            raise Conflict(HANDING_OVER)
         if any(
             item.source == command.source and item.as_of_seq == command.as_of_seq
             for item in self._state.briefings_imported

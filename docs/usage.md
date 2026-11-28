@@ -289,7 +289,7 @@ Change it with `/mode open|review`, from the settings, or at start with `--promp
 
 ### Handing the host to someone else
 
-When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, presses `y` in her terminal, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new; `/handover cancel` takes it back, and an offer nobody answers lapses after five minutes.
+When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, presses `y` in her terminal, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web client the card copies a command to run in a terminal on the computer that should host.
 
 What does not move: your model key, plugins and MCP servers (hers apply), and your folder. Alia needs the same code in hers: the card tells which repository, branch and commit the session was on. After a handover every run asks before it writes or runs anything, even in auto mode, because what you wrote before is, to her, what a guest wrote.
 

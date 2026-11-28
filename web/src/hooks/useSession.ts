@@ -56,6 +56,8 @@ export type TraceTab = "run" | "session";
 export interface Session extends SessionView {
   send: (command: Command) => void;
   fetchPicture: (attachmentId: string) => void;
+  // This participant's own link to the room, token included; null before they are in.
+  address: () => string | null;
   // This participant's own address of the server the host shares, which the host hands out.
   openPreview: (previewId: string) => Promise<string>;
   // Presence that may fail quietly: a host from an older release does not know it.
@@ -268,6 +270,9 @@ export class SessionStore {
 
   readonly close = (): void => this.client?.close();
 
+  /** This person's own link to the room, token included; null before they are in. */
+  readonly address = (): string | null => this.client?.address ?? null;
+
   private update(changes: Partial<SessionView>): void {
     this.view = { ...this.view, ...changes };
     this.listeners.forEach((listener) => listener());
@@ -292,7 +297,7 @@ export function useSession(link: JoinLink, name: string, onFatal: (reason: strin
   const [store] = useState(() => new SessionStore(link, name, onFatal, team));
   const view = useSyncExternalStore(store.subscribe, store.snapshot);
   useEffect(() => store.start(), [store]);
-  return { ...view, send: store.send, fetchPicture: store.fetchPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close };
+  return { ...view, send: store.send, fetchPicture: store.fetchPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
 }
 
 function messageOf(error: unknown): string {

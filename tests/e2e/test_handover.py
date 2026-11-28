@@ -1,10 +1,10 @@
 """The host hands its seat to a participant on another computer, through a relay (ADR 0019)."""
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,9 @@ from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
 from plural.host.handover import HandedAway
 from plural.host.takeover import Takeover
+from plural.protocol.capability import CapabilityClaims
 from plural.protocol.commands import (
+    ChatSend,
     HostHandoverAnswer,
     HostHandoverCancel,
     HostHandoverFetch,
@@ -36,8 +38,10 @@ from plural.protocol.events import (
     SessionWelcome,
 )
 from plural.protocol.models import HOST_PARTICIPANT_ID, EntryKind, HandoverEnd, Role
+from plural.security.keys import load_or_create_host_key
 from plural.security.seal import SealKey
 from plural.security.tokens import TokenSigner
+from plural.storage.sessions import session_path
 from tests.doubles import FakeProvider, reply
 from tests.e2e.support import CLIENT, RelayServer, Watcher, free_port, running_session
 
@@ -172,6 +176,136 @@ async def test_a_viewer_cannot_be_offered_the_seat(room: Room) -> None:
     assert await rejected(owner.client.send(HostHandoverOffer(participant_id=person(viewer)))) is (
         ErrorCode.INVALID
     )
+
+
+async def take_over(room: Room, link: str, who: str) -> tuple[Host, asyncio.Task[None]]:
+    taking = Takeover(link, room.settings(who))
+    new_host = await build_host(await taking.receive(), provider=FakeProvider([reply("done")]))
+    room.later.append(new_host)
+    await taking.finish(new_host)
+    return new_host, asyncio.create_task(new_host.serve())
+
+
+async def until(ready: Callable[[], bool]) -> None:
+    async with asyncio.timeout(15):
+        while not ready():
+            await asyncio.sleep(0.05)
+
+
+async def stop(serving: asyncio.Task[None]) -> None:
+    serving.cancel()
+    with suppress(asyncio.CancelledError, HandedAway):
+        await serving
+
+
+async def test_a_successor_that_left_its_seat_to_take_over_hides_nothing_from_the_others(
+    room: Room,
+) -> None:
+    """The terminal client leaves the room before it starts the new host, so the old host writes
+    after the pack, under numbers the new host gives to other events."""
+    _, alia, cleo = await offered(room)
+    link = link_for(room, alia)
+    await alia.stop()
+    new_host, serving = await take_over(room, link, "Alia")
+    try:
+        state = new_host.actor.state
+        await until(lambda: cleo.client.projection.state.handovers == 1)
+        await until(lambda: cleo.client.projection.state.last_seq == new_host.actor.state.last_seq)
+        seen = cleo.client.projection.state.participants
+        assert seen[HOST_PARTICIPANT_ID].name == state.participants[HOST_PARTICIPANT_ID].name
+        assert seen[HOST_PARTICIPANT_ID].name == "Alia"
+    finally:
+        await stop(serving)
+
+
+async def test_a_packed_session_takes_nothing_the_successor_would_miss(room: Room) -> None:
+    owner, alia, cleo = await offered(room)
+    key = SealKey().public_b64
+    await alia.client.send(HostHandoverAnswer(accept=True, seal_key=key, host_key="k" * 43))
+    # Accepted but not packed: what is said now still travels with the log.
+    await cleo.client.send(ChatSend(text="still in the log"))
+    await alia.client.send(HostHandoverFetch(part=0))
+    assert await rejected(cleo.client.send(ChatSend(text="too late"))) is ErrorCode.CONFLICT
+    before = len(room.host.actor.state.participants)
+    invite = room.host.invites.create(Role.PARTICIPANT, 600).link
+    late = SessionClient(JoinLink.parse(invite), name="Dee", client=CLIENT)
+    watcher = Watcher(late)
+    room.watchers.append(watcher)
+    await asyncio.sleep(0.5)
+    assert len(room.host.actor.state.participants) == before
+    await owner.client.send(HostHandoverCancel())
+    await watcher.next(SessionWelcome)
+
+
+async def test_after_a_handover_the_old_key_vouches_for_nobody_new(room: Room) -> None:
+    _, alia, cleo = await offered(room)
+    old_token = token_of(cleo)
+    old = TokenSigner(
+        await asyncio.to_thread(load_or_create_host_key, room.tmp / "data_Bob" / "host_key")
+    )
+    _, serving = await take_over(room, link_for(room, alia), "Alia")
+    try:
+        now = datetime.now(UTC)
+        forged = old.sign(
+            CapabilityClaims(
+                room=ROOM,
+                participant=person(cleo),
+                role=Role.PARTICIPANT,
+                iat=now,
+                exp=now + timedelta(days=1),
+                jti="t_forged",
+            )
+        )
+        await until(lambda: cleo.client.projection.state.handovers == 1)
+        intruder = SessionClient(
+            JoinLink.parse(f"{room.relay.url}/{ROOM}?token={forged}"), name="x", client=CLIENT
+        )
+        assert await rejected(anext(intruder.events())) is ErrorCode.UNAUTHORIZED
+        # Cleo's own token still lets Cleo in, and is swapped for one the new host signed.
+        back = await room.watch(f"{room.relay.url}/{ROOM}?token={old_token}", "Cleo")
+        assert person(back) == person(cleo)
+        assert token_of(back) != old_token
+    finally:
+        await stop(serving)
+
+
+async def test_a_takeover_that_fails_can_be_tried_again(room: Room) -> None:
+    owner, alia, _ = await offered(room)
+    link, settings = link_for(room, alia), room.settings("Alia")
+    failed = Takeover(link, settings)
+    await failed.receive()
+    await failed.abort()
+    assert (await owner.next(HostHandoverEnded)).reason is HandoverEnd.CANCELLED
+    assert not session_path(settings.data_dir, ROOM).exists()
+    await owner.client.send(HostHandoverOffer(participant_id=person(alia)))
+    await until(lambda: alia.client.projection.state.handover is not None)
+    again = Takeover(link, settings)
+    await again.receive()
+    await again.abort()
+
+
+async def test_the_seat_can_be_handed_back(room: Room) -> None:
+    owner, alia, _ = await offered(room)
+    second, serving = await take_over(room, link_for(room, alia), "Alia")
+    try:
+        with pytest.raises(HandedAway):
+            async with asyncio.timeout(15):
+                await room.serving
+        await room.host.close()
+        boss = await room.watch(second.host_link, "Alia")
+        await until(lambda: owner.client.projection.state.handovers == 1)
+        bob = person(owner)
+        await until(lambda: boss.client.projection.state.participants[bob].connected)
+        await boss.client.send(HostHandoverOffer(participant_id=bob))
+        await until(lambda: owner.client.projection.state.handover is not None)
+        third, again = await take_over(room, link_for(room, owner), "Bob")
+        try:
+            await until(lambda: boss.client.projection.state.handovers == 2)
+            assert third.actor.state.participants[HOST_PARTICIPANT_ID].name == "Bob"
+        finally:
+            await stop(again)
+    finally:
+        await stop(serving)
 
 
 async def test_the_seat_moves_to_another_computer_and_the_room_goes_on(room: Room) -> None:

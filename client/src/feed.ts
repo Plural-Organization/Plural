@@ -430,10 +430,9 @@ function loadHistory(
   streaming: Record<string, string>,
   meId: string | null,
 ): Feed {
-  if (feed.history) {
-    return feed;
-  }
-  const items: FeedItem[] = [...feed.items];
+  // A second snapshot comes after the host's seat moved: what the feed holds may not be in the new
+  // host's log, so the conversation is built again from the snapshot.
+  const items: FeedItem[] = feed.history ? feed.items.filter((item) => item.kind === "banner") : [...feed.items];
   let counter = feed.counter;
   for (const entry of state.transcript) {
     counter += 1;
