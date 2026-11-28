@@ -375,6 +375,12 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       const next = { ...feed, approvals: rest };
       const subject = call ? `${call.name} ${call.subject}`.trim() : "tool call";
       const who = event.resolved_by === null ? "timeout" : nameOf(event.resolved_by);
+      // A task for a teammate's agent reads as people, not as a tool call.
+      if (call?.name === "teammate") {
+        const person = String(call.args["person"] ?? "a teammate");
+        const allowed = event.decision !== "reject" && event.decision !== "block";
+        return withNotice(next, "dim", allowed ? `${who} let the agent ask ${person}'s agent for help` : `${who} kept the task away from ${person}`);
+      }
       if (event.decision === "reject" || event.decision === "block") {
         return withNotice(next, "danger", `${subject}: ${event.decision === "block" ? "blocked" : "rejected"} (${who})`, undefined, call ? subject : undefined);
       }
