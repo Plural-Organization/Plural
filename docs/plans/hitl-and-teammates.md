@@ -22,7 +22,7 @@ four options each (or a typed answer), and continues with what the person chose.
 - [x] Schema + TS types + fixtures + docs/protocol.md.
 - [x] Client: reduce.ts + feed item; `client` tests.
 - [x] Web: question card in the timeline (options, multi-select, Other, Skip).
-- [ ] Desktop: same card above the composer, keyboard 1-4 to pick, Enter to send.
+- [x] Desktop: same card above the composer, keyboard 1-4 to pick, Enter to send.
 
 ## 2. Teammates as sub-agents
 
@@ -42,11 +42,11 @@ report comes back as the tool result.
 - [x] Policy: a task leaves this computer for someone else's, so it asks the host unless the
       policy allows `teammate`.
 - [x] Tests, schema, TS, fixtures, docs.
-- [ ] Desktop: "Lend my agent" toggle in the session (picks a folder), incoming task card,
+- [x] Desktop: "Lend my agent" toggle in the session (picks a folder), incoming task card,
       runs it through a local session of their own and sends the report; crew shows teammates.
 - [x] Web: shows helpers and delegations (the browser cannot run an agent, so it cannot lend one).
 
 ## 3. Visual pass
 
-- [ ] Desktop: crew strip and details panel show people's agents next to sub-agents.
-- [ ] Web: same, in its timeline.
+- [x] Desktop: crew strip and details panel show people's agents next to sub-agents.
+- [x] Web: same, in its timeline.
