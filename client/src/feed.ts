@@ -395,10 +395,16 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       }
       return next;
     }
-    case "policy.rule_added":
-      return note("accent", `policy + ${event.rule.action} ${event.rule.tool} ${event.rule.pattern}  [${event.rule.id}]`);
+    case "policy.rule_added": {
+      // A rule for every call of a tool reads as plain words; a narrower one keeps its pattern.
+      const tool = displayTool(event.rule.tool);
+      const what = event.rule.pattern === "*" ? tool : `${tool} ${event.rule.pattern}`;
+      const text = event.rule.action === "allow" ? `the agent may use ${what} without asking` : event.rule.action === "deny" ? `the agent may not use ${what}` : `the agent asks before using ${what}`;
+      return note("dim", text);
+    }
     case "policy.rule_removed":
-      return note("accent", `policy - ${event.rule_id}`);
+      // Removing a rule is the first half of changing one; the new rule says what changed.
+      return feed;
     case "context.compacted":
       return note("dim", `context compacted: ${shortTokens(event.tokens_before)} tokens summarized`);
     case "attachment.added":
@@ -512,4 +518,10 @@ function fromEntry(entry: TranscriptEntry, state: SessionState, counter: number)
     case "compaction":
       return { kind: "notice", id: `h${counter}`, tone: "dim", text: entry.text };
   }
+}
+
+const TOOL_WORDS: Record<string, string> = { teammate: "teammates' agents", ask_session: "the team's other sessions", ask_user: "questions to you", agent: "sub-agents" };
+
+function displayTool(tool: string): string {
+  return TOOL_WORDS[tool] ?? tool;
 }
