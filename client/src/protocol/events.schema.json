@@ -140,6 +140,10 @@
         "description": {
           "type": "string"
         },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -175,7 +179,8 @@
         "role",
         "tools",
         "scope",
-        "read_only"
+        "read_only",
+        "enabled"
       ],
       "type": "object"
     },

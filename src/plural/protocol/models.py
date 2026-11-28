@@ -270,6 +270,8 @@ class AgentView(Model):
     tools: tuple[str, ...] = ()
     scope: SkillScope | None = None
     read_only: bool = True
+    # A sub-agent the host turned off stays listed, but the agent cannot hand it tasks.
+    enabled: bool = True
 
 
 class UsageLine(Model):

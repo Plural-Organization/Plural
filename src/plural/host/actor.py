@@ -112,6 +112,7 @@ from plural.protocol.commands import (
     AdmissionSet,
     AgentsCreate,
     AgentsRemove,
+    AgentsToggle,
     ApprovalRespond,
     AttachmentFetch,
     BoardClear,
@@ -449,6 +450,11 @@ class SessionActor:
         records = await self._store.read()
         for record in records:
             self._state = reduce(self._state, record)
+        if self._agents is not None:
+            # Sub-agents the host turned off stay off after a restart.
+            with suppress(ValueError, TypeError):
+                off = json.loads(await self._store.meta("agents_off") or "[]")
+                self._agents.set_off({str(name) for name in off})
         if self._state.preview is not None:
             await self._emit(PreviewChanged(preview=None))
         self._sync_policy()
@@ -757,6 +763,15 @@ class SessionActor:
                 await self._set_permission_mode(command.mode, actor_id=participant.id)
             case ChatModeSet():
                 await self._set_chat_mode(command.mode, actor_id=participant.id)
+            case AgentsToggle(name=name, enabled=enabled):
+                if self._agents is None:
+                    raise Conflict("sub-agents are not available on this host")
+                try:
+                    self._agents.turn(name, enabled=enabled)
+                except AgentError as error:
+                    raise NotFound(str(error)) from None
+                await self._store.set_meta("agents_off", json.dumps(list(self._agents.off)))
+                await self._sync_agents(actor_id=participant.id)
             case AgentsCreate() | AgentsRemove():
                 await self._agents_command(command, actor_id=participant.id)
             case McpAdd() | McpRemove() | McpToggle() | McpRestart() | McpImport():

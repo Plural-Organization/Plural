@@ -120,6 +120,7 @@ export interface CommandsSchema {
     | McpImport
     | AgentsCreate
     | AgentsRemove
+    | AgentsToggle
     | CommandRun
     | PluginsReload
     | PluginsCreate
@@ -506,6 +507,15 @@ export interface AgentsCreate {
 export interface AgentsRemove {
   name: string;
   type?: "agents.remove";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "AgentsToggle".
+ */
+export interface AgentsToggle {
+  enabled: boolean;
+  name: string;
+  type?: "agents.toggle";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

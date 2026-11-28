@@ -1106,6 +1106,7 @@ export interface AgentsChanged {
  */
 export interface AgentView {
   description: string;
+  enabled: boolean;
   name: string;
   read_only: boolean;
   role: string;

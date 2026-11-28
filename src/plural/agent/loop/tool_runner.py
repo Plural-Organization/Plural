@@ -59,7 +59,7 @@ class ToolRunner:
             return False
         try:
             return self._tools.prepare(call).risk is ToolRisk.READ
-        except (UnknownTool, ValidationError):
+        except (UnknownTool, ValidationError, ToolError):
             return False
 
     async def run_group(
@@ -110,6 +110,11 @@ class ToolRunner:
             prepared = self._tools.prepare(call)
         except (UnknownTool, ValidationError) as error:
             for event in self.skip(call, f"Invalid tool call: {error}"):
+                yield event
+            return
+        except ToolError as error:
+            # A tool that refuses the call before it starts tells the agent why; the run goes on.
+            for event in self.skip(call, str(error)):
                 yield event
             return
         view = ToolCallView(

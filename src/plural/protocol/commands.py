@@ -265,6 +265,12 @@ class AgentsCreate(Model):
     scope: SkillScope = SkillScope.PROJECT
 
 
+class AgentsToggle(Model):
+    type: Literal["agents.toggle"] = "agents.toggle"
+    name: str = Field(min_length=1, max_length=64)
+    enabled: bool
+
+
 class AgentsRemove(Model):
     type: Literal["agents.remove"] = "agents.remove"
     name: str = Field(min_length=1, max_length=64)
@@ -486,6 +492,7 @@ Command = Annotated[
     | McpImport
     | AgentsCreate
     | AgentsRemove
+    | AgentsToggle
     | CommandRun
     | PluginsReload
     | PluginsCreate

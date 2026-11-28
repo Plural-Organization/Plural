@@ -137,6 +137,28 @@
       ],
       "type": "object"
     },
+    "AgentsToggle": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "agents.toggle",
+          "default": "agents.toggle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled"
+      ],
+      "type": "object"
+    },
     "ApprovalDecision": {
       "enum": [
         "once",
@@ -1819,6 +1841,7 @@
           "access.request": "#/$defs/AccessRequest",
           "agents.create": "#/$defs/AgentsCreate",
           "agents.remove": "#/$defs/AgentsRemove",
+          "agents.toggle": "#/$defs/AgentsToggle",
           "approval.respond": "#/$defs/ApprovalRespond",
           "attachment.fetch": "#/$defs/AttachmentFetch",
           "board.clear": "#/$defs/BoardClear",
@@ -1993,6 +2016,9 @@
         },
         {
           "$ref": "#/$defs/AgentsRemove"
+        },
+        {
+          "$ref": "#/$defs/AgentsToggle"
         },
         {
           "$ref": "#/$defs/CommandRun"
