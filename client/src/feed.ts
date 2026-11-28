@@ -339,7 +339,7 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
             ? {
                 ...item,
                 status: event.ok ? "ok" : "failed",
-                output: event.output.slice(0, TOOL_OUTPUT_LIMIT),
+                output: clipOutput(event.output),
                 diff: event.diff,
                 live: "",
               }
@@ -524,4 +524,13 @@ const TOOL_WORDS: Record<string, string> = { teammate: "teammates' agents", ask_
 
 function displayTool(tool: string): string {
   return TOOL_WORDS[tool] ?? tool;
+}
+
+/** Long output keeps its start, and its closing "[...]" signature line when it has one: the
+ * sub-agent and teammate rows read who answered and how much it did from that line. */
+export function clipOutput(output: string): string {
+  if (output.length <= TOOL_OUTPUT_LIMIT) return output;
+  const at = output.lastIndexOf("\n\n[");
+  const tail = at >= 0 && output.length - at <= 300 && output.trimEnd().endsWith("]") ? output.slice(at) : "";
+  return output.slice(0, TOOL_OUTPUT_LIMIT - tail.length) + tail;
 }

@@ -39,3 +39,13 @@ describe("people", () => {
     expect(questionAnswer(item, ["Redis"], "with a TTL")).toBe("Redis; with a TTL");
   });
 });
+
+describe("clipped tool output", () => {
+  it("keeps the closing signature line of a long report", async () => {
+    const { clipOutput } = await import("../src/feed");
+    const long = `${"x".repeat(200_000)}\n\n[explore · fast model · 12 tool calls · 3400 tokens]`;
+    const clipped = clipOutput(long);
+    expect(clipped.endsWith("[explore · fast model · 12 tool calls · 3400 tokens]")).toBe(true);
+    expect(clipped.length).toBeLessThan(long.length);
+  });
+});
