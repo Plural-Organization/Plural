@@ -1,8 +1,9 @@
+import json
 import re
 from collections.abc import Iterable, Mapping
 from fnmatch import fnmatchcase
 from pathlib import PurePath
-from typing import Final
+from typing import Final, cast
 
 from pydantic import BaseModel
 
@@ -30,6 +31,21 @@ SECRET_VALUE: Final = re.compile(
     r"|AKIA[0-9A-Z]{16}"
     r"|xox[abprs]-[A-Za-z0-9\-]{10,}"
     r"|AIza[0-9A-Za-z_\-]{35}"
+)
+# The end of a text that more text could turn into, or lengthen, a match of `SECRET_VALUE`.
+_PREFIXES: Final = (
+    "sk-",
+    "AKIA",
+    "AIza",
+    *(f"gh{kind}_" for kind in "pousr"),
+    *(f"xox{kind}-" for kind in "abprs"),
+)
+SECRET_TAIL: Final = re.compile(
+    "(?:"
+    + "|".join(_PREFIXES)
+    + r")[A-Za-z0-9_\-]*\Z|(?:"
+    + "|".join(sorted({p[:n] for p in _PREFIXES for n in range(1, len(p))}, key=len, reverse=True))
+    + r")\Z"
 )
 MASK: Final = "[REDACTED]"
 MIN_SECRET_LENGTH: Final = 8
@@ -63,6 +79,65 @@ class Redactor:
         return SECRET_VALUE.sub(MASK, text)
 
     def scrub[M: BaseModel](self, model: M) -> M:
-        raw = model.model_dump_json()
-        clean = self.redact(raw)
-        return model if clean == raw else model.model_validate_json(clean)
+        # Field by field: in encoded JSON a quote or a line break hides a secret from the search.
+        raw: object = model.model_dump(mode="json")
+        clean = self._clean(raw)
+        return model if clean == raw else model.model_validate_json(json.dumps(clean))
+
+    def _clean(self, value: object) -> object:
+        if isinstance(value, str):
+            return self.redact(value)
+        if isinstance(value, dict):
+            items = cast("dict[str, object]", value).items()
+            return {self.redact(key): self._clean(item) for key, item in items}
+        if isinstance(value, list):
+            return [self._clean(item) for item in cast("list[object]", value)]
+        return value
+
+    def settled(self, text: str) -> int:
+        """How much of a text that is still growing can be masked and shown now. The rest may be
+        the start of a secret."""
+        cut = len(text)
+        if tail := SECRET_TAIL.search(text):
+            cut = tail.start()
+        for value in self._values:
+            at = text.find(value[0], max(0, len(text) - len(value) + 1))
+            while at != -1 and not value.startswith(text[at:]):
+                at = text.find(value[0], at + 1)
+            if at != -1:
+                cut = min(cut, at)
+        # Never cut through a whole secret: its two halves would each pass unmasked.
+        spans = [match.span() for match in SECRET_VALUE.finditer(text)]
+        for value in self._values:
+            at = text.find(value)
+            while at != -1:
+                spans.append((at, at + len(value)))
+                at = text.find(value, at + 1)
+        for start, end in sorted(spans, reverse=True):
+            if start < cut < end:
+                cut = start
+        return cut
+
+
+class RedactedStreams:
+    """Text that arrives in pieces (a reply, a command's output), masked as if it were whole:
+    the end of a stream is held back while it could still become a secret."""
+
+    def __init__(self, redactor: Redactor) -> None:
+        self._redactor = redactor
+        self._held: dict[str, str] = {}
+
+    def feed(self, key: str, piece: str) -> str:
+        """What can be shown now, possibly nothing."""
+        text = self._held.pop(key, "") + piece
+        cut = self._redactor.settled(text)
+        if cut < len(text):
+            self._held[key] = text[cut:]
+        return self._redactor.redact(text[:cut])
+
+    def close(self, key: str) -> str:
+        """The stream ended: what was held back, masked."""
+        return self._redactor.redact(self._held.pop(key, ""))
+
+    def clear(self) -> None:
+        self._held.clear()

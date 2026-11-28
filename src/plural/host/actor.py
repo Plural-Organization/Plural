@@ -255,7 +255,7 @@ from plural.protocol.models import (
     Usage,
     UsageLine,
 )
-from plural.security.secrets import Redactor, is_denied_path
+from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
 from plural.storage.sessions import fork_session, read_session, session_path
 
 log = structlog.get_logger(__name__)
@@ -365,6 +365,7 @@ class SessionActor:
         self._gate = gate
         self._vault = vault
         self._redactor = redactor
+        self._streams = RedactedStreams(redactor)
         self._ids = ids
         self._clock = clock
         self._host = host
@@ -1373,18 +1374,15 @@ class SessionActor:
                 if span.parent_id is None
                 else None
             )
-            named.append(
-                span.model_copy(
-                    update={
-                        "run_id": run_id,
-                        "model": models.get(span.model, span.model),
-                        "actor_id": actor or span.actor_id,
-                        # What went in and out is stored as the room would see it: no secrets.
-                        "input": self._redactor.redact(span.input),
-                        "output": self._redactor.redact(span.output),
-                    }
-                )
+            kept = span.model_copy(
+                update={
+                    "run_id": run_id,
+                    "model": models.get(span.model, span.model),
+                    "actor_id": actor or span.actor_id,
+                }
             )
+            # Stored as the room would see it: no secrets, in the subject of a call either.
+            named.append(self._redactor.scrub(kept))
         await self._store.save_spans(named)
 
     async def _record_usage(self) -> None:
@@ -1748,10 +1746,12 @@ class SessionActor:
                 self._streaming[message_id] = ""
                 await self._emit(MessageStarted(run_id=run_id, message_id=message_id))
             case agent.MessageDelta(message_id=message_id, text=text, thinking=thinking):
-                if not thinking:
-                    self._streaming[message_id] = self._streaming.get(message_id, "") + text
-                await self._emit(MessageDelta(message_id=message_id, text=text, thinking=thinking))
+                safe = self._streams.feed(f"{message_id}:{thinking}", text)
+                await self._delta(message_id, safe, thinking=thinking)
             case agent.MessageEnd(message_id=message_id, text=text, thinking=thinking):
+                for kind in (True, False):
+                    held = self._streams.close(f"{message_id}:{kind}")
+                    await self._delta(message_id, held, thinking=kind)
                 self._streaming.pop(message_id, None)
                 await self._emit(
                     MessageEnded(run_id=run_id, message_id=message_id, text=text, thinking=thinking)
@@ -1778,8 +1778,11 @@ class SessionActor:
             case agent.ToolStart(call=call):
                 await self._emit(ToolStarted(run_id=run_id, call=call))
             case agent.ToolOutput(call_id=call_id, chunk=chunk):
-                await self._emit(ToolOutput(call_id=call_id, chunk=chunk))
+                if safe := self._streams.feed(call_id, chunk):
+                    await self._emit(ToolOutput(call_id=call_id, chunk=safe))
             case agent.ToolEnd(call_id=call_id, result=result):
+                if held := self._streams.close(call_id):
+                    await self._emit(ToolOutput(call_id=call_id, chunk=held))
                 await self._emit(
                     ToolEnded(
                         run_id=run_id,
@@ -1792,6 +1795,14 @@ class SessionActor:
             case agent.RunEnd(reason=reason, usage=usage, error=error):
                 await self._finish_run(run_id, reason, usage, error)
 
+    async def _delta(self, message_id: str, text: str, *, thinking: bool) -> None:
+        """Part of a reply, already masked: also what someone who joins mid-reply is given."""
+        if not text:
+            return
+        if not thinking:
+            self._streaming[message_id] = self._streaming.get(message_id, "") + text
+        await self._emit(MessageDelta(message_id=message_id, text=text, thinking=thinking))
+
     async def _finish_run(
         self, run_id: str, reason: RunEndReason, usage: Usage, error: str | None
     ) -> None:
@@ -1800,6 +1811,7 @@ class SessionActor:
             self._registry.resolve(resolved.approval_id, ApprovalDecision.REJECT)
             await self._emit(resolved)
         self._streaming.clear()
+        self._streams.clear()
         await self._record_spans()
         await self._record_usage()
         run = self._state.run

@@ -24,7 +24,7 @@ from plural.protocol.relay import (
     RelayOpen,
 )
 from plural.relay.entitlements import EntitlementWatch, Outcome
-from plural.relay.limits import PeerGate, RelayLimits, TokenBucket, peer_of
+from plural.relay.limits import PeerGate, RelayLimits, Throttle, TokenBucket, peer_of
 from plural.security.tokens import TokenVerifier
 
 CLOSE_BAD_OPEN = 4400
@@ -154,7 +154,9 @@ class Rooms:
         self._proxy_hops = proxy_hops
         self._gate = PeerGate(limits, clock)
         self._rooms: dict[str, Room] = {}
-        self._preview_peers: dict[str, TokenBucket] = {}
+        self._preview_peers = Throttle(
+            limits.preview_requests_per_second, limits.preview_burst, clock
+        )
 
     @property
     def room_count(self) -> int:
@@ -342,7 +344,12 @@ class Rooms:
             room.preview_bucket = TokenBucket(
                 limits.preview_requests_per_second, limits.preview_burst, self._clock
             )
-        if not room.preview_bucket.take() or not self._preview_peer(request).take():
+        peer = peer_of(
+            request.headers.get("x-forwarded-for"),
+            request.client.host if request.client else None,
+            self._proxy_hops,
+        )
+        if not room.preview_bucket.take() or not self._preview_peers.allow(peer):
             return PlainTextResponse("too many preview requests", 429)
         if len(room.requests) >= limits.max_preview_requests:
             return PlainTextResponse("the preview is busy, retry shortly", 503)
@@ -398,22 +405,6 @@ class Rooms:
         response = StreamingResponse(rest(), status_code=first.status or 502)
         response.raw_headers = [*response.raw_headers, *headers]
         return response
-
-    def _preview_peer(self, request: Request) -> TokenBucket:
-        peer = peer_of(
-            request.headers.get("x-forwarded-for"),
-            request.client.host if request.client else None,
-            self._proxy_hops,
-        )
-        bucket = self._preview_peers.get(peer)
-        if bucket is None:
-            if len(self._preview_peers) >= 10_000:
-                for idle in [key for key, kept in self._preview_peers.items() if kept.full()]:
-                    del self._preview_peers[idle]
-            bucket = self._preview_peers[peer] = TokenBucket(
-                self._limits.preview_requests_per_second, self._limits.preview_burst, self._clock
-            )
-        return bucket
 
     async def _next_part(
         self, room: Room, request_id: str, waiting: "asyncio.Queue[RelayHttpReply | None]"
