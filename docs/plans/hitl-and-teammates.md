@@ -50,3 +50,24 @@ report comes back as the tool result.
 
 - [x] Desktop: crew strip and details panel show people's agents next to sub-agents.
 - [x] Web: same, in its timeline.
+
+## 4. Sessions talk to sessions
+
+A team has many sessions: Aigerim's on the frontend repo, Tamirlan's on the backend. The agent in
+one asks the agent in another, which answers from its own repo and history (or does the work, with
+its own host approving changes). Nobody has to sit in the other room.
+
+- [x] Receiving side: `peer.ask` from a team member's connection (text, the asking session's
+      repo); `peer.asked` / `peer.resolved` / `peer.answered`; `SessionState.peer_requests`.
+      `briefing_sharing` decides: off refuses, ask waits for `peer.decide`, team lets it in.
+      Allowed, it becomes a guest prompt in that session; its last message goes back.
+- [x] Asking side: agent tool `ask_session` (asks the host by default): lists the team's other
+      sessions, joins one with a team proof, sends the ask, streams its steps, returns the answer.
+- [x] Tests (two team hosts through a relay), schema, TS, fixtures, docs.
+- [ ] Desktop + web: the incoming ask in the host's inbox; the answer in the timeline as that
+      session answering.
+
+## 5. Which team you are in
+
+- [ ] Desktop: the current team in the sidebar, quiet (a small mark and name above the account),
+      a menu to switch teams or see members and their sessions.

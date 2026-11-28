@@ -4,6 +4,7 @@ import { AccessCard } from "./AccessCard";
 import { BriefingAsk } from "./BriefingAsk";
 import { ApprovalCard } from "./ApprovalCard";
 import { JoinCard } from "./JoinCard";
+import { PeerAsk } from "./PeerAsk";
 import { PluginAskCard } from "./PluginAskCard";
 import { QuestionCard } from "./QuestionCard";
 import type { InboxItem } from "./items";
@@ -36,6 +37,8 @@ export function Inbox({ items, state, send, onEdit, answer, meId = null }: Inbox
         <JoinCard request={first.request} send={send} />
       ) : first.kind === "access" ? (
         <AccessCard request={first.request} send={send} />
+      ) : first.kind === "peer" ? (
+        <PeerAsk request={first.request} send={send} />
       ) : first.kind === "briefing" ? (
         <BriefingAsk request={first.request} send={send} />
       ) : first.kind === "approval" ? (

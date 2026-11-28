@@ -1618,6 +1618,9 @@
               "participant.role_changed": "#/$defs/ParticipantRoleChanged",
               "participant.selected": "#/$defs/ParticipantSelected",
               "participant.typing": "#/$defs/ParticipantTyping",
+              "peer.answered": "#/$defs/PeerAnswered",
+              "peer.asked": "#/$defs/PeerAsked",
+              "peer.resolved": "#/$defs/PeerResolved",
               "plugin.asked": "#/$defs/PluginAsked",
               "plugin.context": "#/$defs/PluginContextAdded",
               "plugin.line": "#/$defs/PluginLineSet",
@@ -1876,6 +1879,15 @@
             },
             {
               "$ref": "#/$defs/DelegationFinished"
+            },
+            {
+              "$ref": "#/$defs/PeerAsked"
+            },
+            {
+              "$ref": "#/$defs/PeerResolved"
+            },
+            {
+              "$ref": "#/$defs/PeerAnswered"
             },
             {
               "$ref": "#/$defs/PolicyRuleAdded"
@@ -2517,6 +2529,141 @@
         "type",
         "participant_id",
         "typing"
+      ],
+      "type": "object"
+    },
+    "PeerAnswered": {
+      "description": "What this session's agent answered, for the session that asked.",
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "type": {
+          "const": "peer.answered",
+          "default": "peer.answered",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "to",
+        "text",
+        "error"
+      ],
+      "type": "object"
+    },
+    "PeerAsked": {
+      "description": "A teammate's session asks this session's agent; the host and the asker see it.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/PeerRequestView"
+        },
+        "type": {
+          "const": "peer.asked",
+          "default": "peer.asked",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request"
+      ],
+      "type": "object"
+    },
+    "PeerRequestView": {
+      "description": "Another session of the team asks this session's agent, and waits for the host to let it.",
+      "properties": {
+        "asked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "from_repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "participant_id",
+        "name",
+        "from_repo",
+        "text",
+        "asked_at"
+      ],
+      "type": "object"
+    },
+    "PeerResolved": {
+      "properties": {
+        "decided_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "granted": {
+          "type": "boolean"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "peer.resolved",
+          "default": "peer.resolved",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "participant_id",
+        "granted",
+        "decided_by"
       ],
       "type": "object"
     },
@@ -3652,6 +3799,12 @@
           },
           "type": "object"
         },
+        "peer_requests": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PeerRequestView"
+          },
+          "type": "object"
+        },
         "permission_mode": {
           "$ref": "#/$defs/PermissionMode",
           "default": "default"
@@ -3773,6 +3926,7 @@
         "questions",
         "helpers",
         "delegations",
+        "peer_requests",
         "attachments",
         "policy",
         "skills",
@@ -4546,6 +4700,9 @@
           "participant.role_changed": "#/$defs/ParticipantRoleChanged",
           "participant.selected": "#/$defs/ParticipantSelected",
           "participant.typing": "#/$defs/ParticipantTyping",
+          "peer.answered": "#/$defs/PeerAnswered",
+          "peer.asked": "#/$defs/PeerAsked",
+          "peer.resolved": "#/$defs/PeerResolved",
           "plugin.asked": "#/$defs/PluginAsked",
           "plugin.context": "#/$defs/PluginContextAdded",
           "plugin.line": "#/$defs/PluginLineSet",
@@ -4804,6 +4961,15 @@
         },
         {
           "$ref": "#/$defs/DelegationFinished"
+        },
+        {
+          "$ref": "#/$defs/PeerAsked"
+        },
+        {
+          "$ref": "#/$defs/PeerResolved"
+        },
+        {
+          "$ref": "#/$defs/PeerAnswered"
         },
         {
           "$ref": "#/$defs/PolicyRuleAdded"

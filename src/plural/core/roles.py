@@ -43,6 +43,8 @@ from plural.protocol.commands import (
     McpToggle,
     ParticipantRevoke,
     ParticipantSetRole,
+    PeerAsk,
+    PeerDecide,
     PermissionModeSet,
     PluginAnswer,
     PluginsCreate,
@@ -133,6 +135,9 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         BoardClear: CONTRIBUTORS,
         QueueCancel: CONTRIBUTORS,
         QuestionAnswer: CONTRIBUTORS,
+        # A teammate's session comes in through the team, as a viewer; the actor checks that.
+        PeerAsk: EVERYONE,
+        PeerDecide: HOST_ONLY,
         # Lending an agent is for guests: the host's own agent is the one asking.
         HelperSet: frozenset({Role.PARTICIPANT}),
         DelegationAccept: frozenset({Role.PARTICIPANT}),

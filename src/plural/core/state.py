@@ -35,6 +35,8 @@ from plural.protocol.events import (
     ParticipantLeft,
     ParticipantRevoked,
     ParticipantRoleChanged,
+    PeerAsked,
+    PeerResolved,
     PermissionModeChanged,
     PluginLineSet,
     PluginsChanged,
@@ -102,7 +104,17 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
         case ParticipantLeft(participant_id=participant_id):
             left = _patch_participant(state, participant_id, {"connected": False})
             # Someone who left cannot run a task, so they stop lending their agent.
-            left = left.model_copy(update={"helpers": _without(left.helpers, participant_id)})
+            left = left.model_copy(
+                update={
+                    "helpers": _without(left.helpers, participant_id),
+                    # An ask from a session that went away has no one to answer.
+                    "peer_requests": {
+                        key: ask
+                        for key, ask in left.peer_requests.items()
+                        if ask.participant_id != participant_id
+                    },
+                }
+            )
             return _without_briefings(left, participant_id)
         case ParticipantRoleChanged(participant_id=participant_id, role=role):
             patched = _patch_participant(state, participant_id, {"role": role})
@@ -120,6 +132,14 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                         if ask.participant_id != participant_id
                     },
                 }
+            )
+        case PeerAsked(request=request):
+            return state.model_copy(
+                update={"peer_requests": {**state.peer_requests, request.id: request}}
+            )
+        case PeerResolved(request_id=request_id):
+            return state.model_copy(
+                update={"peer_requests": _without(state.peer_requests, request_id)}
             )
         case QuestionAsked(question=question):
             return state.model_copy(

@@ -144,6 +144,8 @@ from plural.protocol.commands import (
     McpToggle,
     ParticipantRevoke,
     ParticipantSetRole,
+    PeerAsk,
+    PeerDecide,
     PermissionModeSet,
     PluginAnswer,
     PluginsCreate,
@@ -212,6 +214,9 @@ from plural.protocol.events import (
     ParticipantRoleChanged,
     ParticipantSelected,
     ParticipantTyping,
+    PeerAnswered,
+    PeerAsked,
+    PeerResolved,
     PermissionModeChanged,
     PluginAsked,
     PluginContextAdded,
@@ -267,6 +272,7 @@ from plural.protocol.models import (
     DequeueReason,
     JoinDecision,
     Participant,
+    PeerRequestView,
     PermissionMode,
     PluginStatus,
     PreviewView,
@@ -374,6 +380,9 @@ class SessionActor:
         # The agent's own questions to people, and tasks it handed to lent agents, by id.
         self._asking: dict[str, asyncio.Future[tuple[str, ...] | None]] = {}
         self._tasks: dict[str, DelegationNeeded] = {}
+        # Asks from the team's other sessions: the run answering each, and its last words.
+        self._peer_runs: dict[str, PeerRequestView] = {}
+        self._peer_text: dict[str, str] = {}
         self._briefing_at: dict[str, datetime] = {}
         self._team = team
         self._conflicts = conflicts
@@ -463,6 +472,14 @@ class SessionActor:
             await self._emit(resolved)
         # Nothing waits on questions or tasks from before a restart, and nobody is connected yet.
         await self._close_people("the host restarted", DelegationOutcome.EXPIRED)
+        for stale_ask in list(self._state.peer_requests.values()):
+            await self._emit(
+                PeerResolved(
+                    request_id=stale_ask.id,
+                    participant_id=stale_ask.participant_id,
+                    granted=False,
+                )
+            )
         for lender in list(self._state.helpers):
             await self._emit(HelperChanged(participant_id=lender, helper=None))
         for left_waiting in joins.abandon_all(self._state, JoinDecision.EXPIRED):
@@ -915,6 +932,23 @@ class SessionActor:
                         link=invite.link,
                     ),
                 )
+            case PeerAsk(text=text, from_repo=from_repo):
+                await self._peer_ask(participant, text, from_repo)
+            case PeerDecide(request_id=request_id, allow=allow):
+                waiting = self._state.peer_requests.get(request_id)
+                if waiting is None:
+                    raise NotFound("that ask is no longer open")
+                await self._emit(
+                    PeerResolved(
+                        request_id=request_id,
+                        participant_id=waiting.participant_id,
+                        granted=allow,
+                        decided_by=participant.id,
+                    ),
+                    actor_id=participant.id,
+                )
+                if allow:
+                    await self._run_peer(waiting)
             case BriefingRequest():
                 asked = briefings.request(
                     self._state,
@@ -1832,6 +1866,8 @@ class SessionActor:
                     self._streaming[message_id] = self._streaming.get(message_id, "") + text
                 await self._emit(MessageDelta(message_id=message_id, text=text, thinking=thinking))
             case agent.MessageEnd(message_id=message_id, text=text, thinking=thinking):
+                if run_id in self._peer_runs and text.strip():
+                    self._peer_text[run_id] = text.strip()
                 self._streaming.pop(message_id, None)
                 await self._emit(
                     MessageEnded(run_id=run_id, message_id=message_id, text=text, thinking=thinking)
@@ -1876,6 +1912,18 @@ class SessionActor:
         self, run_id: str, reason: RunEndReason, usage: Usage, error: str | None
     ) -> None:
         await self._close_people("the run ended", DelegationOutcome.CANCELLED)
+        asked = self._peer_runs.pop(run_id, None)
+        answer = self._peer_text.pop(run_id, "")
+        if asked is not None:
+            failed = reason is not RunEndReason.STOP or not answer
+            await self._emit(
+                PeerAnswered(
+                    request_id=asked.id,
+                    to=asked.participant_id,
+                    text=answer,
+                    error=(error or f"the run ended: {reason}") if failed and not answer else None,
+                )
+            )
         for resolved in approvals.abandon_all(self._state):
             self._cancel_timer(resolved.approval_id)
             self._registry.resolve(resolved.approval_id, ApprovalDecision.REJECT)
@@ -1940,6 +1988,50 @@ class SessionActor:
             await self._emit(
                 ParticipantLeft(participant_id=participant_id), actor_id=participant_id
             )
+
+    async def _peer_ask(self, participant: Participant, text: str, from_repo: str | None) -> None:
+        if member_id_of(participant.id) is None:
+            raise Forbidden("only the team's other sessions ask this session's agent")
+        if self._state.briefing_sharing is BriefingSharing.OFF:
+            raise Conflict("this session does not take asks from the team")
+        if any(ask.participant_id == participant.id for ask in self._state.peer_requests.values()):
+            raise Conflict("your session already asked, wait for the answer")
+        request = PeerRequestView(
+            id=self._ids.new("pa_"),
+            participant_id=participant.id,
+            name=participant.name,
+            from_repo=" ".join((from_repo or "").split()) or None,
+            text=text,
+            asked_at=self._clock.now(),
+        )
+        await self._emit(PeerAsked(request=request), actor_id=participant.id)
+        if self._state.briefing_sharing is BriefingSharing.TEAM:
+            await self._emit(
+                PeerResolved(request_id=request.id, participant_id=participant.id, granted=True)
+            )
+            await self._run_peer(request)
+
+    async def _run_peer(self, request: PeerRequestView) -> None:
+        asker = self._state.participants.get(request.participant_id)
+        if asker is None:
+            return
+        where = f" (working on {request.from_repo})" if request.from_repo else ""
+        body = (
+            f"{request.name}'s session{where} asks you, from another session of the team. "
+            "Answer from this repository and what you know here; their agent reads only your "
+            "last message, so make it complete.\n\n" + request.text
+        )
+        await self._accept(
+            asker,
+            text=body,
+            delivery=Delivery.FOLLOW_UP,
+            attachments=(),
+            provenance=direct(asker.id, asker.role),
+            via="session",
+            display=request.text,
+        )
+        if self._state.run is not None:
+            self._peer_runs[self._state.run.id] = request
 
     async def _ask_person(self, asked: QuestionNeeded) -> None:
         question = QuestionView(

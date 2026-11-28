@@ -53,6 +53,7 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         # Asking the person a question changes nothing; handing a teammate a task sends it away.
         "ask_user": {"*": "allow"},
         "teammate": {"*": "ask"},
+        "ask_session": {"*": "ask"},
         "skill_install": {"*": "ask"},
         "write": {"*": "ask"},
         "edit": {"*": "ask"},

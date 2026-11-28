@@ -31,6 +31,7 @@ from plural.protocol.models import (
     McpServerView,
     Model,
     Participant,
+    PeerRequestView,
     PermissionMode,
     PluginCommandView,
     PluginView,
@@ -609,6 +610,31 @@ class DelegationFinished(EventBase):
     error: str | None = None
 
 
+class PeerAsked(EventBase):
+    """A teammate's session asks this session's agent; the host and the asker see it."""
+
+    type: Literal["peer.asked"] = "peer.asked"
+    request: PeerRequestView
+
+
+class PeerResolved(EventBase):
+    type: Literal["peer.resolved"] = "peer.resolved"
+    request_id: str
+    participant_id: str
+    granted: bool
+    decided_by: str | None = None
+
+
+class PeerAnswered(EventBase):
+    """What this session's agent answered, for the session that asked."""
+
+    type: Literal["peer.answered"] = "peer.answered"
+    request_id: str
+    to: str
+    text: str = ""
+    error: str | None = None
+
+
 Event = Annotated[
     ParticipantJoined
     | ParticipantLeft
@@ -683,6 +709,9 @@ Event = Annotated[
     | DelegationRequested
     | DelegationAccepted
     | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded

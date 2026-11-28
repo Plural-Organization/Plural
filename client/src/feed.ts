@@ -350,6 +350,10 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       if (event.skipped) return note("dim", event.answered_by ? `${nameOf(event.answered_by)} skipped the agent's question` : "the agent's question was closed");
       return note("dim", `${nameOf(event.answered_by)} answered: ${event.answers.join(" · ")}`);
     }
+    case "peer.resolved":
+      return event.granted ? feed : note("dim", `${event.decided_by ? nameOf(event.decided_by) : "the host"} kept ${nameOf(event.participant_id)}'s session out`);
+    case "peer.answered":
+      return event.error ? note("warn", `the answer for ${nameOf(event.to)}'s session failed: ${event.error}`) : note("dim", `answered ${nameOf(event.to)}'s session`);
     case "helper.changed":
       return note("dim", event.helper ? `${nameOf(event.participant_id)} lends their ${event.helper.agent}` : `${nameOf(event.participant_id)} stopped lending their agent`);
     case "delegation.accepted": {

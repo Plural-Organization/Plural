@@ -617,6 +617,18 @@ class DelegationView(Model):
     requested_at: datetime
 
 
+class PeerRequestView(Model):
+    """Another session of the team asks this session's agent, and waits for the host to let it."""
+
+    id: str
+    participant_id: str
+    # Whose session it is, and the repository it works on, as that session says.
+    name: str
+    from_repo: str | None = None
+    text: str
+    asked_at: datetime
+
+
 class SessionState(Model):
     preview: PreviewView | None = None
     last_seq: int = 0
@@ -640,6 +652,7 @@ class SessionState(Model):
     questions: dict[str, QuestionView] = Field(default_factory=dict[str, QuestionView])
     helpers: dict[str, HelperView] = Field(default_factory=dict[str, HelperView])
     delegations: dict[str, DelegationView] = Field(default_factory=dict[str, DelegationView])
+    peer_requests: dict[str, PeerRequestView] = Field(default_factory=dict[str, PeerRequestView])
     attachments: dict[str, AttachmentMeta] = Field(default_factory=dict[str, AttachmentMeta])
     policy: tuple[PolicyRuleView, ...] = ()
     skills: tuple[SkillView, ...] = ()

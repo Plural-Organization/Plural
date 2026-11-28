@@ -122,6 +122,8 @@ export interface CommandsSchema {
     | DelegationAccept
     | DelegationProgress
     | DelegationFinish
+    | PeerAsk
+    | PeerDecide
     | TypingSet
     | SelectionSet
     | CursorSet
@@ -584,6 +586,26 @@ export interface DelegationFinish {
   error?: string | null;
   report?: string | null;
   type?: "delegation.finish";
+}
+/**
+ * Sent by another session of the team: a question or task for this session's agent.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "PeerAsk".
+ */
+export interface PeerAsk {
+  from_repo?: string | null;
+  text: string;
+  type?: "peer.ask";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "PeerDecide".
+ */
+export interface PeerDecide {
+  allow: boolean;
+  request_id: string;
+  type?: "peer.decide";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

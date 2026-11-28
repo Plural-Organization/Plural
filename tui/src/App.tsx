@@ -1543,6 +1543,12 @@ export function App({
       if (choice) {
         send({ type: "join.decide", request_id: item.id, decision: choice });
       }
+    } else if (item?.kind === "peer") {
+      if (key.name === "y" || key.name === "return") {
+        send({ type: "peer.decide", request_id: item.id, allow: true });
+      } else if (key.name === "n" || key.name === "x") {
+        send({ type: "peer.decide", request_id: item.id, allow: false });
+      }
     } else if (item?.kind === "briefing") {
       if (key.name === "y" || key.name === "return") {
         send({ type: "briefing.decide", request_id: item.id, decision: "allow" });

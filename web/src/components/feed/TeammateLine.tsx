@@ -8,15 +8,17 @@ type Tool = Extract<FeedItem, { kind: "tool" }>;
 /** A task the agent handed to a teammate's agent, shown as that agent answering: who, what it was
  * asked, its live steps while it works on their computer, and its report as a message. */
 export function TeammateLine({ item }: { item: Tool }) {
-  const person = String(item.call.args["person"] ?? "A teammate");
-  const task = String(item.call.args["task"] ?? "");
+  // A teammate's lent agent (teammate) or another session of the team (ask_session, owner/repo).
+  const session = item.call.name === "ask_session" ? String(item.call.args["session"] ?? "") : null;
+  const person = session ? (session.split("/")[0] ?? "A teammate") : String(item.call.args["person"] ?? "A teammate");
+  const task = String(item.call.args["task"] ?? item.call.args["request"] ?? "");
   const footer = item.output.match(/\n\n\[(.+?) · (.+?)\]\s*$/);
   const first = item.live.split("\n")[0] ?? "";
-  const agent = footer?.[2] ?? (first.startsWith(`${person}'s `) ? first.slice(person.length + 3) : "agent");
+  const agent = session ? `session · ${session.split("/").slice(1).join("/")}` : (footer?.[2] ?? (first.startsWith(`${person}'s `) ? first.slice(person.length + 3) : "agent"));
   const steps = item.live.split("\n").filter((line) => line.startsWith("· ")).map((line) => line.slice(2));
-  const took = item.live.includes(" took it");
+  const took = item.live.includes(" took it") || item.live.includes(" let it in");
   const report = footer ? item.output.slice(0, footer.index).trim() : item.output.trim();
-  const status = item.status === "running" ? (took ? "working on their computer" : `waiting for ${person} to take it`) : item.status === "failed" ? "did not report back" : "reported back";
+  const status = item.status === "running" ? (took ? (session ? "working in their repo" : "working on their computer") : session ? `waiting for ${person} to let it in` : `waiting for ${person} to take it`) : item.status === "failed" ? "did not report back" : "reported back";
   return (
     <div className={styles.row}>
       <PersonAvatar seed={person} />

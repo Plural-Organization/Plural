@@ -428,6 +428,20 @@ class DelegationFinish(Model):
     declined: bool = False
 
 
+class PeerAsk(Model):
+    """Sent by another session of the team: a question or task for this session's agent."""
+
+    type: Literal["peer.ask"] = "peer.ask"
+    text: str = Field(min_length=1, max_length=8000)
+    from_repo: str | None = Field(default=None, max_length=80)
+
+
+class PeerDecide(Model):
+    type: Literal["peer.decide"] = "peer.decide"
+    request_id: str = Field(min_length=1, max_length=64)
+    allow: bool
+
+
 Command = Annotated[
     SessionHello
     | HistoryGet
@@ -475,6 +489,8 @@ Command = Annotated[
     | DelegationAccept
     | DelegationProgress
     | DelegationFinish
+    | PeerAsk
+    | PeerDecide
     | TypingSet
     | SelectionSet
     | CursorSet

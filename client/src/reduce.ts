@@ -20,6 +20,7 @@ export function emptyState(): SessionState {
     questions: {},
     helpers: {},
     delegations: {},
+    peer_requests: {},
     attachments: {},
     policy: [],
     skills: [],
@@ -79,7 +80,7 @@ function apply(state: SessionState, record: EventRecord): SessionState {
     case "participant.left": {
       const left = patchParticipant(state, event.participant_id, { connected: false });
       // Someone who left cannot run a task, so they stop lending their agent.
-      return { ...left, helpers: without(left.helpers, event.participant_id), briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
+      return { ...left, helpers: without(left.helpers, event.participant_id), peer_requests: withoutAsker(left.peer_requests, event.participant_id), briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
     }
     case "participant.role_changed": {
       const patched = patchParticipant(state, event.participant_id, { role: event.role });
@@ -269,6 +270,10 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       const helpers = without(state.helpers, event.participant_id);
       return { ...state, helpers: event.helper ? { ...helpers, [event.participant_id]: event.helper } : helpers };
     }
+    case "peer.asked":
+      return { ...state, peer_requests: { ...state.peer_requests, [event.request.id]: event.request } };
+    case "peer.resolved":
+      return { ...state, peer_requests: without(state.peer_requests, event.request_id) };
     case "delegation.requested":
       return { ...state, delegations: { ...state.delegations, [event.delegation.id]: event.delegation } };
     case "delegation.accepted": {

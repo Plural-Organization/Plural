@@ -1053,6 +1053,59 @@
       ],
       "type": "object"
     },
+    "PeerAsk": {
+      "description": "Sent by another session of the team: a question or task for this session's agent.",
+      "properties": {
+        "from_repo": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "peer.ask",
+          "default": "peer.ask",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "PeerDecide": {
+      "properties": {
+        "allow": {
+          "type": "boolean"
+        },
+        "request_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "peer.decide",
+          "default": "peer.decide",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "allow"
+      ],
+      "type": "object"
+    },
     "PermissionMode": {
       "enum": [
         "default",
@@ -1773,6 +1826,8 @@
           "mcp.toggle": "#/$defs/McpToggle",
           "participant.revoke": "#/$defs/ParticipantRevoke",
           "participant.set_role": "#/$defs/ParticipantSetRole",
+          "peer.ask": "#/$defs/PeerAsk",
+          "peer.decide": "#/$defs/PeerDecide",
           "plugin.answer": "#/$defs/PluginAnswer",
           "plugins.create": "#/$defs/PluginsCreate",
           "plugins.reload": "#/$defs/PluginsReload",
@@ -1940,6 +1995,12 @@
         },
         {
           "$ref": "#/$defs/DelegationFinish"
+        },
+        {
+          "$ref": "#/$defs/PeerAsk"
+        },
+        {
+          "$ref": "#/$defs/PeerDecide"
         },
         {
           "$ref": "#/$defs/TypingSet"

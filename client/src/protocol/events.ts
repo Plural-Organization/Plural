@@ -260,6 +260,9 @@ export interface EventsSchema {
     | DelegationRequested
     | DelegationAccepted
     | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded
@@ -1396,6 +1399,54 @@ export interface DelegationFinished {
   type: "delegation.finished";
 }
 /**
+ * A teammate's session asks this session's agent; the host and the asker see it.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerAsked".
+ */
+export interface PeerAsked {
+  request: PeerRequestView;
+  type: "peer.asked";
+}
+/**
+ * Another session of the team asks this session's agent, and waits for the host to let it.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerRequestView".
+ */
+export interface PeerRequestView {
+  asked_at: string;
+  from_repo: string | null;
+  id: string;
+  name: string;
+  participant_id: string;
+  text: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerResolved".
+ */
+export interface PeerResolved {
+  decided_by: string | null;
+  granted: boolean;
+  participant_id: string;
+  request_id: string;
+  type: "peer.resolved";
+}
+/**
+ * What this session's agent answered, for the session that asked.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerAnswered".
+ */
+export interface PeerAnswered {
+  error: string | null;
+  request_id: string;
+  text: string;
+  to: string;
+  type: "peer.answered";
+}
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PolicyRuleAdded".
  */
@@ -1510,6 +1561,9 @@ export interface SessionState {
   mcp: McpServerView[];
   participants: {
     [k: string]: Participant;
+  };
+  peer_requests: {
+    [k: string]: PeerRequestView;
   };
   permission_mode: "default" | "accept_edits" | "plan" | "auto" | "danger";
   plugin_lines: PluginLine[];
@@ -1704,6 +1758,9 @@ export interface EventRecord {
     | DelegationRequested
     | DelegationAccepted
     | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded

@@ -14,6 +14,7 @@ export type {
   DelegationStatus,
   DelegationView,
   HelperView,
+  PeerRequestView,
   QuestionItem,
   QuestionOption,
   QuestionView,

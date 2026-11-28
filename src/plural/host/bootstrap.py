@@ -25,6 +25,7 @@ from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
 from plural.agent.tools.extra.people import AskUserTool, TeammateTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
+from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.registry import Exposure, builtin_tools
 from plural.core.policy.engine import Policy
@@ -282,6 +283,17 @@ async def _assemble(
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
+    if settings.team:
+        # A team session can ask the team's other sessions, each on its own repository.
+        from plural.host.team import TeamStore
+        from plural.host.team_sessions import TeamSessions
+
+        sessions = TeamSessions(
+            TeamStore(settings.state_dir, settings.team_id),
+            room=room,
+            repo=lambda: settings.workspace.name,
+        )
+        tools.register(AskSessionTool(sessions))
     tools.register(ToolSearchTool(tools))
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
     loop = AgentLoop(

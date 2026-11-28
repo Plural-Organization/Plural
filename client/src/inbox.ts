@@ -1,5 +1,5 @@
 import { label } from "./presenter";
-import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, Command, DelegationView, JoinRequestView, ProposalView, QuestionItem, QuestionView, SessionState } from "./protocol";
+import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, Command, DelegationView, JoinRequestView, PeerRequestView, ProposalView, QuestionItem, QuestionView, SessionState } from "./protocol";
 
 // What waits for the host's answer. Each client adds its own kinds on top: the web one a plugin's question, the terminal one a finished plan.
 export type InboxRequest =
@@ -7,7 +7,8 @@ export type InboxRequest =
   | { kind: "access"; id: string; request: AccessRequestView }
   | { kind: "briefing"; id: string; request: BriefingRequestView }
   | { kind: "approval"; id: string; approval: ApprovalView }
-  | { kind: "proposal"; id: string; proposal: ProposalView };
+  | { kind: "proposal"; id: string; proposal: ProposalView }
+  | { kind: "peer"; id: string; request: PeerRequestView };
 
 /** Everything in the session that waits for the host, in the order both clients show it. */
 export function inboxRequests(state: SessionState): InboxRequest[] {
@@ -15,6 +16,7 @@ export function inboxRequests(state: SessionState): InboxRequest[] {
     ...Object.values(state.join_requests).map((request): InboxRequest => ({ kind: "join", id: request.id, request })),
     ...Object.values(state.access_requests).map((request): InboxRequest => ({ kind: "access", id: request.participant_id, request })),
     ...Object.values(state.briefing_requests).map((request): InboxRequest => ({ kind: "briefing", id: request.id, request })),
+    ...Object.values(state.peer_requests ?? {}).map((request): InboxRequest => ({ kind: "peer", id: request.id, request })),
     ...Object.values(state.approvals).map((approval): InboxRequest => ({ kind: "approval", id: approval.id, approval })),
     ...Object.values(state.proposals).map((proposal): InboxRequest => ({ kind: "proposal", id: proposal.id, proposal })),
   ];
