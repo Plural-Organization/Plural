@@ -13,7 +13,7 @@
 | token theft | 24h TTL, room binding, token bound to connection, revoked participants removed from state |
 | api key typed in the client reaches the wrong party | keys go only through the local stdin pipe between a client and the host it started, never over the protocol or a relay; the host registers them with the redactor (`host/control.py`) |
 | Claude OAuth token exposed to a participant | OAuth tokens stay in the host's owner-only local data file and are never sent over the room protocol or relay (`agent/providers/anthropic_oauth.py`) |
-| secret leakage | path deny-list (`security/secrets.py`), env scrubbing for `bash`, redaction before append |
+| secret leakage | path deny-list (`security/secrets.py`), env scrubbing for `bash`, redaction of every text field before append; text that streams in pieces is held back while its end could still become a secret |
 | agent badgering the host with variants of a rejected action | rejection ledger per run and class, `Block (session)` deny rule (`host/policy_gate.py`, `core/policy/rejections.py`) |
 | agent or guest widening its own permissions | policy rules are events changed only by host commands (`core/roles.py`); an allow rule never overrides a built-in deny or the guest taint; rules are never read from the workspace the agent can write |
 | laundering injected text through a conversation summary | the summary is presented to the model as untrusted notes, runs keep their merged provenance, and write/exec by guest-originated turns still ask (`agent/loop/messages.py`, ADR 0003, ADR 0012) |
