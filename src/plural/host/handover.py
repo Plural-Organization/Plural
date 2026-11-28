@@ -27,7 +27,8 @@ from plural.storage.handover import HandoverManifest, RepoNote, pack
 
 # Raw bytes in a part: base64 grows it a third, and a message holds at most 4 MB.
 CHUNK_BYTES: Final = 1024 * 1024
-# How long an offer waits for its answer before the host takes it back.
+# How long an offer waits for its answer, and an accepted one for the successor's next step,
+# before the host takes it back.
 OFFER_TTL: Final = timedelta(minutes=5)
 # After the host signs its word, how long it waits to be displaced before it goes on as the host.
 GRANT_PATIENCE: Final = STATEMENT_TTL + timedelta(seconds=5)

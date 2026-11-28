@@ -307,7 +307,9 @@ function handedOver(state: SessionState, event: Extract<EventRecord["event"], { 
     participants,
     handover: null,
     handovers: state.handovers + 1,
-    approvers: state.approvers.filter((id) => id !== HOST_SEAT && id !== took),
+    // Mirrors the host: a new host names its own approvers and decides who may walk in.
+    approvers: [],
+    admission: "approve",
     access_requests: without(state.access_requests, took),
     briefing_requests: Object.fromEntries(
       Object.entries(state.briefing_requests).filter(([, ask]) => ask.participant_id !== HOST_SEAT && ask.participant_id !== took),

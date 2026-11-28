@@ -366,6 +366,9 @@ def _steps() -> list[tuple[str, Event]]:
         ),
         ("record", AdmissionChanged(mode=AdmissionMode.APPROVE)),
         ("record", ParticipantRevoked(participant_id="p_alia")),
+        # Neither of these moves with the seat.
+        ("record", ApproverChanged(participant_id="p_bek2222", enabled=True)),
+        ("record", AdmissionChanged(mode=AdmissionMode.OPEN)),
         ("record", HostHandoverOffered(participant_id="p_bek2222", name="Bek")),
         ("record", HostHandoverAccepted(participant_id="p_bek2222")),
         (

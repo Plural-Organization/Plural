@@ -16,9 +16,11 @@ from plural.client.reconnect import JoinLink, SessionClient
 from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
 from plural.host.handover import HandedAway
-from plural.host.takeover import Takeover
+from plural.host.takeover import Takeover, TakeoverError
 from plural.protocol.capability import CapabilityClaims
 from plural.protocol.commands import (
+    AdmissionSet,
+    ApproverSet,
     ChatSend,
     HostHandoverAnswer,
     HostHandoverCancel,
@@ -37,7 +39,13 @@ from plural.protocol.events import (
     RunEnded,
     SessionWelcome,
 )
-from plural.protocol.models import HOST_PARTICIPANT_ID, EntryKind, HandoverEnd, Role
+from plural.protocol.models import (
+    HOST_PARTICIPANT_ID,
+    AdmissionMode,
+    EntryKind,
+    HandoverEnd,
+    Role,
+)
 from plural.security.keys import load_or_create_host_key
 from plural.security.seal import SealKey
 from plural.security.tokens import TokenSigner
@@ -360,6 +368,59 @@ async def test_the_seat_moves_to_another_computer_and_the_room_goes_on(room: Roo
         serving.cancel()
         with suppress(asyncio.CancelledError, HandedAway):
             await serving
+
+
+async def test_approvers_and_open_admission_stay_with_the_old_host(room: Room) -> None:
+    owner, alia, cleo = await offered(room)
+    await owner.client.send(HostHandoverCancel())
+    await owner.client.send(ApproverSet(participant_id=person(cleo), enabled=True))
+    await owner.client.send(AdmissionSet(mode=AdmissionMode.OPEN))
+    await owner.client.send(HostHandoverOffer(participant_id=person(alia)))
+    await until(lambda: alia.client.projection.state.handover is not None)
+    new_host, serving = await take_over(room, link_for(room, alia), "Alia")
+    try:
+        await until(lambda: cleo.client.projection.state.handovers == 1)
+        for state in (new_host.actor.state, cleo.client.projection.state):
+            assert state.approvers == ()
+            assert state.admission is AdmissionMode.APPROVE
+    finally:
+        await stop(serving)
+
+
+async def test_an_accepted_offer_lasts_while_the_successor_keeps_asking(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("plural.host.actor.OFFER_TTL", timedelta(seconds=1))
+    owner = await room.owner()
+    alia = await room.guest("Alia")
+    await owner.client.send(HostHandoverOffer(participant_id=person(alia)))
+    await asyncio.sleep(0.6)
+    key = SealKey().public_b64
+    await alia.client.send(HostHandoverAnswer(accept=True, seal_key=key, host_key="k" * 43))
+    # Each step starts the wait anew: together they outlast the time given to one.
+    for part in range(2):
+        await asyncio.sleep(0.6)
+        await alia.client.send(HostHandoverFetch(part=0))
+        assert owner.client.projection.state.handover is not None, part
+    # A successor that goes quiet still loses the offer.
+    assert (await owner.next(HostHandoverEnded)).reason is HandoverEnd.EXPIRED
+
+
+async def test_a_successor_stops_asking_once_the_handover_ended(room: Room) -> None:
+    owner, alia, _ = await offered(room)
+    taking = Takeover(link_for(room, alia), room.settings("Alia"))
+    fetch = taking._fetch  # pyright: ignore[reportPrivateUsage]
+
+    async def called_off_first(part: int) -> HostHandoverChunk:
+        await owner.client.send(HostHandoverCancel())
+        await until(lambda: taking._ended is not None)  # pyright: ignore[reportPrivateUsage]
+        return await fetch(part)
+
+    taking._fetch = called_off_first  # type: ignore[method-assign]
+    with pytest.raises(TakeoverError, match="the handover ended: cancelled"):
+        async with asyncio.timeout(15):
+            await taking.receive()
+    await taking.abort()
 
 
 @pytest.mark.parametrize("decline", [False, True])

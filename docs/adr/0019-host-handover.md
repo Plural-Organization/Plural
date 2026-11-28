@@ -17,7 +17,8 @@ The host offers its seat to a connected participant who can write, and the parti
 own computer. The old host stops, and is a participant in the room it hosted.
 
 1. `host.handover_offer { participant_id }` (host only) puts an offer in the room: `SessionState.handover`.
-   An unanswered offer lapses after five minutes. Only a session on a relay can be offered: a direct
+   An unanswered offer lapses after five minutes, and so does an accepted one whose successor does
+   nothing for that long; each fetch starts the wait anew. Only a session on a relay can be offered: a direct
    address cannot move, and a team session stays with the team's host.
 2. The person it is offered to starts a host on their computer (`plural-host host --takeover <their link>`,
    which the terminal client does when they press `y`). It answers with `host.handover_answer`, naming a
@@ -50,7 +51,11 @@ own computer. The old host stops, and is a participant in the room it hosted.
    of its own. A token for `p_host` that the old key signed means the old host as a participant, never the
    new host. What is left: the old host saw its guests' tokens and could replay one until it expires (a day
    at most); removing that participant ends it.
-8. A takeover that fails gives the offer back and leaves the successor's computer as it was. A computer
+8. What the old host decided about its own computer stays behind: the new host starts with no
+   approvers (ADR 0018) and asks about each person who opens the room link (`admission` is
+   `approve`), whatever the old host had set. A private message the successor was neither side of is
+   in the pack without its text, so the old host's guests stay private from the new one.
+9. A takeover that fails gives the offer back and leaves the successor's computer as it was. A computer
    that already has a session under the room's id, because it hosted the room before, sets that copy aside
    (`<room>.db.before-takeover-<time>`) and never deletes it, so a seat can be handed back.
 

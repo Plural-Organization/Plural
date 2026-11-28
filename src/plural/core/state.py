@@ -60,6 +60,7 @@ from plural.protocol.models import (
     BOARD_STROKES_LIMIT,
     BOARD_TOTAL_POINTS,
     HOST_PARTICIPANT_ID,
+    AdmissionMode,
     BoardStroke,
     ChatEntry,
     EntryKind,
@@ -386,7 +387,10 @@ def _handed_over(state: SessionState, event: HostHandedOver) -> SessionState:
             "participants": people,
             "handover": None,
             "handovers": state.handovers + 1,
-            "approvers": tuple(person for person in state.approvers if person not in {seat, took}),
+            # Whom a host trusts with approvals and who may walk in are its own choice, about its
+            # own computer: neither moves with the seat.
+            "approvers": (),
+            "admission": AdmissionMode.APPROVE,
             "access_requests": _without(state.access_requests, took),
             "briefing_requests": {
                 key: ask

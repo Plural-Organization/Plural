@@ -209,6 +209,8 @@ class Takeover:
     async def _fetch(self, part: int) -> HostHandoverChunk:
         deadline = monotonic() + BUSY_PATIENCE_S
         while True:
+            if self._ended is not None:
+                raise TakeoverError(f"the handover ended: {self._ended.reason.value}")
             try:
                 await self._client.send(HostHandoverFetch(part=part))
                 break

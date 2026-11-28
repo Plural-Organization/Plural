@@ -1364,6 +1364,7 @@ class SessionActor:
                 accepted = handovers.accept(self._state, participant)
                 desk.accept(seal_key=seal_key, host_key=host_key)
                 await self._emit(accepted, actor_id=participant.id)
+                self._arm_handover(OFFER_TTL.total_seconds(), participant.id)
             case HostHandoverCancel():
                 if self._state.handover is None:
                     raise Conflict("nobody is being handed the host")
@@ -1383,6 +1384,9 @@ class SessionActor:
         handovers.successor(self._state, participant)
         match command:
             case HostHandoverFetch(part=index):
+                # A successor that keeps asking is still there, also while the agent is busy.
+                if desk.frozen and not desk.granted:
+                    self._arm_handover(OFFER_TTL.total_seconds(), participant.id)
                 chunk = await desk.part(self._state, self._store, index)
                 self._publisher.deliver(connection, chunk)
             case HostHandoverReady():

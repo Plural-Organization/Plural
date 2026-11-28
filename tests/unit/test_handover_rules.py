@@ -150,8 +150,8 @@ def test_the_seat_moves_and_what_each_wrote_stays_theirs() -> None:
     )
     assert (second.author_id, second.to) == (HOST_PARTICIPANT_ID, "p_bob_now")
     assert [s.author_id for s in state.board.strokes] == ["p_bob_now", HOST_PARTICIPANT_ID]
-    # The seat is not an approver: the host answers for itself, and Alia's right went with her id.
-    assert state.approvers == (CLEO.id,)
+    # Whom the old host trusted with approvals stays with it: the new host names its own.
+    assert state.approvers == ()
 
 
 def test_the_new_host_is_not_shown_as_connected_before_it_is() -> None:

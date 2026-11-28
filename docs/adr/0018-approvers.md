@@ -29,6 +29,8 @@ The host can name an **approver**: a participant who may answer tool-call approv
 - The first answer wins, from the host or an approver. The other gets `not_found`, because the approval is
   gone.
 - A person stops being an approver when they lose the right to write or leave the session.
+- A handover of the host's seat (ADR 0019) drops every approver: they were trusted with another
+  computer.
 
 Nobody becomes an approver by joining, by a role, or by a flag at start. The clients offer `/approver add
 <name>`, `/approver rm <name>` and `/approver` to list them.

@@ -1,4 +1,5 @@
 import io
+import json
 import sqlite3
 import subprocess
 import tarfile
@@ -10,6 +11,7 @@ import pytest
 from plural.host.config import HostSettings
 from plural.host.takeover import Takeover
 from plural.storage.handover import (
+    NOT_HANDED_OVER,
     HandoverError,
     HandoverManifest,
     RepoNote,
@@ -57,9 +59,11 @@ def make_session(data: Path, room: str = ROOM) -> None:
     path.parent.mkdir(parents=True)
     db = sqlite3.connect(path)
     db.execute("PRAGMA journal_mode=WAL")
-    db.execute("CREATE TABLE events (seq INTEGER PRIMARY KEY, payload TEXT)")
+    db.execute("CREATE TABLE events (seq INTEGER PRIMARY KEY, type TEXT, payload TEXT)")
     db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-    db.executemany("INSERT INTO events (payload) VALUES (?)", [("one",), ("two",), ("three",)])
+    db.executemany(
+        "INSERT INTO events (type, payload) VALUES ('note', ?)", [("one",), ("two",), ("three",)]
+    )
     db.executemany(
         "INSERT INTO meta VALUES (?, ?)",
         [("room_link", "secret-code"), ("workspace", "/home/bob/app"), ("host_name", "Bob")],
@@ -88,6 +92,43 @@ def test_a_session_travels_with_its_log_its_files_and_its_link(tmp_path: Path) -
     # The room link goes along, so the invite everyone holds still works; the old folder does not.
     assert meta == {"room_link": "secret-code"}
     assert (new / "attachments" / ROOM / "a1.txt").read_text() == "a file someone attached"
+
+
+def test_a_private_message_travels_only_to_someone_who_was_in_it(tmp_path: Path) -> None:
+    """The seat has moved once already, so `p_host` in the first message is the person who is
+    `p_bob` now: they take it back and keep their own words, and nobody else's."""
+    old, new = tmp_path / "old", tmp_path / "new"
+    make_session(old)
+
+    def said(author: str, to: str, text: str) -> tuple[str, str]:
+        return "chat.posted", json.dumps({"author_id": author, "to": to, "text": text})
+
+    moved = {"former_host_id": "p_bob", "participant_id": "p_alia"}
+    db: sqlite3.Connection = make_session.open  # type: ignore[attr-defined]
+    db.executemany(
+        "INSERT INTO events (type, payload) VALUES (?, ?)",
+        [
+            said("p_host", "p_cleo", "bob to cleo, while bob hosted"),
+            said("p_alia", "p_cleo", "alia to cleo, as a guest"),
+            ("host.handed_over", json.dumps(moved)),
+            said("p_host", "p_cleo", "alia to cleo, as the host"),
+            said("p_cleo", "p_bob", "cleo to bob"),
+        ],
+    )
+    db.commit()
+
+    arrive(new, pack(old, manifest(successor_id="p_bob")))
+
+    path = session_path(new, ROOM)
+    texts = [json.loads(p)["text"] for p in events_in(path)[3:] if "text" in p]
+    assert texts == [
+        "bob to cleo, while bob hosted",
+        NOT_HANDED_OVER,
+        NOT_HANDED_OVER,
+        "cleo to bob",
+    ]
+    # Not in the file's free space either.
+    assert b"alia to cleo" not in path.read_bytes()
 
 
 def computer_with_an_older_copy(tmp_path: Path) -> tuple[Path, bytes]:

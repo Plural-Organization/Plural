@@ -19,6 +19,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from plural.protocol.models import HOST_PARTICIPANT_ID
 from plural.storage.sessions import ROOM_ID, delete_session, session_path
 
 MANIFEST: Final = "manifest.json"
@@ -31,6 +32,7 @@ KEPT: Final = ".before-takeover-"
 _DATABASE_FILES: Final = ("", "-wal", "-shm")
 # Meta the new host starts its own: its link base, title and start are carried, its folder is not.
 _DROPPED_META: Final = ("workspace", "host_name")
+NOT_HANDED_OVER: Final = "(a private message, not handed over to the new host)"
 
 
 class HandoverError(Exception):
@@ -78,6 +80,7 @@ def pack(data_dir: Path, manifest: HandoverManifest) -> bytes:
         try:
             # The backup API copies a database another connection is writing to, WAL and all.
             reader.backup(writer)
+            _blank_others_private_chat(writer, manifest.successor_id)
         finally:
             writer.close()
             reader.close()
@@ -95,6 +98,30 @@ def pack(data_dir: Path, manifest: HandoverManifest) -> bytes:
                     if path.is_file():
                         archive.add(path, arcname=f"{ATTACHMENTS}/{path.name}")
     return out.getvalue()
+
+
+def _blank_others_private_chat(db: sqlite3.Connection, successor_id: str) -> None:
+    """The pack lands on the successor's disk, so a private message they were neither side of
+    travels without its text."""
+    me, blanked = successor_id, list[tuple[str, int]]()
+    rows = db.execute(
+        "SELECT seq, type, payload FROM events "
+        "WHERE type IN ('chat.posted', 'host.handed_over') ORDER BY seq DESC"
+    )
+    for seq, kind, payload in rows.fetchall():
+        body = json.loads(payload)
+        if kind == "host.handed_over":
+            # Read backwards: before this move the same person had another id.
+            if me == body["former_host_id"]:
+                me = HOST_PARTICIPANT_ID
+            elif me == HOST_PARTICIPANT_ID:
+                me = body["participant_id"]
+        elif body.get("to") is not None and me not in (body["author_id"], body["to"]):
+            blanked.append((json.dumps({**body, "text": NOT_HANDED_OVER}), seq))
+    db.executemany("UPDATE events SET payload = ? WHERE seq = ?", blanked)
+    db.commit()
+    # The old text would otherwise stay in the file's free space.
+    db.execute("VACUUM")
 
 
 @dataclass(frozen=True, slots=True)
