@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type DaemonStatus, daemonStatus } from "../lib/daemon";
+import { track } from "../lib/analytics";
 
 export type DaemonPhase = "checking" | "absent" | "unlinked" | "ready";
 
@@ -28,6 +29,11 @@ export function useDaemon(active: boolean): { phase: DaemonPhase; status: Daemon
       setPhase(found === null ? "absent" : found.linked ? "ready" : "unlinked");
     });
   }, []);
+
+  // Each new answer once, however often the computer is asked.
+  useEffect(() => {
+    if (phase !== "checking") track("computer_checked", { found: phase });
+  }, [phase]);
 
   useEffect(() => {
     if (!active) {

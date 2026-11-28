@@ -1,3 +1,4 @@
+import { track } from "./analytics";
 import { createTicket } from "./accounts";
 import type { AgentChoice } from "./agent";
 
@@ -134,7 +135,10 @@ export async function computerTeams(base?: string): Promise<ComputerTeam[] | nul
 
 export function startRoom(folder: string, title: string, options: RoomOptions = {}, base?: string): Promise<StartedRoom> {
   const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.team === undefined ? {} : { team: options.team }) };
-  return ask<StartedRoom>("/v1/rooms", { method: "POST", body: JSON.stringify(body) }, base);
+  return ask<StartedRoom>("/v1/rooms", { method: "POST", body: JSON.stringify(body) }, base).then((room) => {
+    track("room_started", { resumed: false });
+    return room;
+  });
 }
 
 // A session this computer keeps after its host stopped, which the person can pick up again.
@@ -165,7 +169,10 @@ export async function computerSessions(base?: string): Promise<SavedSession[] | 
 
 // The same history, in the folder it worked in, on this computer's relay or its team's.
 export function resumeSession(room: string, base?: string): Promise<StartedRoom> {
-  return ask<StartedRoom>(`/v1/sessions/${encodeURIComponent(room)}/resume`, { method: "POST" }, base);
+  return ask<StartedRoom>(`/v1/sessions/${encodeURIComponent(room)}/resume`, { method: "POST" }, base).then((resumed) => {
+    track("room_started", { resumed: true });
+    return resumed;
+  });
 }
 
 // What this computer starts rooms with when the page says nothing.

@@ -6,6 +6,7 @@ import { useAgentSetup } from "../hooks/useAgentSetup";
 import { useDaemon } from "../hooks/useDaemon";
 import type { Account } from "../lib/accounts";
 import { saveAgent } from "../lib/agent";
+import { track } from "../lib/analytics";
 import { daemonPrompt, manualSteps } from "../lib/agentPrompt";
 import { type ComputerTeam, computerSessions, computerTeams, DaemonError, daemonMessage, type PickedFolder, pickFolder, relayProblem, resumeSession, roomDefaults, type SavedSession, startRoom } from "../lib/daemon";
 import { AgentCard } from "./AgentCard";
@@ -40,7 +41,7 @@ function Setup({ unlinked }: { unlinked: boolean }) {
           </Tabs.List>
         </Tabs.ListContainer>
         <Tabs.Panel id="agent" className="flex flex-col gap-2.5 px-0! pb-0! pt-3">
-          <CopyBox text={daemonPrompt()} label="Copy the prompt" multiline />
+          <CopyBox text={daemonPrompt()} label="Copy the prompt" multiline onCopied={() => track("setup_copied", { what: "agent_prompt" })} />
           <Description>Paste it into Claude Code, Codex, Cursor or another agent that can run commands. It installs Plural and signs in, and tells you the two things only you can do.</Description>
         </Tabs.Panel>
         <Tabs.Panel id="self" className="flex flex-col gap-2.5 px-0! pb-0! pt-3">
@@ -48,7 +49,7 @@ function Setup({ unlinked }: { unlinked: boolean }) {
             {(unlinked ? manualSteps().slice(1) : manualSteps()).map((step, index) => (
               <li key={step.command} className="flex flex-col gap-1.5">
                 <span className="text-sm text-muted">{unlinked ? step.title : `${index + 1}. ${step.title}`}</span>
-                <CopyBox text={step.command} label={`Copy: ${step.command}`} />
+                <CopyBox text={step.command} label={`Copy: ${step.command}`} onCopied={() => track("setup_copied", { what: "command" })} />
               </li>
             ))}
           </ol>

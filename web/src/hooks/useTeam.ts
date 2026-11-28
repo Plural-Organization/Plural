@@ -20,6 +20,7 @@ import {
   TEAM_RELAY,
   type Team,
 } from "../lib/team";
+import { track } from "../lib/analytics";
 
 // As in the terminal's side panel, the team's sessions are asked for every few seconds.
 const REFRESH_MS = 5000;
@@ -152,6 +153,7 @@ export function useTeam(signedIn: boolean): TeamState {
     select,
     create: async (name, memberName) => {
       const made = await createTeam(TEAM_RELAY, name, memberName, signedIn);
+      track("team_created");
       setTeams((before) => mergeTeams(before, [made.team]));
       select(made.team.profile.team_id);
       setError(null);
@@ -159,6 +161,7 @@ export function useTeam(signedIn: boolean): TeamState {
     },
     join: async (invite, name) => {
       const joined = await joinTeam(invite, name, signedIn);
+      track("team_joined");
       setTeams((before) => mergeTeams(before, [joined]));
       select(joined.profile.team_id);
       setError(null);

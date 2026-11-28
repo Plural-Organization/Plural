@@ -16,6 +16,7 @@
     "@plural/client": "*",
     "@tailwindcss/postcss": "^4.3.5",
     "postcss": "^8.5.32",
+    "posthog-js": "^1.455.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sucrase": "^3.35.1",

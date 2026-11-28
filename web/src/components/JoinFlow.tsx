@@ -4,10 +4,11 @@ import { parseLink, parseTeamInvite, type JoinLink, type TeamInvite } from "@plu
 import type { AccountState } from "../hooks/useAccount";
 import type { TeamState } from "../hooks/useTeam";
 import { memberNameProblem } from "../lib/teamNames";
-import { signInUrl } from "../lib/accounts";
+import { signIn } from "../lib/accounts";
 import { StartRoom } from "./StartRoom";
 import { PersonAvatar } from "./PersonAvatar";
 import { copyText } from "../lib/clipboard";
+import { track } from "../lib/analytics";
 import { blockedByMixedContent, hostOf, sharedOnLoad, unwrapLink } from "../lib/links";
 import { rememberName, savedName } from "../lib/saved";
 import { INSTALL } from "../lib/install";
@@ -193,7 +194,7 @@ export function JoinFlow({ team, account, onJoin, onTeamJoined, onStep, onCreate
         <div className="flex flex-col gap-2.5">
           <button type="button" className="pl-pill pl-pill-primary pl-pill-tall w-full" disabled={account.status === "loading"} onClick={() => {
               rememberStartIntent();
-              window.location.assign(signInUrl(here));
+              signIn(here);
             }}>
             <GoogleLogo size={18} weight="bold" aria-hidden="true" />
             Continue with Google
@@ -225,7 +226,10 @@ export function JoinFlow({ team, account, onJoin, onTeamJoined, onStep, onCreate
             type="button"
             className="pl-pill pl-pill-secondary pl-pill-small"
             onClick={() => {
-              void copyText(INSTALL).then((ok) => setCopied(ok));
+              void copyText(INSTALL).then((ok) => {
+                setCopied(ok);
+                if (ok) track("setup_copied", { what: "command" });
+              });
             }}
           >
             <Copy size={15} aria-hidden="true" />
