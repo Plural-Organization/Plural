@@ -255,7 +255,7 @@ function apply(state: SessionState, record: EventRecord): SessionState {
         ...state,
         transcript: state.transcript.map((entry) =>
           entry.id === event.call_id
-            ? { ...entry, ok: event.ok, output: event.output.slice(0, OUTPUT_PREVIEW_CHARS) }
+            ? { ...entry, ok: event.ok, output: outputPreview(event.output) }
             : entry,
         ),
       };
@@ -349,4 +349,13 @@ function addUsage(total: UsageLine[], lines: UsageLine[]): UsageLine[] {
     );
   }
   return [...merged.values()];
+}
+
+/** The start of a tool's output, and its closing "[...]" signature line when it has one (mirrors
+ * the host's transcript preview). */
+export function outputPreview(output: string, limit: number = OUTPUT_PREVIEW_CHARS): string {
+  if (output.length <= limit) return output;
+  const at = output.lastIndexOf("\n\n[");
+  const tail = at >= 0 && output.length - at <= 300 && output.trimEnd().endsWith("]") ? output.slice(at) : "";
+  return output.slice(0, limit - tail.length) + tail;
 }

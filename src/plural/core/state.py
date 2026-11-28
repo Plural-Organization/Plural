@@ -335,7 +335,7 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
         case ToolStarted(call=call):
             return _append(state, TranscriptEntry(id=call.id, kind=EntryKind.TOOL, tool=call))
         case ToolEnded(call_id=call_id, ok=ok, output=output):
-            finished = {"ok": ok, "output": output[:OUTPUT_PREVIEW_CHARS]}
+            finished = {"ok": ok, "output": output_preview(output)}
             transcript = tuple(
                 entry.model_copy(update=finished) if entry.id == call_id else entry
                 for entry in state.transcript
@@ -406,3 +406,15 @@ def _add_usage(total: tuple[UsageLine, ...], lines: tuple[UsageLine, ...]) -> tu
             )
         )
     return tuple(merged.values())
+
+
+def output_preview(output: str, limit: int = OUTPUT_PREVIEW_CHARS) -> str:
+    """The start of a tool's output, and its closing "[...]" signature line when it has one:
+    clients read who answered (a sub-agent, a teammate) and how much it did from that line."""
+    if len(output) <= limit:
+        return output
+    at = output.rfind("\n\n[")
+    tail = (
+        output[at:] if at >= 0 and len(output) - at <= 300 and output.rstrip().endswith("]") else ""
+    )
+    return output[: limit - len(tail)] + tail
