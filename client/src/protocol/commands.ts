@@ -36,6 +36,13 @@ export type Role = "host" | "participant" | "viewer";
  */
 export type PromptMode = "open" | "review";
 /**
+ * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgent".
+ */
+export type GuestAgent = "host" | "own";
+/**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
@@ -99,6 +106,7 @@ export interface CommandsSchema {
     | ContextCompact
     | SessionFork
     | PromptModeSet
+    | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
     | SkillsSearch
@@ -366,6 +374,14 @@ export interface SessionFork {
 export interface PromptModeSet {
   mode: PromptMode;
   type?: "session.set_prompt_mode";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgentSet".
+ */
+export interface GuestAgentSet {
+  mode: GuestAgent;
+  type?: "session.set_guest_agent";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

@@ -6,6 +6,7 @@ import asyncio
 import secrets
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from typing import Final
 
 import structlog
@@ -40,10 +41,8 @@ class TeamSessions:
         if time.monotonic() - self._at > REFRESH_S and (
             self._refreshing is None or self._refreshing.done()
         ):
-            try:
+            with suppress(RuntimeError):
                 self._refreshing = asyncio.get_running_loop().create_task(self.refresh())
-            except RuntimeError:
-                pass
         return tuple(_session(card) for card in self._cards.values())
 
     async def refresh(self) -> tuple[TeamSession, ...]:

@@ -2,10 +2,12 @@
 waits for the session to say how they ended, so the room sees them in one place."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Final
 
-from plural.agent.tools.extra.people import Helper, Unanswered
+from plural.agent.loop.events import AgentEvent, RunEnd, ToolEnd, ToolOutput, ToolStart
+from plural.agent.tools.base import ToolResult
+from plural.agent.tools.extra.people import TEAMMATE_TOOL, Helper, Unanswered
 from plural.host.inbox import (
     DelegationNeeded,
     DelegationResult,
@@ -13,7 +15,15 @@ from plural.host.inbox import (
     PeopleDropped,
     QuestionNeeded,
 )
-from plural.protocol.models import DelegationOutcome, QuestionItem, SessionState
+from plural.protocol.models import (
+    DelegationOutcome,
+    QuestionItem,
+    RunEndReason,
+    SessionState,
+    ToolCallView,
+    ToolRisk,
+    Usage,
+)
 
 # People step away; after this the agent goes on without them.
 QUESTION_WAIT_S: Final = 30 * 60
@@ -99,3 +109,45 @@ class InboxPeople:
         reason = "the run was stopped" if cancel.is_set() else late
         self._inbox.put(PeopleDropped(reply=reply, reason=reason))  # type: ignore[arg-type]
         raise Unanswered(reason)
+
+
+async def lent_run(
+    people: "InboxPeople",
+    helper: Helper,
+    text: str,
+    call_id: str,
+    cancel: asyncio.Event,
+) -> AsyncIterator[AgentEvent]:
+    """A guest's prompt answered by the agent they lend, as a run the room sees: one teammate
+    call whose live lines are their agent's steps and whose result is its report."""
+    call = ToolCallView(
+        id=call_id,
+        name=TEAMMATE_TOOL,
+        risk=ToolRisk.EXEC,
+        subject=f"{helper.name}: {' '.join(text.split())[:120]}",
+        args={"person": helper.name, "task": text},
+    )
+    yield ToolStart(call=call)
+    lines: asyncio.Queue[str] = asyncio.Queue()
+    yield ToolOutput(call_id=call_id, chunk=f"{helper.name}'s {helper.agent}\n")
+    work = asyncio.ensure_future(people.delegate(helper, text, lines.put_nowait, cancel))
+    while not work.done():
+        getting = asyncio.ensure_future(lines.get())
+        await asyncio.wait({work, getting}, return_when=asyncio.FIRST_COMPLETED)
+        if getting.done():
+            yield ToolOutput(call_id=call_id, chunk=getting.result())
+        else:
+            getting.cancel()
+    while not lines.empty():
+        yield ToolOutput(call_id=call_id, chunk=lines.get_nowait())
+    try:
+        report = work.result()
+    except Unanswered as reason:
+        yield ToolEnd(call_id=call_id, result=ToolResult(str(reason), is_error=True))
+        reason_end = RunEndReason.ABORTED if cancel.is_set() else RunEndReason.STOP
+        yield RunEnd(reason=reason_end, usage=Usage(), error=None)
+        return
+    yield ToolEnd(
+        call_id=call_id, result=ToolResult(f"{report}\n\n[{helper.name} · {helper.agent}]")
+    )
+    yield RunEnd(reason=RunEndReason.STOP, usage=Usage())

@@ -12,6 +12,7 @@ export function emptyState(): SessionState {
     preview: null,
     last_seq: 0,
     prompt_mode: "open",
+    guest_agent: "host",
     permission_mode: "default",
     chat_mode: "all",
     participants: {},
@@ -270,6 +271,8 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       const helpers = without(state.helpers, event.participant_id);
       return { ...state, helpers: event.helper ? { ...helpers, [event.participant_id]: event.helper } : helpers };
     }
+    case "session.guest_agent_changed":
+      return { ...state, guest_agent: event.mode };
     case "peer.asked":
       return { ...state, peer_requests: { ...state.peer_requests, [event.request.id]: event.request } };
     case "peer.resolved":

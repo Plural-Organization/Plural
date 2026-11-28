@@ -403,6 +403,7 @@ async def _assemble(
     )
     desk.attach(actor.board)
     people.attach(lambda: actor.state)
+    actor.lend_through(people)
     await actor.start()
     transport: HostTransport = (
         RelayLink(

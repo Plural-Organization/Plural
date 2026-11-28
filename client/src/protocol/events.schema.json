@@ -1642,6 +1642,7 @@
               "run.started": "#/$defs/RunStarted",
               "session.chat_mode_changed": "#/$defs/ChatModeChanged",
               "session.forked": "#/$defs/SessionForked",
+              "session.guest_agent_changed": "#/$defs/GuestAgentChanged",
               "session.pending": "#/$defs/JoinPending",
               "session.permission_mode_changed": "#/$defs/PermissionModeChanged",
               "session.prompt_mode_changed": "#/$defs/PromptModeChanged",
@@ -1675,6 +1676,9 @@
             },
             {
               "$ref": "#/$defs/PromptModeChanged"
+            },
+            {
+              "$ref": "#/$defs/GuestAgentChanged"
             },
             {
               "$ref": "#/$defs/PermissionModeChanged"
@@ -1953,6 +1957,31 @@
         "folder",
         "write",
         "broad"
+      ],
+      "type": "object"
+    },
+    "GuestAgent": {
+      "description": "Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.",
+      "enum": [
+        "host",
+        "own"
+      ],
+      "type": "string"
+    },
+    "GuestAgentChanged": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/GuestAgent"
+        },
+        "type": {
+          "const": "session.guest_agent_changed",
+          "default": "session.guest_agent_changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "mode"
       ],
       "type": "object"
     },
@@ -3763,6 +3792,10 @@
           "default": "",
           "type": "string"
         },
+        "guest_agent": {
+          "$ref": "#/$defs/GuestAgent",
+          "default": "host"
+        },
         "helpers": {
           "additionalProperties": {
             "$ref": "#/$defs/HelperView"
@@ -3912,6 +3945,7 @@
         "preview",
         "last_seq",
         "prompt_mode",
+        "guest_agent",
         "chat_mode",
         "permission_mode",
         "admission",
@@ -4724,6 +4758,7 @@
           "run.started": "#/$defs/RunStarted",
           "session.chat_mode_changed": "#/$defs/ChatModeChanged",
           "session.forked": "#/$defs/SessionForked",
+          "session.guest_agent_changed": "#/$defs/GuestAgentChanged",
           "session.pending": "#/$defs/JoinPending",
           "session.permission_mode_changed": "#/$defs/PermissionModeChanged",
           "session.prompt_mode_changed": "#/$defs/PromptModeChanged",
@@ -4757,6 +4792,9 @@
         },
         {
           "$ref": "#/$defs/PromptModeChanged"
+        },
+        {
+          "$ref": "#/$defs/GuestAgentChanged"
         },
         {
           "$ref": "#/$defs/PermissionModeChanged"

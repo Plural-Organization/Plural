@@ -26,6 +26,7 @@ from plural.protocol.events import (
     DelegationFinished,
     DelegationRequested,
     EventRecord,
+    GuestAgentChanged,
     HelperChanged,
     JoinRequested,
     JoinResolved,
@@ -133,6 +134,8 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                     },
                 }
             )
+        case GuestAgentChanged(mode=mode):
+            return state.model_copy(update={"guest_agent": mode})
         case PeerAsked(request=request):
             return state.model_copy(
                 update={"peer_requests": {**state.peer_requests, request.id: request}}

@@ -9,6 +9,7 @@ from plural.protocol.commands import (
     DelegationAccept,
     DelegationFinish,
     DelegationProgress,
+    GuestAgentSet,
     HelperSet,
     PromptSubmit,
     QuestionAnswer,
@@ -19,6 +20,7 @@ from plural.protocol.events import (
     DelegationAccepted,
     DelegationFinished,
     DelegationRequested,
+    GuestAgentChanged,
     HelperChanged,
     QuestionAnswered,
     QuestionAsked,
@@ -26,7 +28,7 @@ from plural.protocol.events import (
     ToolEnded,
     ToolOutput,
 )
-from plural.protocol.models import ApprovalDecision, DelegationOutcome
+from plural.protocol.models import ApprovalDecision, DelegationOutcome, GuestAgent
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Watcher, running_session
 
@@ -205,3 +207,38 @@ async def test_the_host_cannot_lend_an_agent_to_itself(tmp_path: Path) -> None:
         owner = await session.owner()
         with pytest.raises(CommandRejected):
             await owner.client.send(HelperSet(agent="Claude Code"))
+
+
+async def test_with_guests_on_their_own_agents_a_guests_prompt_goes_to_theirs(
+    tmp_path: Path,
+) -> None:
+    provider = FakeProvider([])  # the host's model must not be called
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Aigerim")
+        await lend(guest)
+        await owner.client.send(GuestAgentSet(mode=GuestAgent.OWN))
+        await owner.next(GuestAgentChanged)
+        await guest.client.send(PromptSubmit(text="add a dark theme toggle"))
+        task = (await guest.next(DelegationRequested)).delegation
+        assert task.task.endswith("add a dark theme toggle")
+        await guest.client.send(DelegationAccept(delegation_id=task.id))
+        await guest.client.send(DelegationFinish(delegation_id=task.id, report="Added it."))
+        ended = await owner.next(ToolEnded)
+        assert ended.ok
+        assert "Added it." in ended.output
+        assert (await owner.next(RunEnded)).reason.value == "stop"
+        assert provider.requests == []
+
+
+async def test_the_hosts_own_prompts_stay_with_the_hosts_agent(tmp_path: Path) -> None:
+    provider = FakeProvider([reply("host answer")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Aigerim")
+        await lend(guest)
+        await owner.client.send(GuestAgentSet(mode=GuestAgent.OWN))
+        await owner.next(GuestAgentChanged)
+        await owner.client.send(PromptSubmit(text="hi"))
+        await owner.next(RunEnded)
+        assert len(provider.requests) == 1

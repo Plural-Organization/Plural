@@ -762,6 +762,30 @@
       ],
       "type": "object"
     },
+    "GuestAgent": {
+      "description": "Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.",
+      "enum": [
+        "host",
+        "own"
+      ],
+      "type": "string"
+    },
+    "GuestAgentSet": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/GuestAgent"
+        },
+        "type": {
+          "const": "session.set_guest_agent",
+          "default": "session.set_guest_agent",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
     "HelperSet": {
       "description": "Lends this person's agent to the room's agent, or stops lending it (agent None).",
       "properties": {
@@ -1848,6 +1872,7 @@
           "session.hello": "#/$defs/SessionHello",
           "session.set_briefing_sharing": "#/$defs/BriefingSharingSet",
           "session.set_chat_mode": "#/$defs/ChatModeSet",
+          "session.set_guest_agent": "#/$defs/GuestAgentSet",
           "session.set_permission_mode": "#/$defs/PermissionModeSet",
           "session.set_prompt_mode": "#/$defs/PromptModeSet",
           "skills.install": "#/$defs/SkillsInstall",
@@ -1926,6 +1951,9 @@
         },
         {
           "$ref": "#/$defs/PromptModeSet"
+        },
+        {
+          "$ref": "#/$defs/GuestAgentSet"
         },
         {
           "$ref": "#/$defs/PermissionModeSet"

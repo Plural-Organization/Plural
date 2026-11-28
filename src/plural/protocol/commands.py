@@ -13,6 +13,7 @@ from plural.protocol.models import (
     ChatMode,
     Color,
     Delivery,
+    GuestAgent,
     Model,
     PermissionMode,
     PolicyAction,
@@ -176,6 +177,11 @@ class SessionFork(Model):
     title: str | None = Field(default=None, max_length=200)
     # The prompt to fork before: the copy ends right before it was accepted.
     before_prompt_id: str | None = Field(default=None, max_length=64)
+
+
+class GuestAgentSet(Model):
+    type: Literal["session.set_guest_agent"] = "session.set_guest_agent"
+    mode: GuestAgent
 
 
 class PromptModeSet(Model):
@@ -466,6 +472,7 @@ Command = Annotated[
     | ContextCompact
     | SessionFork
     | PromptModeSet
+    | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
     | SkillsSearch

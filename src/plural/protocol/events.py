@@ -25,6 +25,7 @@ from plural.protocol.models import (
     DelegationView,
     Delivery,
     DequeueReason,
+    GuestAgent,
     HelperView,
     JoinDecision,
     JoinRequestView,
@@ -81,6 +82,11 @@ class ParticipantRoleChanged(EventBase):
 class ParticipantRevoked(EventBase):
     type: Literal["participant.revoked"] = "participant.revoked"
     participant_id: str
+
+
+class GuestAgentChanged(EventBase):
+    type: Literal["session.guest_agent_changed"] = "session.guest_agent_changed"
+    mode: GuestAgent
 
 
 class PromptModeChanged(EventBase):
@@ -641,6 +647,7 @@ Event = Annotated[
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged

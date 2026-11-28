@@ -33,6 +33,13 @@ class PromptMode(StrEnum):
     REVIEW = "review"
 
 
+class GuestAgent(StrEnum):
+    """Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends."""
+
+    HOST = "host"
+    OWN = "own"
+
+
 class ChatMode(StrEnum):
     """Which messages the agent answers. mention: only those that tag @plrl, it reads the rest of
     the room's chat as context; all: every message, /team writes to people only."""
@@ -633,6 +640,7 @@ class SessionState(Model):
     preview: PreviewView | None = None
     last_seq: int = 0
     prompt_mode: PromptMode = PromptMode.OPEN
+    guest_agent: GuestAgent = GuestAgent.HOST
     # A session from before mention mode keeps answering every message; a new one starts in it.
     chat_mode: ChatMode = ChatMode.ALL
     permission_mode: PermissionMode = PermissionMode.DEFAULT

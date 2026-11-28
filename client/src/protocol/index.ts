@@ -13,6 +13,7 @@ export type {
   DelegationOutcome,
   DelegationStatus,
   DelegationView,
+  GuestAgent,
   HelperView,
   PeerRequestView,
   QuestionItem,

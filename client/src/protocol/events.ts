@@ -39,6 +39,13 @@ export type Role = "host" | "participant" | "viewer";
  */
 export type PromptMode = "open" | "review";
 /**
+ * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgent".
+ */
+export type GuestAgent = "host" | "own";
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
@@ -192,6 +199,7 @@ export interface EventsSchema {
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
@@ -353,6 +361,14 @@ export interface ParticipantRevoked {
 export interface PromptModeChanged {
   mode: PromptMode;
   type: "session.prompt_mode_changed";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgentChanged".
+ */
+export interface GuestAgentChanged {
+  mode: GuestAgent;
+  type: "session.guest_agent_changed";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1550,6 +1566,10 @@ export interface SessionState {
     [k: string]: DelegationView;
   };
   fast_agent: string;
+  /**
+   * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
+   */
+  guest_agent: "host" | "own";
   helpers: {
     [k: string]: HelperView;
   };
@@ -1690,6 +1710,7 @@ export interface EventRecord {
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged

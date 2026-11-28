@@ -17,6 +17,7 @@
         "preview": null,
         "last_seq": 1,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -79,6 +80,7 @@
         "preview": null,
         "last_seq": 2,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -148,6 +150,7 @@
         "preview": null,
         "last_seq": 3,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -223,6 +226,7 @@
         "preview": null,
         "last_seq": 4,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -304,6 +308,7 @@
         "preview": null,
         "last_seq": 5,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -387,6 +392,7 @@
         "preview": null,
         "last_seq": 6,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -469,6 +475,7 @@
         "preview": null,
         "last_seq": 7,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -556,6 +563,7 @@
         "preview": null,
         "last_seq": 8,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -647,6 +655,7 @@
         "preview": null,
         "last_seq": 9,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -734,6 +743,7 @@
         "preview": null,
         "last_seq": 10,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -825,6 +835,7 @@
         "preview": null,
         "last_seq": 11,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -908,6 +919,7 @@
         "preview": null,
         "last_seq": 12,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -991,6 +1003,7 @@
         "preview": null,
         "last_seq": 13,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1078,6 +1091,7 @@
         "preview": null,
         "last_seq": 14,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1167,6 +1181,7 @@
         "preview": null,
         "last_seq": 15,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1263,6 +1278,7 @@
         "preview": null,
         "last_seq": 16,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1364,6 +1380,7 @@
         "preview": null,
         "last_seq": 17,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1458,6 +1475,7 @@
         "preview": null,
         "last_seq": 18,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1554,6 +1572,7 @@
         "preview": null,
         "last_seq": 19,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1652,6 +1671,7 @@
         "preview": null,
         "last_seq": 20,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1748,6 +1768,7 @@
         "preview": null,
         "last_seq": 21,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1845,6 +1866,7 @@
         "preview": null,
         "last_seq": 22,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -1943,6 +1965,7 @@
         "preview": null,
         "last_seq": 23,
         "prompt_mode": "open",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2033,6 +2056,7 @@
         "preview": null,
         "last_seq": 24,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2124,6 +2148,7 @@
         "preview": null,
         "last_seq": 25,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2220,6 +2245,7 @@
         "preview": null,
         "last_seq": 26,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2320,6 +2346,7 @@
         "preview": null,
         "last_seq": 27,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2416,6 +2443,7 @@
         "preview": null,
         "last_seq": 28,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2515,6 +2543,7 @@
         "preview": null,
         "last_seq": 29,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2616,6 +2645,7 @@
         "preview": null,
         "last_seq": 30,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2724,6 +2754,7 @@
         "preview": null,
         "last_seq": 31,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2845,6 +2876,7 @@
         "preview": null,
         "last_seq": 32,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -2984,6 +3016,7 @@
         "preview": null,
         "last_seq": 33,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -3130,6 +3163,7 @@
         "preview": null,
         "last_seq": 34,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -3270,6 +3304,7 @@
         "preview": null,
         "last_seq": 35,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -3398,6 +3433,7 @@
         "preview": null,
         "last_seq": 35,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -3531,6 +3567,7 @@
         "preview": null,
         "last_seq": 37,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -3661,6 +3698,7 @@
         "preview": null,
         "last_seq": 37,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -3791,6 +3829,7 @@
         "preview": null,
         "last_seq": 37,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -3928,6 +3967,7 @@
         "preview": null,
         "last_seq": 40,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -4078,6 +4118,7 @@
         "preview": null,
         "last_seq": 41,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -4258,6 +4299,7 @@
         "preview": null,
         "last_seq": 42,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -4442,6 +4484,7 @@
         "preview": null,
         "last_seq": 43,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -4606,6 +4649,7 @@
         "preview": null,
         "last_seq": 44,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -4787,6 +4831,7 @@
         "preview": null,
         "last_seq": 45,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -4975,6 +5020,7 @@
         "preview": null,
         "last_seq": 46,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -5156,6 +5202,7 @@
         "preview": null,
         "last_seq": 47,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -5344,6 +5391,7 @@
         "preview": null,
         "last_seq": 48,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -5539,6 +5587,7 @@
         "preview": null,
         "last_seq": 49,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -5736,6 +5785,7 @@
         "preview": null,
         "last_seq": 50,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -5936,6 +5986,7 @@
         "preview": null,
         "last_seq": 51,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -6131,6 +6182,7 @@
         "preview": null,
         "last_seq": 52,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -6328,6 +6380,7 @@
         "preview": null,
         "last_seq": 53,
         "prompt_mode": "review",
+        "guest_agent": "host",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -6517,6 +6570,204 @@
         "ts": "2026-10-26T12:00:54Z",
         "actor_id": null,
         "event": {
+          "type": "session.guest_agent_changed",
+          "mode": "own"
+        }
+      },
+      "state": {
+        "preview": null,
+        "last_seq": 54,
+        "prompt_mode": "review",
+        "guest_agent": "own",
+        "chat_mode": "all",
+        "permission_mode": "default",
+        "admission": "approve",
+        "join_requests": {},
+        "access_requests": {},
+        "briefing_sharing": "off",
+        "briefing_requests": {},
+        "briefings_imported": [
+          {
+            "id": "bi_1",
+            "source": "alia",
+            "as_of_seq": 7,
+            "chars": 12,
+            "at": "2026-10-26T12:00:00Z"
+          }
+        ],
+        "participants": {
+          "p_host": {
+            "id": "p_host",
+            "name": "vlad",
+            "role": "host",
+            "connected": true
+          },
+          "p_alia": {
+            "id": "p_alia",
+            "name": "Alia",
+            "role": "participant",
+            "connected": false
+          },
+          "p_bek1111": {
+            "id": "p_bek1111",
+            "name": "Bek",
+            "role": "participant",
+            "connected": false
+          },
+          "p_bek2222": {
+            "id": "p_bek2222",
+            "name": "Bek",
+            "role": "participant",
+            "connected": true
+          }
+        },
+        "proposals": {},
+        "approvals": {},
+        "questions": {
+          "q_2": {
+            "id": "q_2",
+            "asked_of": "p_host",
+            "items": [
+              {
+                "question": "Which database?",
+                "header": "Database",
+                "options": [
+                  {
+                    "label": "Redis",
+                    "description": ""
+                  },
+                  {
+                    "label": "SQLite",
+                    "description": ""
+                  }
+                ],
+                "multi_select": false
+              }
+            ],
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "helpers": {
+          "p_alia": {
+            "participant_id": "p_alia",
+            "agent": "Claude Code",
+            "since": "2026-10-26T12:00:00Z"
+          }
+        },
+        "delegations": {
+          "dg_2": {
+            "id": "dg_2",
+            "to": "p_alia",
+            "task": "Run the iOS tests",
+            "status": "working",
+            "requested_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "peer_requests": {},
+        "attachments": {},
+        "policy": [],
+        "skills": [],
+        "context": null,
+        "mcp": [],
+        "usage": [],
+        "agents": [],
+        "loaded_tools": [],
+        "plugins": [],
+        "commands": [],
+        "plugin_lines": [],
+        "queue": [],
+        "agent": "anthropic · claude-opus-5-5",
+        "fast_agent": "",
+        "summary": null,
+        "run": {
+          "id": "run_1",
+          "prompt_id": "pm_1",
+          "provenance": {
+            "initiator_id": "p_alia",
+            "initiator_role": "participant",
+            "origin": "proposal"
+          }
+        },
+        "transcript": [
+          {
+            "id": "pm_1",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "check the notes",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q1",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "then this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q2",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "and later this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "m1",
+            "kind": "assistant",
+            "author_id": null,
+            "text": "Looking around",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t1",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t1",
+              "name": "bash",
+              "risk": "exec",
+              "subject": "ls -la",
+              "args": {}
+            },
+            "ok": true,
+            "output": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29",
+            "via": null,
+            "display": null
+          }
+        ],
+        "chat": [],
+        "board": {
+          "open": false,
+          "strokes": []
+        }
+      },
+      "streaming": {},
+      "reasoning": 0
+    },
+    {
+      "kind": "record",
+      "record": {
+        "seq": 55,
+        "id": "e_55",
+        "ts": "2026-10-26T12:00:55Z",
+        "actor_id": null,
+        "event": {
           "type": "peer.asked",
           "request": {
             "id": "pa_1",
@@ -6530,8 +6781,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 54,
+        "last_seq": 55,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -6725,9 +6977,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 55,
-        "id": "e_55",
-        "ts": "2026-10-26T12:00:55Z",
+        "seq": 56,
+        "id": "e_56",
+        "ts": "2026-10-26T12:00:56Z",
         "actor_id": null,
         "event": {
           "type": "peer.resolved",
@@ -6739,8 +6991,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 55,
+        "last_seq": 56,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -6925,9 +7178,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 56,
-        "id": "e_56",
-        "ts": "2026-10-26T12:00:56Z",
+        "seq": 57,
+        "id": "e_57",
+        "ts": "2026-10-26T12:00:57Z",
         "actor_id": null,
         "event": {
           "type": "peer.asked",
@@ -6943,8 +7196,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 56,
+        "last_seq": 57,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -7138,9 +7392,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 57,
-        "id": "e_57",
-        "ts": "2026-10-26T12:00:57Z",
+        "seq": 58,
+        "id": "e_58",
+        "ts": "2026-10-26T12:00:58Z",
         "actor_id": null,
         "event": {
           "type": "tool.started",
@@ -7156,8 +7410,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 57,
+        "last_seq": 58,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -7368,9 +7623,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 58,
-        "id": "e_58",
-        "ts": "2026-10-26T12:00:58Z",
+        "seq": 59,
+        "id": "e_59",
+        "ts": "2026-10-26T12:00:59Z",
         "actor_id": null,
         "event": {
           "type": "tool.ended",
@@ -7383,8 +7638,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 58,
+        "last_seq": 59,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -7595,9 +7851,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 59,
-        "id": "e_59",
-        "ts": "2026-10-26T12:00:59Z",
+        "seq": 60,
+        "id": "e_60",
+        "ts": "2026-10-26T12:01:00Z",
         "actor_id": null,
         "event": {
           "type": "policy.rule_added",
@@ -7611,8 +7867,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 59,
+        "last_seq": 60,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -7830,9 +8087,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 60,
-        "id": "e_60",
-        "ts": "2026-10-26T12:01:00Z",
+        "seq": 61,
+        "id": "e_61",
+        "ts": "2026-10-26T12:01:01Z",
         "actor_id": null,
         "event": {
           "type": "policy.rule_removed",
@@ -7841,8 +8098,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 60,
+        "last_seq": 61,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -8053,9 +8311,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 61,
-        "id": "e_61",
-        "ts": "2026-10-26T12:01:01Z",
+        "seq": 62,
+        "id": "e_62",
+        "ts": "2026-10-26T12:01:02Z",
         "actor_id": null,
         "event": {
           "type": "attachment.added",
@@ -8070,8 +8328,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 61,
+        "last_seq": 62,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -8290,9 +8549,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 62,
-        "id": "e_62",
-        "ts": "2026-10-26T12:01:02Z",
+        "seq": 63,
+        "id": "e_63",
+        "ts": "2026-10-26T12:01:03Z",
         "actor_id": null,
         "event": {
           "type": "context.compacted",
@@ -8304,8 +8563,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 62,
+        "last_seq": 63,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -8512,7 +8772,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -8535,9 +8795,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 63,
-        "id": "e_63",
-        "ts": "2026-10-26T12:01:03Z",
+        "seq": 64,
+        "id": "e_64",
+        "ts": "2026-10-26T12:01:04Z",
         "actor_id": null,
         "event": {
           "type": "approval.requested",
@@ -8566,8 +8826,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 63,
+        "last_seq": 64,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -8796,7 +9057,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -8819,9 +9080,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 64,
-        "id": "e_64",
-        "ts": "2026-10-26T12:01:04Z",
+        "seq": 65,
+        "id": "e_65",
+        "ts": "2026-10-26T12:01:05Z",
         "actor_id": null,
         "event": {
           "type": "approval.resolved",
@@ -8832,8 +9093,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 64,
+        "last_seq": 65,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -9040,7 +9302,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -9063,9 +9325,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 65,
-        "id": "e_65",
-        "ts": "2026-10-26T12:01:05Z",
+        "seq": 66,
+        "id": "e_66",
+        "ts": "2026-10-26T12:01:06Z",
         "actor_id": null,
         "event": {
           "type": "prompt.accepted",
@@ -9085,8 +9347,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 65,
+        "last_seq": 66,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -9300,267 +9563,7 @@
             "display": null
           },
           {
-            "id": "e_62",
-            "kind": "compaction",
-            "author_id": null,
-            "text": "context compacted (900 tokens summarized)",
-            "tool": null,
-            "ok": null,
-            "output": "",
-            "via": null,
-            "display": null
-          },
-          {
-            "id": "pm_2",
-            "kind": "prompt",
-            "author_id": "p_alia",
-            "text": "again",
-            "tool": null,
-            "ok": null,
-            "output": "",
-            "via": null,
-            "display": null
-          }
-        ],
-        "chat": [],
-        "board": {
-          "open": false,
-          "strokes": []
-        }
-      },
-      "streaming": {},
-      "reasoning": 0
-    },
-    {
-      "kind": "record",
-      "record": {
-        "seq": 66,
-        "id": "e_66",
-        "ts": "2026-10-26T12:01:06Z",
-        "actor_id": null,
-        "event": {
-          "type": "run.ended",
-          "run_id": "run_1",
-          "reason": "error",
-          "usage": {
-            "input_tokens": 10,
-            "output_tokens": 5,
-            "cache_read_tokens": 0,
-            "cache_write_tokens": 0
-          },
-          "error": "boom"
-        }
-      },
-      "state": {
-        "preview": null,
-        "last_seq": 66,
-        "prompt_mode": "review",
-        "chat_mode": "all",
-        "permission_mode": "default",
-        "admission": "approve",
-        "join_requests": {},
-        "access_requests": {},
-        "briefing_sharing": "off",
-        "briefing_requests": {},
-        "briefings_imported": [
-          {
-            "id": "bi_1",
-            "source": "alia",
-            "as_of_seq": 7,
-            "chars": 12,
-            "at": "2026-10-26T12:00:00Z"
-          }
-        ],
-        "participants": {
-          "p_host": {
-            "id": "p_host",
-            "name": "vlad",
-            "role": "host",
-            "connected": true
-          },
-          "p_alia": {
-            "id": "p_alia",
-            "name": "Alia",
-            "role": "participant",
-            "connected": false
-          },
-          "p_bek1111": {
-            "id": "p_bek1111",
-            "name": "Bek",
-            "role": "participant",
-            "connected": false
-          },
-          "p_bek2222": {
-            "id": "p_bek2222",
-            "name": "Bek",
-            "role": "participant",
-            "connected": true
-          }
-        },
-        "proposals": {},
-        "approvals": {},
-        "questions": {
-          "q_2": {
-            "id": "q_2",
-            "asked_of": "p_host",
-            "items": [
-              {
-                "question": "Which database?",
-                "header": "Database",
-                "options": [
-                  {
-                    "label": "Redis",
-                    "description": ""
-                  },
-                  {
-                    "label": "SQLite",
-                    "description": ""
-                  }
-                ],
-                "multi_select": false
-              }
-            ],
-            "asked_at": "2026-10-26T12:00:00Z"
-          }
-        },
-        "helpers": {
-          "p_alia": {
-            "participant_id": "p_alia",
-            "agent": "Claude Code",
-            "since": "2026-10-26T12:00:00Z"
-          }
-        },
-        "delegations": {
-          "dg_2": {
-            "id": "dg_2",
-            "to": "p_alia",
-            "task": "Run the iOS tests",
-            "status": "working",
-            "requested_at": "2026-10-26T12:00:00Z"
-          }
-        },
-        "peer_requests": {
-          "pa_2": {
-            "id": "pa_2",
-            "participant_id": "p_alia",
-            "name": "alia",
-            "from_repo": "frontend",
-            "text": "What does POST /orders take?",
-            "asked_at": "2026-10-26T12:00:00Z"
-          }
-        },
-        "attachments": {
-          "at_1": {
-            "id": "at_1",
-            "name": "notes.md",
-            "size": 12,
-            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-            "owner_id": "p_alia"
-          }
-        },
-        "policy": [],
-        "skills": [],
-        "context": null,
-        "mcp": [],
-        "usage": [],
-        "agents": [],
-        "loaded_tools": [],
-        "plugins": [],
-        "commands": [],
-        "plugin_lines": [],
-        "queue": [
-          {
-            "prompt_id": "pm_2",
-            "author_id": "p_alia",
-            "text": "again",
-            "delivery": "now"
-          }
-        ],
-        "agent": "anthropic · claude-opus-5-5",
-        "fast_agent": "",
-        "summary": "notes were read",
-        "run": null,
-        "transcript": [
-          {
-            "id": "pm_1",
-            "kind": "prompt",
-            "author_id": "p_alia",
-            "text": "check the notes",
-            "tool": null,
-            "ok": null,
-            "output": "",
-            "via": null,
-            "display": null
-          },
-          {
-            "id": "pm_q1",
-            "kind": "prompt",
-            "author_id": "p_bek1111",
-            "text": "then this",
-            "tool": null,
-            "ok": null,
-            "output": "",
-            "via": null,
-            "display": null
-          },
-          {
-            "id": "pm_q2",
-            "kind": "prompt",
-            "author_id": "p_bek1111",
-            "text": "and later this",
-            "tool": null,
-            "ok": null,
-            "output": "",
-            "via": null,
-            "display": null
-          },
-          {
-            "id": "m1",
-            "kind": "assistant",
-            "author_id": null,
-            "text": "Looking around",
-            "tool": null,
-            "ok": null,
-            "output": "",
-            "via": null,
-            "display": null
-          },
-          {
-            "id": "t1",
-            "kind": "tool",
-            "author_id": null,
-            "text": "",
-            "tool": {
-              "id": "t1",
-              "name": "bash",
-              "risk": "exec",
-              "subject": "ls -la",
-              "args": {}
-            },
-            "ok": true,
-            "output": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29",
-            "via": null,
-            "display": null
-          },
-          {
-            "id": "t2",
-            "kind": "tool",
-            "author_id": null,
-            "text": "",
-            "tool": {
-              "id": "t2",
-              "name": "edit",
-              "risk": "write",
-              "subject": "calc.py",
-              "args": {}
-            },
-            "ok": false,
-            "output": "denied by policy",
-            "via": null,
-            "display": null
-          },
-          {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -9600,21 +9603,22 @@
         "actor_id": null,
         "event": {
           "type": "run.ended",
-          "run_id": "run_2",
-          "reason": "stop",
+          "run_id": "run_1",
+          "reason": "error",
           "usage": {
-            "input_tokens": 0,
-            "output_tokens": 0,
+            "input_tokens": 10,
+            "output_tokens": 5,
             "cache_read_tokens": 0,
             "cache_write_tokens": 0
           },
-          "error": null
+          "error": "boom"
         }
       },
       "state": {
         "preview": null,
         "last_seq": 67,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -9820,7 +9824,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -9859,19 +9863,23 @@
         "ts": "2026-10-26T12:01:08Z",
         "actor_id": null,
         "event": {
-          "type": "chat.posted",
-          "message_id": "c_1",
-          "author_id": "p_host",
-          "text": "standup in five",
-          "to": null,
-          "mentions": [],
-          "agent_sees": false
+          "type": "run.ended",
+          "run_id": "run_2",
+          "reason": "stop",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0
+          },
+          "error": null
         }
       },
       "state": {
         "preview": null,
         "last_seq": 68,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -10077,7 +10085,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -10099,17 +10107,7 @@
             "display": null
           }
         ],
-        "chat": [
-          {
-            "id": "c_1",
-            "author_id": "p_host",
-            "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
-            "to": null,
-            "mentions": [],
-            "agent_sees": false
-          }
-        ],
+        "chat": [],
         "board": {
           "open": false,
           "strokes": []
@@ -10127,13 +10125,11 @@
         "actor_id": null,
         "event": {
           "type": "chat.posted",
-          "message_id": "c_2",
-          "author_id": "p_alia",
-          "text": "@Bek can you look at this",
+          "message_id": "c_1",
+          "author_id": "p_host",
+          "text": "standup in five",
           "to": null,
-          "mentions": [
-            "p_bek2222"
-          ],
+          "mentions": [],
           "agent_sees": false
         }
       },
@@ -10141,6 +10137,7 @@
         "preview": null,
         "last_seq": 69,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -10346,7 +10343,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -10373,20 +10370,9 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
-            "to": null,
-            "mentions": [],
-            "agent_sees": false
-          },
-          {
-            "id": "c_2",
-            "author_id": "p_alia",
-            "text": "@Bek can you look at this",
             "ts": "2026-10-26T12:01:09Z",
             "to": null,
-            "mentions": [
-              "p_bek2222"
-            ],
+            "mentions": [],
             "agent_sees": false
           }
         ],
@@ -10407,11 +10393,13 @@
         "actor_id": null,
         "event": {
           "type": "chat.posted",
-          "message_id": "c_3",
-          "author_id": "p_host",
-          "text": "only for Alia",
-          "to": "p_alia",
-          "mentions": [],
+          "message_id": "c_2",
+          "author_id": "p_alia",
+          "text": "@Bek can you look at this",
+          "to": null,
+          "mentions": [
+            "p_bek2222"
+          ],
           "agent_sees": false
         }
       },
@@ -10419,6 +10407,7 @@
         "preview": null,
         "last_seq": 70,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
@@ -10624,7 +10613,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -10651,7 +10640,7 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
+            "ts": "2026-10-26T12:01:09Z",
             "to": null,
             "mentions": [],
             "agent_sees": false
@@ -10660,20 +10649,11 @@
             "id": "c_2",
             "author_id": "p_alia",
             "text": "@Bek can you look at this",
-            "ts": "2026-10-26T12:01:09Z",
+            "ts": "2026-10-26T12:01:10Z",
             "to": null,
             "mentions": [
               "p_bek2222"
             ],
-            "agent_sees": false
-          },
-          {
-            "id": "c_3",
-            "author_id": "p_host",
-            "text": "only for Alia",
-            "ts": "2026-10-26T12:01:10Z",
-            "to": "p_alia",
-            "mentions": [],
             "agent_sees": false
           }
         ],
@@ -10693,15 +10673,21 @@
         "ts": "2026-10-26T12:01:11Z",
         "actor_id": null,
         "event": {
-          "type": "session.chat_mode_changed",
-          "mode": "mention"
+          "type": "chat.posted",
+          "message_id": "c_3",
+          "author_id": "p_host",
+          "text": "only for Alia",
+          "to": "p_alia",
+          "mentions": [],
+          "agent_sees": false
         }
       },
       "state": {
         "preview": null,
         "last_seq": 71,
         "prompt_mode": "review",
-        "chat_mode": "mention",
+        "guest_agent": "own",
+        "chat_mode": "all",
         "permission_mode": "default",
         "admission": "approve",
         "join_requests": {},
@@ -10906,7 +10892,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -10933,7 +10919,7 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
+            "ts": "2026-10-26T12:01:09Z",
             "to": null,
             "mentions": [],
             "agent_sees": false
@@ -10942,7 +10928,7 @@
             "id": "c_2",
             "author_id": "p_alia",
             "text": "@Bek can you look at this",
-            "ts": "2026-10-26T12:01:09Z",
+            "ts": "2026-10-26T12:01:10Z",
             "to": null,
             "mentions": [
               "p_bek2222"
@@ -10953,7 +10939,7 @@
             "id": "c_3",
             "author_id": "p_host",
             "text": "only for Alia",
-            "ts": "2026-10-26T12:01:10Z",
+            "ts": "2026-10-26T12:01:11Z",
             "to": "p_alia",
             "mentions": [],
             "agent_sees": false
@@ -10975,19 +10961,15 @@
         "ts": "2026-10-26T12:01:12Z",
         "actor_id": null,
         "event": {
-          "type": "chat.posted",
-          "message_id": "c_4",
-          "author_id": "p_alia",
-          "text": "lunch?",
-          "to": null,
-          "mentions": [],
-          "agent_sees": true
+          "type": "session.chat_mode_changed",
+          "mode": "mention"
         }
       },
       "state": {
         "preview": null,
         "last_seq": 72,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "mention",
         "permission_mode": "default",
         "admission": "approve",
@@ -11193,7 +11175,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -11220,7 +11202,7 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
+            "ts": "2026-10-26T12:01:09Z",
             "to": null,
             "mentions": [],
             "agent_sees": false
@@ -11229,7 +11211,7 @@
             "id": "c_2",
             "author_id": "p_alia",
             "text": "@Bek can you look at this",
-            "ts": "2026-10-26T12:01:09Z",
+            "ts": "2026-10-26T12:01:10Z",
             "to": null,
             "mentions": [
               "p_bek2222"
@@ -11240,19 +11222,10 @@
             "id": "c_3",
             "author_id": "p_host",
             "text": "only for Alia",
-            "ts": "2026-10-26T12:01:10Z",
+            "ts": "2026-10-26T12:01:11Z",
             "to": "p_alia",
             "mentions": [],
             "agent_sees": false
-          },
-          {
-            "id": "c_4",
-            "author_id": "p_alia",
-            "text": "lunch?",
-            "ts": "2026-10-26T12:01:12Z",
-            "to": null,
-            "mentions": [],
-            "agent_sees": true
           }
         ],
         "board": {
@@ -11271,30 +11244,24 @@
         "ts": "2026-10-26T12:01:13Z",
         "actor_id": null,
         "event": {
-          "type": "join.requested",
-          "request": {
-            "id": "j_1",
-            "name": "Dana",
-            "client": "tui 0.2.2",
-            "requested_at": "2026-10-26T12:00:00Z"
-          }
+          "type": "chat.posted",
+          "message_id": "c_4",
+          "author_id": "p_alia",
+          "text": "lunch?",
+          "to": null,
+          "mentions": [],
+          "agent_sees": true
         }
       },
       "state": {
         "preview": null,
         "last_seq": 73,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "mention",
         "permission_mode": "default",
         "admission": "approve",
-        "join_requests": {
-          "j_1": {
-            "id": "j_1",
-            "name": "Dana",
-            "client": "tui 0.2.2",
-            "requested_at": "2026-10-26T12:00:00Z"
-          }
-        },
+        "join_requests": {},
         "access_requests": {},
         "briefing_sharing": "off",
         "briefing_requests": {},
@@ -11496,7 +11463,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -11523,7 +11490,7 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
+            "ts": "2026-10-26T12:01:09Z",
             "to": null,
             "mentions": [],
             "agent_sees": false
@@ -11532,7 +11499,7 @@
             "id": "c_2",
             "author_id": "p_alia",
             "text": "@Bek can you look at this",
-            "ts": "2026-10-26T12:01:09Z",
+            "ts": "2026-10-26T12:01:10Z",
             "to": null,
             "mentions": [
               "p_bek2222"
@@ -11543,7 +11510,7 @@
             "id": "c_3",
             "author_id": "p_host",
             "text": "only for Alia",
-            "ts": "2026-10-26T12:01:10Z",
+            "ts": "2026-10-26T12:01:11Z",
             "to": "p_alia",
             "mentions": [],
             "agent_sees": false
@@ -11552,7 +11519,7 @@
             "id": "c_4",
             "author_id": "p_alia",
             "text": "lunch?",
-            "ts": "2026-10-26T12:01:12Z",
+            "ts": "2026-10-26T12:01:13Z",
             "to": null,
             "mentions": [],
             "agent_sees": true
@@ -11574,14 +11541,319 @@
         "ts": "2026-10-26T12:01:14Z",
         "actor_id": null,
         "event": {
-          "type": "link.admission_changed",
-          "mode": "open"
+          "type": "join.requested",
+          "request": {
+            "id": "j_1",
+            "name": "Dana",
+            "client": "tui 0.2.2",
+            "requested_at": "2026-10-26T12:00:00Z"
+          }
         }
       },
       "state": {
         "preview": null,
         "last_seq": 74,
         "prompt_mode": "review",
+        "guest_agent": "own",
+        "chat_mode": "mention",
+        "permission_mode": "default",
+        "admission": "approve",
+        "join_requests": {
+          "j_1": {
+            "id": "j_1",
+            "name": "Dana",
+            "client": "tui 0.2.2",
+            "requested_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "access_requests": {},
+        "briefing_sharing": "off",
+        "briefing_requests": {},
+        "briefings_imported": [
+          {
+            "id": "bi_1",
+            "source": "alia",
+            "as_of_seq": 7,
+            "chars": 12,
+            "at": "2026-10-26T12:00:00Z"
+          }
+        ],
+        "participants": {
+          "p_host": {
+            "id": "p_host",
+            "name": "vlad",
+            "role": "host",
+            "connected": true
+          },
+          "p_alia": {
+            "id": "p_alia",
+            "name": "Alia",
+            "role": "participant",
+            "connected": false
+          },
+          "p_bek1111": {
+            "id": "p_bek1111",
+            "name": "Bek",
+            "role": "participant",
+            "connected": false
+          },
+          "p_bek2222": {
+            "id": "p_bek2222",
+            "name": "Bek",
+            "role": "participant",
+            "connected": true
+          }
+        },
+        "proposals": {},
+        "approvals": {},
+        "questions": {
+          "q_2": {
+            "id": "q_2",
+            "asked_of": "p_host",
+            "items": [
+              {
+                "question": "Which database?",
+                "header": "Database",
+                "options": [
+                  {
+                    "label": "Redis",
+                    "description": ""
+                  },
+                  {
+                    "label": "SQLite",
+                    "description": ""
+                  }
+                ],
+                "multi_select": false
+              }
+            ],
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "helpers": {
+          "p_alia": {
+            "participant_id": "p_alia",
+            "agent": "Claude Code",
+            "since": "2026-10-26T12:00:00Z"
+          }
+        },
+        "delegations": {
+          "dg_2": {
+            "id": "dg_2",
+            "to": "p_alia",
+            "task": "Run the iOS tests",
+            "status": "working",
+            "requested_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "peer_requests": {
+          "pa_2": {
+            "id": "pa_2",
+            "participant_id": "p_alia",
+            "name": "alia",
+            "from_repo": "frontend",
+            "text": "What does POST /orders take?",
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "attachments": {
+          "at_1": {
+            "id": "at_1",
+            "name": "notes.md",
+            "size": 12,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "owner_id": "p_alia"
+          }
+        },
+        "policy": [],
+        "skills": [],
+        "context": null,
+        "mcp": [],
+        "usage": [],
+        "agents": [],
+        "loaded_tools": [],
+        "plugins": [],
+        "commands": [],
+        "plugin_lines": [],
+        "queue": [
+          {
+            "prompt_id": "pm_2",
+            "author_id": "p_alia",
+            "text": "again",
+            "delivery": "now"
+          }
+        ],
+        "agent": "anthropic · claude-opus-5-5",
+        "fast_agent": "",
+        "summary": "notes were read",
+        "run": null,
+        "transcript": [
+          {
+            "id": "pm_1",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "check the notes",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q1",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "then this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q2",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "and later this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "m1",
+            "kind": "assistant",
+            "author_id": null,
+            "text": "Looking around",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t1",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t1",
+              "name": "bash",
+              "risk": "exec",
+              "subject": "ls -la",
+              "args": {}
+            },
+            "ok": true,
+            "output": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t2",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t2",
+              "name": "edit",
+              "risk": "write",
+              "subject": "calc.py",
+              "args": {}
+            },
+            "ok": false,
+            "output": "denied by policy",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "e_63",
+            "kind": "compaction",
+            "author_id": null,
+            "text": "context compacted (900 tokens summarized)",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_2",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "again",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          }
+        ],
+        "chat": [
+          {
+            "id": "c_1",
+            "author_id": "p_host",
+            "text": "standup in five",
+            "ts": "2026-10-26T12:01:09Z",
+            "to": null,
+            "mentions": [],
+            "agent_sees": false
+          },
+          {
+            "id": "c_2",
+            "author_id": "p_alia",
+            "text": "@Bek can you look at this",
+            "ts": "2026-10-26T12:01:10Z",
+            "to": null,
+            "mentions": [
+              "p_bek2222"
+            ],
+            "agent_sees": false
+          },
+          {
+            "id": "c_3",
+            "author_id": "p_host",
+            "text": "only for Alia",
+            "ts": "2026-10-26T12:01:11Z",
+            "to": "p_alia",
+            "mentions": [],
+            "agent_sees": false
+          },
+          {
+            "id": "c_4",
+            "author_id": "p_alia",
+            "text": "lunch?",
+            "ts": "2026-10-26T12:01:13Z",
+            "to": null,
+            "mentions": [],
+            "agent_sees": true
+          }
+        ],
+        "board": {
+          "open": false,
+          "strokes": []
+        }
+      },
+      "streaming": {},
+      "reasoning": 0
+    },
+    {
+      "kind": "record",
+      "record": {
+        "seq": 75,
+        "id": "e_75",
+        "ts": "2026-10-26T12:01:15Z",
+        "actor_id": null,
+        "event": {
+          "type": "link.admission_changed",
+          "mode": "open"
+        }
+      },
+      "state": {
+        "preview": null,
+        "last_seq": 75,
+        "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "mention",
         "permission_mode": "default",
         "admission": "open",
@@ -11794,7 +12066,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -11821,7 +12093,7 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
+            "ts": "2026-10-26T12:01:09Z",
             "to": null,
             "mentions": [],
             "agent_sees": false
@@ -11830,7 +12102,7 @@
             "id": "c_2",
             "author_id": "p_alia",
             "text": "@Bek can you look at this",
-            "ts": "2026-10-26T12:01:09Z",
+            "ts": "2026-10-26T12:01:10Z",
             "to": null,
             "mentions": [
               "p_bek2222"
@@ -11841,7 +12113,7 @@
             "id": "c_3",
             "author_id": "p_host",
             "text": "only for Alia",
-            "ts": "2026-10-26T12:01:10Z",
+            "ts": "2026-10-26T12:01:11Z",
             "to": "p_alia",
             "mentions": [],
             "agent_sees": false
@@ -11850,7 +12122,7 @@
             "id": "c_4",
             "author_id": "p_alia",
             "text": "lunch?",
-            "ts": "2026-10-26T12:01:12Z",
+            "ts": "2026-10-26T12:01:13Z",
             "to": null,
             "mentions": [],
             "agent_sees": true
@@ -11867,9 +12139,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 75,
-        "id": "e_75",
-        "ts": "2026-10-26T12:01:15Z",
+        "seq": 76,
+        "id": "e_76",
+        "ts": "2026-10-26T12:01:16Z",
         "actor_id": null,
         "event": {
           "type": "join.resolved",
@@ -11880,8 +12152,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 75,
+        "last_seq": 76,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "mention",
         "permission_mode": "default",
         "admission": "open",
@@ -12087,7 +12360,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -12114,7 +12387,7 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
+            "ts": "2026-10-26T12:01:09Z",
             "to": null,
             "mentions": [],
             "agent_sees": false
@@ -12123,7 +12396,7 @@
             "id": "c_2",
             "author_id": "p_alia",
             "text": "@Bek can you look at this",
-            "ts": "2026-10-26T12:01:09Z",
+            "ts": "2026-10-26T12:01:10Z",
             "to": null,
             "mentions": [
               "p_bek2222"
@@ -12134,7 +12407,7 @@
             "id": "c_3",
             "author_id": "p_host",
             "text": "only for Alia",
-            "ts": "2026-10-26T12:01:10Z",
+            "ts": "2026-10-26T12:01:11Z",
             "to": "p_alia",
             "mentions": [],
             "agent_sees": false
@@ -12143,7 +12416,7 @@
             "id": "c_4",
             "author_id": "p_alia",
             "text": "lunch?",
-            "ts": "2026-10-26T12:01:12Z",
+            "ts": "2026-10-26T12:01:13Z",
             "to": null,
             "mentions": [],
             "agent_sees": true
@@ -12160,9 +12433,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 76,
-        "id": "e_76",
-        "ts": "2026-10-26T12:01:16Z",
+        "seq": 77,
+        "id": "e_77",
+        "ts": "2026-10-26T12:01:17Z",
         "actor_id": null,
         "event": {
           "type": "link.admission_changed",
@@ -12171,8 +12444,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 76,
+        "last_seq": 77,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "mention",
         "permission_mode": "default",
         "admission": "approve",
@@ -12378,7 +12652,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -12405,7 +12679,7 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
+            "ts": "2026-10-26T12:01:09Z",
             "to": null,
             "mentions": [],
             "agent_sees": false
@@ -12414,7 +12688,7 @@
             "id": "c_2",
             "author_id": "p_alia",
             "text": "@Bek can you look at this",
-            "ts": "2026-10-26T12:01:09Z",
+            "ts": "2026-10-26T12:01:10Z",
             "to": null,
             "mentions": [
               "p_bek2222"
@@ -12425,7 +12699,7 @@
             "id": "c_3",
             "author_id": "p_host",
             "text": "only for Alia",
-            "ts": "2026-10-26T12:01:10Z",
+            "ts": "2026-10-26T12:01:11Z",
             "to": "p_alia",
             "mentions": [],
             "agent_sees": false
@@ -12434,7 +12708,7 @@
             "id": "c_4",
             "author_id": "p_alia",
             "text": "lunch?",
-            "ts": "2026-10-26T12:01:12Z",
+            "ts": "2026-10-26T12:01:13Z",
             "to": null,
             "mentions": [],
             "agent_sees": true
@@ -12451,9 +12725,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 77,
-        "id": "e_77",
-        "ts": "2026-10-26T12:01:17Z",
+        "seq": 78,
+        "id": "e_78",
+        "ts": "2026-10-26T12:01:18Z",
         "actor_id": null,
         "event": {
           "type": "participant.revoked",
@@ -12462,8 +12736,9 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 77,
+        "last_seq": 78,
         "prompt_mode": "review",
+        "guest_agent": "own",
         "chat_mode": "mention",
         "permission_mode": "default",
         "admission": "approve",
@@ -12663,7 +12938,7 @@
             "display": null
           },
           {
-            "id": "e_62",
+            "id": "e_63",
             "kind": "compaction",
             "author_id": null,
             "text": "context compacted (900 tokens summarized)",
@@ -12690,7 +12965,7 @@
             "id": "c_1",
             "author_id": "p_host",
             "text": "standup in five",
-            "ts": "2026-10-26T12:01:08Z",
+            "ts": "2026-10-26T12:01:09Z",
             "to": null,
             "mentions": [],
             "agent_sees": false
@@ -12699,7 +12974,7 @@
             "id": "c_2",
             "author_id": "p_alia",
             "text": "@Bek can you look at this",
-            "ts": "2026-10-26T12:01:09Z",
+            "ts": "2026-10-26T12:01:10Z",
             "to": null,
             "mentions": [
               "p_bek2222"
@@ -12710,7 +12985,7 @@
             "id": "c_3",
             "author_id": "p_host",
             "text": "only for Alia",
-            "ts": "2026-10-26T12:01:10Z",
+            "ts": "2026-10-26T12:01:11Z",
             "to": "p_alia",
             "mentions": [],
             "agent_sees": false
@@ -12719,7 +12994,7 @@
             "id": "c_4",
             "author_id": "p_alia",
             "text": "lunch?",
-            "ts": "2026-10-26T12:01:12Z",
+            "ts": "2026-10-26T12:01:13Z",
             "to": null,
             "mentions": [],
             "agent_sees": true

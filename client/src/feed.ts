@@ -350,6 +350,8 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       if (event.skipped) return note("dim", event.answered_by ? `${nameOf(event.answered_by)} skipped the agent's question` : "the agent's question was closed");
       return note("dim", `${nameOf(event.answered_by)} answered: ${event.answers.join(" · ")}`);
     }
+    case "session.guest_agent_changed":
+      return note("accent", event.mode === "own" ? "guests' prompts now go to the agents they lend" : "guests' prompts now go to the host's agent");
     case "peer.resolved":
       return event.granted ? feed : note("dim", `${event.decided_by ? nameOf(event.decided_by) : "the host"} kept ${nameOf(event.participant_id)}'s session out`);
     case "peer.answered":

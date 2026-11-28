@@ -23,6 +23,7 @@ from plural.agent.providers.base import LlmImage
 from plural.agent.skills import SKILL_COMMAND, Package, SkillError, SkillLibrary, parse_package
 from plural.agent.subagents import AgentError, AgentLibrary, AgentSpec, agent_tools
 from plural.agent.tools.extra.board import AGENT_AUTHOR, BoardRefused
+from plural.agent.tools.extra.people import Helper
 from plural.core import (
     access,
     approvals,
@@ -85,6 +86,7 @@ from plural.host.inbox import (
 )
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
+from plural.host.people_desk import InboxPeople, lent_run
 from plural.host.plugins import (
     CommandContext,
     PluginCommand,
@@ -131,6 +133,7 @@ from plural.protocol.commands import (
     DelegationFinish,
     DelegationProgress,
     FileAttach,
+    GuestAgentSet,
     HelperSet,
     HistoryGet,
     ImportLink,
@@ -198,6 +201,7 @@ from plural.protocol.events import (
     ErrorRaised,
     Event,
     EventRecord,
+    GuestAgentChanged,
     HelperChanged,
     ImportLinkShown,
     InviteCreated,
@@ -270,6 +274,7 @@ from plural.protocol.models import (
     DelegationView,
     Delivery,
     DequeueReason,
+    GuestAgent,
     JoinDecision,
     Participant,
     PeerRequestView,
@@ -383,6 +388,7 @@ class SessionActor:
         # Asks from the team's other sessions: the run answering each, and its last words.
         self._peer_runs: dict[str, PeerRequestView] = {}
         self._peer_text: dict[str, str] = {}
+        self._people: InboxPeople | None = None
         self._briefing_at: dict[str, datetime] = {}
         self._team = team
         self._conflicts = conflicts
@@ -932,6 +938,9 @@ class SessionActor:
                         link=invite.link,
                     ),
                 )
+            case GuestAgentSet(mode=mode):
+                if mode is not self._state.guest_agent:
+                    await self._emit(GuestAgentChanged(mode=mode), actor_id=participant.id)
             case PeerAsk(text=text, from_repo=from_repo):
                 await self._peer_ask(participant, text, from_repo)
             case PeerDecide(request_id=request_id, allow=allow):
@@ -1831,6 +1840,14 @@ class SessionActor:
         if self._plugins is not None and self._plugins.hooks("run_end"):
             self._run_changes = ChangeLedger(self._plugins.workspace)
         await self._emit(RunStarted(run_id=run_id, prompt_id=turn.id, provenance=turn.provenance))
+        lender = self._lender_for(turn)
+        if lender is not None and self._people is not None:
+            # The guest's own agent answers: the host's model is not used for this prompt.
+            people, call_id, text = self._people, self._ids.new("tc_"), turn.text
+            self._agent.relay(
+                run_id, lambda cancel: lent_run(people, lender, text, call_id, cancel)
+            )
+            return
         plugins = self._plugins
         if plugins is None or not (plugins.hooks("before_run") or plugins.hooks("input")):
             self._agent.start(run_id, turn)
@@ -1988,6 +2005,21 @@ class SessionActor:
             await self._emit(
                 ParticipantLeft(participant_id=participant_id), actor_id=participant_id
             )
+
+    def lend_through(self, people: "InboxPeople") -> None:
+        """Where a guest's prompt goes when guests use their own agents."""
+        self._people = people
+
+    def _lender_for(self, turn: UserTurn) -> Helper | None:
+        if self._state.guest_agent is not GuestAgent.OWN:
+            return None
+        guest = turn.provenance.initiator_id
+        if turn.provenance.initiator_role is Role.HOST or guest not in self._state.helpers:
+            return None
+        person = self._state.participants.get(guest)
+        if person is None or not self._publisher.is_online(guest):
+            return None
+        return Helper(guest, person.name, self._state.helpers[guest].agent)
 
     async def _peer_ask(self, participant: Participant, text: str, from_repo: str | None) -> None:
         if member_id_of(participant.id) is None:
