@@ -21,8 +21,11 @@ from plural.protocol.models import (
     BriefingSharing,
     ChatMode,
     ContextView,
+    DelegationOutcome,
+    DelegationView,
     Delivery,
     DequeueReason,
+    HelperView,
     JoinDecision,
     JoinRequestView,
     McpServerView,
@@ -36,6 +39,7 @@ from plural.protocol.models import (
     PromptMode,
     ProposalView,
     Provenance,
+    QuestionView,
     Role,
     RunEndReason,
     SessionState,
@@ -560,6 +564,51 @@ class ErrorRaised(TransientEvent):
     message: str
 
 
+class QuestionAsked(EventBase):
+    """The agent stopped to ask a person; it goes on once they answer."""
+
+    type: Literal["question.asked"] = "question.asked"
+    question: QuestionView
+
+
+class QuestionAnswered(EventBase):
+    """One answer per question, in order; skipped when the person or the run let it go."""
+
+    type: Literal["question.answered"] = "question.answered"
+    question_id: str
+    answers: tuple[str, ...] = ()
+    answered_by: str | None = None
+    skipped: bool = False
+
+
+class HelperChanged(EventBase):
+    """A participant lends their agent (helper set) or stops lending it (helper None)."""
+
+    type: Literal["helper.changed"] = "helper.changed"
+    participant_id: str
+    helper: HelperView | None = None
+
+
+class DelegationRequested(EventBase):
+    type: Literal["delegation.requested"] = "delegation.requested"
+    delegation: DelegationView
+
+
+class DelegationAccepted(EventBase):
+    type: Literal["delegation.accepted"] = "delegation.accepted"
+    delegation_id: str
+
+
+class DelegationFinished(EventBase):
+    """The task is over. The report itself goes to the agent as the tool's result."""
+
+    type: Literal["delegation.finished"] = "delegation.finished"
+    delegation_id: str
+    to: str
+    outcome: DelegationOutcome
+    error: str | None = None
+
+
 Event = Annotated[
     ParticipantJoined
     | ParticipantLeft
@@ -628,6 +677,12 @@ Event = Annotated[
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded

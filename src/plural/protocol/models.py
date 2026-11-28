@@ -558,6 +558,65 @@ class PreviewView(Model):
     title: str = Field(min_length=1, max_length=80)
 
 
+# The agent asks a person: one to four questions, each with two to four answers to pick from.
+QUESTION_ITEMS: Final = 4
+QUESTION_OPTIONS: Final = 4
+
+
+class QuestionOption(Model):
+    label: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=300)
+
+
+class QuestionItem(Model):
+    question: str = Field(min_length=1, max_length=500)
+    # A short tag the clients show above the question, like "Database" or "Scope".
+    header: str = Field(default="", max_length=24)
+    options: tuple[QuestionOption, ...] = Field(min_length=2, max_length=QUESTION_OPTIONS)
+    multi_select: bool = False
+
+
+class QuestionView(Model):
+    """A question from the agent that waits on the person whose prompt it is working on."""
+
+    id: str
+    asked_of: str
+    items: tuple[QuestionItem, ...] = Field(min_length=1, max_length=QUESTION_ITEMS)
+    asked_at: datetime
+
+
+class HelperView(Model):
+    """A participant who lends their own agent: the host's agent may hand them a task."""
+
+    participant_id: str
+    # What runs on their computer, as they describe it, like "Claude Code".
+    agent: str = Field(min_length=1, max_length=60)
+    since: datetime
+
+
+class DelegationStatus(StrEnum):
+    WAITING = "waiting"
+    WORKING = "working"
+
+
+class DelegationOutcome(StrEnum):
+    DONE = "done"
+    DECLINED = "declined"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+class DelegationView(Model):
+    """A task the host's agent handed to a teammate's agent, until it comes back."""
+
+    id: str
+    to: str
+    task: str
+    status: DelegationStatus = DelegationStatus.WAITING
+    requested_at: datetime
+
+
 class SessionState(Model):
     preview: PreviewView | None = None
     last_seq: int = 0
@@ -578,6 +637,9 @@ class SessionState(Model):
     participants: dict[str, Participant] = Field(default_factory=dict[str, Participant])
     proposals: dict[str, ProposalView] = Field(default_factory=dict[str, ProposalView])
     approvals: dict[str, ApprovalView] = Field(default_factory=dict[str, ApprovalView])
+    questions: dict[str, QuestionView] = Field(default_factory=dict[str, QuestionView])
+    helpers: dict[str, HelperView] = Field(default_factory=dict[str, HelperView])
+    delegations: dict[str, DelegationView] = Field(default_factory=dict[str, DelegationView])
     attachments: dict[str, AttachmentMeta] = Field(default_factory=dict[str, AttachmentMeta])
     policy: tuple[PolicyRuleView, ...] = ()
     skills: tuple[SkillView, ...] = ()

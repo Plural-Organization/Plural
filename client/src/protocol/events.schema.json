@@ -1233,6 +1233,125 @@
       ],
       "type": "string"
     },
+    "DelegationAccepted": {
+      "properties": {
+        "delegation_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "delegation.accepted",
+          "default": "delegation.accepted",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "delegation_id"
+      ],
+      "type": "object"
+    },
+    "DelegationFinished": {
+      "description": "The task is over. The report itself goes to the agent as the tool's result.",
+      "properties": {
+        "delegation_id": {
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "outcome": {
+          "$ref": "#/$defs/DelegationOutcome"
+        },
+        "to": {
+          "type": "string"
+        },
+        "type": {
+          "const": "delegation.finished",
+          "default": "delegation.finished",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "delegation_id",
+        "to",
+        "outcome",
+        "error"
+      ],
+      "type": "object"
+    },
+    "DelegationOutcome": {
+      "enum": [
+        "done",
+        "declined",
+        "failed",
+        "cancelled",
+        "expired"
+      ],
+      "type": "string"
+    },
+    "DelegationRequested": {
+      "properties": {
+        "delegation": {
+          "$ref": "#/$defs/DelegationView"
+        },
+        "type": {
+          "const": "delegation.requested",
+          "default": "delegation.requested",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "delegation"
+      ],
+      "type": "object"
+    },
+    "DelegationStatus": {
+      "enum": [
+        "waiting",
+        "working"
+      ],
+      "type": "string"
+    },
+    "DelegationView": {
+      "description": "A task the host's agent handed to a teammate's agent, until it comes back.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "requested_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/DelegationStatus",
+          "default": "waiting"
+        },
+        "task": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "to",
+        "task",
+        "status",
+        "requested_at"
+      ],
+      "type": "object"
+    },
     "Delivery": {
       "enum": [
         "now",
@@ -1478,7 +1597,11 @@
               "context.compacted": "#/$defs/ContextCompacted",
               "context.compacting": "#/$defs/ContextCompacting",
               "context.usage": "#/$defs/ContextUsage",
+              "delegation.accepted": "#/$defs/DelegationAccepted",
+              "delegation.finished": "#/$defs/DelegationFinished",
+              "delegation.requested": "#/$defs/DelegationRequested",
               "error": "#/$defs/ErrorRaised",
+              "helper.changed": "#/$defs/HelperChanged",
               "import.link": "#/$defs/ImportLinkShown",
               "invite.created": "#/$defs/InviteCreated",
               "join.requested": "#/$defs/JoinRequested",
@@ -1510,6 +1633,8 @@
               "proposal.approved": "#/$defs/ProposalApproved",
               "proposal.created": "#/$defs/ProposalCreated",
               "proposal.rejected": "#/$defs/ProposalRejected",
+              "question.answered": "#/$defs/QuestionAnswered",
+              "question.asked": "#/$defs/QuestionAsked",
               "run.ended": "#/$defs/RunEnded",
               "run.started": "#/$defs/RunStarted",
               "session.chat_mode_changed": "#/$defs/ChatModeChanged",
@@ -1735,6 +1860,24 @@
               "$ref": "#/$defs/ApprovalResolved"
             },
             {
+              "$ref": "#/$defs/QuestionAsked"
+            },
+            {
+              "$ref": "#/$defs/QuestionAnswered"
+            },
+            {
+              "$ref": "#/$defs/HelperChanged"
+            },
+            {
+              "$ref": "#/$defs/DelegationRequested"
+            },
+            {
+              "$ref": "#/$defs/DelegationAccepted"
+            },
+            {
+              "$ref": "#/$defs/DelegationFinished"
+            },
+            {
               "$ref": "#/$defs/PolicyRuleAdded"
             },
             {
@@ -1798,6 +1941,59 @@
         "folder",
         "write",
         "broad"
+      ],
+      "type": "object"
+    },
+    "HelperChanged": {
+      "description": "A participant lends their agent (helper set) or stops lending it (helper None).",
+      "properties": {
+        "helper": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HelperView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "helper.changed",
+          "default": "helper.changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "participant_id",
+        "helper"
+      ],
+      "type": "object"
+    },
+    "HelperView": {
+      "description": "A participant who lends their own agent: the host's agent may hand them a task.",
+      "properties": {
+        "agent": {
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "participant_id",
+        "agent",
+        "since"
       ],
       "type": "object"
     },
@@ -2985,6 +3181,149 @@
       ],
       "type": "object"
     },
+    "QuestionAnswered": {
+      "description": "One answer per question, in order; skipped when the person or the run let it go.",
+      "properties": {
+        "answered_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "answers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "question_id": {
+          "type": "string"
+        },
+        "skipped": {
+          "default": false,
+          "type": "boolean"
+        },
+        "type": {
+          "const": "question.answered",
+          "default": "question.answered",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "question_id",
+        "answers",
+        "answered_by",
+        "skipped"
+      ],
+      "type": "object"
+    },
+    "QuestionAsked": {
+      "description": "The agent stopped to ask a person; it goes on once they answer.",
+      "properties": {
+        "question": {
+          "$ref": "#/$defs/QuestionView"
+        },
+        "type": {
+          "const": "question.asked",
+          "default": "question.asked",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "question"
+      ],
+      "type": "object"
+    },
+    "QuestionItem": {
+      "properties": {
+        "header": {
+          "default": "",
+          "maxLength": 24,
+          "type": "string"
+        },
+        "multi_select": {
+          "default": false,
+          "type": "boolean"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/QuestionOption"
+          },
+          "maxItems": 4,
+          "minItems": 2,
+          "type": "array"
+        },
+        "question": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "question",
+        "header",
+        "options",
+        "multi_select"
+      ],
+      "type": "object"
+    },
+    "QuestionOption": {
+      "properties": {
+        "description": {
+          "default": "",
+          "maxLength": 300,
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "description"
+      ],
+      "type": "object"
+    },
+    "QuestionView": {
+      "description": "A question from the agent that waits on the person whose prompt it is working on.",
+      "properties": {
+        "asked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "asked_of": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/QuestionItem"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "asked_of",
+        "items",
+        "asked_at"
+      ],
+      "type": "object"
+    },
     "QueuedPrompt": {
       "properties": {
         "author_id": {
@@ -3267,9 +3606,21 @@
           ],
           "default": null
         },
+        "delegations": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DelegationView"
+          },
+          "type": "object"
+        },
         "fast_agent": {
           "default": "",
           "type": "string"
+        },
+        "helpers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/HelperView"
+          },
+          "type": "object"
         },
         "join_requests": {
           "additionalProperties": {
@@ -3347,6 +3698,12 @@
           },
           "type": "object"
         },
+        "questions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/QuestionView"
+          },
+          "type": "object"
+        },
         "queue": {
           "default": [],
           "items": {
@@ -3413,6 +3770,9 @@
         "participants",
         "proposals",
         "approvals",
+        "questions",
+        "helpers",
+        "delegations",
         "attachments",
         "policy",
         "skills",
@@ -4165,7 +4525,11 @@
           "context.compacted": "#/$defs/ContextCompacted",
           "context.compacting": "#/$defs/ContextCompacting",
           "context.usage": "#/$defs/ContextUsage",
+          "delegation.accepted": "#/$defs/DelegationAccepted",
+          "delegation.finished": "#/$defs/DelegationFinished",
+          "delegation.requested": "#/$defs/DelegationRequested",
           "error": "#/$defs/ErrorRaised",
+          "helper.changed": "#/$defs/HelperChanged",
           "import.link": "#/$defs/ImportLinkShown",
           "invite.created": "#/$defs/InviteCreated",
           "join.requested": "#/$defs/JoinRequested",
@@ -4197,6 +4561,8 @@
           "proposal.approved": "#/$defs/ProposalApproved",
           "proposal.created": "#/$defs/ProposalCreated",
           "proposal.rejected": "#/$defs/ProposalRejected",
+          "question.answered": "#/$defs/QuestionAnswered",
+          "question.asked": "#/$defs/QuestionAsked",
           "run.ended": "#/$defs/RunEnded",
           "run.started": "#/$defs/RunStarted",
           "session.chat_mode_changed": "#/$defs/ChatModeChanged",
@@ -4420,6 +4786,24 @@
         },
         {
           "$ref": "#/$defs/ApprovalResolved"
+        },
+        {
+          "$ref": "#/$defs/QuestionAsked"
+        },
+        {
+          "$ref": "#/$defs/QuestionAnswered"
+        },
+        {
+          "$ref": "#/$defs/HelperChanged"
+        },
+        {
+          "$ref": "#/$defs/DelegationRequested"
+        },
+        {
+          "$ref": "#/$defs/DelegationAccepted"
+        },
+        {
+          "$ref": "#/$defs/DelegationFinished"
         },
         {
           "$ref": "#/$defs/PolicyRuleAdded"

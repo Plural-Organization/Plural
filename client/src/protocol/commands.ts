@@ -117,6 +117,11 @@ export interface CommandsSchema {
     | PluginsCreate
     | PluginsRemove
     | PluginAnswer
+    | QuestionAnswer
+    | HelperSet
+    | DelegationAccept
+    | DelegationProgress
+    | DelegationFinish
     | TypingSet
     | SelectionSet
     | CursorSet
@@ -526,6 +531,59 @@ export interface PluginAnswer {
   ask_id: string;
   type?: "plugin.answer";
   value?: string | null;
+}
+/**
+ * Answers the agent's question, one answer per item; no answers skips it.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "QuestionAnswer".
+ */
+export interface QuestionAnswer {
+  answers?: [] | [string] | [string, string] | [string, string, string] | [string, string, string, string] | null;
+  question_id: string;
+  type?: "question.answer";
+}
+/**
+ * Lends this person's agent to the room's agent, or stops lending it (agent None).
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HelperSet".
+ */
+export interface HelperSet {
+  agent?: string | null;
+  type?: "helper.set";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "DelegationAccept".
+ */
+export interface DelegationAccept {
+  delegation_id: string;
+  type?: "delegation.accept";
+}
+/**
+ * A line of what the lent agent is doing; shown live and not kept.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "DelegationProgress".
+ */
+export interface DelegationProgress {
+  delegation_id: string;
+  line: string;
+  type?: "delegation.progress";
+}
+/**
+ * The lent agent's report, or why there is none; declined when the person said no.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "DelegationFinish".
+ */
+export interface DelegationFinish {
+  declined?: boolean;
+  delegation_id: string;
+  error?: string | null;
+  report?: string | null;
+  type?: "delegation.finish";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

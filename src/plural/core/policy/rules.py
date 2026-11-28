@@ -50,6 +50,9 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "board_draw": {"*": "allow"},
         "board_move": {"*": "allow"},
         "board_erase": {"*": "allow"},
+        # Asking the person a question changes nothing; handing a teammate a task sends it away.
+        "ask_user": {"*": "allow"},
+        "teammate": {"*": "ask"},
         "skill_install": {"*": "ask"},
         "write": {"*": "ask"},
         "edit": {"*": "ask"},

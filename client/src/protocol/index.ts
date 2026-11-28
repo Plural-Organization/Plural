@@ -10,6 +10,13 @@ export type {
 export type {
   ApprovalRequested,
   ApprovalView,
+  DelegationOutcome,
+  DelegationStatus,
+  DelegationView,
+  HelperView,
+  QuestionItem,
+  QuestionOption,
+  QuestionView,
   AgentView,
   AttachmentMeta,
   BoardCursor,

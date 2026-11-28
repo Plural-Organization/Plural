@@ -638,6 +638,95 @@
       ],
       "type": "string"
     },
+    "DelegationAccept": {
+      "properties": {
+        "delegation_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "delegation.accept",
+          "default": "delegation.accept",
+          "type": "string"
+        }
+      },
+      "required": [
+        "delegation_id"
+      ],
+      "type": "object"
+    },
+    "DelegationFinish": {
+      "description": "The lent agent's report, or why there is none; declined when the person said no.",
+      "properties": {
+        "declined": {
+          "default": false,
+          "type": "boolean"
+        },
+        "delegation_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "report": {
+          "anyOf": [
+            {
+              "maxLength": 60000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "delegation.finish",
+          "default": "delegation.finish",
+          "type": "string"
+        }
+      },
+      "required": [
+        "delegation_id"
+      ],
+      "type": "object"
+    },
+    "DelegationProgress": {
+      "description": "A line of what the lent agent is doing; shown live and not kept.",
+      "properties": {
+        "delegation_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "line": {
+          "maxLength": 300,
+          "type": "string"
+        },
+        "type": {
+          "const": "delegation.progress",
+          "default": "delegation.progress",
+          "type": "string"
+        }
+      },
+      "required": [
+        "delegation_id",
+        "line"
+      ],
+      "type": "object"
+    },
     "Delivery": {
       "enum": [
         "now",
@@ -671,6 +760,30 @@
         "content_b64",
         "sha256"
       ],
+      "type": "object"
+    },
+    "HelperSet": {
+      "description": "Lends this person's agent to the room's agent, or stops lending it (agent None).",
+      "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "helper.set",
+          "default": "helper.set",
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "HistoryGet": {
@@ -1238,6 +1351,41 @@
       ],
       "type": "string"
     },
+    "QuestionAnswer": {
+      "description": "Answers the agent's question, one answer per item; no answers skips it.",
+      "properties": {
+        "answers": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "maxItems": 4,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "question_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "question.answer",
+          "default": "question.answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id"
+      ],
+      "type": "object"
+    },
     "QueueCancel": {
       "properties": {
         "prompt_id": {
@@ -1607,7 +1755,11 @@
           "chat.send": "#/$defs/ChatSend",
           "command.run": "#/$defs/CommandRun",
           "context.compact": "#/$defs/ContextCompact",
+          "delegation.accept": "#/$defs/DelegationAccept",
+          "delegation.finish": "#/$defs/DelegationFinish",
+          "delegation.progress": "#/$defs/DelegationProgress",
           "file.attach": "#/$defs/FileAttach",
+          "helper.set": "#/$defs/HelperSet",
           "history.get": "#/$defs/HistoryGet",
           "import.link": "#/$defs/ImportLink",
           "invite.create": "#/$defs/InviteCreate",
@@ -1634,6 +1786,7 @@
           "preview.set": "#/$defs/PreviewSet",
           "prompt.submit": "#/$defs/PromptSubmit",
           "proposal.decide": "#/$defs/ProposalDecide",
+          "question.answer": "#/$defs/QuestionAnswer",
           "queue.cancel": "#/$defs/QueueCancel",
           "run.abort": "#/$defs/RunAbort",
           "session.fork": "#/$defs/SessionFork",
@@ -1772,6 +1925,21 @@
         },
         {
           "$ref": "#/$defs/PluginAnswer"
+        },
+        {
+          "$ref": "#/$defs/QuestionAnswer"
+        },
+        {
+          "$ref": "#/$defs/HelperSet"
+        },
+        {
+          "$ref": "#/$defs/DelegationAccept"
+        },
+        {
+          "$ref": "#/$defs/DelegationProgress"
+        },
+        {
+          "$ref": "#/$defs/DelegationFinish"
         },
         {
           "$ref": "#/$defs/TypingSet"

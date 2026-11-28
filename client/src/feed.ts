@@ -346,6 +346,27 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
             : item,
         ),
       };
+    case "question.answered": {
+      if (event.skipped) return note("dim", event.answered_by ? `${nameOf(event.answered_by)} skipped the agent's question` : "the agent's question was closed");
+      return note("dim", `${nameOf(event.answered_by)} answered: ${event.answers.join(" · ")}`);
+    }
+    case "helper.changed":
+      return note("dim", event.helper ? `${nameOf(event.participant_id)} lends their ${event.helper.agent}` : `${nameOf(event.participant_id)} stopped lending their agent`);
+    case "delegation.accepted": {
+      const task = state.delegations[event.delegation_id];
+      return note("dim", `${task ? nameOf(task.to) : "a teammate"}'s agent took the task`);
+    }
+    case "delegation.finished": {
+      const who = nameOf(event.to);
+      switch (event.outcome) {
+        case "done":
+          return note("dim", `${who}'s agent reported back`);
+        case "declined":
+          return note("dim", `${who} turned the task down`);
+        default:
+          return note("warn", `${who}'s task ended: ${event.error ?? event.outcome}`);
+      }
+    }
     case "approval.requested":
       return { ...feed, approvals: { ...feed.approvals, [event.approval.id]: event.approval.call } };
     case "approval.resolved": {

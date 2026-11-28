@@ -5,6 +5,7 @@ import { BriefingAsk } from "./BriefingAsk";
 import { ApprovalCard } from "./ApprovalCard";
 import { JoinCard } from "./JoinCard";
 import { PluginAskCard } from "./PluginAskCard";
+import { QuestionCard } from "./QuestionCard";
 import type { InboxItem } from "./items";
 import { ProposalCard } from "./ProposalCard";
 import styles from "./Inbox.module.css";
@@ -15,9 +16,10 @@ interface InboxProps {
   send: (command: Command) => void;
   onEdit: (proposal: ProposalView) => void;
   answer: (askId: string, value: string | null) => void;
+  meId?: string | null;
 }
 
-export function Inbox({ items, state, send, onEdit, answer }: InboxProps) {
+export function Inbox({ items, state, send, onEdit, answer, meId = null }: InboxProps) {
   const now = useNow(items.some((item) => item.kind === "approval"));
   const first = items[0];
   if (first === undefined) {
@@ -26,7 +28,9 @@ export function Inbox({ items, state, send, onEdit, answer }: InboxProps) {
   return (
     <section className={styles.inbox} aria-label="Waits for you">
       {items.length > 1 ? <div className={styles.count}>{items.length} things wait for you · the oldest is first</div> : null}
-      {first.kind === "plugin" ? (
+      {first.kind === "question" ? (
+        <QuestionCard key={first.id} question={first.question} state={state} meId={meId} send={send} />
+      ) : first.kind === "plugin" ? (
         <PluginAskCard key={first.id} ask={first.ask} answer={answer} />
       ) : first.kind === "join" ? (
         <JoinCard request={first.request} send={send} />

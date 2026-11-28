@@ -150,6 +150,11 @@ export type ToolRisk = "read" | "write" | "exec";
 export type ApprovalDecision = "once" | "always" | "reject" | "block" | "read" | "write";
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationOutcome".
+ */
+export type DelegationOutcome = "done" | "declined" | "failed" | "cancelled" | "expired";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PolicyAction".
  */
 export type PolicyAction = "allow" | "ask" | "deny";
@@ -168,6 +173,11 @@ export type BoardShape = "pen" | "line" | "arrow" | "rect" | "ellipse" | "text" 
  * via the `definition` "CursorSurface".
  */
 export type CursorSurface = "board" | "preview";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationStatus".
+ */
+export type DelegationStatus = "waiting" | "working";
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "SpanStatus".
@@ -244,6 +254,12 @@ export interface EventsSchema {
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded
@@ -1248,6 +1264,138 @@ export interface ApprovalResolved {
   type: "approval.resolved";
 }
 /**
+ * The agent stopped to ask a person; it goes on once they answer.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionAsked".
+ */
+export interface QuestionAsked {
+  question: QuestionView;
+  type: "question.asked";
+}
+/**
+ * A question from the agent that waits on the person whose prompt it is working on.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionView".
+ */
+export interface QuestionView {
+  asked_at: string;
+  asked_of: string;
+  id: string;
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  items:
+    | [QuestionItem]
+    | [QuestionItem, QuestionItem]
+    | [QuestionItem, QuestionItem, QuestionItem]
+    | [QuestionItem, QuestionItem, QuestionItem, QuestionItem];
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionItem".
+ */
+export interface QuestionItem {
+  header: string;
+  multi_select: boolean;
+  /**
+   * @minItems 2
+   * @maxItems 4
+   */
+  options:
+    | [QuestionOption, QuestionOption]
+    | [QuestionOption, QuestionOption, QuestionOption]
+    | [QuestionOption, QuestionOption, QuestionOption, QuestionOption];
+  question: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionOption".
+ */
+export interface QuestionOption {
+  description: string;
+  label: string;
+}
+/**
+ * One answer per question, in order; skipped when the person or the run let it go.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionAnswered".
+ */
+export interface QuestionAnswered {
+  answered_by: string | null;
+  answers: string[];
+  question_id: string;
+  skipped: boolean;
+  type: "question.answered";
+}
+/**
+ * A participant lends their agent (helper set) or stops lending it (helper None).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HelperChanged".
+ */
+export interface HelperChanged {
+  helper: HelperView | null;
+  participant_id: string;
+  type: "helper.changed";
+}
+/**
+ * A participant who lends their own agent: the host's agent may hand them a task.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HelperView".
+ */
+export interface HelperView {
+  agent: string;
+  participant_id: string;
+  since: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationRequested".
+ */
+export interface DelegationRequested {
+  delegation: DelegationView;
+  type: "delegation.requested";
+}
+/**
+ * A task the host's agent handed to a teammate's agent, until it comes back.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationView".
+ */
+export interface DelegationView {
+  id: string;
+  requested_at: string;
+  status: "waiting" | "working";
+  task: string;
+  to: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationAccepted".
+ */
+export interface DelegationAccepted {
+  delegation_id: string;
+  type: "delegation.accepted";
+}
+/**
+ * The task is over. The report itself goes to the agent as the tool's result.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationFinished".
+ */
+export interface DelegationFinished {
+  delegation_id: string;
+  error: string | null;
+  outcome: DelegationOutcome;
+  to: string;
+  type: "delegation.finished";
+}
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PolicyRuleAdded".
  */
@@ -1347,7 +1495,13 @@ export interface SessionState {
   chat_mode: "mention" | "all";
   commands: PluginCommandView[];
   context: ContextView | null;
+  delegations: {
+    [k: string]: DelegationView;
+  };
   fast_agent: string;
+  helpers: {
+    [k: string]: HelperView;
+  };
   join_requests: {
     [k: string]: JoinRequestView;
   };
@@ -1365,6 +1519,9 @@ export interface SessionState {
   prompt_mode: "open" | "review";
   proposals: {
     [k: string]: ProposalView;
+  };
+  questions: {
+    [k: string]: QuestionView;
   };
   queue: QueuedPrompt[];
   run: RunView | null;
@@ -1541,6 +1698,12 @@ export interface EventRecord {
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded

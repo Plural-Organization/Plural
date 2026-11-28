@@ -21,8 +21,12 @@ from plural.protocol.events import (
     ChatModeChanged,
     ChatPosted,
     ContextCompacted,
+    DelegationAccepted,
+    DelegationFinished,
+    DelegationRequested,
     Event,
     EventRecord,
+    HelperChanged,
     JoinRequested,
     JoinResolved,
     MessageDelta,
@@ -40,6 +44,8 @@ from plural.protocol.events import (
     ProposalApproved,
     ProposalCreated,
     ProposalRejected,
+    QuestionAnswered,
+    QuestionAsked,
     RunEnded,
     RunStarted,
     ToolEnded,
@@ -57,8 +63,11 @@ from plural.protocol.models import (
     BriefingRequestView,
     BriefingSharing,
     ChatMode,
+    DelegationOutcome,
+    DelegationView,
     Delivery,
     DequeueReason,
+    HelperView,
     JoinDecision,
     JoinRequestView,
     Origin,
@@ -68,6 +77,9 @@ from plural.protocol.models import (
     PromptMode,
     ProposalView,
     Provenance,
+    QuestionItem,
+    QuestionOption,
+    QuestionView,
     Role,
     RunEndReason,
     ToolCallView,
@@ -103,6 +115,27 @@ def _approval() -> ApprovalView:
         provenance=VIA_PROPOSAL,
         timeout_at=START + timedelta(minutes=2),
         suggested_patterns=("ls*",),
+    )
+
+
+def _question(question_id: str) -> QuestionView:
+    return QuestionView(
+        id=question_id,
+        asked_of="p_host",
+        items=(
+            QuestionItem(
+                question="Which database?",
+                header="Database",
+                options=(QuestionOption(label="Redis"), QuestionOption(label="SQLite")),
+            ),
+        ),
+        asked_at=START,
+    )
+
+
+def _delegation(delegation_id: str) -> DelegationView:
+    return DelegationView(
+        id=delegation_id, to="p_alia", task="Run the iOS tests", requested_at=START
     )
 
 
@@ -270,6 +303,27 @@ def _steps() -> list[tuple[str, Event]]:
             ),
         ),
         ("record", ToolEnded(run_id="run_1", call_id="t1", ok=True, output=LONG_OUTPUT)),
+        ("record", QuestionAsked(question=_question("q_1"))),
+        (
+            "record",
+            QuestionAnswered(question_id="q_1", answers=("Redis",), answered_by="p_host"),
+        ),
+        ("record", QuestionAsked(question=_question("q_2"))),
+        (
+            "record",
+            HelperChanged(
+                participant_id="p_alia",
+                helper=HelperView(participant_id="p_alia", agent="Claude Code", since=START),
+            ),
+        ),
+        ("record", DelegationRequested(delegation=_delegation("dg_1"))),
+        ("record", DelegationAccepted(delegation_id="dg_1")),
+        (
+            "record",
+            DelegationFinished(delegation_id="dg_1", to="p_alia", outcome=DelegationOutcome.DONE),
+        ),
+        ("record", DelegationRequested(delegation=_delegation("dg_2"))),
+        ("record", DelegationAccepted(delegation_id="dg_2")),
         ("record", ToolStarted(run_id="run_1", call=EDIT)),
         ("record", ToolEnded(run_id="run_1", call_id="t2", ok=False, output="denied by policy")),
         (

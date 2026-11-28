@@ -26,7 +26,11 @@ from plural.protocol.commands import (
     CommandRun,
     ContextCompact,
     CursorSet,
+    DelegationAccept,
+    DelegationFinish,
+    DelegationProgress,
     FileAttach,
+    HelperSet,
     HistoryGet,
     ImportLink,
     InviteCreate,
@@ -51,6 +55,7 @@ from plural.protocol.commands import (
     PromptModeSet,
     PromptSubmit,
     ProposalDecide,
+    QuestionAnswer,
     QueueCancel,
     RunAbort,
     SelectionSet,
@@ -127,6 +132,12 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         PreviewOpen: EVERYONE,
         BoardClear: CONTRIBUTORS,
         QueueCancel: CONTRIBUTORS,
+        QuestionAnswer: CONTRIBUTORS,
+        # Lending an agent is for guests: the host's own agent is the one asking.
+        HelperSet: frozenset({Role.PARTICIPANT}),
+        DelegationAccept: frozenset({Role.PARTICIPANT}),
+        DelegationProgress: frozenset({Role.PARTICIPANT}),
+        DelegationFinish: frozenset({Role.PARTICIPANT}),
     }
 )
 

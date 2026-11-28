@@ -22,7 +22,11 @@ from plural.protocol.events import (
     ChatPosted,
     ContextCompacted,
     ContextUsage,
+    DelegationAccepted,
+    DelegationFinished,
+    DelegationRequested,
     EventRecord,
+    HelperChanged,
     JoinRequested,
     JoinResolved,
     McpChanged,
@@ -43,6 +47,8 @@ from plural.protocol.events import (
     ProposalApproved,
     ProposalCreated,
     ProposalRejected,
+    QuestionAnswered,
+    QuestionAsked,
     RunEnded,
     RunStarted,
     SkillsChanged,
@@ -56,6 +62,7 @@ from plural.protocol.models import (
     BOARD_TOTAL_POINTS,
     BoardStroke,
     ChatEntry,
+    DelegationStatus,
     EntryKind,
     PluginLine,
     PluginStatus,
@@ -94,6 +101,8 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             )
         case ParticipantLeft(participant_id=participant_id):
             left = _patch_participant(state, participant_id, {"connected": False})
+            # Someone who left cannot run a task, so they stop lending their agent.
+            left = left.model_copy(update={"helpers": _without(left.helpers, participant_id)})
             return _without_briefings(left, participant_id)
         case ParticipantRoleChanged(participant_id=participant_id, role=role):
             patched = _patch_participant(state, participant_id, {"role": role})
@@ -111,6 +120,35 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                         if ask.participant_id != participant_id
                     },
                 }
+            )
+        case QuestionAsked(question=question):
+            return state.model_copy(
+                update={"questions": {**state.questions, question.id: question}}
+            )
+        case QuestionAnswered(question_id=question_id):
+            return state.model_copy(update={"questions": _without(state.questions, question_id)})
+        case HelperChanged(participant_id=participant_id, helper=helper):
+            helpers = _without(state.helpers, participant_id)
+            return state.model_copy(
+                update={
+                    "helpers": helpers if helper is None else {**helpers, participant_id: helper}
+                }
+            )
+        case DelegationRequested(delegation=delegation):
+            return state.model_copy(
+                update={"delegations": {**state.delegations, delegation.id: delegation}}
+            )
+        case DelegationAccepted(delegation_id=delegation_id):
+            found = state.delegations.get(delegation_id)
+            if found is None:
+                return state
+            working = found.model_copy(update={"status": DelegationStatus.WORKING})
+            return state.model_copy(
+                update={"delegations": {**state.delegations, delegation_id: working}}
+            )
+        case DelegationFinished(delegation_id=delegation_id):
+            return state.model_copy(
+                update={"delegations": _without(state.delegations, delegation_id)}
             )
         case BriefingRequested(request=request):
             return state.model_copy(

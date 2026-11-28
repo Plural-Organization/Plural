@@ -23,6 +23,7 @@ from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
+from plural.agent.tools.extra.people import AskUserTool, TeammateTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.registry import Exposure, builtin_tools
@@ -43,6 +44,7 @@ from plural.host.inbox import Inbox, McpUpdated, SkillsUpdated
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
+from plural.host.people_desk import InboxPeople
 from plural.host.plugins import PluginHost
 from plural.host.policy_gate import HostPolicyGate
 from plural.host.providers import (
@@ -277,6 +279,9 @@ async def _assemble(
     desk = InboxDesk(inbox)
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
+    people = InboxPeople(inbox)
+    tools.register(AskUserTool(people))
+    tools.register(TeammateTool(people))
     tools.register(ToolSearchTool(tools))
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
     loop = AgentLoop(
@@ -385,6 +390,7 @@ async def _assemble(
         import_url=import_url,
     )
     desk.attach(actor.board)
+    people.attach(lambda: actor.state)
     await actor.start()
     transport: HostTransport = (
         RelayLink(

@@ -17,6 +17,9 @@ export function emptyState(): SessionState {
     participants: {},
     proposals: {},
     approvals: {},
+    questions: {},
+    helpers: {},
+    delegations: {},
     attachments: {},
     policy: [],
     skills: [],
@@ -75,7 +78,8 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       };
     case "participant.left": {
       const left = patchParticipant(state, event.participant_id, { connected: false });
-      return { ...left, briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
+      // Someone who left cannot run a task, so they stop lending their agent.
+      return { ...left, helpers: without(left.helpers, event.participant_id), briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
     }
     case "participant.role_changed": {
       const patched = patchParticipant(state, event.participant_id, { role: event.role });
@@ -257,6 +261,22 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       return { ...state, approvals: { ...state.approvals, [event.approval.id]: event.approval } };
     case "approval.resolved":
       return { ...state, approvals: without(state.approvals, event.approval_id) };
+    case "question.asked":
+      return { ...state, questions: { ...state.questions, [event.question.id]: event.question } };
+    case "question.answered":
+      return { ...state, questions: without(state.questions, event.question_id) };
+    case "helper.changed": {
+      const helpers = without(state.helpers, event.participant_id);
+      return { ...state, helpers: event.helper ? { ...helpers, [event.participant_id]: event.helper } : helpers };
+    }
+    case "delegation.requested":
+      return { ...state, delegations: { ...state.delegations, [event.delegation.id]: event.delegation } };
+    case "delegation.accepted": {
+      const found = state.delegations[event.delegation_id];
+      return found ? { ...state, delegations: { ...state.delegations, [event.delegation_id]: { ...found, status: "working" } } } : state;
+    }
+    case "delegation.finished":
+      return { ...state, delegations: without(state.delegations, event.delegation_id) };
     case "policy.rule_added":
       return { ...state, policy: [...state.policy, event.rule] };
     case "policy.rule_removed":

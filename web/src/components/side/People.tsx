@@ -32,6 +32,12 @@ export function People({ projection, isHost, send, onInvite }: PeopleProps) {
                 <span className={styles.name}>
                   {label(state, person)}
                   {person.id === projection.meId ? <span className="muted"> (you)</span> : null}
+                  {state.helpers?.[person.id] ? (
+                    <span className={styles.lends} title="The agent can hand them a task; it runs on their computer">
+                      lends {state.helpers[person.id]!.agent}
+                      {Object.values(state.delegations ?? {}).some((task) => task.to === person.id && task.status === "working") ? " · on a task" : ""}
+                    </span>
+                  ) : null}
                 </span>
                 {typing ? (
                   <span className={styles.typing}>typing…</span>

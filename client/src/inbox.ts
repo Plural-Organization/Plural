@@ -1,5 +1,5 @@
 import { label } from "./presenter";
-import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, JoinRequestView, ProposalView, SessionState } from "./protocol";
+import type { AccessRequestView, ApprovalDecision, ApprovalView, BriefingRequestView, Command, DelegationView, JoinRequestView, ProposalView, QuestionItem, QuestionView, SessionState } from "./protocol";
 
 // What waits for the host's answer. Each client adds its own kinds on top: the web one a plugin's question, the terminal one a finished plan.
 export type InboxRequest =
@@ -59,4 +59,30 @@ export function approvalDecisionFor(approval: ApprovalView, key: string): Approv
 /** The answer Enter takes first. A folder request starts on the refusal, so a stray Enter opens nothing. */
 export function defaultApprovalChoice(approval: ApprovalView): number {
   return approval.folder ? FOLDER_CHOICES.length - 1 : 0;
+}
+
+/** The agent's questions this person may answer: their own, or every one for the host. */
+export function questionsFor(state: SessionState, meId: string | null): QuestionView[] {
+  const me = meId ? state.participants[meId] : undefined;
+  return Object.values(state.questions ?? {}).filter((question) => question.asked_of === meId || me?.role === "host");
+}
+
+/** Tasks the agent handed to this person's lent agent, oldest first. */
+export function tasksFor(state: SessionState, meId: string | null): DelegationView[] {
+  return Object.values(state.delegations ?? {})
+    .filter((task) => task.to === meId)
+    .sort((a, b) => a.requested_at.localeCompare(b.requested_at));
+}
+
+/** One picked answer per question: chosen labels joined, or what the person typed. */
+export function questionAnswer(item: QuestionItem, picked: readonly string[], typed: string): string {
+  const own = typed.trim();
+  if (own) return picked.length > 0 && item.multi_select ? `${picked.join(", ")}; ${own}` : own;
+  return picked.join(", ");
+}
+
+/** The command that answers a question: one answer per item, or null to skip it. */
+export function answerQuestion(questionId: string, answers: readonly string[] | null): Command {
+  // The schema caps answers at four, one per item; the host checks the count against the question.
+  return { type: "question.answer", question_id: questionId, answers: answers === null ? null : ([...answers] as [string]) };
 }

@@ -10,7 +10,7 @@ import { SelectionLayer, type Selector } from "../components/SelectionLayer";
 import { SitePreview } from "../components/SitePreview";
 import { Feed } from "../components/feed/Feed";
 import { Inbox } from "../components/inbox/Inbox";
-import { askItems, inboxItems } from "../components/inbox/items";
+import { askItems, inboxItems, questionItems } from "../components/inbox/items";
 import { InviteDialog } from "../components/InviteDialog";
 import { RoomSettings } from "../components/RoomSettings";
 import { TraceView } from "../components/TraceView";
@@ -76,8 +76,8 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
     }
   }, [hostName]);
   const items = useMemo(
-    () => [...askItems(session.asks), ...(isHost ? inboxItems(state) : [])],
-    [session.asks, isHost, state.approvals, state.proposals, state.join_requests],
+    () => [...questionItems(state, projection.meId), ...askItems(session.asks), ...(isHost ? inboxItems(state) : [])],
+    [session.asks, isHost, state.approvals, state.proposals, state.join_requests, state.questions, projection.meId],
   );
   const [editing, setEditing] = useState<ProposalView | null>(null);
   const [panel, setPanel] = useState(false);
@@ -334,7 +334,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
               </Alert.Content>
             </Alert>
           ) : null}
-          <Inbox items={items} state={state} send={send} onEdit={setEditing} answer={session.answer} />
+          <Inbox items={items} state={state} send={send} onEdit={setEditing} answer={session.answer} meId={projection.meId} />
           <div className={styles.presence}>
             {typers.length > 0 ? (
               <span>
