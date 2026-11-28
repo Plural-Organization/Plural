@@ -4,11 +4,12 @@ import { useState } from "react";
 import { copyText } from "../lib/clipboard";
 
 // A line of text to copy: read-only, with the copy button inside the field.
-export function CopyBox({ text, label, multiline = false }: { text: string; label: string; multiline?: boolean }) {
+export function CopyBox({ text, label, multiline = false, onCopied }: { text: string; label: string; multiline?: boolean; onCopied?: () => void }) {
   const [copied, setCopied] = useState(false);
   const copy = () =>
     void copyText(text).then((ok) => {
       setCopied(ok);
+      if (ok) onCopied?.();
       setTimeout(() => setCopied(false), 1600);
     });
   const button = (

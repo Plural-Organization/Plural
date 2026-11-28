@@ -1,0 +1,25 @@
+name: downloads
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    # A fork has its own releases and must not report them into this project.
+    if: github.repository == 'Plural-Organization/Plural'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send today's release download totals to PostHog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A project key is public by design: it can only send events.
+          POSTHOG_KEY: phc_nVCUUk3yBXYqwPnZDFCYxu69hrnnoqqyw42UMxXmdFXC
+        run: |
+          sh scripts/release-downloads.sh > batch.json
+          test "$(jq '.batch | length' batch.json)" -gt 0
+          curl -fsS --retry 3 -H 'Content-Type: application/json' --data @batch.json https://eu.i.posthog.com/batch/

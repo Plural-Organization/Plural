@@ -16,6 +16,7 @@ import type { Team } from "./lib/team";
 import { isNarrow, RAIL_WIDTH, SIDE_WIDTH, useTucked, useWidth } from "./lib/panels";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { finishTour, isNewcomer } from "./lib/onboarding";
+import { track } from "./lib/analytics";
 import { sharedOnLoad } from "./lib/links";
 
 export interface Space {
@@ -53,6 +54,7 @@ export function App() {
   const [newcomer, setNewcomer] = useState(isNewcomer);
   const endTour = (how: "done" | "skipped") => {
     finishTour(how);
+    track("tour_closed", { how });
     setNewcomer(false);
   };
 
