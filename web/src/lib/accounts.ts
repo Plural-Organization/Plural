@@ -100,7 +100,7 @@ export interface Ticket {
 // A minute-long proof for the Plural program on this computer that this page is signed in.
 // A ticket names its receiver: the program on this computer ("daemon") or a team directory ("teams").
 // The daemon's goes with no body, as before audiences existed.
-export async function createTicket(aud: "daemon" | "teams" = "daemon"): Promise<Ticket> {
+export async function createTicket(aud: "daemon" | "teams" | "remote" = "daemon"): Promise<Ticket> {
   const init: RequestInit = aud === "daemon" ? { method: "POST" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aud }) };
   return (await (await call("/tickets", init)).json()) as Ticket;
 }

@@ -278,6 +278,31 @@ From then on they are a participant: their prompts show their name, the agent st
 
 You are identified by a key that plural creates once in `~/.plural/identity.pem`. Joining gives you a certificate signed for the team, valid for 30 days and renewed by itself. Removing a member stops their access at once. One person is in one team at a time.
 
+## Control your computer from your phone
+
+Open Plural in the browser of your phone and work with the sessions of your computer: open one that runs, continue a saved one, start a new one, and send a teammate its room link. The agent runs on the computer, so the computer has to be awake with the daemon running (`plural login` starts it). It needs an account and a relay that serves it.
+
+On the computer, open the web app, choose **My computers**, then under *Control this computer from your phone*:
+
+1. **Turn on.** Your computer asks in its own dialog.
+2. **Share a folder.** Your other devices see and start sessions only in shared folders, and you confirm each one.
+3. **Pair a device.** Copy the link, open it on the phone signed in to the same account, press *Pair*, and allow the device in the dialog on the computer. The link works once, for five minutes: send it only to yourself.
+
+On a computer without a screen, or when the browser cannot reach the daemon, do the same from a terminal:
+
+```bash
+plural remote on
+plural remote allow ~/code/app
+plural remote pair               # prints the link, then asks you about the device that opens it
+plural remote status
+plural remote revoke <name or key>
+plural remote off
+```
+
+A paired device is the host of every room it opens, permission modes included, so pair only devices that are yours. Revoking one stops the rooms it opened through the daemon; restart a room you started in a terminal if that device opened it.
+
+One session has one host on a computer: `plural -r` on a session that already runs says so instead of starting a second one.
+
 ## Prompt modes
 
 | Mode | What happens to a participant's prompt |

@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { Alert, Button } from "@heroui/react";
 import { firstSession, parseLink, type JoinLink, type SessionCard } from "@plural/client";
 import { JoinFlow } from "./components/JoinFlow";
+import { Computers } from "./components/Computers";
 import { CreateTeam } from "./components/CreateTeam";
 import { TeamNext } from "./components/TeamNext";
 import { StartRoom } from "./components/StartRoom";
@@ -10,6 +11,7 @@ import { DeviceScreen } from "./screens/DeviceScreen";
 import { JoinScreen } from "./screens/JoinScreen";
 import { RoomScreen } from "./screens/RoomScreen";
 import { unlockAudio } from "./lib/alert";
+import { pendingPairing, remoteEnabled } from "./lib/computers";
 import { useAccount } from "./hooks/useAccount";
 import { useTeam } from "./hooks/useTeam";
 import type { Team } from "./lib/team";
@@ -42,7 +44,9 @@ export function App() {
   // The create-a-team window lives here, not in the screen that opened it: creating a team swaps the
   // screen, and the invite link it shows has to outlive that.
   const [creating, setCreating] = useState(false);
-  const [adding, setAdding] = useState<"join" | "start" | false>(() => (sharedOnLoad(window.location) === "" ? false : "join"));
+  const [adding, setAdding] = useState<"join" | "start" | "computers" | false>(() =>
+    remoteEnabled && pendingPairing() !== null ? "computers" : sharedOnLoad(window.location) === "" ? false : "join",
+  );
   const [railOpen, setRailOpen] = useState(false);
   const [railTucked, setRailTucked] = useTucked("plural.rail.tucked");
   const [railWidth, setRailWidth] = useWidth("plural.rail.width", 288, RAIL_WIDTH);
@@ -145,10 +149,10 @@ export function App() {
     return null;
   }
   const createTeam = creating ? <CreateTeam team={team} email={account.status === "in" ? (account.account?.email ?? null) : null} onClose={() => setCreating(false)} onStartRoom={account.status === "in" && account.account !== null ? () => { setCreating(false); setAdding("start"); } : undefined} /> : null;
-  if (team.teams.length === 0 && spaces.length === 0) {
+  if (team.teams.length === 0 && spaces.length === 0 && adding !== "computers") {
     return (
       <>
-        <JoinScreen notice={notice} team={team} account={account} onJoin={join} onTeamJoined={() => setEntering(true)} onCreateTeam={() => setCreating(true)} />
+        <JoinScreen notice={notice} team={team} account={account} onJoin={join} onTeamJoined={() => setEntering(true)} onCreateTeam={() => setCreating(true)} onComputers={remoteEnabled ? () => setAdding("computers") : undefined} />
         {createTeam}
       </>
     );
@@ -177,10 +181,18 @@ export function App() {
           setRailOpen(false);
         }}
         onHide={() => (isNarrow() ? setRailOpen(false) : setRailTucked(true))}
+        onComputers={
+          remoteEnabled
+            ? () => {
+                setAdding("computers");
+                setRailOpen(false);
+              }
+            : undefined
+        }
       />
       {railTucked ? null : <ResizeHandle label="Width of the sessions" width={railWidth} bounds={RAIL_WIDTH} direction={1} onResize={setRailWidth} style={{ left: 8 + railWidth }} />}
       <button type="button" className="rail-scrim" aria-label="Close the list of sessions" onClick={() => setRailOpen(false)} />
-      <div className="workspace-main" data-adding={showForm}>
+      <div className="workspace-main" data-adding={showForm} data-page={showForm && adding === "computers" ? "computers" : undefined}>
         {spaces.map((space) => (
           <div key={space.link.room} style={{ display: space.link.room === active && !showForm ? "contents" : "none" }}>
             <RoomScreen
@@ -199,9 +211,11 @@ export function App() {
           </div>
         ))}
         {showForm ? (
-          <div className="flex h-full items-center justify-center overflow-y-auto p-6">
-            <div className="w-full max-w-[26rem]">
-              {adding === "start" && account.status === "in" && account.account !== null ? (
+          <div className="flex h-full justify-center overflow-y-auto p-6">
+            <div className="my-auto h-fit w-full max-w-[26rem]">
+              {adding === "computers" ? (
+                <Computers account={account} onBack={() => setAdding(false)} onOpen={join} />
+              ) : adding === "start" && account.status === "in" && account.account !== null ? (
                 <StartRoom account={account.account} team={team.team?.profile.team_id ?? null} onBack={() => setAdding(false)} onOpen={join} />
               ) : (
                 <>

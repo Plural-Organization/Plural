@@ -12,6 +12,7 @@ from plural.host.bootstrap import remember_session
 from plural.host.config import HostSettings
 from plural.protocol.events import ParticipantJoined, PromptAccepted
 from plural.protocol.models import Delivery, Origin, Participant, Provenance, Role
+from plural.storage.session_lock import SessionBusy, SessionLock
 from plural.storage.sessions import (
     delete_session,
     fork_session,
@@ -155,6 +156,17 @@ def test_deleting_removes_the_log_and_its_side_files(data: Path) -> None:
     assert delete_session(data, "r_AAAA1") is True
     assert list(path.parent.iterdir()) == []
     assert delete_session(data, "r_AAAA1") is False
+
+
+def test_a_session_a_host_serves_is_not_deleted(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a",))
+    path = session_path(data, "r_AAAA1")
+    held = SessionLock.take(path)
+    with pytest.raises(SessionBusy):
+        delete_session(data, "r_AAAA1")
+    assert path.exists()
+    held.release()
+    assert delete_session(data, "r_AAAA1") is True
 
 
 def test_the_sessions_command_gives_json_for_scripts(data: Path, tmp_path: Path) -> None:

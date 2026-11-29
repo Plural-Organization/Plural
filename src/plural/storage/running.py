@@ -16,13 +16,16 @@ def running_dir(data_dir: Path) -> Path:
     return data_dir / FOLDER
 
 
-def announce(data_dir: Path, *, room: str, host_link: str, workspace: Path) -> Path:
+def announce(
+    data_dir: Path, *, room: str, host_link: str, workspace: Path, guest_link: str = ""
+) -> Path:
     folder = running_dir(data_dir)
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = folder / f"{room}.json"
     entry = RunningRoom(
         room=room,
         host_link=host_link,
+        guest_link=guest_link,
         workspace=str(workspace),
         pid=os.getpid(),
         started_at=datetime.now(UTC),

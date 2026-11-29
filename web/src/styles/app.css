@@ -61,6 +61,8 @@ h1, h2, .font-display { font-family: var(--font-display); }
   /* With no room open the list is the page. */
   .workspace[data-room="none"] .rail { position: static; width: 100%; transform: none; }
   .workspace[data-room="none"] .workspace-main:not([data-adding="true"]) { display: none; }
+  /* The computers are a page of their own on a phone, not a form under the list; Back returns to it. */
+  .workspace[data-room="none"]:has(.workspace-main[data-page="computers"]) .rail { display: none; }
 }
 
 .status-dot { flex: none; width: .5rem; height: .5rem; border-radius: 999px; background: oklch(1 0 0 / .3); }

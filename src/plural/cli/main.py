@@ -22,6 +22,7 @@ from plural.cli.agent import agent_app
 from plural.cli.bridge import bridge_app
 from plural.cli.copies import copies_of
 from plural.cli.format import ago
+from plural.cli.remote import remote_app
 from plural.cli.stop import stop
 from plural.cli.team import ls, team_app
 from plural.host.config import DEFAULT_MCP_URL, DEFAULT_RELAY_URL, HostSettings
@@ -31,6 +32,7 @@ from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 from plural.relay.directory import TeamLimits
 from plural.relay.limits import RelayLimits
 from plural.storage.jsonl_export import export_jsonl
+from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
 from plural.storage.sqlite_store import SqliteEventStore
 
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
 app = typer.Typer(name="plural-host", no_args_is_help=True, add_completion=False)
 app.add_typer(team_app, name="team")
 app.add_typer(agent_app, name="agent")
+app.add_typer(remote_app, name="remote")
 app.add_typer(bridge_app, name="bridge")
 app.command(name="ls")(ls)
 app.command(name="login")(login)
@@ -319,6 +322,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         settings.state_dir,
         room=plural_host.room,
         host_link=plural_host.host_link,
+        guest_link=room_link,
         workspace=settings.workspace,
     )
     try:
@@ -573,7 +577,11 @@ def rm(
         raise typer.Exit(1)
     if not yes and not typer.confirm(f"Delete “{info.title}” ({room}) for good?"):
         raise typer.Exit(1)
-    delete_session(data_dir, room)
+    try:
+        delete_session(data_dir, room)
+    except SessionBusy as error:
+        console.print(f"[red]{room} is running on this computer: stop its host first.[/red]")
+        raise typer.Exit(1) from error
     console.print(f"Deleted {room}.")
 
 

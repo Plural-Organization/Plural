@@ -1,0 +1,37 @@
+{
+  "machine": "m_24f6ed6acbfe1009",
+  "device_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+  "computer_key": "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc",
+  "device_ephemeral_private": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+  "device_ephemeral": "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo",
+  "computer_ephemeral": "Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS8",
+  "device_seed": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "daemon_signature": "L-aWWSMXkuZzurjMv4Kj-TXah__AToebT21nUFXXf2vJyYrlCxP8UbB5U9D0vfJ1KIEWIJoAnaAlK8CDZvBTBQ",
+  "device_signature": "oYNHVdaKwUbgen8jTOZUvcEYhi2LGCh1bFBh1OlThY9DD8rXVk87TInC2ARixvbwWGdRfRzrMLxM4l-GWugjCw",
+  "pairing_fragment": "#pair=eyJtYWNoaW5lIjoibV8yNGY2ZWQ2YWNiZmUxMDA5Iiwia2V5IjoiS2F5NjRVRzh5dkN5TGhxVTAwMEx4elllVW0wTF9oTElsNVM4a3lLV2JkYyIsInNlY3JldCI6ImdJR0NnNFNGaG9lSWlZcUxqSTJPajVDUmtwT1VsWmFYbUptYW01eWRucDgiLCJyZWxheSI6IndzczovL3JlbGF5LmV4YW1wbGUiLCJuYW1lIjoi0KLQtdC70LXRhNC-0L0g0JDQu9C40LgifQ",
+  "pair": {
+    "secret": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+    "name": "Телефон Алии",
+    "mac": "rBFZ8Bkn1iF9a8FmH1IWT79iNggqWOo99iJbprl9nMM"
+  },
+  "to_daemon": [
+    {
+      "plain": "{\"type\":\"request\",\"id\":\"1\",\"op\":\"sessions.list\",\"args\":{}}",
+      "sealed": "t5RWDbNsXHPaEpA6BOd-WQenEFT-9NPwrNK92cS_nq1ihY-ByhB6ypGawck_KCLk_OWGIbLEvgbdRp8veI6e1005oMDaKIGasr4"
+    },
+    {
+      "plain": "второе сообщение",
+      "sealed": "V33Uh_ZKBmT5DUywzro0aUR4Awq7IiP9XJXdjs0azzyFd7QsfyT7gyIxhnjKLrE"
+    }
+  ],
+  "to_device": [
+    {
+      "plain": "{\"type\":\"accepted\",\"computer\":\"mac\",\"version\":\"1\"}",
+      "sealed": "wfz6lWZzKlMCtJYnQxqiQS6tPHl4l9Sgy7_aEm9Qcedxkb_uAhp3xmFbe0pXcoXqSnWF2lMDZR-oZzdX5amCMj1v"
+    },
+    {
+      "plain": "ответ 😀",
+      "sealed": "TKjCJaRb2j91YSt6aGODpDfbT3lkLj-rWF1MYVPbzQ"
+    }
+  ]
+}
