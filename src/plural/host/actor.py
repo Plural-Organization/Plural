@@ -2255,7 +2255,11 @@ class SessionActor:
             asked_at=self._clock.now(),
         )
         await self._emit(PeerAsked(request=request), actor_id=participant.id)
-        if self._state.briefing_sharing is BriefingSharing.TEAM:
+        # In danger mode a teammate's prompt would run with no approval at all: the host lets it in.
+        if (
+            self._state.briefing_sharing is BriefingSharing.TEAM
+            and self._state.permission_mode is not PermissionMode.DANGER
+        ):
             await self._emit(
                 PeerResolved(request_id=request.id, participant_id=participant.id, granted=True)
             )
