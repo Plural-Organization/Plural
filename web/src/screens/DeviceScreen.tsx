@@ -3,7 +3,7 @@ import { Check, GoogleLogo, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { LogoMark } from "../components/LogoMark";
 import type { AccountState } from "../hooks/useAccount";
-import { type DeviceRequest, decideDevice, fetchDevice, signInUrl } from "../lib/accounts";
+import { type DeviceRequest, decideDevice, fetchDevice, signIn } from "../lib/accounts";
 
 type Step = "asking" | "linked" | "refused";
 
@@ -65,7 +65,7 @@ export function DeviceScreen({ code, account }: { code: string; account: Account
         <h1 className="text-2xl font-medium tracking-[-0.02em]">Link this computer</h1>
         <p className="mt-2 text-[15px] leading-relaxed text-muted">Sign in to link the computer that is waiting in your terminal.</p>
         {account.loginError ? <p className="mt-3 text-sm text-danger">{account.loginError}</p> : null}
-        <Button className="mt-5" fullWidth size="lg" variant="tertiary" isDisabled={!account.enabled} onPress={() => window.location.assign(signInUrl(window.location.href))}>
+        <Button className="mt-5" fullWidth size="lg" variant="tertiary" isDisabled={!account.enabled} onPress={() => signIn(window.location.href)}>
           <GoogleLogo size={18} weight="bold" />
           Continue with Google
         </Button>

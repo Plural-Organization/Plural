@@ -1,3 +1,4 @@
+import { track } from "./analytics";
 export interface Machine {
   id: string;
   created_at: string;
@@ -30,6 +31,12 @@ export class AccountError extends Error {
 // Set when the build is for a Plural that has accounts; without it the page has no sign-in at all.
 export const ACCOUNTS_URL: string = ((import.meta.env.VITE_ACCOUNTS_URL as string | undefined) ?? "").replace(/\/+$/, "");
 export const accountsEnabled = ACCOUNTS_URL !== "";
+
+// Leaves the page for Google, which sends the person back to `returnTo`.
+export function signIn(returnTo: string): void {
+  track("sign_in_started");
+  window.location.assign(signInUrl(returnTo));
+}
 
 export function signInUrl(returnTo: string, base: string = ACCOUNTS_URL): string {
   return `${base}/auth/google/start?return=${encodeURIComponent(returnTo)}`;
@@ -115,6 +122,7 @@ export async function fetchDevice(code: string): Promise<DeviceRequest> {
 
 export async function decideDevice(code: string, approve: boolean): Promise<void> {
   await call(`/device/${encodeURIComponent(code)}/${approve ? "approve" : "deny"}`, { method: "POST" });
+  track("computer_linked", { approved: approve });
 }
 
 export function activeMachines(account: Account): Machine[] {

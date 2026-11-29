@@ -75,6 +75,10 @@ the full docs are at **[plrl.host/docs](https://plrl.host/docs)**: [getting star
 
 for contributors and self-hosters, in this repo: [running on a server](docs/self-hosting.md) · [wire protocol](docs/protocol.md) · [threat model](docs/threat-model.md) · [design decisions](docs/adr/) · [development](docs/development.md)
 
+## analytics
+
+The web client on plrl.host counts visits and a fixed list of actions with PostHog (EU): starting and joining rooms, sending a message, answering a request. No cookies, no screen recording, and never message text, file names, commands, names, room ids or links. The list is in [`web/src/lib/analytics.ts`](web/src/lib/analytics.ts). A copy served from any other address, the terminal client and the host send nothing. Download totals come from GitHub releases once a day.
+
 ## acknowledgements
 
 plural learns from [pi](https://github.com/badlogic/pi-mono), [opencode](https://github.com/sst/opencode), [hermes](https://github.com/NousResearch/hermes-agent) and [herdr](https://github.com/herdrdev/herdr).

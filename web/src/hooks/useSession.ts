@@ -19,6 +19,7 @@ import {
 import { alertMention, alertNotice } from "../lib/alert";
 import { forgetRoom, rememberRoom } from "../lib/saved";
 import { teamProof, type Team } from "../lib/team";
+import { track, trackCommand } from "../lib/analytics";
 
 const CLIENT = { kind: "web", version: "0.2.0" };
 
@@ -75,6 +76,8 @@ export class SessionStore {
   private readonly asked = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
+  // A reconnect welcomes the person again; they joined once.
+  private joined = false;
   private token: string | null;
   private readonly previewRequests = new Map<string, { resolve: (url: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
@@ -128,6 +131,10 @@ export class SessionStore {
           if (event.type === "session.welcome") {
             this.token = event.token;
             rememberRoom(this.link, event.token, this.name);
+            if (!this.joined) {
+              this.joined = true;
+              track("room_joined", { role: event.participant.role, via: this.team === null ? "link" : "team" });
+            }
           }
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
@@ -206,8 +213,14 @@ export class SessionStore {
       this.notify("warn", "not connected yet");
       return;
     }
-    this.client.send(command).catch((error: unknown) => this.notify("danger", messageOf(error)));
+    const role = this.client.projection.me?.role ?? "unknown";
+    const people = this.peopleHere();
+    this.client.send(command).then(() => trackCommand(command, role, people), (error: unknown) => this.notify("danger", messageOf(error)));
   };
+
+  private peopleHere(): number {
+    return Object.values(this.client?.projection.state.participants ?? {}).filter((person) => person.connected).length;
+  }
 
   private presence = true;
 

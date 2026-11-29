@@ -1,5 +1,17 @@
 import "./styles/app.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { startAnalytics, track } from "./lib/analytics";
+import { entryOf } from "./lib/links";
+
+// Read before the app takes what it needs out of the address.
+const entry = entryOf(window.location);
+// Analytics must never keep the page from starting.
+try {
+  startAnalytics();
+  track("app_opened", { entry });
+} catch (error) {
+  console.warn("Analytics did not start", error);
+}
 
 createRoot(document.getElementById("root")!).render(<App />);

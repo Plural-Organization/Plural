@@ -37,6 +37,15 @@ export function sharedOnLoad(location: Pick<Location, "search" | "href">): strin
   return parseTeamInvite(location.href) === null ? "" : location.href;
 }
 
+// How the person got to the page, without anything the address carried.
+export function entryOf(location: Pick<Location, "search" | "href">): "direct" | "room_link" | "team_invite" | "device_link" {
+  const query = new URLSearchParams(location.search);
+  if (query.get("device")) return "device_link";
+  const shared = sharedOnLoad(location);
+  if (shared === "") return "direct";
+  return parseTeamInvite(shared) === null ? "room_link" : "team_invite";
+}
+
 export function blockedByMixedContent(link: string, protocol: string): boolean {
   return protocol === "https:" && link.startsWith("ws://");
 }
