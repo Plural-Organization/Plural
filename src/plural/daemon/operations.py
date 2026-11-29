@@ -1,0 +1,180 @@
+"""What the daemon does with sessions and rooms, whoever asks: the web page on this computer
+(`daemon/app.py`) or a paired device (`daemon/remote/`). Who may ask for what is decided there."""
+
+import asyncio
+from collections.abc import Callable
+from pathlib import Path
+
+from plural.agent_setup import AgentSetup, AgentSetupError, Choice
+from plural.daemon.rooms import RoomError, Rooms
+from plural.host.control import AgentConfig
+from plural.host.team import TeamError, TeamStore
+from plural.storage.running import running_rooms
+from plural.storage.sessions import ROOM_ID, list_sessions, read_session, session_path
+
+MAX_SESSIONS_LISTED = 50
+
+
+class Problem(Exception):
+    def __init__(self, status: int, code: str, message: str, **extra: object) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.extra = extra
+
+
+class Operations:
+    def __init__(self, state_dir: Path, rooms: Rooms, agent: AgentSetup, teams: TeamStore) -> None:
+        self._state = state_dir
+        self.rooms = rooms
+        self.agent = agent
+        self.teams = teams
+
+    def running(self) -> list[dict[str, object]]:
+        """Every room a host on this computer serves: the daemon's, and those started in a
+        terminal or another app, which announce themselves (`storage/running.py`)."""
+        mine = self.rooms.listing()
+        known = {item["room"] for item in mine}
+        for entry in running_rooms(self._state):
+            if entry.room in known:
+                continue
+            mine.append(
+                {
+                    "room": entry.room,
+                    "guest_link": entry.guest_link,
+                    "host_link": entry.host_link,
+                    "folder": Path(entry.workspace).name,
+                    "title": None,
+                    "agent": "",
+                    "external": True,
+                }
+            )
+        return mine
+
+    def workspace_of(self, room: str) -> str | None:
+        """The folder a running or saved room works in."""
+        running = self.rooms.running(room)
+        if running is not None:
+            return str(running.folder)
+        for entry in running_rooms(self._state):
+            if entry.room == room:
+                return entry.workspace
+        if ROOM_ID.fullmatch(room) is None:
+            return None
+        info = read_session(session_path(self._state, room))
+        return None if info is None else info.workspace
+
+    def sessions(self, *, only: Callable[[str], bool] | None = None) -> list[dict[str, object]]:
+        """The saved sessions, newest first; with `only`, those whose folder passes."""
+        running = {item["room"] for item in self.running()}
+        found = [
+            info
+            for info in list_sessions(self._state)
+            if only is None or (info.workspace is not None and only(info.workspace))
+        ]
+        return [
+            {
+                "room": info.room,
+                "title": info.title,
+                "folder": Path(info.workspace).name if info.workspace else None,
+                "available": _existing_folder(info.workspace) is not None,
+                "prompts": info.prompts,
+                "people": info.people,
+                "team": info.team,
+                "updated_at": info.updated_at.isoformat(),
+                "running": info.room in running,
+            }
+            for info in found[:MAX_SESSIONS_LISTED]
+        ]
+
+    async def start(
+        self,
+        folder: Path,
+        title: str | None,
+        *,
+        name: str,
+        choice: Choice,
+        team: str | None = None,
+        relay: str | None = None,
+    ) -> dict[str, object]:
+        """A new room. `relay` is for a room of no team; a team room goes through the team's."""
+        config = self.agent_config(choice)
+        team = self.known_team(team)
+        try:
+            room = await self.rooms.start(
+                folder,
+                (title or "").strip()[:80] or None,
+                name=name,
+                agent=config,
+                relay=None if team is not None else relay,
+                team=team,
+            )
+        except RoomError as error:
+            raise Problem(409, error.code, str(error)) from error
+        return room.public()
+
+    async def resume(self, room: str, *, name: str) -> tuple[dict[str, object], bool]:
+        """Continue a saved session: the same history, in the folder it worked in. The flag says
+        whether a host had to be started: one that already serves it is handed back instead."""
+        if ROOM_ID.fullmatch(room) is None:
+            raise Problem(400, "bad_session", "that is not a session id")
+        for item in await asyncio.to_thread(self.running):
+            if item["room"] == room:
+                return item, False
+        info = await asyncio.to_thread(read_session, session_path(self._state, room))
+        if info is None:
+            raise Problem(404, "no_session", "this computer has no such session")
+        folder = await asyncio.to_thread(_existing_folder, info.workspace)
+        if folder is None:
+            raise Problem(409, "folder_missing", "the folder of this session is gone")
+        config = self.agent_config(self.agent.store.current())
+        team = self.known_team(info.team)
+        try:
+            started = await self.rooms.start(
+                folder,
+                None,
+                name=name,
+                agent=config,
+                relay=None if team is not None else (self.agent.store.relay() or None),
+                team=team,
+                resume=room,
+            )
+        except RoomError as error:
+            raise Problem(409, error.code, str(error)) from error
+        return started.public(), True
+
+    async def set_agent(self, room: str, choice: Choice) -> str:
+        config = self.agent_config(choice)
+        try:
+            label = await self.rooms.set_agent(room, config)
+        except RoomError as error:
+            raise Problem(409, error.code, str(error)) from error
+        if label is None:
+            raise Problem(404, "no_room", "no such room")
+        return label
+
+    async def stop(self, room: str) -> None:
+        if not await self.rooms.stop(room):
+            raise Problem(404, "no_room", "no such room")
+
+    def agent_config(self, choice: Choice) -> AgentConfig:
+        try:
+            return self.agent.config(choice)
+        except AgentSetupError as error:
+            raise Problem(409, "agent_not_ready", str(error)) from error
+
+    def known_team(self, asked: str | None) -> str | None:
+        if asked is None:
+            return None
+        try:
+            known = {profile.team_id for profile in self.teams.profiles()}
+        except TeamError as error:
+            raise Problem(409, "teams_damaged", str(error)) from error
+        if asked not in known:
+            raise Problem(400, "unknown_team", "this computer is not in that team")
+        return asked
+
+
+def _existing_folder(workspace: str | None) -> Path | None:
+    folder = Path(workspace) if workspace else None
+    return folder if folder is not None and folder.is_dir() else None

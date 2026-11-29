@@ -67,6 +67,7 @@ from plural.protocol.models import HOST_PARTICIPANT_ID, Participant, Role
 from plural.security.keys import load_or_create_host_key
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
+from plural.storage.session_lock import SessionBusy, SessionLock
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -90,6 +91,7 @@ class Host:
     import_url: str | None = None
     chat_link: McpLink | None = None
     plugins: PluginHost | None = None
+    lock: SessionLock | None = None
 
     async def serve(self) -> None:
         async with asyncio.TaskGroup() as group:
@@ -103,6 +105,8 @@ class Host:
             await self.mcp.close()
         await self.agent_run.close()
         await self.store.close()
+        if self.lock is not None:
+            self.lock.release()
 
 
 def build_web_search(
@@ -180,13 +184,25 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
     except FileNotFoundError as error:
         raise ConfigError(f"the workspace {settings.workspace} does not exist") from error
     imported = await _foreign(settings)
-    store = await SqliteEventStore.open(settings.state_dir / "sessions" / f"{room}.db")
+    database = settings.state_dir / "sessions" / f"{room}.db"
     try:
-        return await _assemble(settings, provider, room, workspace, store, imported)
+        lock = await asyncio.to_thread(SessionLock.take, database)
+    except SessionBusy as error:
+        raise ConfigError(
+            f"session {room} is already running on this computer: join it, or stop that host first"
+        ) from error
+    store: SqliteEventStore | None = None
+    try:
+        store = await SqliteEventStore.open(database)
+        host = await _assemble(settings, provider, room, workspace, store, imported)
     except BaseException:
         # The store's thread would keep a host that failed to start from exiting.
-        await store.close()
+        if store is not None:
+            await store.close()
+        lock.release()
         raise
+    host.lock = lock
+    return host
 
 
 async def _foreign(settings: HostSettings) -> BriefingImport | None:

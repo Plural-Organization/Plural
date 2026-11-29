@@ -1,9 +1,8 @@
 import asyncio
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -15,9 +14,14 @@ from starlette.routing import Route
 
 from plural import __version__
 from plural.agent_setup import AgentSetup, AgentSetupError, Choice
+from plural.daemon.confirm import Confirm, SystemConfirm
 from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.guard import LoopbackGuard
-from plural.daemon.rooms import RoomError, Rooms
+from plural.daemon.operations import Operations, Problem
+from plural.daemon.remote.link import POLL_S, RemoteLink
+from plural.daemon.remote.routes import RemoteRoutes
+from plural.daemon.remote.store import RemoteStore
+from plural.daemon.rooms import Rooms
 from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
 from plural.host.account import AccountError, AccountStore
@@ -29,23 +33,13 @@ from plural.security.entitlement import InvalidEntitlement
 from plural.security.identity import Identity
 from plural.security.replay import ReplayGuard
 from plural.security.tokens import b64decode
-from plural.storage.sessions import ROOM_ID, list_sessions, read_session, session_path
 
 DEFAULT_PORT = 47831
 DEFAULT_ORIGINS = ("https://plrl.host", "https://www.plrl.host")
 TICKET_WINDOW = timedelta(minutes=5)
-MAX_SESSIONS_LISTED = 50
 
 
 TeamFetch = Callable[[str, Identity, str, Callable[[bytes], str]], Awaitable[list[TeamProfile]]]
-
-
-class Problem(Exception):
-    def __init__(self, status: int, code: str, message: str, **extra: object) -> None:
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.extra = extra
 
 
 class StartRoom(BaseModel):
@@ -102,24 +96,22 @@ class Daemon:
         accounts: AccountStore,
         key: AccountsKey,
         folders: Folders,
-        rooms: Rooms,
-        agent: AgentSetup,
+        operations: Operations,
         terminal: Terminal,
-        teams: TeamStore,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         fetch_teams: TeamFetch = account_teams,
         team_relay: str = DEFAULT_RELAY_URL,
     ) -> None:
-        self._teams = teams
+        self._operations = operations
+        self._teams = operations.teams
         self._fetch_teams = fetch_teams
         self._team_relay = team_relay
-        self._agent = agent
+        self._agent = operations.agent
         self._terminal = terminal
         self._accounts = accounts
         self._key = key
         self._folders = folders
-        self._rooms = rooms
         self._clock = clock
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
@@ -176,21 +168,21 @@ class Daemon:
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
-        title = (body.title or "").strip()[:80] or None
-        try:
-            config = self._agent.config(body.agent or self._agent.store.current())
-        except AgentSetupError as error:
-            raise Problem(409, "agent_not_ready", str(error)) from error
-        team = self._team(body.team)
+        choice = body.agent or self._agent.store.current()
+        # Refused before the relay below is saved as this computer's.
+        self._operations.agent_config(choice)
+        team = self._operations.known_team(body.team)
         # A team room goes through its team's relay, so a relay named here does not apply.
         relay = None if team is not None else (self._relay(body.relay) or None)
-        try:
-            room = await self._rooms.start(
-                folder, title, name=email.split("@")[0], agent=config, relay=relay, team=team
-            )
-        except RoomError as error:
-            raise Problem(409, error.code, str(error)) from error
-        return JSONResponse(room.public(), 201)
+        room = await self._operations.start(
+            folder,
+            body.title,
+            name=email.split("@")[0],
+            choice=choice,
+            team=team,
+            relay=relay,
+        )
+        return JSONResponse(room, 201)
 
     def _relay(self, asked: str | None) -> str:
         """The relay for a new room. One the page names becomes this computer's relay."""
@@ -203,17 +195,6 @@ class Daemon:
         except AgentSetupError as error:
             raise Problem(400, "bad_relay", str(error)) from error
         return store.relay()
-
-    def _team(self, asked: str | None) -> str | None:
-        if asked is None:
-            return None
-        try:
-            known = {profile.team_id for profile in self._teams.profiles()}
-        except TeamError as error:
-            raise Problem(409, "teams_damaged", str(error)) from error
-        if asked not in known:
-            raise Problem(400, "unknown_team", "this computer is not in that team")
-        return asked
 
     async def list_teams(self, request: Request) -> Response:
         """This computer's teams, after asking the relays for the account's (ADR 0016)."""
@@ -256,16 +237,8 @@ class Daemon:
     async def set_room_agent(self, request: Request) -> Response:
         self.authorize(request)
         body = await _body(request, SetAgent)
-        try:
-            config = self._agent.config(body.agent)
-        except AgentSetupError as error:
-            raise Problem(409, "agent_not_ready", str(error)) from error
-        try:
-            label = await self._rooms.set_agent(str(request.path_params["room"]), config)
-        except RoomError as error:
-            raise Problem(409, error.code, str(error)) from error
-        if label is None:
-            raise Problem(404, "no_room", "no such room")
+        room = str(request.path_params["room"])
+        label = await self._operations.set_agent(room, body.agent)
         return JSONResponse({"agent": label})
 
     async def agent_catalog(self, request: Request) -> Response:
@@ -335,76 +308,25 @@ class Daemon:
     async def list_sessions(self, request: Request) -> Response:
         """The sessions this computer keeps, newest first, to offer to continue."""
         self.authorize(request)
-        state = self._accounts.path.parent
-        running = {item["room"] for item in self._rooms.listing()}
-        return JSONResponse({"sessions": await asyncio.to_thread(_sessions_view, state, running)})
+        sessions = await asyncio.to_thread(self._operations.sessions)
+        return JSONResponse({"sessions": sessions})
 
     async def resume_session(self, request: Request) -> Response:
         """Continue a saved session: the same history, in the folder it worked in."""
         email = self.authorize(request)
-        room = str(request.path_params["room"])
-        if ROOM_ID.fullmatch(room) is None:
-            raise Problem(400, "bad_session", "that is not a session id")
-        running = self._rooms.running(room)
-        if running is not None:
-            return JSONResponse(running.public())
-        info = await asyncio.to_thread(read_session, session_path(self._accounts.path.parent, room))
-        if info is None:
-            raise Problem(404, "no_session", "this computer has no such session")
-        folder = await asyncio.to_thread(_existing_folder, info.workspace)
-        if folder is None:
-            raise Problem(409, "folder_missing", "the folder of this session is gone")
-        try:
-            config = self._agent.config(self._agent.store.current())
-        except AgentSetupError as error:
-            raise Problem(409, "agent_not_ready", str(error)) from error
-        team = self._team(info.team)
-        relay = None if team is not None else (self._relay(None) or None)
-        try:
-            started = await self._rooms.start(
-                folder,
-                None,
-                name=email.split("@")[0],
-                agent=config,
-                relay=relay,
-                team=team,
-                resume=room,
-            )
-        except RoomError as error:
-            raise Problem(409, error.code, str(error)) from error
-        return JSONResponse(started.public(), 201)
+        room, started = await self._operations.resume(
+            str(request.path_params["room"]), name=email.split("@")[0]
+        )
+        return JSONResponse(room, 201 if started else 200)
 
     async def list_rooms(self, request: Request) -> Response:
         self.authorize(request)
-        return JSONResponse({"rooms": self._rooms.listing()})
+        return JSONResponse({"rooms": await asyncio.to_thread(self._operations.running)})
 
     async def stop_room(self, request: Request) -> Response:
         self.authorize(request)
-        if not await self._rooms.stop(str(request.path_params["room"])):
-            raise Problem(404, "no_room", "no such room")
+        await self._operations.stop(str(request.path_params["room"]))
         return Response(status_code=204)
-
-
-def _existing_folder(workspace: str | None) -> Path | None:
-    folder = Path(workspace) if workspace else None
-    return folder if folder is not None and folder.is_dir() else None
-
-
-def _sessions_view(state: Path, running: set[object]) -> list[dict[str, object]]:
-    return [
-        {
-            "room": info.room,
-            "title": info.title,
-            "folder": Path(info.workspace).name if info.workspace else None,
-            "available": _existing_folder(info.workspace) is not None,
-            "prompts": info.prompts,
-            "people": info.people,
-            "team": info.team,
-            "updated_at": info.updated_at.isoformat(),
-            "running": info.room in running,
-        }
-        for info in list_sessions(state)[:MAX_SESSIONS_LISTED]
-    ]
 
 
 async def _body[T: BaseModel](request: Request, model: type[T]) -> T:
@@ -440,28 +362,64 @@ def create_app(
     teams: TeamStore | None = None,
     fetch_teams: TeamFetch = account_teams,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    confirm: Confirm | None = None,
+    remote_poll_s: float = POLL_S,
 ) -> Starlette:
     rooms = rooms or Rooms()
-    state = HostSettings().state_dir
-    agent = agent or AgentSetup(state)
+    state = accounts.path.parent
+    agent = agent or AgentSetup(HostSettings().state_dir)
+    folders = folders or Folders()
+    confirm = confirm or SystemConfirm()
+    teams = teams or TeamStore(HostSettings().state_dir)
+    operations = Operations(state, rooms, agent, teams)
     daemon = Daemon(
         accounts,
         key,
-        folders or Folders(),
-        rooms,
-        agent,
+        folders,
+        operations,
         terminal or SystemTerminal(),
-        teams or TeamStore(state),
         clock=clock,
         fetch_teams=fetch_teams,
+    )
+    remote_store = RemoteStore(state, clock=clock)
+
+    def relay() -> str:
+        return agent.store.relay() or DEFAULT_RELAY_URL
+
+    def owner() -> str:
+        linked = linked_account(accounts)
+        return linked[1].split("@")[0] if linked else "host"
+
+    link = RemoteLink(
+        store=remote_store,
+        operations=operations,
+        confirm=confirm,
+        signer=accounts.signer,
+        certificate=accounts.certificate,
+        relay=relay,
+        owner=owner,
+        poll_s=remote_poll_s,
+    )
+    remote = RemoteRoutes(
+        store=remote_store,
+        folders=folders,
+        confirm=confirm,
+        link=link,
+        signer=accounts.signer,
+        relay=relay,
+        authorize=daemon.authorize,
     )
 
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncGenerator[None]:
         key.start()
+        remote_link = asyncio.create_task(link.serve())
         try:
             yield
         finally:
+            remote_link.cancel()
+            with suppress(asyncio.CancelledError):
+                await remote_link
             await rooms.close()
             await key.stop()
 
@@ -486,6 +444,7 @@ def create_app(
             Route("/v1/agent/test", _guarded(daemon.test_agent), methods=["POST"]),
             Route("/v1/agent/install", _guarded(daemon.install_agent_part), methods=["POST"]),
             Route("/v1/agent/sign-in", _guarded(daemon.sign_in_agent), methods=["POST"]),
+            *remote.routes(_guarded),
         ],
         lifespan=lifespan,
     )

@@ -31,6 +31,7 @@ from plural.security.accounts_key import AccountsKey
 from plural.security.entitlement import EntitlementVerifier
 from plural.security.identity import Identity
 from plural.security.tokens import b64encode
+from plural.storage.running import announce
 from plural.storage.sessions import session_path
 from plural.storage.sqlite_store import SqliteEventStore
 
@@ -92,6 +93,18 @@ def team(team_id: str, name: str, relay: str = "wss://relay.example") -> TeamPro
     )
 
 
+class Confirm:
+    """The person at the computer, answering the system's own question."""
+
+    def __init__(self) -> None:
+        self.answer = False
+        self.asked: list[str] = []
+
+    async def ask(self, question: str) -> bool:
+        self.asked.append(question)
+        return self.answer
+
+
 class RelayTeams:
     """Stands in for the relays' /teams/mine: what each relay answers for this computer."""
 
@@ -133,6 +146,7 @@ class Daemon:
     received: Path
     teams: TeamStore
     relays: "RelayTeams"
+    confirm: Confirm
 
     def host_arguments(self) -> list[list[str]]:
         """The arguments each host was started with, oldest first."""
@@ -225,6 +239,7 @@ async def running_daemon(
         "https://accounts.example", fetch=lambda _: EntitlementVerifier(accounts.public_key())
     )
     port = free_port()
+    confirm = Confirm()
     app = create_app(
         store,
         key,
@@ -237,6 +252,7 @@ async def running_daemon(
         teams=teams,
         fetch_teams=relays,
         clock=lambda: now,
+        confirm=confirm,
     )
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     task = asyncio.create_task(server.serve())
@@ -255,6 +271,7 @@ async def running_daemon(
             tmp_path / "received.jsonl",
             teams,
             relays,
+            confirm,
         )
     finally:
         server.should_exit = True
@@ -923,3 +940,81 @@ async def test_sessions_need_a_ticket(tmp_path: Path, method: str, path: str) ->
     async with running_daemon(tmp_path) as daemon:
         status, _, _ = await daemon.call(method, path)
         assert status == 401
+
+
+async def test_remote_access_is_off_and_only_a_yes_at_the_computer_widens_it(
+    tmp_path: Path,
+) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        folder = await picked(daemon, tmp_path / "project", "pick")
+        numbers = iter(range(100))
+
+        async def call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+            ticket = daemon.ticket(nonce=f"r{next(numbers)}")
+            status, answer, _ = await daemon.call(method, path, body=body, ticket=ticket)
+            return status, answer
+
+        _, answer = await call("GET", "/v1/remote")
+        assert (answer["enabled"], answer["devices"], answer["projects"]) == (False, [], [])
+        status, answer = await call("POST", "/v1/remote/pair")
+        assert (status, answer["error"]["code"]) == (409, "remote_off")
+        for method, path, body in (
+            ("PUT", "/v1/remote", {"enabled": True}),
+            ("POST", "/v1/remote/projects", {"folder": folder}),
+        ):
+            status, answer = await call(method, path, body)
+            assert (status, answer["error"]["code"]) == (403, "denied")
+        _, answer = await call("GET", "/v1/remote")
+        assert (answer["enabled"], answer["projects"]) == (False, [])
+
+        daemon.confirm.answer = True
+        assert (await call("PUT", "/v1/remote", {"enabled": True}))[0] == 204
+        status, shared = await call("POST", "/v1/remote/projects", {"folder": folder})
+        assert (status, shared["name"]) == (201, "project")
+        status, pairing = await call("POST", "/v1/remote/pair")
+        assert status == 201
+        assert {"machine", "key", "secret", "relay", "name", "expires_at"} <= set(pairing)
+
+        # Narrowing it needs no question.
+        asked = len(daemon.confirm.asked)
+        assert (await call("DELETE", f"/v1/remote/projects/{shared['id']}"))[0] == 204
+        assert (await call("PUT", "/v1/remote", {"enabled": False}))[0] == 204
+        assert len(daemon.confirm.asked) == asked
+
+
+async def test_the_remote_routes_need_a_ticket_too(tmp_path: Path) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        for method, path in (
+            ("GET", "/v1/remote"),
+            ("PUT", "/v1/remote"),
+            ("POST", "/v1/remote/projects"),
+            ("POST", "/v1/remote/pair"),
+            ("DELETE", "/v1/remote/devices/x"),
+        ):
+            status, answer, _ = await daemon.call(method, path)
+            assert (status, answer["error"]["code"]) == (401, "no_ticket"), (method, path)
+    assert daemon.confirm.asked == []
+
+
+async def test_a_session_hosted_in_a_terminal_is_opened_rather_than_hosted_again(
+    tmp_path: Path,
+) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        announce(
+            tmp_path / "state",
+            room="r_terminal1",
+            host_link="wss://relay.example/r_terminal1?token=t",
+            guest_link="wss://relay.example/r_terminal1?invite=i",
+            workspace=tmp_path,
+        )
+        status, room, _ = await daemon.call(
+            "POST", "/v1/sessions/r_terminal1/resume", ticket=daemon.ticket(nonce="a")
+        )
+        assert (status, room["host_link"], room["external"]) == (
+            200,
+            "wss://relay.example/r_terminal1?token=t",
+            True,
+        )
+        _, listed, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="b"))
+        assert [item["room"] for item in listed["rooms"]] == ["r_terminal1"]
+    assert daemon.host_arguments() == []
