@@ -1,13 +1,21 @@
+import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from plural.core.errors import Unauthorized
 from plural.core.ports import Clock, IdGenerator
 from plural.host.invites import InviteBook, RoomLink
 from plural.protocol.capability import CapabilityClaims
 from plural.protocol.commands import SessionHello
-from plural.protocol.models import AdmissionMode, Participant, Role, SessionState
-from plural.security.tokens import InvalidToken, TokenSigner
+from plural.protocol.models import (
+    HOST_PARTICIPANT_ID,
+    AdmissionMode,
+    Participant,
+    Role,
+    SessionState,
+)
+from plural.security.tokens import InvalidToken, TokenSigner, TokenVerifier
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +41,13 @@ class Gateway:
         ids: IdGenerator,
         clock: Clock,
         token_ttl_s: int,
+        previous_hosts: Mapping[str, str] | None = None,
+        issued: Mapping[str, str] | None = None,
     ) -> None:
+        # The keys of hosts that handed this room over, each with the participant it became.
+        self._previous = dict(previous_hosts or {})
+        # Digests of the tokens let into this room, each with its expiry. They travel with the log.
+        self._issued = dict(issued or {})
         self._room = room
         self._signer = signer
         self._invites = invites
@@ -54,13 +68,30 @@ class Gateway:
         )
         return self._signer.sign(claims)
 
+    @property
+    def issued(self) -> dict[str, str]:
+        return dict(self._issued)
+
+    def remember(self, token: str) -> bool:
+        """Records a token this host signed and let in. True when the record changed."""
+        digest, now = _digest(token), self._clock.now()
+        if digest in self._issued:
+            return False
+        expires = self._signer.verifier.verify(token, now=now).exp
+        self._issued = {
+            key: until for key, until in self._issued.items() if datetime.fromisoformat(until) > now
+        }
+        self._issued[digest] = expires.isoformat()
+        return True
+
     def admit_approved(self, name: str, role: Role) -> Admission:
         participant = Participant(id=self._ids.new("p_"), name=name, role=role)
         return Admission(participant, self.issue(participant))
 
     def admit(self, hello: SessionHello, state: SessionState) -> Admission | NeedsApproval:
         if hello.token is not None:
-            return Admission(self.identify(hello.token, state), hello.token)
+            participant = self.identify(hello.token, state)
+            return Admission(participant, self._current(hello.token, participant))
         if hello.invite is not None:
             invite = self._invites.redeem(hello.invite)
             participant = Participant(
@@ -78,14 +109,45 @@ class Gateway:
             return NeedsApproval(name=name, client=f"{hello.client.kind} {hello.client.version}")
         raise Unauthorized("an invite, the room link or a token is required")
 
+    def _current(self, token: str, participant: Participant) -> str:
+        """The token to go on with: one an earlier host signed is swapped for one of this host's."""
+        try:
+            self._signer.verifier.verify(token, now=self._clock.now())
+        except InvalidToken:
+            return self.issue(participant)
+        return token
+
     def identify(self, token: str, state: SessionState) -> Participant:
         try:
             claims = self._signer.verifier.verify(token, now=self._clock.now())
+            person = claims.participant
         except InvalidToken as error:
-            raise Unauthorized(str(error)) from error
+            claims, person = self._identify_before(token, error)
         if claims.room != self._room:
             raise Unauthorized("token belongs to another room")
-        participant = state.participants.get(claims.participant)
+        participant = state.participants.get(person)
         if participant is None:
             raise Unauthorized("access revoked")
         return participant
+
+    def _identify_before(self, token: str, refusal: InvalidToken) -> tuple[CapabilityClaims, str]:
+        """A token a host before this one signed. The host's own token (`p_host`) was its holder's,
+        who is a participant now, so it stands for them and never for the host.
+
+        That host still has its key, so a signature is not enough: only a token the room had
+        already seen when it was handed over counts."""
+        known = _digest(token) in self._issued
+        for key, former in self._previous.items() if known else ():
+            try:
+                claims = TokenVerifier.from_b64(key).verify(token, now=self._clock.now())
+            except (InvalidToken, ValueError):
+                continue
+            return (
+                claims,
+                former if claims.participant == HOST_PARTICIPANT_ID else claims.participant,
+            )
+        raise Unauthorized(str(refusal)) from refusal
+
+
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
