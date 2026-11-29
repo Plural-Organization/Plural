@@ -13,6 +13,7 @@ import pytest
 from tests.e2e.support import CLIENT, RelayServer, Watcher
 
 from plural.client.reconnect import JoinLink, SessionClient
+from plural.daemon.rooms import RoomError, Rooms
 from plural.protocol.commands import HostHandoverOffer, PromptSubmit
 from plural.protocol.events import HostHandoverOffered, RunEnded, SessionWelcome
 from plural.protocol.models import HOST_PARTICIPANT_ID, Role
@@ -128,3 +129,88 @@ async def test_two_host_processes_hand_a_room_over(tmp_path: Path, relay: RelayS
                 child.terminate()
                 with suppress(subprocess.TimeoutExpired):
                     child.wait(timeout=10)
+
+
+async def test_the_daemon_takes_a_room_over_for_the_web_client(
+    tmp_path: Path, relay: RelayServer
+) -> None:
+    """What the web client's "take over" does: the daemon starts the new host, as the page asks."""
+    old = start(tmp_path, "Bob", "--room", ROOM, "--admission", "open", relay=relay.url)
+    rooms = Rooms([HOST])
+    watchers: list[Watcher] = []
+    folder = tmp_path / "web_ws"
+    folder.mkdir()
+    try:
+        ready = await line(old.stdout)
+        owner = Watcher(
+            SessionClient(JoinLink.parse(ready["host_link"]), name="Bob", client=CLIENT)
+        )
+        alia = Watcher(
+            SessionClient(JoinLink.parse(ready["guest_link"]), name="Alia", client=CLIENT)
+        )
+        watchers += [owner, alia]
+        await owner.next(SessionWelcome)
+        welcome = await alia.next(SessionWelcome)
+        me = alia.client.projection.me
+        assert me is not None
+        await owner.client.send(HostHandoverOffer(participant_id=me.id))
+        await alia.next(HostHandoverOffered)
+
+        with pytest.MonkeyPatch.context() as env:
+            env.setenv("PLURAL_DATA_DIR", str(tmp_path / "data_web"))
+            env.setenv("PLURAL_PROVIDER", "fake")
+            taken = await rooms.start(
+                folder, None, name="alia", takeover=f"{relay.url}/{ROOM}?token={welcome.token}"
+            )
+        assert taken.room == ROOM
+        assert taken.host_link.startswith(f"{relay.url}/{ROOM}?token=")
+        assert rooms.running(ROOM) is taken
+
+        # The page goes to the new host the moment the daemon answers: the relay has given the room
+        # to it by then, so the old host never meets a token it cannot read.
+        boss = Watcher(SessionClient(JoinLink.parse(taken.host_link), name="Alia", client=CLIENT))
+        watchers.append(boss)
+        await boss.next(SessionWelcome)
+        assert boss.client.projection.me is not None
+        assert boss.client.projection.me.id == HOST_PARTICIPANT_ID
+        assert await line(old.stdout) == {"type": "handed_over"}
+    finally:
+        for watcher in watchers:
+            await watcher.stop()
+        await rooms.close()
+        if old.poll() is None:
+            old.terminate()
+            with suppress(subprocess.TimeoutExpired):
+                old.wait(timeout=10)
+
+
+async def test_a_takeover_nobody_offered_says_why_to_the_page(
+    tmp_path: Path, relay: RelayServer
+) -> None:
+    old = start(tmp_path, "Bob", "--room", ROOM, "--admission", "open", relay=relay.url)
+    rooms = Rooms([HOST])
+    folder = tmp_path / "web_ws"
+    folder.mkdir()
+    watcher: Watcher | None = None
+    try:
+        ready = await line(old.stdout)
+        watcher = Watcher(
+            SessionClient(JoinLink.parse(ready["guest_link"]), name="Alia", client=CLIENT)
+        )
+        welcome = await watcher.next(SessionWelcome)
+        with pytest.MonkeyPatch.context() as env:
+            env.setenv("PLURAL_DATA_DIR", str(tmp_path / "data_web"))
+            env.setenv("PLURAL_PROVIDER", "fake")
+            with pytest.raises(RoomError) as refused:
+                await rooms.start(
+                    folder, None, takeover=f"{relay.url}/{ROOM}?token={welcome.token}"
+                )
+        assert "nobody has offered you the host" in str(refused.value)
+        assert rooms.listing() == []
+    finally:
+        if watcher is not None:
+            await watcher.stop()
+        await rooms.close()
+        old.terminate()
+        with suppress(subprocess.TimeoutExpired):
+            old.wait(timeout=10)

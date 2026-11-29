@@ -44,11 +44,14 @@ if "break_it" in " ".join(sys.argv):
 room = "r_" + sys.argv[sys.argv.index("--workspace") + 1][-6:].replace("/", "")
 if "--room" in sys.argv:
     room = sys.argv[sys.argv.index("--room") + 1]
-print(json.dumps({
+ready = {
     "type": "ready", "room": room, "guest_link": "wss://relay.example/r_x",
     "host_link": "wss://relay.example/r_x?token=t", "import_url": None,
     "version": "0", "protocol": 1,
-}), flush=True)
+}
+if "--takeover" in sys.argv:
+    ready["notes"] = ["the session was on commit abc1234, this folder is at def5678"]
+print(json.dumps(ready), flush=True)
 here = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(here, "argv.jsonl"), "a") as file:
     file.write(json.dumps(sys.argv[1:]) + "\\n")
@@ -465,7 +468,73 @@ async def test_a_host_that_fails_to_start_says_why_and_the_room_limit_holds(tmp_
         assert (status, body["error"]["code"]) == (409, "too_many_rooms")
 
 
-@pytest.mark.parametrize("path", ["/v1/folders/pick", "/v1/rooms"])
+OWN_LINK = "wss://relay.example/r_handover1?token=" + "t" * 40
+
+
+async def test_a_room_is_taken_over_with_the_persons_own_link_in_a_folder_they_picked(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path) as daemon:
+        folder = await picked(daemon, project, "a")
+        status, room, _ = await daemon.call(
+            "POST",
+            "/v1/rooms/takeover",
+            ticket=daemon.ticket(nonce="b"),
+            body={"folder": folder, "link": OWN_LINK},
+        )
+        assert status == 201, room
+        # What the host says about the new folder reaches the page, so it can be shown.
+        assert room["notes"] == ["the session was on commit abc1234, this folder is at def5678"]
+        arguments = daemon.host_arguments()[0]
+        assert arguments[arguments.index("--takeover") + 1] == OWN_LINK
+        assert arguments[arguments.index("--workspace") + 1] == str(project)
+        # The room is listed like any other, so it can be stopped like one.
+        _, listing, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="c"))
+        assert [item["room"] for item in listing["rooms"]] == [room["room"]]
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://relay.example/r_handover1?token=" + "t" * 40,  # not a room address
+        "wss://relay.example/r_handover1?invite=" + "i" * 40,  # an invite is not their own seat
+        "wss://relay.example/not-a-room?token=" + "t" * 40,
+        "short",
+    ],
+)
+async def test_a_takeover_needs_a_link_that_is_the_persons_own_seat_in_a_room(
+    tmp_path: Path, link: str
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path) as daemon:
+        folder = await picked(daemon, project, "a")
+        status, body, _ = await daemon.call(
+            "POST",
+            "/v1/rooms/takeover",
+            ticket=daemon.ticket(nonce="b"),
+            body={"folder": folder, "link": link},
+        )
+        assert status == 400, body
+        assert daemon.host_arguments() == []
+
+
+async def test_a_takeover_needs_a_folder_the_person_picked(tmp_path: Path) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        for named in (str(tmp_path), "f_unknown"):
+            status, body, _ = await daemon.call(
+                "POST",
+                "/v1/rooms/takeover",
+                ticket=daemon.ticket(nonce=f"n{named[-4:]}"),
+                body={"folder": named, "link": OWN_LINK},
+            )
+            assert (status, body["error"]["code"]) == (400, "unknown_folder")
+        assert daemon.host_arguments() == []
+
+
+@pytest.mark.parametrize("path", ["/v1/folders/pick", "/v1/rooms", "/v1/rooms/takeover"])
 async def test_every_action_needs_a_ticket(tmp_path: Path, path: str) -> None:
     async with running_daemon(tmp_path) as daemon:
         status, body, _ = await daemon.call("POST", path, body={"folder": "x"})

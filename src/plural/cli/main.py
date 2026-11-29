@@ -166,7 +166,11 @@ def host(
             print(json.dumps({"type": "handed_over"}), flush=True)
         else:
             console.print("This room has another host now. You are a participant in it.")
-    except (ConfigError, PresenceUnavailable, TakeoverError) as error:
+    except TakeoverError as error:
+        # On stderr, where the daemon and the terminal client read why a host stopped at start.
+        Console(stderr=True).print(f"[red]{error}[/red]", highlight=False)
+        raise typer.Exit(1) from error
+    except (ConfigError, PresenceUnavailable) as error:
         console.print(f"[red]{error}[/red]")
         raise typer.Exit(1) from error
     except AccountRequired as error:
@@ -282,16 +286,25 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         raise
     room_link = plural_host.room_link.link
     if machine:
-        print(
-            ready_line(
-                plural_host.room,
-                room_link,
-                plural_host.host_link,
-                plural_host.import_url,
-                taking.notes if taking is not None else None,
-            ),
-            flush=True,
-        )
+
+        def announce() -> None:
+            print(
+                ready_line(
+                    plural_host.room,
+                    room_link,
+                    plural_host.host_link,
+                    plural_host.import_url,
+                    taking.notes if taking is not None else None,
+                ),
+                flush=True,
+            )
+
+        if taking is None:
+            announce()
+        else:
+            # A person sent to this host's address must not arrive before the relay gives it the
+            # room: the old host would still answer there, and refuse this host's token.
+            plural_host.announce = announce
     elif console.is_terminal:
         console.print(
             Panel(

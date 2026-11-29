@@ -291,6 +291,13 @@ Change it with `/mode open|review`, from the settings, or at start with `--promp
 
 When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, presses `y` in her terminal, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers, or a takeover that stalls for that long, lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web client the card copies a command to run in a terminal on the computer that should host.
 
+In the browser it is the same: open the menu of a person (click their picture in *in the room*) and choose
+*Hand over the host*. They get a window they cannot miss, *Bob wants to hand you the host*, with *Yes, take
+over the host* and *No, thanks*. Yes asks for the folder with the project on their computer, through the
+Plural program that runs there (the one that starts rooms from the page), and the page becomes the new
+host's: the same room, the same history. It needs the page signed in and Plural running on that computer.
+Without Plural on that computer the window also shows the command that takes the host over from a terminal there.
+
 What does not move: your model key, plugins and MCP servers (hers apply), your folder, your approvers, an open room link (she is asked about newcomers again) and the text of private messages she was not part of. Alia needs the same code in hers: the card tells which repository, branch and commit the session was on. After a handover every run asks before it writes or runs anything, even in auto mode, because what you wrote before is, to her, what a guest wrote.
 
 ### Approvers

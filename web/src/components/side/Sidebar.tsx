@@ -1,4 +1,4 @@
-import type { Command, Projection } from "@plural/client";
+import type { Command, Participant, Projection } from "@plural/client";
 import { cx } from "../../lib/cx";
 import { AgentStatus } from "./AgentStatus";
 import { People } from "./People";
@@ -21,11 +21,13 @@ interface SidebarProps {
   onHide: () => void;
   send: (command: Command) => void;
   onInvite: (role: "participant" | "viewer") => void;
+  /** The host chose to hand its seat to this person: the screen asks to be sure. */
+  onHandover: (person: Participant) => void;
   /** Opens the room settings (the host only). */
   onSettings: () => void;
 }
 
-export function Sidebar({ projection, status, waiting, open, tucked, onHide, send, onInvite, onSettings }: SidebarProps) {
+export function Sidebar({ projection, status, waiting, open, tucked, onHide, send, onInvite, onHandover, onSettings }: SidebarProps) {
   const isHost = projection.me?.role === "host";
   return (
     <aside className={cx(styles.side, open && styles.open, tucked && styles.tucked)} aria-label="The room">
@@ -42,7 +44,7 @@ export function Sidebar({ projection, status, waiting, open, tucked, onHide, sen
           </Button>
         </div>
       </div>
-      <People projection={projection} isHost={isHost} send={send} onInvite={onInvite} />
+      <People projection={projection} isHost={isHost} send={send} onInvite={onInvite} onHandover={onHandover} />
       {isHost ? (
         <Section title="waits for you">
           <p className={waiting > 0 ? styles.attention : "muted"}>{waiting > 0 ? `${waiting} above the input` : "nothing"}</p>

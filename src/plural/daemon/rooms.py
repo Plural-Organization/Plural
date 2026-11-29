@@ -18,6 +18,8 @@ log = structlog.get_logger(__name__)
 
 MAX_ROOMS = 5
 READY_TIMEOUT_S = 60.0
+# Taking a room over waits for the old host's agent to be idle before the session can be packed.
+TAKEOVER_TIMEOUT_S = 15 * 60.0
 STOP_TIMEOUT_S = 8.0
 CONTROL_TIMEOUT_S = 90.0
 
@@ -90,6 +92,13 @@ class HostControl:
         return str(answer.get("agent") or "")
 
 
+def _notes(ready: dict[str, object]) -> tuple[str, ...]:
+    found = ready.get("notes")
+    if not isinstance(found, list):
+        return ()
+    return tuple(str(note) for note in cast("list[object]", found))
+
+
 @dataclass(slots=True)
 class Room:
     room: str
@@ -100,6 +109,8 @@ class Room:
     process: asyncio.subprocess.Process
     control: HostControl = field(repr=False)
     agent: str = ""
+    # What the person should know about the folder a room was taken over into, if anything.
+    notes: tuple[str, ...] = ()
     watcher: asyncio.Task[None] | None = field(default=None, repr=False)
 
     def public(self) -> dict[str, object]:
@@ -110,6 +121,7 @@ class Room:
             "folder": self.folder.name,
             "title": self.title,
             "agent": self.agent,
+            **({"notes": list(self.notes)} if self.notes else {}),
         }
 
 
@@ -138,13 +150,15 @@ class Rooms:
         relay: str | None = None,
         team: str | None = None,
         resume: str | None = None,
+        takeover: str | None = None,
     ) -> Room:
-        """A new room in `folder`, or with `resume` the saved session of that id, continued."""
+        """A new room in `folder`, or with `resume` the saved session of that id, continued, or
+        with `takeover` a room whose host was offered to this person, taken over (ADR 0019)."""
         if len(self._rooms) + self._starting >= self._limit:
             raise RoomError("too_many_rooms", f"at most {self._limit} rooms at once")
         self._starting += 1
         try:
-            return await self._launch(folder, title, name, agent, relay, team, resume)
+            return await self._launch(folder, title, name, agent, relay, team, resume, takeover)
         finally:
             self._starting -= 1
 
@@ -157,10 +171,13 @@ class Rooms:
         relay: str | None,
         team: str | None = None,
         resume: str | None = None,
+        takeover: str | None = None,
     ) -> Room:
         arguments = [*self._command, "host", "--json", "--workspace", str(folder)]
         if resume:
             arguments += ["--room", resume]
+        if takeover:
+            arguments += ["--takeover", takeover]
         if title:
             arguments += ["--title", title]
         if name:
@@ -180,7 +197,9 @@ class Rooms:
             raise RoomError("host_missing", f"could not run {self._command[0]}: {error}") from error
         assert process.stdout is not None
         try:
-            ready = await asyncio.wait_for(self._read_ready(process), READY_TIMEOUT_S)
+            ready = await asyncio.wait_for(
+                self._read_ready(process), TAKEOVER_TIMEOUT_S if takeover else READY_TIMEOUT_S
+            )
         except (TimeoutError, RoomError) as error:
             await self._stop(process)
             if isinstance(error, RoomError):
@@ -194,6 +213,7 @@ class Rooms:
             title=title,
             process=process,
             control=HostControl(process),
+            notes=_notes(ready),
         )
         if agent is not None:
             try:

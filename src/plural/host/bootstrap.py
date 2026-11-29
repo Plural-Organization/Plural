@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -94,6 +95,8 @@ class Host:
     plugins: PluginHost | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
     displaced: asyncio.Event = field(default_factory=asyncio.Event)
+    # Said once the relay has taken this host in, for whoever must not look for it before.
+    announce: Callable[[], None] | None = None
 
     async def serve(self) -> None:
         try:
@@ -101,10 +104,17 @@ class Host:
                 group.create_task(self.actor.run(), name="actor")
                 group.create_task(self.transport.serve(self.inbox), name="transport")
                 group.create_task(self._leave_when_displaced(), name="displaced")
+                if self.announce is not None and isinstance(self.transport, RelayLink):
+                    group.create_task(self._announce_when_taken_in(self.transport), name="announce")
                 if self.chat_link is not None:
                     group.create_task(self.chat_link.serve(), name="mcp_link")
         except* HandedAway:
             raise HandedAway(f"the room {self.room} is another host's now") from None
+
+    async def _announce_when_taken_in(self, transport: RelayLink) -> None:
+        await transport.settled()
+        if self.announce is not None:
+            self.announce()
 
     async def _leave_when_displaced(self) -> None:
         await self.displaced.wait()

@@ -1,7 +1,7 @@
 import { Alert, Button, Spinner } from "@heroui/react";
 import { ArrowDown } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { AGENT_HANDLE, approverRequests, handoverRequests, inMentionMode, isApprover, label, mentionable, routeOf, status, type JoinLink, type ProposalView } from "@plural/client";
+import { AGENT_HANDLE, approverRequests, inMentionMode, isApprover, label, mentionable, routeOf, status, type JoinLink, type Participant, type ProposalView } from "@plural/client";
 import { Board, type Pointer } from "../components/Board";
 import { Canvas } from "../components/Canvas";
 import { Composer } from "../components/Composer";
@@ -9,10 +9,13 @@ import { QuoteButton } from "../components/QuoteButton";
 import { SelectionLayer, type Selector } from "../components/SelectionLayer";
 import { SitePreview } from "../components/SitePreview";
 import { Feed } from "../components/feed/Feed";
+import { Confirm } from "../components/Confirm";
+import { HandoverStatus } from "../components/HandoverStatus";
 import { Inbox } from "../components/inbox/Inbox";
 import { askItems, inboxItems } from "../components/inbox/items";
 import { InviteDialog } from "../components/InviteDialog";
 import { RoomSettings } from "../components/RoomSettings";
+import { TakeOverDialog } from "../components/TakeOverDialog";
 import { TraceView } from "../components/TraceView";
 import { Sidebar } from "../components/side/Sidebar";
 import { TopBar } from "../components/TopBar";
@@ -26,6 +29,7 @@ import { useStickToBottom } from "../hooks/useStickToBottom";
 import { useSubmit } from "../hooks/useSubmit";
 import { useToast } from "../hooks/useToast";
 import { useTyping } from "../hooks/useTyping";
+import type { StartedRoom } from "../lib/daemon";
 import type { Team } from "../lib/team";
 import { activity } from "../lib/activity";
 import { canvasDocs } from "../lib/canvas";
@@ -55,10 +59,14 @@ interface RoomScreenProps {
   // Says whose session this is, once the room knows.
   onHost: (name: string) => void;
   onLeave: (reason: string | null) => void;
+  // The email this page is signed in as, for the host it may take over; null when it is not signed in.
+  email: string | null;
+  // The host of this room was taken over on this computer: the page carries on as that host.
+  onTakeOver: (room: StartedRoom) => void;
   // A first visit: once the room is ready, walk this person through it, and say when they are done.
   tour?: { onClose: (how: "done" | "skipped") => void };
 }
-export function RoomScreen({ link, name, member, active, notice = null, railTucked, side, onToggleRail, onHost, onLeave, tour }: RoomScreenProps) {
+export function RoomScreen({ link, name, member, active, notice = null, railTucked, side, onToggleRail, onHost, onLeave, email, onTakeOver, tour }: RoomScreenProps) {
   // The session keeps the callback it started with, so it calls the latest one through a ref.
   const leaving = useRef(onLeave);
   leaving.current = onLeave;
@@ -71,6 +79,8 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
   // A participant the host named answers tool calls for others: once or refuse, nothing that lasts.
   const approver = !isHost && isApprover(state, projection.meId);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The person the host is about to hand its seat to, until the host has said it is sure.
+  const [handing, setHanding] = useState<Participant | null>(null);
   const hostName = Object.values(state.participants).find((person) => person.role === "host")?.name;
   useEffect(() => {
     if (hostName !== undefined) {
@@ -80,9 +90,9 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
   const items = useMemo(
     () => [
       ...askItems(session.asks),
-      ...(isHost ? inboxItems(state) : [...handoverRequests(state, projection.meId), ...(approver ? approverRequests(state, projection.meId) : [])]),
+      ...(isHost ? inboxItems(state) : approver ? approverRequests(state, projection.meId) : []),
     ],
-    [session.asks, isHost, approver, state.handover, projection.meId, state.approvals, state.proposals, state.join_requests],
+    [session.asks, isHost, approver, projection.meId, state.approvals, state.proposals, state.join_requests],
   );
   const [editing, setEditing] = useState<ProposalView | null>(null);
   const [panel, setPanel] = useState(false);
@@ -325,6 +335,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
         </div>
 
         <div className={styles.dock}>
+          {isHost && state.handover !== null ? <HandoverStatus offer={state.handover} send={send} /> : null}
           {scroll.behind ? (
             <Button size="sm" variant="tertiary" className={styles.jump} onPress={scroll.jump}>
               <ArrowDown size={14} />
@@ -339,7 +350,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
               </Alert.Content>
             </Alert>
           ) : null}
-          <Inbox items={items} state={state} approver={approver} address={session.address()} send={send} onEdit={setEditing} answer={session.answer} />
+          <Inbox items={items} state={state} approver={approver} send={send} onEdit={setEditing} answer={session.answer} />
           <div className={styles.presence}>
             {typers.length > 0 ? (
               <span>
@@ -438,6 +449,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
           onHide={() => (isNarrow() ? setPanel(false) : setSideTucked(true))}
           send={send}
           onInvite={(role) => send({ type: "invite.create", role, ttl_s: 3600, reusable: role === "participant" })}
+          onHandover={setHanding}
           onSettings={() => setSettingsOpen(true)}
         />
       )}
@@ -447,6 +459,18 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
 
       <QuoteButton enabled={active && me !== undefined && me.role !== "viewer"} onQuote={(text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 }))} />
       {invite && active ? <InviteDialog invite={invite} onClose={session.clearInvite} /> : null}
+      {isHost && handing !== null ? (
+        <Confirm
+          title={`Hand the host to ${handing.name}?`}
+          body={`The whole session moves to ${handing.name}'s computer: the conversation, the files and the room link stay as they are. Their agent works there with their own model key, and what it runs, it runs on their computer. You stay in the room as a participant. They have to say yes first, and you can take the offer back until they do.`}
+          action="Hand over the host"
+          onConfirm={async () => send({ type: "host.handover_offer", participant_id: handing.id })}
+          onClose={() => setHanding(null)}
+        />
+      ) : null}
+      {!isHost && projection.ready && state.handover !== null && state.handover.participant_id === projection.meId ? (
+        <TakeOverDialog offer={state.handover} state={state} address={session.address} email={email} send={send} onTakenOver={onTakeOver} />
+      ) : null}
       {isHost && settingsOpen ? <RoomSettings room={link.room} projection={projection} send={send} onClose={() => setSettingsOpen(false)} /> : null}
       {session.trace && active ? <TraceView trace={session.trace} projection={projection} send={send} onClose={session.closeTrace} /> : null}
       {tour && active && projection.ready && me !== undefined && me.role !== "viewer" ? (
