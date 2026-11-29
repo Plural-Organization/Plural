@@ -25,7 +25,7 @@ from plural.protocol.relay import (
     RelayOpen,
 )
 from plural.relay.entitlements import EntitlementWatch, Outcome
-from plural.relay.limits import PeerGate, RelayLimits, TokenBucket, peer_of
+from plural.relay.limits import PeerGate, RelayLimits, Throttle, TokenBucket, peer_of
 from plural.security.succession import InvalidSuccession, verify_succession
 from plural.security.tokens import TokenVerifier
 
