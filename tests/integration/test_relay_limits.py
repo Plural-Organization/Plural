@@ -15,7 +15,7 @@ from websockets.exceptions import ConnectionClosed
 from plural.protocol.relay import RelayClosed, RelayFrame, RelayOpen
 from plural.relay.app import create_app
 from plural.relay.limits import PeerGate, RelayLimits
-from plural.relay.rooms import CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
+from plural.relay.rooms import CLOSE_NO_HOST, CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
 from plural.security.tokens import TokenSigner
 
 
@@ -137,6 +137,21 @@ async def test_a_host_that_comes_back_keeps_its_room_and_its_key() -> None:
         assert await alive(again)
         relay.clock.advance(120)
         assert (await relay.metrics())["rooms"] == 1
+
+
+async def test_guests_are_closed_when_their_host_reconnects_over_a_live_socket() -> None:
+    # The host noticed a dead socket before the relay did and opened a new one. The new socket's
+    # host greeted none of these guests, so they must reconnect and say hello again.
+    signer = TokenSigner(Ed25519PrivateKey.generate())
+    async with running_relay(RelayLimits(room_ttl_s=60)) as relay:
+        first = await relay.host("r_a", signer)
+        await settle(relay, 1)
+        guest = await relay.guest("r_a")
+        await asyncio.sleep(0.1)
+        again = await relay.host("r_a", signer)
+        assert await closed_with(guest) == CLOSE_NO_HOST
+        assert await closed_with(first) == CLOSE_ROOM_TAKEN
+        assert await alive(again)
 
 
 async def test_another_key_cannot_take_a_room_during_the_ttl_but_can_after_it() -> None:

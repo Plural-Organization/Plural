@@ -1062,7 +1062,10 @@ class SessionActor:
         if token is None:
             raise Unauthorized("token required")
         participant = self._gateway.identify(token, self._state)
-        if self._publisher.participant_of(connection) != participant.id:
+        bound = self._publisher.participant_of(connection)
+        if bound is None:
+            raise Unauthorized("this connection has not joined the session, reconnect")
+        if bound != participant.id:
             raise Unauthorized("token is bound to another connection")
         return participant
 

@@ -237,6 +237,9 @@ class Rooms:
             for waiting in room.requests.values():
                 _abandon(waiting)
             room.requests.clear()
+            # The new socket's host does not know these guests, so they reconnect and say hello.
+            for connection_id in list(room.guests):
+                await self._drop(room, connection_id, CLOSE_NO_HOST)
         outbox = room.host = Outbox(socket, self._limits.host_queue)
         pump = asyncio.create_task(outbox.pump())
         try:
