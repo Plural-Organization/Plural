@@ -15,11 +15,16 @@ export function emptyState(): SessionState {
     approvers: [],
     handover: null,
     handovers: 0,
+    guest_agent: "host",
     permission_mode: "default",
     chat_mode: "all",
     participants: {},
     proposals: {},
     approvals: {},
+    questions: {},
+    helpers: {},
+    delegations: {},
+    peer_requests: {},
     attachments: {},
     policy: [],
     skills: [],
@@ -78,7 +83,8 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       };
     case "participant.left": {
       const left = patchParticipant(state, event.participant_id, { connected: false });
-      return { ...left, briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
+      // Someone who left cannot run a task, so they stop lending their agent.
+      return { ...left, helpers: without(left.helpers, event.participant_id), peer_requests: withoutAsker(left.peer_requests, event.participant_id), briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
     }
     case "participant.role_changed": {
       const patched = patchParticipant(state, event.participant_id, { role: event.role });
@@ -269,7 +275,7 @@ function apply(state: SessionState, record: EventRecord): SessionState {
         ...state,
         transcript: state.transcript.map((entry) =>
           entry.id === event.call_id
-            ? { ...entry, ok: event.ok, output: event.output.slice(0, OUTPUT_PREVIEW_CHARS) }
+            ? { ...entry, ok: event.ok, output: outputPreview(event.output) }
             : entry,
         ),
       };
@@ -277,6 +283,28 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       return { ...state, approvals: { ...state.approvals, [event.approval.id]: event.approval } };
     case "approval.resolved":
       return { ...state, approvals: without(state.approvals, event.approval_id) };
+    case "question.asked":
+      return { ...state, questions: { ...state.questions, [event.question.id]: event.question } };
+    case "question.answered":
+      return { ...state, questions: without(state.questions, event.question_id) };
+    case "helper.changed": {
+      const helpers = without(state.helpers, event.participant_id);
+      return { ...state, helpers: event.helper ? { ...helpers, [event.participant_id]: event.helper } : helpers };
+    }
+    case "session.guest_agent_changed":
+      return { ...state, guest_agent: event.mode };
+    case "peer.asked":
+      return { ...state, peer_requests: { ...state.peer_requests, [event.request.id]: event.request } };
+    case "peer.resolved":
+      return { ...state, peer_requests: without(state.peer_requests, event.request_id) };
+    case "delegation.requested":
+      return { ...state, delegations: { ...state.delegations, [event.delegation.id]: event.delegation } };
+    case "delegation.accepted": {
+      const found = state.delegations[event.delegation_id];
+      return found ? { ...state, delegations: { ...state.delegations, [event.delegation_id]: { ...found, status: "working" } } } : state;
+    }
+    case "delegation.finished":
+      return { ...state, delegations: without(state.delegations, event.delegation_id) };
     case "policy.rule_added":
       return { ...state, policy: [...state.policy, event.rule] };
     case "policy.rule_removed":
@@ -377,4 +405,13 @@ function addUsage(total: UsageLine[], lines: UsageLine[]): UsageLine[] {
     );
   }
   return [...merged.values()];
+}
+
+/** The start of a tool's output, and its closing "[...]" signature line when it has one (mirrors
+ * the host's transcript preview). */
+export function outputPreview(output: string, limit: number = OUTPUT_PREVIEW_CHARS): string {
+  if (output.length <= limit) return output;
+  const at = output.lastIndexOf("\n\n[");
+  const tail = at >= 0 && output.length - at <= 300 && output.trimEnd().endsWith("]") ? output.slice(at) : "";
+  return output.slice(0, limit - tail.length) + tail;
 }

@@ -44,6 +44,13 @@ export type PromptMode = "open" | "review";
  */
 export type HandoverEnd = "declined" | "cancelled" | "expired";
 /**
+ * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgent".
+ */
+export type GuestAgent = "host" | "own";
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
@@ -155,6 +162,11 @@ export type ToolRisk = "read" | "write" | "exec";
 export type ApprovalDecision = "once" | "always" | "reject" | "block" | "read" | "write";
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationOutcome".
+ */
+export type DelegationOutcome = "done" | "declined" | "failed" | "cancelled" | "expired";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PolicyAction".
  */
 export type PolicyAction = "allow" | "ask" | "deny";
@@ -173,6 +185,11 @@ export type BoardShape = "pen" | "line" | "arrow" | "rect" | "ellipse" | "text" 
  * via the `definition` "CursorSurface".
  */
 export type CursorSurface = "board" | "preview";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationStatus".
+ */
+export type DelegationStatus = "waiting" | "working";
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "SpanStatus".
@@ -194,6 +211,7 @@ export interface EventsSchema {
     | HostHandedOver
     | HostHandoverChunk
     | HostHandoverGrant
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
@@ -256,6 +274,15 @@ export interface EventsSchema {
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded
@@ -418,6 +445,14 @@ export interface HostHandoverChunk {
 export interface HostHandoverGrant {
   statement: string;
   type: "host.handover_grant";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgentChanged".
+ */
+export interface GuestAgentChanged {
+  mode: GuestAgent;
+  type: "session.guest_agent_changed";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1157,6 +1192,7 @@ export interface AgentsChanged {
  */
 export interface AgentView {
   description: string;
+  enabled: boolean;
   name: string;
   read_only: boolean;
   role: string;
@@ -1334,6 +1370,186 @@ export interface ApprovalResolved {
   type: "approval.resolved";
 }
 /**
+ * The agent stopped to ask a person; it goes on once they answer.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionAsked".
+ */
+export interface QuestionAsked {
+  question: QuestionView;
+  type: "question.asked";
+}
+/**
+ * A question from the agent that waits on the person whose prompt it is working on.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionView".
+ */
+export interface QuestionView {
+  asked_at: string;
+  asked_of: string;
+  id: string;
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  items:
+    | [QuestionItem]
+    | [QuestionItem, QuestionItem]
+    | [QuestionItem, QuestionItem, QuestionItem]
+    | [QuestionItem, QuestionItem, QuestionItem, QuestionItem];
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionItem".
+ */
+export interface QuestionItem {
+  header: string;
+  multi_select: boolean;
+  /**
+   * @minItems 2
+   * @maxItems 4
+   */
+  options:
+    | [QuestionOption, QuestionOption]
+    | [QuestionOption, QuestionOption, QuestionOption]
+    | [QuestionOption, QuestionOption, QuestionOption, QuestionOption];
+  question: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionOption".
+ */
+export interface QuestionOption {
+  description: string;
+  label: string;
+}
+/**
+ * One answer per question, in order; skipped when the person or the run let it go.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionAnswered".
+ */
+export interface QuestionAnswered {
+  answered_by: string | null;
+  answers: string[];
+  question_id: string;
+  skipped: boolean;
+  type: "question.answered";
+}
+/**
+ * A participant lends their agent (helper set) or stops lending it (helper None).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HelperChanged".
+ */
+export interface HelperChanged {
+  helper: HelperView | null;
+  participant_id: string;
+  type: "helper.changed";
+}
+/**
+ * A participant who lends their own agent: the host's agent may hand them a task.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HelperView".
+ */
+export interface HelperView {
+  agent: string;
+  participant_id: string;
+  since: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationRequested".
+ */
+export interface DelegationRequested {
+  delegation: DelegationView;
+  type: "delegation.requested";
+}
+/**
+ * A task the host's agent handed to a teammate's agent, until it comes back.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationView".
+ */
+export interface DelegationView {
+  id: string;
+  requested_at: string;
+  status: "waiting" | "working";
+  task: string;
+  to: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationAccepted".
+ */
+export interface DelegationAccepted {
+  delegation_id: string;
+  type: "delegation.accepted";
+}
+/**
+ * The task is over. The report itself goes to the agent as the tool's result.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationFinished".
+ */
+export interface DelegationFinished {
+  delegation_id: string;
+  error: string | null;
+  outcome: DelegationOutcome;
+  to: string;
+  type: "delegation.finished";
+}
+/**
+ * A teammate's session asks this session's agent; the host and the asker see it.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerAsked".
+ */
+export interface PeerAsked {
+  request: PeerRequestView;
+  type: "peer.asked";
+}
+/**
+ * Another session of the team asks this session's agent, and waits for the host to let it.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerRequestView".
+ */
+export interface PeerRequestView {
+  asked_at: string;
+  from_repo: string | null;
+  id: string;
+  name: string;
+  participant_id: string;
+  text: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerResolved".
+ */
+export interface PeerResolved {
+  decided_by: string | null;
+  granted: boolean;
+  participant_id: string;
+  request_id: string;
+  type: "peer.resolved";
+}
+/**
+ * What this session's agent answered, for the session that asked.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerAnswered".
+ */
+export interface PeerAnswered {
+  error: string | null;
+  request_id: string;
+  text: string;
+  to: string;
+  type: "peer.answered";
+}
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PolicyRuleAdded".
  */
@@ -1434,9 +1650,19 @@ export interface SessionState {
   chat_mode: "mention" | "all";
   commands: PluginCommandView[];
   context: ContextView | null;
+  delegations: {
+    [k: string]: DelegationView;
+  };
   fast_agent: string;
+  /**
+   * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
+   */
+  guest_agent: "host" | "own";
   handover: HandoverView | null;
   handovers: number;
+  helpers: {
+    [k: string]: HelperView;
+  };
   join_requests: {
     [k: string]: JoinRequestView;
   };
@@ -1446,6 +1672,9 @@ export interface SessionState {
   participants: {
     [k: string]: Participant;
   };
+  peer_requests: {
+    [k: string]: PeerRequestView;
+  };
   permission_mode: "default" | "accept_edits" | "plan" | "auto" | "danger";
   plugin_lines: PluginLine[];
   plugins: PluginView[];
@@ -1454,6 +1683,9 @@ export interface SessionState {
   prompt_mode: "open" | "review";
   proposals: {
     [k: string]: ProposalView;
+  };
+  questions: {
+    [k: string]: QuestionView;
   };
   queue: QueuedPrompt[];
   run: RunView | null;
@@ -1587,6 +1819,7 @@ export interface EventRecord {
     | HostHandedOver
     | HostHandoverChunk
     | HostHandoverGrant
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
@@ -1649,6 +1882,15 @@ export interface EventRecord {
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded

@@ -2,6 +2,7 @@ import type { Command, Projection } from "@plural/client";
 import { cx } from "../../lib/cx";
 import { AgentStatus } from "./AgentStatus";
 import { People } from "./People";
+import { GuestAgent } from "./GuestAgent";
 import { PromptMode } from "./PromptMode";
 import { Permissions } from "./Permissions";
 import { Replies } from "./Replies";
@@ -52,6 +53,7 @@ export function Sidebar({ projection, status, waiting, open, tucked, onHide, sen
       <AgentStatus projection={projection} status={status} isHost={isHost} send={send} onSwitch={isHost ? onSettings : undefined} />
       <Replies mode={projection.state.chat_mode} isHost={isHost} send={send} />
       <PromptMode mode={projection.state.prompt_mode} isHost={isHost} send={send} />
+      <GuestAgent mode={projection.state.guest_agent ?? "host"} isHost={isHost} lenders={Object.keys(projection.state.helpers ?? {}).length} send={send} />
       <Permissions mode={projection.state.permission_mode} isHost={isHost} onChange={isHost ? onSettings : undefined} />
       {isHost ? <Rules projection={projection} send={send} /> : null}
     </aside>

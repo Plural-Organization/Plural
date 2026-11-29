@@ -150,6 +150,7 @@ class AgentLibrary:
             *((home.joinpath(*parts), SkillScope.GLOBAL) for parts in AGENT_DIRS),
         )
         self._agents: dict[str, AgentSpec] = {EXPLORE.name: EXPLORE}
+        self._off: set[str] = set()
         self._targets = {
             SkillScope.PROJECT: project.joinpath(*AGENT_DIRS[0]),
             SkillScope.GLOBAL: home.joinpath(*AGENT_DIRS[0]),
@@ -157,10 +158,29 @@ class AgentLibrary:
 
     @property
     def agents(self) -> tuple[AgentSpec, ...]:
-        return tuple(self._agents.values())
+        """The sub-agents the agent may use: every one found, less those turned off."""
+        return tuple(spec for spec in self._agents.values() if spec.name not in self._off)
 
     def get(self, name: str) -> AgentSpec | None:
-        return self._agents.get(name)
+        return None if name in self._off else self._agents.get(name)
+
+    def is_off(self, name: str) -> bool:
+        return name in self._off
+
+    def turn(self, name: str, *, enabled: bool) -> None:
+        if name not in self._agents:
+            raise AgentError(f"no sub-agent named {name}")
+        if enabled:
+            self._off.discard(name)
+        else:
+            self._off.add(name)
+
+    def set_off(self, names: "set[str]") -> None:
+        self._off = set(names)
+
+    @property
+    def off(self) -> tuple[str, ...]:
+        return tuple(sorted(self._off))
 
     def refresh(self) -> tuple[AgentSpec, ...]:
         found: dict[str, AgentSpec] = {}
@@ -180,7 +200,10 @@ class AgentLibrary:
         return describe(self.agents)
 
     def views(self) -> tuple[AgentView, ...]:
-        return tuple(agent.view() for agent in self._agents.values())
+        return tuple(
+            agent.view().model_copy(update={"enabled": agent.name not in self._off})
+            for agent in self._agents.values()
+        )
 
     def create(self, spec: AgentSpec, scope: SkillScope) -> AgentSpec:
         if not NAME.match(spec.name):

@@ -9,6 +9,9 @@ from plural.protocol.events import (
     EventRecord,
     JoinRequested,
     JoinResolved,
+    PeerAnswered,
+    PeerAsked,
+    PeerResolved,
 )
 from plural.protocol.models import HOST_PARTICIPANT_ID, SessionState
 
@@ -27,6 +30,12 @@ def visible_to(event: Event, viewer_id: str) -> bool:
     if isinstance(event, BriefingResolved):
         return viewer_id in (HOST_PARTICIPANT_ID, event.participant_id)
     if isinstance(event, BriefingDelivered):
+        return viewer_id in (HOST_PARTICIPANT_ID, event.to)
+    if isinstance(event, PeerAsked):
+        return viewer_id in (HOST_PARTICIPANT_ID, event.request.participant_id)
+    if isinstance(event, PeerResolved):
+        return viewer_id in (HOST_PARTICIPANT_ID, event.participant_id)
+    if isinstance(event, PeerAnswered):
         return viewer_id in (HOST_PARTICIPANT_ID, event.to)
     return True
 
@@ -57,4 +66,9 @@ def state_for(state: SessionState, viewer_id: str) -> SessionState:
         }
         if len(mine) != len(state.briefing_requests):
             changes["briefing_requests"] = mine
+        asks = {
+            key: ask for key, ask in state.peer_requests.items() if ask.participant_id == viewer_id
+        }
+        if len(asks) != len(state.peer_requests):
+            changes["peer_requests"] = asks
     return state.model_copy(update=changes) if changes else state

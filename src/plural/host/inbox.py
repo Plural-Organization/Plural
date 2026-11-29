@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from plural.agent.loop.events import AgentEvent
@@ -7,7 +8,12 @@ from plural.host.transport.base import Connection
 from plural.protocol.commands import BoardDraw, BoardErase, BoardMove, BoardOpen, BriefingImport
 from plural.protocol.envelope import Envelope
 from plural.protocol.events import SkillsFound
-from plural.protocol.models import ApprovalView, BriefingRequestView
+from plural.protocol.models import (
+    ApprovalView,
+    BriefingRequestView,
+    DelegationOutcome,
+    QuestionItem,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +180,40 @@ class PluginShow:
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class QuestionNeeded:
+    """The agent asks a person; `reply` gets their answers, or None if they skipped."""
+
+    items: tuple[QuestionItem, ...]
+    asked_of: str
+    reply: "asyncio.Future[tuple[str, ...] | None]"
+
+
+@dataclass(frozen=True, slots=True)
+class DelegationNeeded:
+    """The agent hands a task to a teammate's agent; `reply` gets how it ended."""
+
+    participant_id: str
+    task: str
+    emit: Callable[[str], None]
+    reply: "asyncio.Future[DelegationResult]"
+
+
+@dataclass(frozen=True, slots=True)
+class DelegationResult:
+    outcome: DelegationOutcome
+    report: str | None
+    error: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PeopleDropped:
+    """The tool stopped waiting (the run was stopped, or it gave up): close what it opened."""
+
+    reply: "asyncio.Future[object]"
+    reason: str
+
+
 InboxMessage = (
     Incoming
     | Disconnected
@@ -199,6 +239,9 @@ InboxMessage = (
     | PluginNotify
     | PluginLineUpdate
     | PluginLineFlush
+    | QuestionNeeded
+    | DelegationNeeded
+    | PeopleDropped
 )
 
 

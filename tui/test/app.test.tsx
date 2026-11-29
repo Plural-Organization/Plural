@@ -430,7 +430,7 @@ describe("App", () => {
     const setup = await mount(fake);
     fake.emit({
       type: "agents.changed",
-      agents: [{ name: "explore", description: "Broad read-only research.", role: "fast", tools: ["read", "grep"], scope: null, read_only: true }],
+      agents: [{ name: "explore", description: "Broad read-only research.", role: "fast", tools: ["read", "grep"], scope: null, read_only: true, enabled: true }],
     });
     await setup.mockInput.typeText("/agents");
     await setup.mockInput.pressEnter();

@@ -354,13 +354,40 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
             ? {
                 ...item,
                 status: event.ok ? "ok" : "failed",
-                output: event.output.slice(0, TOOL_OUTPUT_LIMIT),
+                output: clipOutput(event.output),
                 diff: event.diff,
                 live: "",
               }
             : item,
         ),
       };
+    case "question.answered": {
+      if (event.skipped) return note("dim", event.answered_by ? `${nameOf(event.answered_by)} skipped the agent's question` : "the agent's question was closed");
+      return note("dim", `${nameOf(event.answered_by)} answered: ${event.answers.join(" · ")}`);
+    }
+    case "session.guest_agent_changed":
+      return note("accent", event.mode === "own" ? "guests' prompts now go to the agents they lend" : "guests' prompts now go to the host's agent");
+    case "peer.resolved":
+      return event.granted ? feed : note("dim", `${event.decided_by ? nameOf(event.decided_by) : "the host"} kept ${nameOf(event.participant_id)}'s session out`);
+    case "peer.answered":
+      return event.error ? note("warn", `the answer for ${nameOf(event.to)}'s session failed: ${event.error}`) : note("dim", `answered ${nameOf(event.to)}'s session`);
+    case "helper.changed":
+      return note("dim", event.helper ? `${nameOf(event.participant_id)} lends their ${event.helper.agent}` : `${nameOf(event.participant_id)} stopped lending their agent`);
+    case "delegation.accepted": {
+      const task = state.delegations[event.delegation_id];
+      return note("dim", `${task ? nameOf(task.to) : "a teammate"}'s agent took the task`);
+    }
+    case "delegation.finished": {
+      const who = nameOf(event.to);
+      switch (event.outcome) {
+        case "done":
+          return note("dim", `${who}'s agent reported back`);
+        case "declined":
+          return note("dim", `${who} turned the task down`);
+        default:
+          return note("warn", `${who}'s task ended: ${event.error ?? event.outcome}`);
+      }
+    }
     case "approval.requested":
       return { ...feed, approvals: { ...feed.approvals, [event.approval.id]: event.approval.call } };
     case "approval.resolved": {
@@ -369,6 +396,12 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       const next = { ...feed, approvals: rest };
       const subject = call ? `${call.name} ${call.subject}`.trim() : "tool call";
       const who = event.resolved_by === null ? "timeout" : nameOf(event.resolved_by);
+      // A task for a teammate's agent reads as people, not as a tool call.
+      if (call?.name === "teammate") {
+        const person = String(call.args["person"] ?? "a teammate");
+        const allowed = event.decision !== "reject" && event.decision !== "block";
+        return withNotice(next, "dim", allowed ? `${who} let the agent ask ${person}'s agent for help` : `${who} kept the task away from ${person}`);
+      }
       if (event.decision === "reject" || event.decision === "block") {
         return withNotice(next, "danger", `${subject}: ${event.decision === "block" ? "blocked" : "rejected"} (${who})`, undefined, call ? subject : undefined);
       }
@@ -377,10 +410,16 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       }
       return next;
     }
-    case "policy.rule_added":
-      return note("accent", `policy + ${event.rule.action} ${event.rule.tool} ${event.rule.pattern}  [${event.rule.id}]`);
+    case "policy.rule_added": {
+      // A rule for every call of a tool reads as plain words; a narrower one keeps its pattern.
+      const tool = displayTool(event.rule.tool);
+      const what = event.rule.pattern === "*" ? tool : `${tool} ${event.rule.pattern}`;
+      const text = event.rule.action === "allow" ? `the agent may use ${what} without asking` : event.rule.action === "deny" ? `the agent may not use ${what}` : `the agent asks before using ${what}`;
+      return note("dim", text);
+    }
     case "policy.rule_removed":
-      return note("accent", `policy - ${event.rule_id}`);
+      // Removing a rule is the first half of changing one; the new rule says what changed.
+      return feed;
     case "context.compacted":
       return note("dim", `context compacted: ${shortTokens(event.tokens_before)} tokens summarized`);
     case "attachment.added":
@@ -493,4 +532,19 @@ function fromEntry(entry: TranscriptEntry, state: SessionState, counter: number)
     case "compaction":
       return { kind: "notice", id: `h${counter}`, tone: "dim", text: entry.text };
   }
+}
+
+const TOOL_WORDS: Record<string, string> = { teammate: "teammates' agents", ask_session: "the team's other sessions", ask_user: "questions to you", agent: "sub-agents" };
+
+function displayTool(tool: string): string {
+  return TOOL_WORDS[tool] ?? tool;
+}
+
+/** Long output keeps its start, and its closing "[...]" signature line when it has one: the
+ * sub-agent and teammate rows read who answered and how much it did from that line. */
+export function clipOutput(output: string): string {
+  if (output.length <= TOOL_OUTPUT_LIMIT) return output;
+  const at = output.lastIndexOf("\n\n[");
+  const tail = at >= 0 && output.length - at <= 300 && output.trimEnd().endsWith("]") ? output.slice(at) : "";
+  return output.slice(0, TOOL_OUTPUT_LIMIT - tail.length) + tail;
 }

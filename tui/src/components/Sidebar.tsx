@@ -221,6 +221,11 @@ export function Sidebar({ projection, room: _room, inbox, running, status, space
                   <text selectable={false} fg={theme.warn}>! {truncate(`${item.approval.call.name} ${item.approval.call.subject}`, SIDEBAR_WIDTH - 8)}</text>
                   <text selectable={false} fg={theme.dim}>  from {nameOf(projection, item.approval.provenance.initiator_id)}</text>
                 </box>
+              ) : item.kind === "peer" ? (
+                <box key={item.id} flexDirection="column">
+                  <text selectable={false} fg={theme.warn}>? {item.request.name}'s session asks</text>
+                  <text selectable={false} fg={theme.dim}>  {truncate(item.request.text, SIDEBAR_WIDTH - 8)}</text>
+                </box>
               ) : item.kind === "plan" ? (
                 <text selectable={false} key={item.id} fg={theme.info}>
                   ⏸ the plan is ready to start

@@ -1,4 +1,4 @@
-import { approvalChoices, defaultApprovalChoice, participantName as from, type AccessRequestView, type BriefingRequestView, type ApprovalView, type HandoverView, type InboxRequest, type JoinRequestView, type ProposalView, type SessionState } from "@plural/client";
+import { approvalChoices, defaultApprovalChoice, participantName as from, type AccessRequestView, type BriefingRequestView, type ApprovalView, type HandoverView, type InboxRequest, type JoinRequestView, type ProposalView, type SessionState, type PeerRequestView } from "@plural/client";
 import { colorFor, theme } from "../theme";
 
 // What waits for the host lives in @plural/client, for this client and the web one; the terminal adds a plan that is ready to start.
@@ -57,7 +57,7 @@ export function Inbox({ items, state, selected, focused, now, approvalChoice, ap
       {item.kind === "approval" ? null : (
       <text>
         <span fg={theme.warn}>
-          <b>{item.kind === "join" ? "wants to join" : item.kind === "access" ? "wants to write" : item.kind === "briefing" ? "wants a briefing" : item.kind === "plan" ? "plan ready" : "proposal"}</b>
+          <b>{item.kind === "join" ? "wants to join" : item.kind === "access" ? "wants to write" : item.kind === "briefing" ? "wants a briefing" : item.kind === "peer" ? "a team session asks" : item.kind === "plan" ? "plan ready" : "proposal"}</b>
         </span>
         <span fg={theme.dim}>
           {"  "}
@@ -69,6 +69,8 @@ export function Inbox({ items, state, selected, focused, now, approvalChoice, ap
         <JoinBody request={item.request} now={now} focused={focused} />
       ) : item.kind === "access" ? (
         <AccessBody request={item.request} now={now} focused={focused} />
+      ) : item.kind === "peer" ? (
+        <PeerBody request={item.request} focused={focused} />
       ) : item.kind === "briefing" ? (
         <BriefingBody request={item.request} now={now} focused={focused} />
       ) : item.kind === "approval" ? (
@@ -102,6 +104,21 @@ function JoinBody({ request, now, focused }: { request: JoinRequestView; now: nu
       ) : (
         <text fg={theme.dim}>tab to answer</text>
       )}
+    </>
+  );
+}
+
+function PeerBody({ request, focused }: { request: PeerRequestView; focused: boolean }) {
+  return (
+    <>
+      <text>
+        <span fg={colorFor(request.participant_id)}>
+          <b>{request.name}</b>
+        </span>
+        <span fg={theme.dim}>'s session{request.from_repo ? ` on ${request.from_repo}` : ""} asks your agent</span>
+      </text>
+      <text fg={theme.text}>{request.text}</text>
+      {focused ? <Keys items={[["y", "let it in"], ["n", "not now"]]} /> : <text fg={theme.dim}>tab to answer</text>}
     </>
   );
 }

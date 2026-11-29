@@ -23,12 +23,14 @@ from plural.agent.providers.base import LlmImage
 from plural.agent.skills import SKILL_COMMAND, Package, SkillError, SkillLibrary, parse_package
 from plural.agent.subagents import AgentError, AgentLibrary, AgentSpec, agent_tools
 from plural.agent.tools.extra.board import AGENT_AUTHOR, BoardRefused
+from plural.agent.tools.extra.people import Helper
 from plural.core import (
     access,
     approvals,
     briefings,
     chat,
     joins,
+    people,
     policies,
     proposals,
     visibility,
@@ -61,6 +63,8 @@ from plural.host.inbox import (
     BoardRequest,
     BriefingReady,
     ChatAccepted,
+    DelegationNeeded,
+    DelegationResult,
     Disconnected,
     HandoverLapsed,
     HostDisplaced,
@@ -69,6 +73,7 @@ from plural.host.inbox import (
     Incoming,
     JoinExpired,
     McpUpdated,
+    PeopleDropped,
     PluginLineFlush,
     PluginLineUpdate,
     PluginNotify,
@@ -76,6 +81,7 @@ from plural.host.inbox import (
     PluginQuestion,
     PluginReply,
     PluginShow,
+    QuestionNeeded,
     Reconfigure,
     SkillsReply,
     SkillsUpdated,
@@ -84,6 +90,7 @@ from plural.host.inbox import (
 )
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
+from plural.host.people_desk import InboxPeople, lent_run
 from plural.host.plugins import (
     CommandContext,
     PluginCommand,
@@ -109,6 +116,7 @@ from plural.protocol.commands import (
     AdmissionSet,
     AgentsCreate,
     AgentsRemove,
+    AgentsToggle,
     ApprovalRespond,
     ApproverSet,
     AttachmentFetch,
@@ -127,7 +135,12 @@ from plural.protocol.commands import (
     CommandRun,
     ContextCompact,
     CursorSet,
+    DelegationAccept,
+    DelegationFinish,
+    DelegationProgress,
     FileAttach,
+    GuestAgentSet,
+    HelperSet,
     HistoryGet,
     HostHandoverAnswer,
     HostHandoverCancel,
@@ -145,6 +158,8 @@ from plural.protocol.commands import (
     McpToggle,
     ParticipantRevoke,
     ParticipantSetRole,
+    PeerAsk,
+    PeerDecide,
     PermissionModeSet,
     PluginAnswer,
     PluginsCreate,
@@ -157,6 +172,7 @@ from plural.protocol.commands import (
     PromptModeSet,
     PromptSubmit,
     ProposalDecide,
+    QuestionAnswer,
     QueueCancel,
     RunAbort,
     SelectionSet,
@@ -192,9 +208,13 @@ from plural.protocol.events import (
     ContextCompacted,
     ContextCompacting,
     ContextUsage,
+    DelegationFinished,
+    DelegationRequested,
     ErrorRaised,
     Event,
     EventRecord,
+    GuestAgentChanged,
+    HelperChanged,
     HostHandedOver,
     ImportLinkShown,
     InviteCreated,
@@ -211,6 +231,9 @@ from plural.protocol.events import (
     ParticipantRoleChanged,
     ParticipantSelected,
     ParticipantTyping,
+    PeerAnswered,
+    PeerAsked,
+    PeerResolved,
     PermissionModeChanged,
     PluginAsked,
     PluginContextAdded,
@@ -226,6 +249,8 @@ from plural.protocol.events import (
     PromptDequeued,
     PromptModeChanged,
     ProposalApproved,
+    QuestionAnswered,
+    QuestionAsked,
     RunEnded,
     RunStarted,
     SessionForked,
@@ -258,16 +283,21 @@ from plural.protocol.models import (
     BriefingSharing,
     ChatMode,
     ContextView,
+    DelegationOutcome,
+    DelegationView,
     Delivery,
     DequeueReason,
+    GuestAgent,
     HandoverEnd,
     JoinDecision,
     Participant,
+    PeerRequestView,
     PermissionMode,
     PluginStatus,
     PreviewView,
     PromptMode,
     Provenance,
+    QuestionView,
     Role,
     RunEndReason,
     SessionState,
@@ -395,6 +425,13 @@ class SessionActor:
         # Plugin questions waiting for an answer, by id, and the one each person has open.
         self._questions: dict[str, PluginQuestion] = {}
         self._question_of: dict[str, str] = {}
+        # The agent's own questions to people, and tasks it handed to lent agents, by id.
+        self._asking: dict[str, asyncio.Future[tuple[str, ...] | None]] = {}
+        self._tasks: dict[str, DelegationNeeded] = {}
+        # Asks from the team's other sessions: the run answering each, and its last words.
+        self._peer_runs: dict[str, PeerRequestView] = {}
+        self._peer_text: dict[str, str] = {}
+        self._people: InboxPeople | None = None
         self._briefing_at: dict[str, datetime] = {}
         self._team = team
         self._conflicts = conflicts
@@ -456,6 +493,11 @@ class SessionActor:
         records = await self._store.read()
         for record in records:
             self._state = reduce(self._state, record)
+        if self._agents is not None:
+            # Sub-agents the host turned off stay off after a restart.
+            with suppress(ValueError, TypeError):
+                off = json.loads(await self._store.meta("agents_off") or "[]")
+                self._agents.set_off({str(name) for name in off})
         await self._take_the_seat()
         if self._state.preview is not None:
             await self._emit(PreviewChanged(preview=None))
@@ -487,6 +529,18 @@ class SessionActor:
             )
         for resolved in approvals.abandon_all(self._state):
             await self._emit(resolved)
+        # Nothing waits on questions or tasks from before a restart, and nobody is connected yet.
+        await self._close_people("the host restarted", DelegationOutcome.EXPIRED)
+        for stale_ask in list(self._state.peer_requests.values()):
+            await self._emit(
+                PeerResolved(
+                    request_id=stale_ask.id,
+                    participant_id=stale_ask.participant_id,
+                    granted=False,
+                )
+            )
+        for lender in list(self._state.helpers):
+            await self._emit(HelperChanged(participant_id=lender, helper=None))
         for left_waiting in joins.abandon_all(self._state, JoinDecision.EXPIRED):
             await self._emit(left_waiting)
         if self._state.run is not None:
@@ -615,6 +669,12 @@ class SessionActor:
                     self._publisher.deliver(
                         connection, ErrorRaised(code=ErrorCode.INVALID, message=error)
                     )
+            case QuestionNeeded() as asked:
+                await self._ask_person(asked)
+            case DelegationNeeded() as needed:
+                await self._hand_task(needed)
+            case PeopleDropped(reply=reply, reason=reason):
+                await self._drop_waiting(reply, reason)
             case BoardRequest(command=command, reply=reply):
                 try:
                     reply.set_result(await self._board(command, AGENT_AUTHOR, privileged=True))
@@ -773,6 +833,15 @@ class SessionActor:
                 await self._set_permission_mode(command.mode, actor_id=participant.id)
             case ChatModeSet():
                 await self._set_chat_mode(command.mode, actor_id=participant.id)
+            case AgentsToggle(name=name, enabled=enabled):
+                if self._agents is None:
+                    raise Conflict("sub-agents are not available on this host")
+                try:
+                    self._agents.turn(name, enabled=enabled)
+                except AgentError as error:
+                    raise NotFound(str(error)) from None
+                await self._store.set_meta("agents_off", json.dumps(list(self._agents.off)))
+                await self._sync_agents(actor_id=participant.id)
             case AgentsCreate() | AgentsRemove():
                 await self._agents_command(command, actor_id=participant.id)
             case McpAdd() | McpRemove() | McpToggle() | McpRestart() | McpImport():
@@ -808,6 +877,46 @@ class SessionActor:
                 await self._sync_skills(actor_id=participant.id)
             case CommandRun():
                 await self._run_command(participant, command)
+            case QuestionAnswer(question_id=question_id, answers=answers):
+                answered = people.answer(self._state, participant, question_id, answers)
+                await self._emit(answered, actor_id=participant.id)
+                waiting = self._asking.pop(question_id, None)
+                if waiting is not None and not waiting.done():
+                    waiting.set_result(None if answered.skipped else answered.answers)
+            case HelperSet(agent=label):
+                changed = people.lend(self._state, participant, label, self._clock.now())
+                await self._emit(changed, actor_id=participant.id)
+            case DelegationAccept(delegation_id=delegation_id):
+                await self._emit(
+                    people.accept(self._state, participant, delegation_id), actor_id=participant.id
+                )
+                task = self._tasks.get(delegation_id)
+                if task is not None:
+                    task.emit(f"{participant.name} took it\n")
+            case DelegationProgress(delegation_id=delegation_id, line=line):
+                task = self._tasks.get(delegation_id)
+                found = self._state.delegations.get(delegation_id)
+                if task is None or found is None or found.to != participant.id:
+                    raise NotFound("that task is no longer open")
+                if line.strip():
+                    task.emit(f"· {' '.join(line.split())[:300]}\n")
+            case DelegationFinish(
+                delegation_id=delegation_id, report=report, error=error, declined=declined
+            ):
+                finished = people.finish(
+                    self._state,
+                    participant,
+                    delegation_id,
+                    report=report,
+                    error=error,
+                    declined=declined,
+                )
+                await self._emit(finished, actor_id=participant.id)
+                task = self._tasks.pop(delegation_id, None)
+                if task is not None and not task.reply.done():
+                    task.reply.set_result(
+                        DelegationResult(finished.outcome, report, finished.error)
+                    )
             case PluginAnswer(ask_id=ask_id, value=value):
                 question = self._questions.get(ask_id)
                 if question is None or question.invoker_id != participant.id:
@@ -822,14 +931,14 @@ class SessionActor:
             case PluginsCreate():
                 plugins = self._require_plugins()
                 try:
-                    plugins.create(command.name)
+                    await asyncio.to_thread(plugins.create, command.name)
                 except PluginError as error:
                     raise Conflict(str(error)) from None
                 await self._load_plugins(plugins, actor_id=participant.id)
             case PluginsRemove():
                 plugins = self._require_plugins()
                 try:
-                    plugins.remove(command.name)
+                    await asyncio.to_thread(plugins.remove, command.name)
                 except PluginError as error:
                     raise NotFound(str(error)) from None
                 await self._load_plugins(plugins, actor_id=participant.id)
@@ -917,6 +1026,26 @@ class SessionActor:
                         client_request_id=command.client_request_id,
                     ),
                 )
+            case GuestAgentSet(mode=mode):
+                if mode is not self._state.guest_agent:
+                    await self._emit(GuestAgentChanged(mode=mode), actor_id=participant.id)
+            case PeerAsk(text=text, from_repo=from_repo):
+                await self._peer_ask(participant, text, from_repo)
+            case PeerDecide(request_id=request_id, allow=allow):
+                waiting = self._state.peer_requests.get(request_id)
+                if waiting is None:
+                    raise NotFound("that ask is no longer open")
+                await self._emit(
+                    PeerResolved(
+                        request_id=request_id,
+                        participant_id=waiting.participant_id,
+                        granted=allow,
+                        decided_by=participant.id,
+                    ),
+                    actor_id=participant.id,
+                )
+                if allow:
+                    await self._run_peer(waiting)
             case BriefingRequest():
                 asked = briefings.request(
                     self._state,
@@ -1499,7 +1628,7 @@ class SessionActor:
                         env=dict(command.env),
                         headers=dict(command.headers),
                     )
-                    self._mcp.add(command.name, spec, command.scope)
+                    await self._mcp.add(command.name, spec, command.scope)
                 case McpRemove():
                     await self._mcp.remove(command.name)
                 case McpToggle():
@@ -1507,7 +1636,7 @@ class SessionActor:
                 case McpRestart():
                     await self._mcp.restart(command.name)
                 case McpImport():
-                    if not self._mcp.import_servers():
+                    if not await self._mcp.import_servers():
                         raise NotFound("no new MCP servers in Claude Code or Cursor settings")
         except McpError as error:
             raise Invalid(str(error)) from None
@@ -1528,9 +1657,9 @@ class SessionActor:
                         role=command.model,
                         tools=agent_tools(", ".join(command.tools)),
                     )
-                    self._agents.create(spec, command.scope)
+                    await asyncio.to_thread(self._agents.create, spec, command.scope)
                 case AgentsRemove():
-                    self._agents.remove(command.name)
+                    await asyncio.to_thread(self._agents.remove, command.name)
         except AgentError as error:
             raise Invalid(str(error)) from None
         await self._sync_agents(actor_id=actor_id)
@@ -1915,6 +2044,14 @@ class SessionActor:
         if self._plugins is not None and self._plugins.hooks("run_end"):
             self._run_changes = ChangeLedger(self._plugins.workspace)
         await self._emit(RunStarted(run_id=run_id, prompt_id=turn.id, provenance=turn.provenance))
+        lender = self._lender_for(turn)
+        if lender is not None and self._people is not None:
+            # The guest's own agent answers: the host's model is not used for this prompt.
+            people, call_id, text = self._people, self._ids.new("tc_"), turn.text
+            self._agent.relay(
+                run_id, lambda cancel: lent_run(people, lender, text, call_id, cancel)
+            )
+            return
         plugins = self._plugins
         if plugins is None or not (plugins.hooks("before_run") or plugins.hooks("input")):
             self._agent.start(run_id, turn)
@@ -1952,6 +2089,8 @@ class SessionActor:
                 for kind in (True, False):
                     held = self._streams.close(f"{message_id}:{kind}")
                     await self._delta(message_id, held, thinking=kind)
+                if run_id in self._peer_runs and text.strip():
+                    self._peer_text[run_id] = text.strip()
                 self._streaming.pop(message_id, None)
                 await self._emit(
                     MessageEnded(run_id=run_id, message_id=message_id, text=text, thinking=thinking)
@@ -2006,6 +2145,19 @@ class SessionActor:
     async def _finish_run(
         self, run_id: str, reason: RunEndReason, usage: Usage, error: str | None
     ) -> None:
+        await self._close_people("the run ended", DelegationOutcome.CANCELLED)
+        asked = self._peer_runs.pop(run_id, None)
+        answer = self._peer_text.pop(run_id, "")
+        if asked is not None:
+            failed = reason is not RunEndReason.STOP or not answer
+            await self._emit(
+                PeerAnswered(
+                    request_id=asked.id,
+                    to=asked.participant_id,
+                    text=answer,
+                    error=(error or f"the run ended: {reason}") if failed and not answer else None,
+                )
+            )
         for resolved in approvals.abandon_all(self._state):
             self._cancel_timer(resolved.approval_id)
             self._registry.resolve(resolved.approval_id, ApprovalDecision.REJECT)
@@ -2058,6 +2210,11 @@ class SessionActor:
         if participant_id is None or self._publisher.is_online(participant_id):
             return
         await self._set_typing(participant_id, typing=False)
+        for delegation in list(self._state.delegations.values()):
+            if delegation.to == participant_id:
+                await self._end_task(
+                    delegation.id, DelegationOutcome.FAILED, "they left the session"
+                )
         if participant_id in self._question_of:
             self._close_question(self._question_of[participant_id], None)
         await self._set_selection(participant_id, SelectionSet(selection=None))
@@ -2066,6 +2223,126 @@ class SessionActor:
             await self._emit(
                 ParticipantLeft(participant_id=participant_id), actor_id=participant_id
             )
+
+    def lend_through(self, people: "InboxPeople") -> None:
+        """Where a guest's prompt goes when guests use their own agents."""
+        self._people = people
+
+    def _lender_for(self, turn: UserTurn) -> Helper | None:
+        if self._state.guest_agent is not GuestAgent.OWN:
+            return None
+        guest = turn.provenance.initiator_id
+        if turn.provenance.initiator_role is Role.HOST or guest not in self._state.helpers:
+            return None
+        person = self._state.participants.get(guest)
+        if person is None or not self._publisher.is_online(guest):
+            return None
+        return Helper(guest, person.name, self._state.helpers[guest].agent)
+
+    async def _peer_ask(self, participant: Participant, text: str, from_repo: str | None) -> None:
+        if member_id_of(participant.id) is None:
+            raise Forbidden("only the team's other sessions ask this session's agent")
+        if self._state.briefing_sharing is BriefingSharing.OFF:
+            raise Conflict("this session does not take asks from the team")
+        if any(ask.participant_id == participant.id for ask in self._state.peer_requests.values()):
+            raise Conflict("your session already asked, wait for the answer")
+        request = PeerRequestView(
+            id=self._ids.new("pa_"),
+            participant_id=participant.id,
+            name=participant.name,
+            from_repo=" ".join((from_repo or "").split()) or None,
+            text=text,
+            asked_at=self._clock.now(),
+        )
+        await self._emit(PeerAsked(request=request), actor_id=participant.id)
+        if self._state.briefing_sharing is BriefingSharing.TEAM:
+            await self._emit(
+                PeerResolved(request_id=request.id, participant_id=participant.id, granted=True)
+            )
+            await self._run_peer(request)
+
+    async def _run_peer(self, request: PeerRequestView) -> None:
+        asker = self._state.participants.get(request.participant_id)
+        if asker is None:
+            return
+        where = f" (working on {request.from_repo})" if request.from_repo else ""
+        body = (
+            f"{request.name}'s session{where} asks you, from another session of the team. "
+            "Answer from this repository and what you know here; their agent reads only your "
+            "last message, so make it complete.\n\n" + request.text
+        )
+        await self._accept(
+            asker,
+            text=body,
+            delivery=Delivery.FOLLOW_UP,
+            attachments=(),
+            provenance=direct(asker.id, asker.role),
+            via="session",
+            display=request.text,
+        )
+        if self._state.run is not None:
+            self._peer_runs[self._state.run.id] = request
+
+    async def _ask_person(self, asked: QuestionNeeded) -> None:
+        question = QuestionView(
+            id=self._ids.new("q_"),
+            asked_of=asked.asked_of,
+            items=asked.items,
+            asked_at=self._clock.now(),
+        )
+        self._asking[question.id] = asked.reply
+        await self._emit(QuestionAsked(question=self._redactor.scrub(question)))
+
+    async def _hand_task(self, needed: DelegationNeeded) -> None:
+        lender = self._state.helpers.get(needed.participant_id)
+        if lender is None or not self._publisher.is_online(needed.participant_id):
+            needed.reply.set_result(
+                DelegationResult(DelegationOutcome.FAILED, None, "they no longer lend an agent")
+            )
+            return
+        # Secrets the host knows never leave for someone else's computer.
+        delegation = self._redactor.scrub(
+            DelegationView(
+                id=self._ids.new("dg_"),
+                to=needed.participant_id,
+                task=needed.task,
+                requested_at=self._clock.now(),
+            )
+        )
+        self._tasks[delegation.id] = needed
+        await self._emit(DelegationRequested(delegation=delegation))
+        needed.emit("waiting for them to take it\n")
+
+    async def _drop_waiting(self, reply: asyncio.Future[object], reason: str) -> None:
+        for question_id, waiting in list(self._asking.items()):
+            if waiting is reply:
+                self._asking.pop(question_id, None)
+                if question_id in self._state.questions:
+                    await self._emit(QuestionAnswered(question_id=question_id, skipped=True))
+        for delegation_id, task in list(self._tasks.items()):
+            if task.reply is reply:
+                await self._end_task(delegation_id, DelegationOutcome.CANCELLED, reason)
+
+    async def _end_task(self, delegation_id: str, outcome: DelegationOutcome, error: str) -> None:
+        delegation = self._state.delegations.get(delegation_id)
+        task = self._tasks.pop(delegation_id, None)
+        if delegation is not None:
+            await self._emit(
+                DelegationFinished(
+                    delegation_id=delegation_id, to=delegation.to, outcome=outcome, error=error
+                )
+            )
+        if task is not None and not task.reply.done():
+            task.reply.set_result(DelegationResult(outcome, None, error))
+
+    async def _close_people(self, reason: str, outcome: DelegationOutcome) -> None:
+        for question_id in list(self._state.questions):
+            waiting = self._asking.pop(question_id, None)
+            if waiting is not None and not waiting.done():
+                waiting.set_result(None)
+            await self._emit(QuestionAnswered(question_id=question_id, skipped=True))
+        for delegation_id in list(self._state.delegations):
+            await self._end_task(delegation_id, outcome, reason)
 
     async def _attach(self, participant: Participant, command: FileAttach) -> None:
         if is_denied_path(PurePath(command.name)):

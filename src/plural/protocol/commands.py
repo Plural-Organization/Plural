@@ -13,6 +13,7 @@ from plural.protocol.models import (
     ChatMode,
     Color,
     Delivery,
+    GuestAgent,
     Model,
     PermissionMode,
     PolicyAction,
@@ -217,6 +218,11 @@ class SessionFork(Model):
     before_prompt_id: str | None = Field(default=None, max_length=64)
 
 
+class GuestAgentSet(Model):
+    type: Literal["session.set_guest_agent"] = "session.set_guest_agent"
+    mode: GuestAgent
+
+
 class PromptModeSet(Model):
     type: Literal["session.set_prompt_mode"] = "session.set_prompt_mode"
     mode: PromptMode
@@ -296,6 +302,12 @@ class AgentsCreate(Model):
     tools: tuple[str, ...] = ()
     model: Literal["fast", "main"] = "fast"
     scope: SkillScope = SkillScope.PROJECT
+
+
+class AgentsToggle(Model):
+    type: Literal["agents.toggle"] = "agents.toggle"
+    name: str = Field(min_length=1, max_length=64)
+    enabled: bool
 
 
 class AgentsRemove(Model):
@@ -427,6 +439,60 @@ class FileAttach(Model):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class QuestionAnswer(Model):
+    """Answers the agent's question, one answer per item; no answers skips it."""
+
+    type: Literal["question.answer"] = "question.answer"
+    question_id: str = Field(min_length=1, max_length=64)
+    answers: tuple[Annotated[str, Field(max_length=2000)], ...] | None = Field(
+        default=None, max_length=4
+    )
+
+
+class HelperSet(Model):
+    """Lends this person's agent to the room's agent, or stops lending it (agent None)."""
+
+    type: Literal["helper.set"] = "helper.set"
+    agent: str | None = Field(default=None, min_length=1, max_length=60)
+
+
+class DelegationAccept(Model):
+    type: Literal["delegation.accept"] = "delegation.accept"
+    delegation_id: str = Field(min_length=1, max_length=64)
+
+
+class DelegationProgress(Model):
+    """A line of what the lent agent is doing; shown live and not kept."""
+
+    type: Literal["delegation.progress"] = "delegation.progress"
+    delegation_id: str = Field(min_length=1, max_length=64)
+    line: str = Field(max_length=300)
+
+
+class DelegationFinish(Model):
+    """The lent agent's report, or why there is none; declined when the person said no."""
+
+    type: Literal["delegation.finish"] = "delegation.finish"
+    delegation_id: str = Field(min_length=1, max_length=64)
+    report: str | None = Field(default=None, max_length=60_000)
+    error: str | None = Field(default=None, max_length=500)
+    declined: bool = False
+
+
+class PeerAsk(Model):
+    """Sent by another session of the team: a question or task for this session's agent."""
+
+    type: Literal["peer.ask"] = "peer.ask"
+    text: str = Field(min_length=1, max_length=8000)
+    from_repo: str | None = Field(default=None, max_length=80)
+
+
+class PeerDecide(Model):
+    type: Literal["peer.decide"] = "peer.decide"
+    request_id: str = Field(min_length=1, max_length=64)
+    allow: bool
+
+
 Command = Annotated[
     SessionHello
     | HistoryGet
@@ -457,6 +523,7 @@ Command = Annotated[
     | HostHandoverFetch
     | HostHandoverReady
     | HostHandoverCancel
+    | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
     | SkillsSearch
@@ -470,11 +537,19 @@ Command = Annotated[
     | McpImport
     | AgentsCreate
     | AgentsRemove
+    | AgentsToggle
     | CommandRun
     | PluginsReload
     | PluginsCreate
     | PluginsRemove
     | PluginAnswer
+    | QuestionAnswer
+    | HelperSet
+    | DelegationAccept
+    | DelegationProgress
+    | DelegationFinish
+    | PeerAsk
+    | PeerDecide
     | TypingSet
     | SelectionSet
     | CursorSet

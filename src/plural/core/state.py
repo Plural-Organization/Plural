@@ -23,7 +23,12 @@ from plural.protocol.events import (
     ChatPosted,
     ContextCompacted,
     ContextUsage,
+    DelegationAccepted,
+    DelegationFinished,
+    DelegationRequested,
     EventRecord,
+    GuestAgentChanged,
+    HelperChanged,
     HostHandedOver,
     HostHandoverAccepted,
     HostHandoverEnded,
@@ -36,6 +41,8 @@ from plural.protocol.events import (
     ParticipantLeft,
     ParticipantRevoked,
     ParticipantRoleChanged,
+    PeerAsked,
+    PeerResolved,
     PermissionModeChanged,
     PluginLineSet,
     PluginsChanged,
@@ -48,6 +55,8 @@ from plural.protocol.events import (
     ProposalApproved,
     ProposalCreated,
     ProposalRejected,
+    QuestionAnswered,
+    QuestionAsked,
     RunEnded,
     RunStarted,
     SkillsChanged,
@@ -63,6 +72,7 @@ from plural.protocol.models import (
     AdmissionMode,
     BoardStroke,
     ChatEntry,
+    DelegationStatus,
     EntryKind,
     HandoverView,
     Participant,
@@ -104,6 +114,18 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             )
         case ParticipantLeft(participant_id=participant_id):
             left = _patch_participant(state, participant_id, {"connected": False})
+            # Someone who left cannot run a task, so they stop lending their agent.
+            left = left.model_copy(
+                update={
+                    "helpers": _without(left.helpers, participant_id),
+                    # An ask from a session that went away has no one to answer.
+                    "peer_requests": {
+                        key: ask
+                        for key, ask in left.peer_requests.items()
+                        if ask.participant_id != participant_id
+                    },
+                }
+            )
             return _without_briefings(left, participant_id)
         case ParticipantRoleChanged(participant_id=participant_id, role=role):
             patched = _patch_participant(state, participant_id, {"role": role})
@@ -127,6 +149,45 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                         if ask.participant_id != participant_id
                     },
                 }
+            )
+        case GuestAgentChanged(mode=mode):
+            return state.model_copy(update={"guest_agent": mode})
+        case PeerAsked(request=request):
+            return state.model_copy(
+                update={"peer_requests": {**state.peer_requests, request.id: request}}
+            )
+        case PeerResolved(request_id=request_id):
+            return state.model_copy(
+                update={"peer_requests": _without(state.peer_requests, request_id)}
+            )
+        case QuestionAsked(question=question):
+            return state.model_copy(
+                update={"questions": {**state.questions, question.id: question}}
+            )
+        case QuestionAnswered(question_id=question_id):
+            return state.model_copy(update={"questions": _without(state.questions, question_id)})
+        case HelperChanged(participant_id=participant_id, helper=helper):
+            helpers = _without(state.helpers, participant_id)
+            return state.model_copy(
+                update={
+                    "helpers": helpers if helper is None else {**helpers, participant_id: helper}
+                }
+            )
+        case DelegationRequested(delegation=delegation):
+            return state.model_copy(
+                update={"delegations": {**state.delegations, delegation.id: delegation}}
+            )
+        case DelegationAccepted(delegation_id=delegation_id):
+            found = state.delegations.get(delegation_id)
+            if found is None:
+                return state
+            working = found.model_copy(update={"status": DelegationStatus.WORKING})
+            return state.model_copy(
+                update={"delegations": {**state.delegations, delegation_id: working}}
+            )
+        case DelegationFinished(delegation_id=delegation_id):
+            return state.model_copy(
+                update={"delegations": _without(state.delegations, delegation_id)}
             )
         case BriefingRequested(request=request):
             return state.model_copy(
@@ -308,7 +369,7 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
         case ToolStarted(call=call):
             return _append(state, TranscriptEntry(id=call.id, kind=EntryKind.TOOL, tool=call))
         case ToolEnded(call_id=call_id, ok=ok, output=output):
-            finished = {"ok": ok, "output": output[:OUTPUT_PREVIEW_CHARS]}
+            finished = {"ok": ok, "output": output_preview(output)}
             transcript = tuple(
                 entry.model_copy(update=finished) if entry.id == call_id else entry
                 for entry in state.transcript
@@ -455,3 +516,15 @@ def _add_usage(total: tuple[UsageLine, ...], lines: tuple[UsageLine, ...]) -> tu
             )
         )
     return tuple(merged.values())
+
+
+def output_preview(output: str, limit: int = OUTPUT_PREVIEW_CHARS) -> str:
+    """The start of a tool's output, and its closing "[...]" signature line when it has one:
+    clients read who answered (a sub-agent, a teammate) and how much it did from that line."""
+    if len(output) <= limit:
+        return output
+    at = output.rfind("\n\n[")
+    tail = (
+        output[at:] if at >= 0 and len(output) - at <= 300 and output.rstrip().endswith("]") else ""
+    )
+    return output[: limit - len(tail)] + tail

@@ -21,14 +21,19 @@ from plural.protocol.models import (
     BriefingSharing,
     ChatMode,
     ContextView,
+    DelegationOutcome,
+    DelegationView,
     Delivery,
     DequeueReason,
+    GuestAgent,
     HandoverEnd,
+    HelperView,
     JoinDecision,
     JoinRequestView,
     McpServerView,
     Model,
     Participant,
+    PeerRequestView,
     PermissionMode,
     PluginCommandView,
     PluginView,
@@ -37,6 +42,7 @@ from plural.protocol.models import (
     PromptMode,
     ProposalView,
     Provenance,
+    QuestionView,
     Role,
     RunEndReason,
     SessionState,
@@ -77,6 +83,11 @@ class ParticipantRoleChanged(EventBase):
 class ParticipantRevoked(EventBase):
     type: Literal["participant.revoked"] = "participant.revoked"
     participant_id: str
+
+
+class GuestAgentChanged(EventBase):
+    type: Literal["session.guest_agent_changed"] = "session.guest_agent_changed"
+    mode: GuestAgent
 
 
 class PromptModeChanged(EventBase):
@@ -614,6 +625,76 @@ class ErrorRaised(TransientEvent):
     message: str
 
 
+class QuestionAsked(EventBase):
+    """The agent stopped to ask a person; it goes on once they answer."""
+
+    type: Literal["question.asked"] = "question.asked"
+    question: QuestionView
+
+
+class QuestionAnswered(EventBase):
+    """One answer per question, in order; skipped when the person or the run let it go."""
+
+    type: Literal["question.answered"] = "question.answered"
+    question_id: str
+    answers: tuple[str, ...] = ()
+    answered_by: str | None = None
+    skipped: bool = False
+
+
+class HelperChanged(EventBase):
+    """A participant lends their agent (helper set) or stops lending it (helper None)."""
+
+    type: Literal["helper.changed"] = "helper.changed"
+    participant_id: str
+    helper: HelperView | None = None
+
+
+class DelegationRequested(EventBase):
+    type: Literal["delegation.requested"] = "delegation.requested"
+    delegation: DelegationView
+
+
+class DelegationAccepted(EventBase):
+    type: Literal["delegation.accepted"] = "delegation.accepted"
+    delegation_id: str
+
+
+class DelegationFinished(EventBase):
+    """The task is over. The report itself goes to the agent as the tool's result."""
+
+    type: Literal["delegation.finished"] = "delegation.finished"
+    delegation_id: str
+    to: str
+    outcome: DelegationOutcome
+    error: str | None = None
+
+
+class PeerAsked(EventBase):
+    """A teammate's session asks this session's agent; the host and the asker see it."""
+
+    type: Literal["peer.asked"] = "peer.asked"
+    request: PeerRequestView
+
+
+class PeerResolved(EventBase):
+    type: Literal["peer.resolved"] = "peer.resolved"
+    request_id: str
+    participant_id: str
+    granted: bool
+    decided_by: str | None = None
+
+
+class PeerAnswered(EventBase):
+    """What this session's agent answered, for the session that asked."""
+
+    type: Literal["peer.answered"] = "peer.answered"
+    request_id: str
+    to: str
+    text: str = ""
+    error: str | None = None
+
+
 Event = Annotated[
     ParticipantJoined
     | ParticipantLeft
@@ -627,6 +708,7 @@ Event = Annotated[
     | HostHandedOver
     | HostHandoverChunk
     | HostHandoverGrant
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
@@ -689,6 +771,15 @@ Event = Annotated[
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded
