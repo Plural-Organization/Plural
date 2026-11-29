@@ -14,6 +14,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocket
 
 from plural.relay.account_proofs import AccountProofs
+from plural.relay.computers import Computers
 from plural.relay.directory import TeamDirectory, TeamLimits
 from plural.relay.entitlements import EntitlementWatch
 from plural.relay.gate import ClientGate, preview_of
@@ -66,14 +67,26 @@ def create_app(
         require_account=require_account,
     )
 
+    computers = Computers(limits or RelayLimits(), entitlements, clock=clock, proxy_hops=proxy_hops)
+
+    async def computer_socket(socket: WebSocket) -> None:
+        await computers.serve_computer(socket, str(socket.path_params["machine"]))
+
+    async def device_socket(socket: WebSocket) -> None:
+        await computers.serve_device(socket, str(socket.path_params["machine"]))
+
     async def healthz(_: Request) -> JSONResponse:
         # A client asks before it opens a room, so it can say "sign in" instead of failing later.
         return JSONResponse({"ok": True, **({"accounts": "required"} if require_account else {})})
 
     async def metrics(_: Request) -> JSONResponse:
-        counts: dict[str, Any] = {"rooms": rooms.room_count, "guests": rooms.guest_count}
+        counts: dict[str, Any] = {
+            "rooms": rooms.room_count,
+            "guests": rooms.guest_count,
+        }
         if entitlements is not None:
             counts["entitlements"] = dict(entitlements.counts)
+            counts["computers"] = computers.count
         return JSONResponse(counts)
 
     async def host_socket(socket: WebSocket) -> None:
@@ -139,6 +152,8 @@ def create_app(
         routes=[
             Route("/healthz", healthz),
             Route("/metrics", metrics),
+            WebSocketRoute("/computer/{machine}", computer_socket),
+            WebSocketRoute("/computer/{machine}/device", device_socket),
             WebSocketRoute("/host/{room}", host_socket),
             WebSocketRoute("/{room}", guest_socket),
             Route("/p/{room}/{rest:path}", preview, methods=PREVIEW_METHODS),
