@@ -64,6 +64,8 @@ export interface Session extends SessionView {
   clearInvite: () => void;
   openTrace: (tab?: TraceTab) => void;
   closeTrace: () => void;
+  /** This person's own address of the room with their token, for a host that takes it over; null before they are in. */
+  address: () => string | null;
   answer: (askId: string, value: string | null) => void;
   close: () => void;
 }
@@ -130,6 +132,10 @@ export class SessionStore {
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
             alertMention(author ? label(client.projection.state, author) : "someone", event.to !== null);
+          }
+          if (event.type === "host.handover_offered" && event.participant_id === client.projection.meId) {
+            // The host's seat is offered to this person: a banner they cannot miss, in the room and in the tab.
+            alertNotice("The host is offered to you");
           }
           if (client.projection.me?.role === "host") {
             if (event.type === "participant.joined" && event.participant.id !== client.projection.meId) {
@@ -268,6 +274,8 @@ export class SessionStore {
 
   readonly close = (): void => this.client?.close();
 
+  readonly address = (): string | null => (this.token === null ? null : `${this.link.url}?token=${this.token}`);
+
   private update(changes: Partial<SessionView>): void {
     this.view = { ...this.view, ...changes };
     this.listeners.forEach((listener) => listener());
@@ -292,7 +300,7 @@ export function useSession(link: JoinLink, name: string, onFatal: (reason: strin
   const [store] = useState(() => new SessionStore(link, name, onFatal, team));
   const view = useSyncExternalStore(store.subscribe, store.snapshot);
   useEffect(() => store.start(), [store]);
-  return { ...view, send: store.send, fetchPicture: store.fetchPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close };
+  return { ...view, send: store.send, fetchPicture: store.fetchPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, address: store.address, answer: store.answer, close: store.close };
 }
 
 function messageOf(error: unknown): string {

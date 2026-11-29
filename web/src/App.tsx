@@ -17,6 +17,7 @@ import { isNarrow, RAIL_WIDTH, SIDE_WIDTH, useTucked, useWidth } from "./lib/pan
 import { ResizeHandle } from "./components/ResizeHandle";
 import { finishTour, isNewcomer } from "./lib/onboarding";
 import { sharedOnLoad } from "./lib/links";
+import type { StartedRoom } from "./lib/daemon";
 
 export interface Space {
   link: JoinLink;
@@ -24,6 +25,8 @@ export interface Space {
   team: Team | null;
   // Who runs it, for the list of open spaces.
   owner: string | null;
+  // Grows each time this person's connection to the room is replaced, so the room screen starts over with it.
+  epoch?: number;
 }
 
 // Like the terminal's spaces: every session opened here stays connected, so moving between them is
@@ -82,6 +85,11 @@ export function App() {
     if (team.team !== null) {
       open({ link: parseLink(url), name: team.team.profile.member.name, team: team.team, owner: card.owner });
     }
+  };
+  // The host of a room was taken over on this computer: the same room carries on, now as that host.
+  const takeOver = (room: string, started: StartedRoom) => {
+    setSpaces((current) => current.map((item) => (item.link.room === room ? { ...item, link: parseLink(started.host_link), name: hostName(account), owner: null, epoch: (item.epoch ?? 0) + 1 } : item)));
+    setNotice(started.notes && started.notes.length > 0 ? `You are the host now. ${started.notes.join(". ")}.` : null);
   };
   // Called from a session's own callbacks too, so it reads the latest spaces through the updaters.
   const close = (room: string, reason: string | null) => {
@@ -180,7 +188,7 @@ export function App() {
       <button type="button" className="rail-scrim" aria-label="Close the list of sessions" onClick={() => setRailOpen(false)} />
       <div className="workspace-main" data-adding={showForm}>
         {spaces.map((space) => (
-          <div key={space.link.room} style={{ display: space.link.room === active && !showForm ? "contents" : "none" }}>
+          <div key={`${space.link.room}:${space.epoch ?? 0}`} style={{ display: space.link.room === active && !showForm ? "contents" : "none" }}>
             <RoomScreen
               link={space.link}
               name={space.name}
@@ -192,6 +200,8 @@ export function App() {
               onToggleRail={() => (isNarrow() ? setRailOpen(true) : setRailTucked(!railTucked))}
               onHost={(owner) => setSpaces((current) => current.map((item) => (item.link.room === space.link.room && item.owner !== owner ? { ...item, owner } : item)))}
               onLeave={(reason) => close(space.link.room, reason)}
+              email={account.status === "in" ? (account.account?.email ?? null) : null}
+              onTakeOver={(started) => takeOver(space.link.room, started)}
               tour={newcomer && space.link.room === active && !showForm ? { onClose: endTour } : undefined}
             />
           </div>
@@ -246,4 +256,10 @@ export function App() {
       {createTeam}
     </div>
   );
+}
+
+// What the host's seat is called here: the name on the account, else the part of the email before the @.
+function hostName(account: ReturnType<typeof useAccount>): string {
+  if (account.status !== "in" || account.account === null) return "host";
+  return account.account.name !== "" ? account.account.name : (account.account.email.split("@")[0] ?? "host");
 }

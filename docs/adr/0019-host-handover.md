@@ -57,5 +57,10 @@ own computer. The old host stops, and is a participant in the room it hosted.
   may do.
 - It needs the old host to be there. A host that closes its laptop without warning cannot hand anything
   over; that needs a standby that keeps a copy of the log, which is a later decision.
-- A browser cannot take a seat, because the agent has to run on a computer; the web client shows the offer
-  and sends the person to the terminal.
+- A browser cannot run the agent, so a web participant takes the seat through the daemon on their own
+  computer (ADR 0014): `POST /v1/rooms/takeover { folder, link }` starts `plural-host host --takeover` in a
+  folder the person picked in the system's dialog, with their own link to the room, and returns the new
+  host's address. The page then replaces its connection with the new host's, in the same room. It needs the
+  person signed in on the page and Plural linked on that computer, as starting a room does.
+- The new host says it is ready only after the relay has taken it in. A page sent to its address earlier
+  would still reach the old host, which cannot read a token the new key signed.

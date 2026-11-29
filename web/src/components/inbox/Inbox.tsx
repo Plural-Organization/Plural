@@ -3,7 +3,6 @@ import { useNow } from "../../hooks/useNow";
 import { AccessCard } from "./AccessCard";
 import { BriefingAsk } from "./BriefingAsk";
 import { ApprovalCard } from "./ApprovalCard";
-import { HandoverCard } from "./HandoverCard";
 import { JoinCard } from "./JoinCard";
 import { PluginAskCard } from "./PluginAskCard";
 import type { InboxItem } from "./items";
@@ -38,9 +37,7 @@ export function Inbox({ items, state, approver = false, send, onEdit, answer }: 
         <BriefingAsk request={first.request} send={send} />
       ) : first.kind === "approval" ? (
         <ApprovalCard approval={first.approval} state={state} now={now} approver={approver} send={send} />
-      ) : first.kind === "handover" ? (
-        <HandoverCard offer={first.offer} state={state} send={send} />
-      ) : (
+      ) : first.kind === "handover" ? null : (
         <ProposalCard proposal={first.proposal} state={state} send={send} onEdit={onEdit} />
       )}
     </section>

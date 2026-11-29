@@ -22,7 +22,7 @@ interface StartRoomProps {
 
 // Shown while no Plural answers on this computer. The agent does everything, or the person runs three
 // commands; either way the page notices the daemon on its own.
-function Setup({ unlinked }: { unlinked: boolean }) {
+export function Setup({ unlinked }: { unlinked: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[15px] font-medium">{unlinked ? "Plural is running, but not signed in." : "Plural is not running on this computer yet."}</p>
