@@ -1,5 +1,5 @@
 import { Button, Description, Header, Label, ListBox, Separator, type Selection } from "@heroui/react";
-import { Eye, GearSix, Plus, Warning, SidebarSimple } from "@phosphor-icons/react";
+import { Desktop, Eye, GearSix, Plus, Warning, SidebarSimple } from "@phosphor-icons/react";
 import { useState } from "react";
 import { reachable, type SessionCard } from "@plural/client";
 import type { Space } from "../App";
@@ -28,11 +28,13 @@ interface RailProps {
   onStart: () => void;
   onCreateTeam: () => void;
   onHide: () => void;
+  /** Opens the person's computers; left out where remote control is off. */
+  onComputers?: () => void;
 }
 
 // The left column: the team's live sessions and the rooms joined by link. Picking one opens it on the right, and
 // a room stays connected once opened, so moving back is instant.
-export function Rail({ team, account, spaces, active, onSwitch, onWatch, onAdd, onStart, onCreateTeam, onHide }: RailProps) {
+export function Rail({ team, account, spaces, active, onSwitch, onWatch, onAdd, onStart, onCreateTeam, onHide, onComputers }: RailProps) {
   const [note, setNote] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -162,6 +164,12 @@ export function Rail({ team, account, spaces, active, onSwitch, onWatch, onAdd, 
             {profile === null ? "Start a room" : `Start a room in ${profile.team_name}`}
           </Button>
         ) : null}
+        {onComputers === undefined ? null : (
+          <Button variant="tertiary" size="sm" fullWidth onPress={onComputers}>
+            <Desktop size={15} />
+            My computers
+          </Button>
+        )}
         <Button variant="tertiary" size="sm" fullWidth onPress={onAdd}>
           <Plus size={15} />
           Join a room

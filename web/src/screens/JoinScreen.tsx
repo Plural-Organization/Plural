@@ -15,11 +15,13 @@ interface JoinScreenProps {
   onJoin: (link: JoinLink, name: string) => void;
   onTeamJoined: () => void;
   onCreateTeam: () => void;
+  /** Opens the person's computers; left out where remote control is off. */
+  onComputers?: () => void;
 }
 
 // The page for someone with no room open and no team yet. Every action sits in the one centred
 // column: people do not read the bottom of a page.
-export function JoinScreen({ notice, team, account, onJoin, onTeamJoined, onCreateTeam }: JoinScreenProps) {
+export function JoinScreen({ notice, team, account, onJoin, onTeamJoined, onCreateTeam, onComputers }: JoinScreenProps) {
   const [rooms, setRooms] = useState<SavedRoom[]>(savedRooms);
   // In a step (signing in, setting up a room, joining) the headline and the recent rooms step aside.
   const [inStep, setInStep] = useState(false);
@@ -65,6 +67,11 @@ export function JoinScreen({ notice, team, account, onJoin, onTeamJoined, onCrea
                 setRooms([]);
               }}
             />
+          )}
+          {inStep || onComputers === undefined ? null : (
+            <button type="button" className="pl-quiet-button self-center text-sm" onClick={onComputers}>
+              My computers
+            </button>
           )}
           <p className="text-center text-sm text-muted">
             <a href="https://plrl.host" className="text-muted underline-offset-4 hover:text-foreground hover:underline">What is Plural?</a>
