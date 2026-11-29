@@ -145,7 +145,7 @@ async def test_a_stdio_server_connects_and_its_tools_run(tmp_path: Path) -> None
     hub = hub_at(tmp_path)
     hub.start()
     try:
-        hub.add("echo", echo_spec(), SkillScope.PROJECT)
+        await hub.add("echo", echo_spec(), SkillScope.PROJECT)
         assert await settled(hub, "echo") is McpStatus.READY
         tools = {tool.name: tool for tool in hub.tools()}
         assert set(tools) == {"mcp__echo__echo", "mcp__echo__add"}
@@ -177,7 +177,9 @@ async def test_a_server_that_cannot_start_reports_why(tmp_path: Path) -> None:
     hub = hub_at(tmp_path)
     hub.start()
     try:
-        hub.add("ghost", ServerSpec(command="definitely-not-a-real-mcp-binary"), SkillScope.GLOBAL)
+        await hub.add(
+            "ghost", ServerSpec(command="definitely-not-a-real-mcp-binary"), SkillScope.GLOBAL
+        )
         assert await settled(hub, "ghost") is McpStatus.FAILED
         view = hub.views()[0]
         assert view.error
@@ -189,7 +191,7 @@ async def test_a_server_that_cannot_start_reports_why(tmp_path: Path) -> None:
 
 async def test_secrets_in_the_config_are_known_for_redaction(tmp_path: Path) -> None:
     hub = hub_at(tmp_path)
-    hub.add(
+    await hub.add(
         "remote",
         ServerSpec(
             url="http://127.0.0.1:9/mcp", headers={"Authorization": "Bearer sk-very-secret"}

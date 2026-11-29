@@ -307,15 +307,15 @@ class McpHub:
         for handle in self._logfiles:
             handle.close()
 
-    def add(self, name: str, spec: ServerSpec, scope: SkillScope) -> None:
+    async def add(self, name: str, spec: ServerSpec, scope: SkillScope) -> None:
         if not SERVER_NAME.match(name):
             raise McpError("a server name is letters, digits, - and _, up to 32 characters")
         if name in self._servers:
             raise McpError(f"{name} is already connected; remove it first")
         path = self.global_file if scope is SkillScope.GLOBAL else self.project_file
-        servers = read_config(path)
+        servers = await asyncio.to_thread(read_config, path)
         servers[name] = spec
-        write_config(path, servers)
+        await asyncio.to_thread(write_config, path, servers)
         server = _Server(name=name, spec=spec, scope=scope)
         self._servers[name] = server
         self._launch(server)
@@ -351,12 +351,12 @@ class McpHub:
             raise McpError(f"{name} comes from a plugin; remove or change the plugin instead")
         server = self._get(name)
         path = self.global_file if server.scope is SkillScope.GLOBAL else self.project_file
-        servers = read_config(path)
+        servers = await asyncio.to_thread(read_config, path)
         if name in self._builtin and name not in servers:
             raise McpError(f"{name} is built in; turn it off instead")
         await self._halt(server)
         servers.pop(name, None)
-        write_config(path, servers)
+        await asyncio.to_thread(write_config, path, servers)
         del self._servers[name]
         self._on_change()
 
@@ -365,13 +365,15 @@ class McpHub:
             raise McpError(f"{name} comes from a plugin; remove or change the plugin instead")
         server = self._get(name)
         path = self.global_file if server.scope is SkillScope.GLOBAL else self.project_file
-        servers = read_config(path)
+        servers = await asyncio.to_thread(read_config, path)
         if name in servers:
             servers[name] = servers[name].model_copy(update={"disabled": not enabled})
-            write_config(path, servers)
+            await asyncio.to_thread(write_config, path, servers)
         elif name in self._builtin:
-            off = disabled_builtins(self.global_file) - {name}
-            write_disabled_builtins(self.global_file, off if enabled else off | {name})
+            off = await asyncio.to_thread(disabled_builtins, self.global_file) - {name}
+            await asyncio.to_thread(
+                write_disabled_builtins, self.global_file, off if enabled else off | {name}
+            )
         server.spec = server.spec.model_copy(update={"disabled": not enabled})
         if enabled:
             await self._halt(server)
@@ -387,13 +389,14 @@ class McpHub:
         self._launch(server)
         self._on_change()
 
-    def import_servers(self) -> tuple[str, ...]:
-        found = importable(self._home, self._workspace)
+    async def import_servers(self) -> tuple[str, ...]:
+        # Reading Claude Code and Cursor settings from disk happens off the loop.
+        found = await asyncio.to_thread(importable, self._home, self._workspace)
         fresh = {name: spec for name, spec in found.items() if name not in self._servers}
         if not fresh:
             return ()
-        servers = read_config(self.global_file) | fresh
-        write_config(self.global_file, servers)
+        servers = (await asyncio.to_thread(read_config, self.global_file)) | fresh
+        await asyncio.to_thread(write_config, self.global_file, servers)
         for name, spec in fresh.items():
             server = _Server(name=name, spec=spec, scope=SkillScope.GLOBAL)
             self._servers[name] = server

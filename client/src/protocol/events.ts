@@ -40,6 +40,18 @@ export type Role = "host" | "participant" | "viewer";
 export type PromptMode = "open" | "review";
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HandoverEnd".
+ */
+export type HandoverEnd = "declined" | "cancelled" | "expired";
+/**
+ * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgent".
+ */
+export type GuestAgent = "host" | "own";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
 export type PermissionMode = "default" | "accept_edits" | "plan" | "auto" | "danger";
@@ -150,6 +162,11 @@ export type ToolRisk = "read" | "write" | "exec";
 export type ApprovalDecision = "once" | "always" | "reject" | "block" | "read" | "write";
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationOutcome".
+ */
+export type DelegationOutcome = "done" | "declined" | "failed" | "cancelled" | "expired";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PolicyAction".
  */
 export type PolicyAction = "allow" | "ask" | "deny";
@@ -170,6 +187,11 @@ export type BoardShape = "pen" | "line" | "arrow" | "rect" | "ellipse" | "text" 
 export type CursorSurface = "board" | "preview";
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationStatus".
+ */
+export type DelegationStatus = "waiting" | "working";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "SpanStatus".
  */
 export type SpanStatus = "running" | "ok" | "error" | "denied" | "cancelled";
@@ -182,6 +204,14 @@ export interface EventsSchema {
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged
+    | ApproverChanged
+    | HostHandoverOffered
+    | HostHandoverAccepted
+    | HostHandoverEnded
+    | HostHandedOver
+    | HostHandoverChunk
+    | HostHandoverGrant
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
@@ -244,6 +274,15 @@ export interface EventsSchema {
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded
@@ -334,6 +373,86 @@ export interface ParticipantRevoked {
 export interface PromptModeChanged {
   mode: PromptMode;
   type: "session.prompt_mode_changed";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "ApproverChanged".
+ */
+export interface ApproverChanged {
+  enabled: boolean;
+  participant_id: string;
+  type: "approver.changed";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverOffered".
+ */
+export interface HostHandoverOffered {
+  name: string;
+  participant_id: string;
+  type: "host.handover_offered";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverAccepted".
+ */
+export interface HostHandoverAccepted {
+  participant_id: string;
+  type: "host.handover_accepted";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverEnded".
+ */
+export interface HostHandoverEnded {
+  reason: HandoverEnd;
+  type: "host.handover_ended";
+}
+/**
+ * The host's seat is another person's now: the first event the new host writes.
+ *
+ * The old host goes on as `former_host_id`, a participant like the others, and the participant
+ * who took over leaves their old id for the seat, `p_host`. What each wrote follows them.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HostHandedOver".
+ */
+export interface HostHandedOver {
+  former_host_id: string;
+  former_host_name: string;
+  name: string;
+  participant_id: string;
+  type: "host.handed_over";
+}
+/**
+ * One part of the sealed session, sent only to the person taking it over.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverChunk".
+ */
+export interface HostHandoverChunk {
+  data_b64: string;
+  part: number;
+  parts: number;
+  type: "host.handover_chunk";
+}
+/**
+ * The old host's signed word that the successor's key holds the room.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverGrant".
+ */
+export interface HostHandoverGrant {
+  statement: string;
+  type: "host.handover_grant";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgentChanged".
+ */
+export interface GuestAgentChanged {
+  mode: GuestAgent;
+  type: "session.guest_agent_changed";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -836,6 +955,7 @@ export interface ProposalCreated {
 export interface ProposalView {
   attachments: string[];
   author_id: string;
+  client_request_id: string | null;
   delivery: Delivery;
   id: string;
   text: string;
@@ -866,6 +986,7 @@ export interface ProposalRejected {
 export interface PromptAccepted {
   attachments: string[];
   author_id: string;
+  client_request_id: string | null;
   delivery: Delivery;
   display: string | null;
   prompt_id: string;
@@ -1071,6 +1192,7 @@ export interface AgentsChanged {
  */
 export interface AgentView {
   description: string;
+  enabled: boolean;
   name: string;
   read_only: boolean;
   role: string;
@@ -1248,6 +1370,186 @@ export interface ApprovalResolved {
   type: "approval.resolved";
 }
 /**
+ * The agent stopped to ask a person; it goes on once they answer.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionAsked".
+ */
+export interface QuestionAsked {
+  question: QuestionView;
+  type: "question.asked";
+}
+/**
+ * A question from the agent that waits on the person whose prompt it is working on.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionView".
+ */
+export interface QuestionView {
+  asked_at: string;
+  asked_of: string;
+  id: string;
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  items:
+    | [QuestionItem]
+    | [QuestionItem, QuestionItem]
+    | [QuestionItem, QuestionItem, QuestionItem]
+    | [QuestionItem, QuestionItem, QuestionItem, QuestionItem];
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionItem".
+ */
+export interface QuestionItem {
+  header: string;
+  multi_select: boolean;
+  /**
+   * @minItems 2
+   * @maxItems 4
+   */
+  options:
+    | [QuestionOption, QuestionOption]
+    | [QuestionOption, QuestionOption, QuestionOption]
+    | [QuestionOption, QuestionOption, QuestionOption, QuestionOption];
+  question: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionOption".
+ */
+export interface QuestionOption {
+  description: string;
+  label: string;
+}
+/**
+ * One answer per question, in order; skipped when the person or the run let it go.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "QuestionAnswered".
+ */
+export interface QuestionAnswered {
+  answered_by: string | null;
+  answers: string[];
+  question_id: string;
+  skipped: boolean;
+  type: "question.answered";
+}
+/**
+ * A participant lends their agent (helper set) or stops lending it (helper None).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HelperChanged".
+ */
+export interface HelperChanged {
+  helper: HelperView | null;
+  participant_id: string;
+  type: "helper.changed";
+}
+/**
+ * A participant who lends their own agent: the host's agent may hand them a task.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HelperView".
+ */
+export interface HelperView {
+  agent: string;
+  participant_id: string;
+  since: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationRequested".
+ */
+export interface DelegationRequested {
+  delegation: DelegationView;
+  type: "delegation.requested";
+}
+/**
+ * A task the host's agent handed to a teammate's agent, until it comes back.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationView".
+ */
+export interface DelegationView {
+  id: string;
+  requested_at: string;
+  status: "waiting" | "working";
+  task: string;
+  to: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationAccepted".
+ */
+export interface DelegationAccepted {
+  delegation_id: string;
+  type: "delegation.accepted";
+}
+/**
+ * The task is over. The report itself goes to the agent as the tool's result.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationFinished".
+ */
+export interface DelegationFinished {
+  delegation_id: string;
+  error: string | null;
+  outcome: DelegationOutcome;
+  to: string;
+  type: "delegation.finished";
+}
+/**
+ * A teammate's session asks this session's agent; the host and the asker see it.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerAsked".
+ */
+export interface PeerAsked {
+  request: PeerRequestView;
+  type: "peer.asked";
+}
+/**
+ * Another session of the team asks this session's agent, and waits for the host to let it.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerRequestView".
+ */
+export interface PeerRequestView {
+  asked_at: string;
+  from_repo: string | null;
+  id: string;
+  name: string;
+  participant_id: string;
+  text: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerResolved".
+ */
+export interface PeerResolved {
+  decided_by: string | null;
+  granted: boolean;
+  participant_id: string;
+  request_id: string;
+  type: "peer.resolved";
+}
+/**
+ * What this session's agent answered, for the session that asked.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "PeerAnswered".
+ */
+export interface PeerAnswered {
+  error: string | null;
+  request_id: string;
+  text: string;
+  to: string;
+  type: "peer.answered";
+}
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PolicyRuleAdded".
  */
@@ -1330,6 +1632,7 @@ export interface SessionState {
   approvals: {
     [k: string]: ApprovalView;
   };
+  approvers: string[];
   attachments: {
     [k: string]: AttachmentMeta;
   };
@@ -1347,7 +1650,19 @@ export interface SessionState {
   chat_mode: "mention" | "all";
   commands: PluginCommandView[];
   context: ContextView | null;
+  delegations: {
+    [k: string]: DelegationView;
+  };
   fast_agent: string;
+  /**
+   * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
+   */
+  guest_agent: "host" | "own";
+  handover: HandoverView | null;
+  handovers: number;
+  helpers: {
+    [k: string]: HelperView;
+  };
   join_requests: {
     [k: string]: JoinRequestView;
   };
@@ -1357,6 +1672,9 @@ export interface SessionState {
   participants: {
     [k: string]: Participant;
   };
+  peer_requests: {
+    [k: string]: PeerRequestView;
+  };
   permission_mode: "default" | "accept_edits" | "plan" | "auto" | "danger";
   plugin_lines: PluginLine[];
   plugins: PluginView[];
@@ -1365,6 +1683,9 @@ export interface SessionState {
   prompt_mode: "open" | "review";
   proposals: {
     [k: string]: ProposalView;
+  };
+  questions: {
+    [k: string]: QuestionView;
   };
   queue: QueuedPrompt[];
   run: RunView | null;
@@ -1393,6 +1714,17 @@ export interface ChatEntry {
   text: string;
   to: string | null;
   ts: string;
+}
+/**
+ * The host has offered its seat to a participant, who has not finished taking it yet.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "HandoverView".
+ */
+export interface HandoverView {
+  accepted: boolean;
+  name: string;
+  participant_id: string;
 }
 /**
  * A short status line a plugin keeps in the side panel, such as "tests ✓".
@@ -1443,6 +1775,7 @@ export interface TranscriptEntry {
  * via the `definition` "InviteCreated".
  */
 export interface InviteCreated {
+  client_request_id: string | null;
   code: string;
   expires_at: string | null;
   link: string;
@@ -1479,6 +1812,14 @@ export interface EventRecord {
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged
+    | ApproverChanged
+    | HostHandoverOffered
+    | HostHandoverAccepted
+    | HostHandoverEnded
+    | HostHandedOver
+    | HostHandoverChunk
+    | HostHandoverGrant
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
@@ -1541,6 +1882,15 @@ export interface EventRecord {
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded

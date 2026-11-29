@@ -33,6 +33,13 @@ class PromptMode(StrEnum):
     REVIEW = "review"
 
 
+class GuestAgent(StrEnum):
+    """Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends."""
+
+    HOST = "host"
+    OWN = "own"
+
+
 class ChatMode(StrEnum):
     """Which messages the agent answers. mention: only those that tag @plrl, it reads the rest of
     the room's chat as context; all: every message, /team writes to people only."""
@@ -199,6 +206,7 @@ class ProposalView(Model):
     text: str
     delivery: Delivery
     attachments: tuple[str, ...] = ()
+    client_request_id: str | None = None
 
 
 class QueuedPrompt(Model):
@@ -206,6 +214,20 @@ class QueuedPrompt(Model):
     author_id: str
     text: str
     delivery: Delivery
+
+
+class HandoverEnd(StrEnum):
+    DECLINED = "declined"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+class HandoverView(Model):
+    """The host has offered its seat to a participant, who has not finished taking it yet."""
+
+    participant_id: str
+    name: str
+    accepted: bool = False
 
 
 class FolderAccess(Model):
@@ -263,6 +285,8 @@ class AgentView(Model):
     tools: tuple[str, ...] = ()
     scope: SkillScope | None = None
     read_only: bool = True
+    # A sub-agent the host turned off stays listed, but the agent cannot hand it tasks.
+    enabled: bool = True
 
 
 class UsageLine(Model):
@@ -558,10 +582,89 @@ class PreviewView(Model):
     title: str = Field(min_length=1, max_length=80)
 
 
+# The agent asks a person: one to four questions, each with two to four answers to pick from.
+QUESTION_ITEMS: Final = 4
+QUESTION_OPTIONS: Final = 4
+
+
+class QuestionOption(Model):
+    label: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=300)
+
+
+class QuestionItem(Model):
+    question: str = Field(min_length=1, max_length=500)
+    # A short tag the clients show above the question, like "Database" or "Scope".
+    header: str = Field(default="", max_length=24)
+    options: tuple[QuestionOption, ...] = Field(min_length=2, max_length=QUESTION_OPTIONS)
+    multi_select: bool = False
+
+
+class QuestionView(Model):
+    """A question from the agent that waits on the person whose prompt it is working on."""
+
+    id: str
+    asked_of: str
+    items: tuple[QuestionItem, ...] = Field(min_length=1, max_length=QUESTION_ITEMS)
+    asked_at: datetime
+
+
+class HelperView(Model):
+    """A participant who lends their own agent: the host's agent may hand them a task."""
+
+    participant_id: str
+    # What runs on their computer, as they describe it, like "Claude Code".
+    agent: str = Field(min_length=1, max_length=60)
+    since: datetime
+
+
+class DelegationStatus(StrEnum):
+    WAITING = "waiting"
+    WORKING = "working"
+
+
+class DelegationOutcome(StrEnum):
+    DONE = "done"
+    DECLINED = "declined"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+class DelegationView(Model):
+    """A task the host's agent handed to a teammate's agent, until it comes back."""
+
+    id: str
+    to: str
+    task: str
+    status: DelegationStatus = DelegationStatus.WAITING
+    requested_at: datetime
+
+
+class PeerRequestView(Model):
+    """Another session of the team asks this session's agent, and waits for the host to let it."""
+
+    id: str
+    participant_id: str
+    # Whose session it is, and the repository it works on, as that session says.
+    name: str
+    from_repo: str | None = None
+    text: str
+    asked_at: datetime
+
+
 class SessionState(Model):
     preview: PreviewView | None = None
     last_seq: int = 0
     prompt_mode: PromptMode = PromptMode.OPEN
+    # Participants the host let answer a tool call, besides the host: once or reject, never a rule.
+    approvers: tuple[str, ...] = ()
+    # An offer of the host's seat to a participant; None when nobody is taking it over.
+    handover: HandoverView | None = None
+    # How many times the host's seat has changed hands. What the first host wrote is, to the next
+    # one, what a guest wrote (ADR 0019), so a session that has been handed over asks more.
+    handovers: int = 0
+    guest_agent: GuestAgent = GuestAgent.HOST
     # A session from before mention mode keeps answering every message; a new one starts in it.
     chat_mode: ChatMode = ChatMode.ALL
     permission_mode: PermissionMode = PermissionMode.DEFAULT
@@ -578,6 +681,10 @@ class SessionState(Model):
     participants: dict[str, Participant] = Field(default_factory=dict[str, Participant])
     proposals: dict[str, ProposalView] = Field(default_factory=dict[str, ProposalView])
     approvals: dict[str, ApprovalView] = Field(default_factory=dict[str, ApprovalView])
+    questions: dict[str, QuestionView] = Field(default_factory=dict[str, QuestionView])
+    helpers: dict[str, HelperView] = Field(default_factory=dict[str, HelperView])
+    delegations: dict[str, DelegationView] = Field(default_factory=dict[str, DelegationView])
+    peer_requests: dict[str, PeerRequestView] = Field(default_factory=dict[str, PeerRequestView])
     attachments: dict[str, AttachmentMeta] = Field(default_factory=dict[str, AttachmentMeta])
     policy: tuple[PolicyRuleView, ...] = ()
     skills: tuple[SkillView, ...] = ()

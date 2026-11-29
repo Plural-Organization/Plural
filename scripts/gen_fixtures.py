@@ -12,6 +12,7 @@ from plural.protocol.events import (
     AgentChanged,
     ApprovalRequested,
     ApprovalResolved,
+    ApproverChanged,
     AttachmentAdded,
     BriefingDelivered,
     BriefingImported,
@@ -21,8 +22,17 @@ from plural.protocol.events import (
     ChatModeChanged,
     ChatPosted,
     ContextCompacted,
+    DelegationAccepted,
+    DelegationFinished,
+    DelegationRequested,
     Event,
     EventRecord,
+    GuestAgentChanged,
+    HelperChanged,
+    HostHandedOver,
+    HostHandoverAccepted,
+    HostHandoverEnded,
+    HostHandoverOffered,
     JoinRequested,
     JoinResolved,
     MessageDelta,
@@ -32,6 +42,8 @@ from plural.protocol.events import (
     ParticipantLeft,
     ParticipantRevoked,
     ParticipantRoleChanged,
+    PeerAsked,
+    PeerResolved,
     PolicyRuleAdded,
     PolicyRuleRemoved,
     PromptAccepted,
@@ -40,6 +52,8 @@ from plural.protocol.events import (
     ProposalApproved,
     ProposalCreated,
     ProposalRejected,
+    QuestionAnswered,
+    QuestionAsked,
     RunEnded,
     RunStarted,
     ToolEnded,
@@ -57,17 +71,26 @@ from plural.protocol.models import (
     BriefingRequestView,
     BriefingSharing,
     ChatMode,
+    DelegationOutcome,
+    DelegationView,
     Delivery,
     DequeueReason,
+    GuestAgent,
+    HandoverEnd,
+    HelperView,
     JoinDecision,
     JoinRequestView,
     Origin,
     Participant,
+    PeerRequestView,
     PolicyAction,
     PolicyRuleView,
     PromptMode,
     ProposalView,
     Provenance,
+    QuestionItem,
+    QuestionOption,
+    QuestionView,
     Role,
     RunEndReason,
     ToolCallView,
@@ -103,6 +126,38 @@ def _approval() -> ApprovalView:
         provenance=VIA_PROPOSAL,
         timeout_at=START + timedelta(minutes=2),
         suggested_patterns=("ls*",),
+    )
+
+
+def _question(question_id: str) -> QuestionView:
+    return QuestionView(
+        id=question_id,
+        asked_of="p_host",
+        items=(
+            QuestionItem(
+                question="Which database?",
+                header="Database",
+                options=(QuestionOption(label="Redis"), QuestionOption(label="SQLite")),
+            ),
+        ),
+        asked_at=START,
+    )
+
+
+def _delegation(delegation_id: str) -> DelegationView:
+    return DelegationView(
+        id=delegation_id, to="p_alia", task="Run the iOS tests", requested_at=START
+    )
+
+
+def _peer(request_id: str) -> PeerRequestView:
+    return PeerRequestView(
+        id=request_id,
+        participant_id="p_alia",
+        name="alia",
+        from_repo="frontend",
+        text="What does POST /orders take?",
+        asked_at=START,
     )
 
 
@@ -201,6 +256,12 @@ def _steps() -> list[tuple[str, Event]]:
         ("record", BriefingSharingChanged(mode=BriefingSharing.OFF)),
         ("record", ParticipantRoleChanged(participant_id="p_bek2222", role=Role.PARTICIPANT)),
         ("record", PromptModeChanged(mode=PromptMode.REVIEW)),
+        ("record", ApproverChanged(participant_id="p_bek2222", enabled=True)),
+        ("record", ApproverChanged(participant_id="p_alia", enabled=True)),
+        ("record", ApproverChanged(participant_id="p_alia", enabled=False)),
+        ("record", HostHandoverOffered(participant_id="p_alia", name="Alia")),
+        ("record", HostHandoverAccepted(participant_id="p_alia")),
+        ("record", HostHandoverEnded(reason=HandoverEnd.CANCELLED)),
         ("record", AgentChanged(agent="anthropic · claude-opus-5-5")),
         (
             "record",
@@ -270,6 +331,31 @@ def _steps() -> list[tuple[str, Event]]:
             ),
         ),
         ("record", ToolEnded(run_id="run_1", call_id="t1", ok=True, output=LONG_OUTPUT)),
+        ("record", QuestionAsked(question=_question("q_1"))),
+        (
+            "record",
+            QuestionAnswered(question_id="q_1", answers=("Redis",), answered_by="p_host"),
+        ),
+        ("record", QuestionAsked(question=_question("q_2"))),
+        (
+            "record",
+            HelperChanged(
+                participant_id="p_alia",
+                helper=HelperView(participant_id="p_alia", agent="Claude Code", since=START),
+            ),
+        ),
+        ("record", DelegationRequested(delegation=_delegation("dg_1"))),
+        ("record", DelegationAccepted(delegation_id="dg_1")),
+        (
+            "record",
+            DelegationFinished(delegation_id="dg_1", to="p_alia", outcome=DelegationOutcome.DONE),
+        ),
+        ("record", DelegationRequested(delegation=_delegation("dg_2"))),
+        ("record", DelegationAccepted(delegation_id="dg_2")),
+        ("record", GuestAgentChanged(mode=GuestAgent.OWN)),
+        ("record", PeerAsked(request=_peer("pa_1"))),
+        ("record", PeerResolved(request_id="pa_1", participant_id="p_alia", granted=True)),
+        ("record", PeerAsked(request=_peer("pa_2"))),
         ("record", ToolStarted(run_id="run_1", call=EDIT)),
         ("record", ToolEnded(run_id="run_1", call_id="t2", ok=False, output="denied by policy")),
         (
@@ -354,6 +440,20 @@ def _steps() -> list[tuple[str, Event]]:
         ),
         ("record", AdmissionChanged(mode=AdmissionMode.APPROVE)),
         ("record", ParticipantRevoked(participant_id="p_alia")),
+        # Neither of these moves with the seat.
+        ("record", ApproverChanged(participant_id="p_bek2222", enabled=True)),
+        ("record", AdmissionChanged(mode=AdmissionMode.OPEN)),
+        ("record", HostHandoverOffered(participant_id="p_bek2222", name="Bek")),
+        ("record", HostHandoverAccepted(participant_id="p_bek2222")),
+        (
+            "record",
+            HostHandedOver(
+                former_host_id="p_oldhost",
+                former_host_name="Host",
+                participant_id="p_bek2222",
+                name="Bek",
+            ),
+        ),
     ]
 
 

@@ -312,6 +312,16 @@ One session has one host on a computer: `plural -r` on a session that already ru
 
 Change it with `/mode open|review`, from the settings, or at start with `--prompts`. Tool calls need the host's approval in both modes. A run that contains a participant's prompt always asks, whatever the rules say.
 
+### Handing the host to someone else
+
+When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, presses `y` in her terminal, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers, or a takeover that stalls for that long, lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web client the card copies a command to run in a terminal on the computer that should host.
+
+What does not move: your model key, plugins and MCP servers (hers apply), your folder, your approvers, an open room link (she is asked about newcomers again) and the text of private messages she was not part of. Alia needs the same code in hers: the card tells which repository, branch and commit the session was on. After a handover every run asks before it writes or runs anything, even in auto mode, because what you wrote before is, to her, what a guest wrote.
+
+### Approvers
+
+When you step away, a run waits on a card only you can answer. Name a participant to answer for you with `/approver add alia`, take it back with `/approver rm alia`, and see who can with `/approver`. An approver sees the approval cards of other people's runs and answers `once` or `reject`. They cannot make a rule (`always`, `block`), open a folder outside the session, or approve a call their own prompt started. You can still answer first. Name only someone you would let sit at your keyboard, because they decide what runs on your computer, and your computer has to stay on.
+
 ## Permission modes
 
 The host decides how much the agent may do without asking. `shift+tab` cycles the modes, and the line under the composer shows the current one to everyone.
@@ -340,6 +350,36 @@ The agent's file tools (`read`, `ls`, `glob`, `grep`, `write`, `edit`, `multi_ed
 - The host's own prompts open folders without a question, since they are the host's own disk. The deny-list still holds everywhere (`.ssh`, `.aws`, `.gnupg`, `.plural`, `.env`, keys): a protected folder is never offered and never opened.
 - The filesystem root, the home folder or a folder that holds it is marked on the card as broad.
 - Shell commands are not covered. `bash` is not opened to other folders by this, it asks the host as before, and it is not sandboxed: a command can reach any path the host's user can. Treat a command that is approved as running with the host's full rights.
+
+## Code mode
+
+Code mode is on by default. To give the agent the plain file tools instead:
+
+```bash
+PLURAL_CODE_MODE=0 plural
+```
+
+With code mode the agent gets one tool, `run_code`, in place of `read`, `grep`, `glob`, `ls`, `edit` and `write`. It writes a short Python snippet that calls those tools as functions, so it can read several files, loop and filter in one step instead of one tool call each. Every call the snippet makes is still checked like a call of its own: the folder boundary, the permission rules and the host's approval all apply, and the room sees each one. `bash` stays a tool of its own and can also be called from the snippet.
+
+The snippet runs in [Monty](https://github.com/pydantic/monty), a small Python interpreter in its own process with no files, network or environment of its own: all it can do is compute and call Plural's tools. It comes with the standard install; an older install without the sandbox keeps the plain file tools and logs `code_mode.unavailable` (reinstall with `uv tool install --force plural-agent`).
+
+## Run the host in a container
+
+`bash` is not sandboxed on your machine (see above). To keep the agent's commands away from the rest of your computer, run the host in Docker:
+
+```bash
+cd your-project
+ANTHROPIC_API_KEY=... path/to/plural/scripts/plural-sandbox --local
+plural join "<the host link it prints>"
+```
+
+The script builds the host image from `deploy/host.Dockerfile` and starts it with only the project folder mounted at `/workspace`. Commands the agent runs, `bash` included, then reach that folder and nothing else of this machine: not your home folder, SSH keys, cloud credentials or other projects. The container runs as an unprivileged user with every Linux capability dropped, no privilege escalation, at most 512 processes and 4 GB of memory.
+
+- Without `--local` the host goes through the relay as usual, and the room link works from anywhere.
+- The network stays open, because the agent needs its model's API. A command can still send what it reads in the project to the internet; approvals still apply inside the container.
+- The model's key comes from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the other provider variables, and `PLURAL_PRESET` / `PLURAL_MODEL` pick the model. Agent CLIs (Claude Code, Codex) are not in the image.
+- The host's data (sessions, keys) lives in the `plural-sandbox-data` volume, not in `~/.plural`.
+- `PLURAL_SANDBOX_DIR` names another project folder, `PLURAL_SANDBOX_MEMORY` the memory limit, and `PLURAL_SANDBOX_UV_IMAGE=astral/uv:0.9.11` builds from Docker Hub where `ghcr.io` is blocked.
 
 ## Skills
 
@@ -450,6 +490,8 @@ What a command shows, like `/help`, `/who`, `/skills` or skills.sh search result
 | `/who` | Participants |
 | `/invite [link\|once\|viewer\|revoke\|open\|approve]` | Copy the room link, make a one-time invite, or change who may join (host) |
 | `/mode open\|review` | Who may prompt directly (host) |
+| `/handover <name>\|cancel` | Give the host to a participant on their computer, or take the offer back (host) |
+| `/approver [add\|rm <name>]` | List, name or remove a participant who can answer tool calls for you (host) |
 | `/policy` | Show the permission rules (host) |
 | `/policy allow\|ask\|deny <tool> <pattern>` | Add a rule (host) |
 | `/policy rm <id>` | Remove a rule (host) |

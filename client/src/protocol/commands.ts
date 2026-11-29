@@ -36,6 +36,13 @@ export type Role = "host" | "participant" | "viewer";
  */
 export type PromptMode = "open" | "review";
 /**
+ * Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgent".
+ */
+export type GuestAgent = "host" | "own";
+/**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
@@ -99,6 +106,13 @@ export interface CommandsSchema {
     | ContextCompact
     | SessionFork
     | PromptModeSet
+    | ApproverSet
+    | HostHandoverOffer
+    | HostHandoverAnswer
+    | HostHandoverFetch
+    | HostHandoverReady
+    | HostHandoverCancel
+    | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
     | SkillsSearch
@@ -112,11 +126,19 @@ export interface CommandsSchema {
     | McpImport
     | AgentsCreate
     | AgentsRemove
+    | AgentsToggle
     | CommandRun
     | PluginsReload
     | PluginsCreate
     | PluginsRemove
     | PluginAnswer
+    | QuestionAnswer
+    | HelperSet
+    | DelegationAccept
+    | DelegationProgress
+    | DelegationFinish
+    | PeerAsk
+    | PeerDecide
     | TypingSet
     | SelectionSet
     | CursorSet
@@ -139,6 +161,7 @@ export interface CommandsSchema {
  */
 export interface SessionHello {
   client: ClientInfo;
+  handovers?: number;
   invite?: string | null;
   join?: string | null;
   name?: string | null;
@@ -181,6 +204,7 @@ export interface HistoryGet {
  */
 export interface PromptSubmit {
   attachments?: string[];
+  client_request_id?: string | null;
   delivery?: "now" | "steer" | "follow_up";
   text: string;
   type?: "prompt.submit";
@@ -226,6 +250,7 @@ export interface RunAbort {
  * via the `definition` "InviteCreate".
  */
 export interface InviteCreate {
+  client_request_id?: string | null;
   reusable?: boolean;
   role?: "host" | "participant" | "viewer";
   ttl_s?: number;
@@ -362,6 +387,67 @@ export interface PromptModeSet {
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "ApproverSet".
+ */
+export interface ApproverSet {
+  enabled: boolean;
+  participant_id: string;
+  type?: "approver.set";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverOffer".
+ */
+export interface HostHandoverOffer {
+  participant_id: string;
+  type?: "host.handover_offer";
+}
+/**
+ * The offered participant's answer; to accept, a key to seal to and their host key.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverAnswer".
+ */
+export interface HostHandoverAnswer {
+  accept: boolean;
+  host_key?: string | null;
+  seal_key?: string | null;
+  type?: "host.handover_answer";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverFetch".
+ */
+export interface HostHandoverFetch {
+  part: number;
+  type?: "host.handover_fetch";
+}
+/**
+ * The successor has the session, checked it, and is ready to open the room.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverReady".
+ */
+export interface HostHandoverReady {
+  type?: "host.handover_ready";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HostHandoverCancel".
+ */
+export interface HostHandoverCancel {
+  type?: "host.handover_cancel";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "GuestAgentSet".
+ */
+export interface GuestAgentSet {
+  mode: GuestAgent;
+  type?: "session.set_guest_agent";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PermissionModeSet".
  */
 export interface PermissionModeSet {
@@ -486,6 +572,15 @@ export interface AgentsRemove {
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "AgentsToggle".
+ */
+export interface AgentsToggle {
+  enabled: boolean;
+  name: string;
+  type?: "agents.toggle";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "CommandRun".
  */
 export interface CommandRun {
@@ -526,6 +621,79 @@ export interface PluginAnswer {
   ask_id: string;
   type?: "plugin.answer";
   value?: string | null;
+}
+/**
+ * Answers the agent's question, one answer per item; no answers skips it.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "QuestionAnswer".
+ */
+export interface QuestionAnswer {
+  answers?: [] | [string] | [string, string] | [string, string, string] | [string, string, string, string] | null;
+  question_id: string;
+  type?: "question.answer";
+}
+/**
+ * Lends this person's agent to the room's agent, or stops lending it (agent None).
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HelperSet".
+ */
+export interface HelperSet {
+  agent?: string | null;
+  type?: "helper.set";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "DelegationAccept".
+ */
+export interface DelegationAccept {
+  delegation_id: string;
+  type?: "delegation.accept";
+}
+/**
+ * A line of what the lent agent is doing; shown live and not kept.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "DelegationProgress".
+ */
+export interface DelegationProgress {
+  delegation_id: string;
+  line: string;
+  type?: "delegation.progress";
+}
+/**
+ * The lent agent's report, or why there is none; declined when the person said no.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "DelegationFinish".
+ */
+export interface DelegationFinish {
+  declined?: boolean;
+  delegation_id: string;
+  error?: string | null;
+  report?: string | null;
+  type?: "delegation.finish";
+}
+/**
+ * Sent by another session of the team: a question or task for this session's agent.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "PeerAsk".
+ */
+export interface PeerAsk {
+  from_repo?: string | null;
+  text: string;
+  type?: "peer.ask";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "PeerDecide".
+ */
+export interface PeerDecide {
+  allow: boolean;
+  request_id: string;
+  type?: "peer.decide";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

@@ -137,6 +137,28 @@
       ],
       "type": "object"
     },
+    "AgentsToggle": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "agents.toggle",
+          "default": "agents.toggle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled"
+      ],
+      "type": "object"
+    },
     "ApprovalDecision": {
       "enum": [
         "once",
@@ -165,6 +187,26 @@
       "required": [
         "approval_id",
         "decision"
+      ],
+      "type": "object"
+    },
+    "ApproverSet": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "approver.set",
+          "default": "approver.set",
+          "type": "string"
+        }
+      },
+      "required": [
+        "participant_id",
+        "enabled"
       ],
       "type": "object"
     },
@@ -638,6 +680,95 @@
       ],
       "type": "string"
     },
+    "DelegationAccept": {
+      "properties": {
+        "delegation_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "delegation.accept",
+          "default": "delegation.accept",
+          "type": "string"
+        }
+      },
+      "required": [
+        "delegation_id"
+      ],
+      "type": "object"
+    },
+    "DelegationFinish": {
+      "description": "The lent agent's report, or why there is none; declined when the person said no.",
+      "properties": {
+        "declined": {
+          "default": false,
+          "type": "boolean"
+        },
+        "delegation_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "report": {
+          "anyOf": [
+            {
+              "maxLength": 60000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "delegation.finish",
+          "default": "delegation.finish",
+          "type": "string"
+        }
+      },
+      "required": [
+        "delegation_id"
+      ],
+      "type": "object"
+    },
+    "DelegationProgress": {
+      "description": "A line of what the lent agent is doing; shown live and not kept.",
+      "properties": {
+        "delegation_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "line": {
+          "maxLength": 300,
+          "type": "string"
+        },
+        "type": {
+          "const": "delegation.progress",
+          "default": "delegation.progress",
+          "type": "string"
+        }
+      },
+      "required": [
+        "delegation_id",
+        "line"
+      ],
+      "type": "object"
+    },
     "Delivery": {
       "enum": [
         "now",
@@ -673,6 +804,54 @@
       ],
       "type": "object"
     },
+    "GuestAgent": {
+      "description": "Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.",
+      "enum": [
+        "host",
+        "own"
+      ],
+      "type": "string"
+    },
+    "GuestAgentSet": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/GuestAgent"
+        },
+        "type": {
+          "const": "session.set_guest_agent",
+          "default": "session.set_guest_agent",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "HelperSet": {
+      "description": "Lends this person's agent to the room's agent, or stops lending it (agent None).",
+      "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "helper.set",
+          "default": "helper.set",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "HistoryGet": {
       "properties": {
         "before_seq": {
@@ -701,6 +880,104 @@
       },
       "type": "object"
     },
+    "HostHandoverAnswer": {
+      "description": "The offered participant's answer; to accept, a key to seal to and their host key.",
+      "properties": {
+        "accept": {
+          "type": "boolean"
+        },
+        "host_key": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "seal_key": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "host.handover_answer",
+          "default": "host.handover_answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accept"
+      ],
+      "type": "object"
+    },
+    "HostHandoverCancel": {
+      "properties": {
+        "type": {
+          "const": "host.handover_cancel",
+          "default": "host.handover_cancel",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "HostHandoverFetch": {
+      "properties": {
+        "part": {
+          "maximum": 100000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "const": "host.handover_fetch",
+          "default": "host.handover_fetch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "part"
+      ],
+      "type": "object"
+    },
+    "HostHandoverOffer": {
+      "properties": {
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "host.handover_offer",
+          "default": "host.handover_offer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "participant_id"
+      ],
+      "type": "object"
+    },
+    "HostHandoverReady": {
+      "description": "The successor has the session, checked it, and is ready to open the room.",
+      "properties": {
+        "type": {
+          "const": "host.handover_ready",
+          "default": "host.handover_ready",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "ImportLink": {
       "description": "Ask for the address a chat service sends its chats to.",
       "properties": {
@@ -714,6 +991,18 @@
     },
     "InviteCreate": {
       "properties": {
+        "client_request_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "reusable": {
           "default": false,
           "type": "boolean"
@@ -937,6 +1226,59 @@
       "required": [
         "participant_id",
         "role"
+      ],
+      "type": "object"
+    },
+    "PeerAsk": {
+      "description": "Sent by another session of the team: a question or task for this session's agent.",
+      "properties": {
+        "from_repo": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "peer.ask",
+          "default": "peer.ask",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "PeerDecide": {
+      "properties": {
+        "allow": {
+          "type": "boolean"
+        },
+        "request_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "peer.decide",
+          "default": "peer.decide",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "allow"
       ],
       "type": "object"
     },
@@ -1178,6 +1520,18 @@
           },
           "type": "array"
         },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "delivery": {
           "$ref": "#/$defs/Delivery",
           "default": "now"
@@ -1237,6 +1591,41 @@
         "reject"
       ],
       "type": "string"
+    },
+    "QuestionAnswer": {
+      "description": "Answers the agent's question, one answer per item; no answers skips it.",
+      "properties": {
+        "answers": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "maxItems": 4,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "question_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "question.answer",
+          "default": "question.answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id"
+      ],
+      "type": "object"
     },
     "QueueCancel": {
       "properties": {
@@ -1334,6 +1723,11 @@
       "properties": {
         "client": {
           "$ref": "#/$defs/ClientInfo"
+        },
+        "handovers": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
         },
         "invite": {
           "anyOf": [
@@ -1594,7 +1988,9 @@
           "access.request": "#/$defs/AccessRequest",
           "agents.create": "#/$defs/AgentsCreate",
           "agents.remove": "#/$defs/AgentsRemove",
+          "agents.toggle": "#/$defs/AgentsToggle",
           "approval.respond": "#/$defs/ApprovalRespond",
+          "approver.set": "#/$defs/ApproverSet",
           "attachment.fetch": "#/$defs/AttachmentFetch",
           "board.clear": "#/$defs/BoardClear",
           "board.draw": "#/$defs/BoardDraw",
@@ -1607,8 +2003,17 @@
           "chat.send": "#/$defs/ChatSend",
           "command.run": "#/$defs/CommandRun",
           "context.compact": "#/$defs/ContextCompact",
+          "delegation.accept": "#/$defs/DelegationAccept",
+          "delegation.finish": "#/$defs/DelegationFinish",
+          "delegation.progress": "#/$defs/DelegationProgress",
           "file.attach": "#/$defs/FileAttach",
+          "helper.set": "#/$defs/HelperSet",
           "history.get": "#/$defs/HistoryGet",
+          "host.handover_answer": "#/$defs/HostHandoverAnswer",
+          "host.handover_cancel": "#/$defs/HostHandoverCancel",
+          "host.handover_fetch": "#/$defs/HostHandoverFetch",
+          "host.handover_offer": "#/$defs/HostHandoverOffer",
+          "host.handover_ready": "#/$defs/HostHandoverReady",
           "import.link": "#/$defs/ImportLink",
           "invite.create": "#/$defs/InviteCreate",
           "join.decide": "#/$defs/JoinDecide",
@@ -1621,6 +2026,8 @@
           "mcp.toggle": "#/$defs/McpToggle",
           "participant.revoke": "#/$defs/ParticipantRevoke",
           "participant.set_role": "#/$defs/ParticipantSetRole",
+          "peer.ask": "#/$defs/PeerAsk",
+          "peer.decide": "#/$defs/PeerDecide",
           "plugin.answer": "#/$defs/PluginAnswer",
           "plugins.create": "#/$defs/PluginsCreate",
           "plugins.reload": "#/$defs/PluginsReload",
@@ -1634,12 +2041,14 @@
           "preview.set": "#/$defs/PreviewSet",
           "prompt.submit": "#/$defs/PromptSubmit",
           "proposal.decide": "#/$defs/ProposalDecide",
+          "question.answer": "#/$defs/QuestionAnswer",
           "queue.cancel": "#/$defs/QueueCancel",
           "run.abort": "#/$defs/RunAbort",
           "session.fork": "#/$defs/SessionFork",
           "session.hello": "#/$defs/SessionHello",
           "session.set_briefing_sharing": "#/$defs/BriefingSharingSet",
           "session.set_chat_mode": "#/$defs/ChatModeSet",
+          "session.set_guest_agent": "#/$defs/GuestAgentSet",
           "session.set_permission_mode": "#/$defs/PermissionModeSet",
           "session.set_prompt_mode": "#/$defs/PromptModeSet",
           "skills.install": "#/$defs/SkillsInstall",
@@ -1720,6 +2129,27 @@
           "$ref": "#/$defs/PromptModeSet"
         },
         {
+          "$ref": "#/$defs/ApproverSet"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverOffer"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverAnswer"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverFetch"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverReady"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverCancel"
+        },
+        {
+          "$ref": "#/$defs/GuestAgentSet"
+        },
+        {
           "$ref": "#/$defs/PermissionModeSet"
         },
         {
@@ -1759,6 +2189,9 @@
           "$ref": "#/$defs/AgentsRemove"
         },
         {
+          "$ref": "#/$defs/AgentsToggle"
+        },
+        {
           "$ref": "#/$defs/CommandRun"
         },
         {
@@ -1772,6 +2205,27 @@
         },
         {
           "$ref": "#/$defs/PluginAnswer"
+        },
+        {
+          "$ref": "#/$defs/QuestionAnswer"
+        },
+        {
+          "$ref": "#/$defs/HelperSet"
+        },
+        {
+          "$ref": "#/$defs/DelegationAccept"
+        },
+        {
+          "$ref": "#/$defs/DelegationProgress"
+        },
+        {
+          "$ref": "#/$defs/DelegationFinish"
+        },
+        {
+          "$ref": "#/$defs/PeerAsk"
+        },
+        {
+          "$ref": "#/$defs/PeerDecide"
         },
         {
           "$ref": "#/$defs/TypingSet"

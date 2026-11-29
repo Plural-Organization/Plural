@@ -13,6 +13,7 @@ from plural.protocol.models import (
     ChatMode,
     Color,
     Delivery,
+    GuestAgent,
     Model,
     PermissionMode,
     PolicyAction,
@@ -52,6 +53,8 @@ class SessionHello(Model):
     team: TeamProof | None = None
     token: str | None = None
     since: int | None = Field(default=None, ge=0)
+    # How many times the client saw the host's seat change hands: `since` counts in that host's log.
+    handovers: int = Field(default=0, ge=0)
 
 
 class HistoryGet(Model):
@@ -65,6 +68,7 @@ class PromptSubmit(Model):
     text: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
     attachments: tuple[str, ...] = ()
     delivery: Delivery = Delivery.NOW
+    client_request_id: str | None = Field(default=None, max_length=64)
 
 
 class ChatSend(Model):
@@ -87,6 +91,41 @@ class ApprovalRespond(Model):
     decision: ApprovalDecision
 
 
+class ApproverSet(Model):
+    type: Literal["approver.set"] = "approver.set"
+    participant_id: str
+    enabled: bool
+
+
+class HostHandoverOffer(Model):
+    type: Literal["host.handover_offer"] = "host.handover_offer"
+    participant_id: str
+
+
+class HostHandoverAnswer(Model):
+    """The offered participant's answer; to accept, a key to seal to and their host key."""
+
+    type: Literal["host.handover_answer"] = "host.handover_answer"
+    accept: bool
+    seal_key: str | None = Field(default=None, min_length=40, max_length=64)
+    host_key: str | None = Field(default=None, min_length=40, max_length=64)
+
+
+class HostHandoverFetch(Model):
+    type: Literal["host.handover_fetch"] = "host.handover_fetch"
+    part: int = Field(ge=0, le=100_000)
+
+
+class HostHandoverReady(Model):
+    """The successor has the session, checked it, and is ready to open the room."""
+
+    type: Literal["host.handover_ready"] = "host.handover_ready"
+
+
+class HostHandoverCancel(Model):
+    type: Literal["host.handover_cancel"] = "host.handover_cancel"
+
+
 class RunAbort(Model):
     type: Literal["run.abort"] = "run.abort"
 
@@ -96,6 +135,7 @@ class InviteCreate(Model):
     role: Role = Role.PARTICIPANT
     ttl_s: int = Field(default=3600, ge=60, le=86_400)
     reusable: bool = False
+    client_request_id: str | None = Field(default=None, max_length=64)
 
 
 class ImportLink(Model):
@@ -178,6 +218,11 @@ class SessionFork(Model):
     before_prompt_id: str | None = Field(default=None, max_length=64)
 
 
+class GuestAgentSet(Model):
+    type: Literal["session.set_guest_agent"] = "session.set_guest_agent"
+    mode: GuestAgent
+
+
 class PromptModeSet(Model):
     type: Literal["session.set_prompt_mode"] = "session.set_prompt_mode"
     mode: PromptMode
@@ -257,6 +302,12 @@ class AgentsCreate(Model):
     tools: tuple[str, ...] = ()
     model: Literal["fast", "main"] = "fast"
     scope: SkillScope = SkillScope.PROJECT
+
+
+class AgentsToggle(Model):
+    type: Literal["agents.toggle"] = "agents.toggle"
+    name: str = Field(min_length=1, max_length=64)
+    enabled: bool
 
 
 class AgentsRemove(Model):
@@ -388,6 +439,60 @@ class FileAttach(Model):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class QuestionAnswer(Model):
+    """Answers the agent's question, one answer per item; no answers skips it."""
+
+    type: Literal["question.answer"] = "question.answer"
+    question_id: str = Field(min_length=1, max_length=64)
+    answers: tuple[Annotated[str, Field(max_length=2000)], ...] | None = Field(
+        default=None, max_length=4
+    )
+
+
+class HelperSet(Model):
+    """Lends this person's agent to the room's agent, or stops lending it (agent None)."""
+
+    type: Literal["helper.set"] = "helper.set"
+    agent: str | None = Field(default=None, min_length=1, max_length=60)
+
+
+class DelegationAccept(Model):
+    type: Literal["delegation.accept"] = "delegation.accept"
+    delegation_id: str = Field(min_length=1, max_length=64)
+
+
+class DelegationProgress(Model):
+    """A line of what the lent agent is doing; shown live and not kept."""
+
+    type: Literal["delegation.progress"] = "delegation.progress"
+    delegation_id: str = Field(min_length=1, max_length=64)
+    line: str = Field(max_length=300)
+
+
+class DelegationFinish(Model):
+    """The lent agent's report, or why there is none; declined when the person said no."""
+
+    type: Literal["delegation.finish"] = "delegation.finish"
+    delegation_id: str = Field(min_length=1, max_length=64)
+    report: str | None = Field(default=None, max_length=60_000)
+    error: str | None = Field(default=None, max_length=500)
+    declined: bool = False
+
+
+class PeerAsk(Model):
+    """Sent by another session of the team: a question or task for this session's agent."""
+
+    type: Literal["peer.ask"] = "peer.ask"
+    text: str = Field(min_length=1, max_length=8000)
+    from_repo: str | None = Field(default=None, max_length=80)
+
+
+class PeerDecide(Model):
+    type: Literal["peer.decide"] = "peer.decide"
+    request_id: str = Field(min_length=1, max_length=64)
+    allow: bool
+
+
 Command = Annotated[
     SessionHello
     | HistoryGet
@@ -412,6 +517,13 @@ Command = Annotated[
     | ContextCompact
     | SessionFork
     | PromptModeSet
+    | ApproverSet
+    | HostHandoverOffer
+    | HostHandoverAnswer
+    | HostHandoverFetch
+    | HostHandoverReady
+    | HostHandoverCancel
+    | GuestAgentSet
     | PermissionModeSet
     | ChatModeSet
     | SkillsSearch
@@ -425,11 +537,19 @@ Command = Annotated[
     | McpImport
     | AgentsCreate
     | AgentsRemove
+    | AgentsToggle
     | CommandRun
     | PluginsReload
     | PluginsCreate
     | PluginsRemove
     | PluginAnswer
+    | QuestionAnswer
+    | HelperSet
+    | DelegationAccept
+    | DelegationProgress
+    | DelegationFinish
+    | PeerAsk
+    | PeerDecide
     | TypingSet
     | SelectionSet
     | CursorSet
