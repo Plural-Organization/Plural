@@ -33,6 +33,8 @@ ACCOUNT_REFUSED = frozenset({4402, 4403})
 REFUSED_DELAY_S = 60.0
 # What the relay may send: a guest's message, or a preview request's body in base64 with headers.
 MAX_RELAY_MESSAGE_BYTES = 8 * 1024 * 1024
+# The first command on every connection; anything else first means the host lost track of it.
+HELLO = "session.hello"
 
 
 class RelayConnection:
@@ -117,15 +119,21 @@ class RelayLink:
                     continue
                 match message:
                     case RelayFrame(conn=connection_id, data=data):
-                        link = links.get(connection_id)
-                        if link is None:
-                            link = links[connection_id] = RelayConnection(connection_id, outbox)
                         try:
-                            await inbox.put_external(
-                                Incoming(link, Envelope.model_validate_json(data))
-                            )
+                            envelope = Envelope.model_validate_json(data)
                         except ValidationError:
                             continue
+                        link = links.get(connection_id)
+                        if link is None:
+                            if envelope.type != HELLO:
+                                # A guest this host has never greeted: it joined before the
+                                # relay socket dropped and the relay kept it. Closing it makes
+                                # the client reconnect and say hello again, instead of every
+                                # command failing on a connection no one is bound to.
+                                RelayConnection(connection_id, outbox).close("rejoin")
+                                continue
+                            link = links[connection_id] = RelayConnection(connection_id, outbox)
+                        await inbox.put_external(Incoming(link, envelope))
                     case RelayClosed(conn=connection_id):
                         closed = links.pop(connection_id, None)
                         if closed is not None:
