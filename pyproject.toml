@@ -29,14 +29,15 @@ dependencies = [
   "typer>=0.15",
   "uvicorn>=0.34",
   "websockets>=15",
+  # Code mode is the default: the file tools run as Python functions inside a sandbox.
+  "pydantic-ai-harness[codemode]>=0.63.0",
 ]
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=2.3.0", "pydantic-ai-slim[anthropic]>=2.63.0"]
 openai = ["openai>=3.37.0", "pydantic-ai-slim[openai]>=2.63.0"]
-codemode = [
-    "pydantic-ai-harness[codemode]>=0.63.0",
-]
+# Kept so `plural-agent[codemode]` installs still resolve; code mode is in the base install now.
+codemode = []
 
 [project.urls]
 Homepage = "https://github.com/Plural-Organization/Plural"

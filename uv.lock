@@ -1402,6 +1402,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "mcp" },
     { name = "pydantic" },
+    { name = "pydantic-ai-harness", extra = ["codemode"] },
     { name = "pydantic-settings" },
     { name = "rich" },
     { name = "starlette" },
@@ -1415,9 +1416,6 @@ dependencies = [
 anthropic = [
     { name = "anthropic" },
     { name = "pydantic-ai-slim", extra = ["anthropic"] },
-]
-codemode = [
-    { name = "pydantic-ai-harness", extra = ["codemode"] },
 ]
 openai = [
     { name = "openai" },
@@ -1448,7 +1446,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=1.20" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=3.37.0" },
     { name = "pydantic", specifier = ">=2.11" },
-    { name = "pydantic-ai-harness", extras = ["codemode"], marker = "extra == 'codemode'", specifier = ">=0.63.0" },
+    { name = "pydantic-ai-harness", extras = ["codemode"], specifier = ">=0.63.0" },
     { name = "pydantic-ai-slim", extras = ["anthropic"], marker = "extra == 'anthropic'", specifier = ">=2.63.0" },
     { name = "pydantic-ai-slim", extras = ["openai"], marker = "extra == 'openai'", specifier = ">=2.63.0" },
     { name = "pydantic-settings", specifier = ">=2.8" },
