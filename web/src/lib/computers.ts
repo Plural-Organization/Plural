@@ -1,7 +1,7 @@
 // The computers this browser controls (ADR 0020): its own key, the computers it was paired with, and a
 // pairing link on its way through sign-in.
 
-import type { PairedComputer } from "@plural/client";
+import { base64url, type PairedComputer } from "@plural/client";
 import { accountsEnabled } from "./accounts";
 import { keyStore } from "./team";
 
@@ -87,6 +87,12 @@ export async function deviceKey(): Promise<CryptoKeyPair> {
   }
   await keyStore("readwrite", (store) => store.put(made, KEY));
   return made;
+}
+
+/** What the computer's pairing dialog shows for this browser: the start of its public key. */
+export async function deviceFingerprint(): Promise<string> {
+  const { publicKey } = await deviceKey();
+  return base64url(new Uint8Array(await crypto.subtle.exportKey("raw", publicKey))).slice(0, 8);
 }
 
 export function deviceName(agent: string): string {

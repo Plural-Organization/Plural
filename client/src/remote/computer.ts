@@ -32,13 +32,21 @@ export function pairingFragment(pairing: Pairing): string {
   return PAIR_PREFIX + base64url(new TextEncoder().encode(JSON.stringify({ machine, key, secret, relay, name })));
 }
 
+/** A relay this device may send its ticket to: `wss://`, or `ws://` only to a relay on this machine. */
+function secureRelay(relay: string): boolean {
+  if (relay.startsWith("wss://")) return true;
+  if (!relay.startsWith("ws://")) return false;
+  const host = new URL(relay).hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+}
+
 export async function parsePairing(fragment: string): Promise<Pairing | null> {
   if (!fragment.startsWith(PAIR_PREFIX)) return null;
   try {
     const found = JSON.parse(new TextDecoder().decode(fromBase64url(fragment.slice(PAIR_PREFIX.length)))) as Record<string, unknown>;
     const { machine, key, secret, relay, name } = found;
     if (typeof machine !== "string" || typeof key !== "string" || typeof secret !== "string" || typeof relay !== "string" || typeof name !== "string") return null;
-    if (!/^wss?:\/\//.test(relay) || (await machineId(key)) !== machine) return null;
+    if (!secureRelay(relay) || (await machineId(key)) !== machine) return null;
     return { machine, key, secret, relay: relay.replace(/\/+$/, ""), name };
   } catch {
     return null;

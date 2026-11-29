@@ -8,6 +8,8 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
+from plural.storage.session_lock import SessionLock
+
 ROOM_ID: Final = re.compile(r"^r_[0-9A-Za-z_-]{4,64}$")
 TITLE_CHARS: Final = 80
 
@@ -101,13 +103,20 @@ def list_sessions(data_dir: Path, *, workspace: Path | None = None) -> list[Sess
 
 
 def delete_session(data_dir: Path, room: str) -> bool:
+    """Removes a saved session. Raises `SessionBusy` while a host serves it."""
     path = session_path(data_dir, room)
-    removed = False
-    for suffix in ("", "-wal", "-shm"):
-        target = path.with_name(path.name + suffix)
-        if target.exists():
-            target.unlink()
-            removed = True
+    lock = SessionLock.take(path)
+    try:
+        removed = False
+        for suffix in ("", "-wal", "-shm"):
+            target = path.with_name(path.name + suffix)
+            if target.exists():
+                target.unlink()
+                removed = True
+    finally:
+        lock.release()
+    with suppress(FileNotFoundError):
+        path.with_suffix(".lock").unlink()
     return removed
 
 

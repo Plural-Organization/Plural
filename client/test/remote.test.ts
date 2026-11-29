@@ -46,6 +46,9 @@ describe("the pairing link", () => {
   test("is refused when its id is not its key's, or its relay is not a socket", async () => {
     expect(await parsePairing(pairingFragment({ ...pairing, machine: "m_0000000000000000" }))).toBeNull();
     expect(await parsePairing(pairingFragment({ ...pairing, relay: "https://relay.example" }))).toBeNull();
+    // The ticket would travel in clear: only a relay on this machine may be plain ws.
+    expect(await parsePairing(pairingFragment({ ...pairing, relay: "ws://relay.example" }))).toBeNull();
+    expect(await parsePairing(pairingFragment({ ...pairing, relay: "ws://localhost:8787" }))).not.toBeNull();
     expect(await parsePairing("#pair=not-a-link")).toBeNull();
     expect(await parsePairing("#join=x")).toBeNull();
   });

@@ -32,6 +32,7 @@ from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 from plural.relay.directory import TeamLimits
 from plural.relay.limits import RelayLimits
 from plural.storage.jsonl_export import export_jsonl
+from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
 from plural.storage.sqlite_store import SqliteEventStore
 
@@ -576,7 +577,11 @@ def rm(
         raise typer.Exit(1)
     if not yes and not typer.confirm(f"Delete “{info.title}” ({room}) for good?"):
         raise typer.Exit(1)
-    delete_session(data_dir, room)
+    try:
+        delete_session(data_dir, room)
+    except SessionBusy as error:
+        console.print(f"[red]{room} is running on this computer: stop its host first.[/red]")
+        raise typer.Exit(1) from error
     console.print(f"Deleted {room}.")
 
 

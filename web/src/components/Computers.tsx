@@ -4,7 +4,7 @@ import { connectComputer, parsePairing, type JoinLink, type Pairing } from "@plu
 import { useEffect, useState } from "react";
 import type { AccountState } from "../hooks/useAccount";
 import { signIn } from "../lib/accounts";
-import { deviceKey, deviceName, forgetComputer, forgetPairing, pairedComputers, pendingPairing, rememberComputer } from "../lib/computers";
+import { deviceFingerprint, deviceKey, deviceName, forgetComputer, forgetPairing, pairedComputers, pendingPairing, rememberComputer } from "../lib/computers";
 import { RemoteComputer, remoteMessage, remoteTicket } from "./RemoteComputer";
 import { ThisComputer } from "./ThisComputer";
 
@@ -23,9 +23,11 @@ export function Computers({ account, onBack, onOpen }: ComputersProps) {
   const [name, setName] = useState(() => deviceName(navigator.userAgent));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [fingerprint, setFingerprint] = useState<string | null>(null);
 
   useEffect(() => {
     const fragment = pendingPairing();
+    if (fragment !== null) void deviceFingerprint().then(setFingerprint, () => undefined);
     if (fragment === null) return;
     void parsePairing(fragment).then((found) => {
       if (found === null) {
@@ -96,7 +98,12 @@ export function Computers({ account, onBack, onOpen }: ComputersProps) {
                 </Button>
                 <Button variant="ghost" isDisabled={busy} onPress={drop}>Not now</Button>
               </div>
-              {busy ? <Description>Now allow this device in the dialog on {pairing.name}.</Description> : null}
+              {busy ? (
+                <Description>
+                  Now allow this device in the dialog on {pairing.name}
+                  {fingerprint === null ? "." : <>, if it shows <code>{fingerprint}</code>. Deny any other code.</>}
+                </Description>
+              ) : null}
             </section>
           )}
           {computers.length === 0 ? (

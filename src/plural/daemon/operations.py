@@ -30,12 +30,13 @@ class Operations:
         self.agent = agent
         self.teams = teams
 
-    def running(self) -> list[dict[str, object]]:
+    async def running(self) -> list[dict[str, object]]:
         """Every room a host on this computer serves: the daemon's, and those started in a
         terminal or another app, which announce themselves (`storage/running.py`)."""
+        # The daemon's rooms belong to the event loop: read here, and only the files in a thread.
         mine = self.rooms.listing()
         known = {item["room"] for item in mine}
-        for entry in running_rooms(self._state):
+        for entry in await asyncio.to_thread(running_rooms, self._state):
             if entry.room in known:
                 continue
             mine.append(
@@ -51,11 +52,14 @@ class Operations:
             )
         return mine
 
-    def workspace_of(self, room: str) -> str | None:
+    async def workspace_of(self, room: str) -> str | None:
         """The folder a running or saved room works in."""
         running = self.rooms.running(room)
         if running is not None:
             return str(running.folder)
+        return await asyncio.to_thread(self._saved_workspace, room)
+
+    def _saved_workspace(self, room: str) -> str | None:
         for entry in running_rooms(self._state):
             if entry.room == room:
                 return entry.workspace
@@ -64,9 +68,16 @@ class Operations:
         info = read_session(session_path(self._state, room))
         return None if info is None else info.workspace
 
-    def sessions(self, *, only: Callable[[str], bool] | None = None) -> list[dict[str, object]]:
+    async def sessions(
+        self, *, only: Callable[[str], bool] | None = None
+    ) -> list[dict[str, object]]:
         """The saved sessions, newest first; with `only`, those whose folder passes."""
-        running = {item["room"] for item in self.running()}
+        running = {item["room"] for item in await self.running()}
+        return await asyncio.to_thread(self._sessions_view, running, only)
+
+    def _sessions_view(
+        self, running: set[object], only: Callable[[str], bool] | None
+    ) -> list[dict[str, object]]:
         found = [
             info
             for info in list_sessions(self._state)
@@ -118,7 +129,7 @@ class Operations:
         whether a host had to be started: one that already serves it is handed back instead."""
         if ROOM_ID.fullmatch(room) is None:
             raise Problem(400, "bad_session", "that is not a session id")
-        for item in await asyncio.to_thread(self.running):
+        for item in await self.running():
             if item["room"] == room:
                 return item, False
         info = await asyncio.to_thread(read_session, session_path(self._state, room))

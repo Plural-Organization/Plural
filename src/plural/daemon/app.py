@@ -376,7 +376,7 @@ class Daemon:
     async def list_sessions(self, request: Request) -> Response:
         """The sessions this computer keeps, newest first, to offer to continue."""
         self.authorize(request)
-        sessions = await asyncio.to_thread(self._operations.sessions)
+        sessions = await self._operations.sessions()
         return JSONResponse({"sessions": sessions})
 
     async def resume_session(self, request: Request) -> Response:
@@ -389,7 +389,7 @@ class Daemon:
 
     async def list_rooms(self, request: Request) -> Response:
         self.authorize(request)
-        return JSONResponse({"rooms": await asyncio.to_thread(self._operations.running)})
+        return JSONResponse({"rooms": await self._operations.running()})
 
     async def stop_room(self, request: Request) -> Response:
         self.authorize(request)

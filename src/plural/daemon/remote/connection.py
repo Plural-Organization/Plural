@@ -3,7 +3,6 @@ requests that follow (ADR 0020). Nothing here trusts the relay that carries the 
 
 import asyncio
 import hmac
-import json
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Final, NoReturn, cast
@@ -83,6 +82,10 @@ class Connection:
             await self._admit(hello.device, transcript, proof.pair)
             while True:
                 await self._request(await self.inbox.get())
+        except RemoteStoreError as error:
+            log.error("remote.store_damaged", error=str(error))
+            with suppress(Closed):
+                self._refuse("unavailable", "remote access on the computer needs repair")
         except (Closed, ChannelError, ValidationError, TimeoutError) as error:
             log.info("remote.connection_closed", reason=type(error).__name__)
         finally:
@@ -119,7 +122,10 @@ class Connection:
         return proof
 
     async def _admit(self, device: str, transcript: Transcript, pair: PairProof | None) -> None:
-        if self._store.load().device(device) is None:
+        state = self._store.load()
+        if not state.enabled:
+            self._refuse("off", "remote access is off on this computer")
+        if state.device(device) is None:
             if pair is None:
                 self._refuse("not_paired", "this device is not paired with the computer")
             await self._pair(device, transcript, pair)
@@ -170,7 +176,7 @@ class Connection:
         message = FROM_DEVICE.validate_json(raw)
         if not isinstance(message, RemoteSealed) or self._channel is None:
             raise Closed
-        request = RemoteRequest.model_validate(json.loads(self._channel.open(message.data)))
+        request = RemoteRequest.model_validate_json(self._channel.open(message.data))
         # Read again for every request, so a revoke or "off" holds at once.
         state = self._store.load()
         if not state.enabled or self.device is None or state.device(self.device) is None:

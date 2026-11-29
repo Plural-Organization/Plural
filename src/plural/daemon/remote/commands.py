@@ -55,10 +55,14 @@ def _usable(state: RemoteState, folder: Path) -> bool:
     return folder.is_dir() and state.allows(folder)
 
 
+def _local(url: str) -> bool:
+    """A relay on this computer: no other device reaches a room on it."""
+    return urlsplit(url).hostname in LOOPBACK
+
+
 def _reachable(room: Result) -> bool:
     """A room started with `--local` is kept to its computer: no other device is told of it."""
-    host = urlsplit(str(room["host_link"])).hostname
-    return host not in LOOPBACK
+    return not _local(str(room["host_link"]))
 
 
 class RemoteCommands:
@@ -120,18 +124,17 @@ class RemoteCommands:
         return {"teams": [{"id": p.team_id, "name": p.team_name} for p in profiles]}
 
     async def _sessions(self, _: Nothing, state: RemoteState, __: str) -> Result:
-        found = await asyncio.to_thread(self._operations.sessions, only=state.allows)
+        found = await self._operations.sessions(only=state.allows)
         return {"sessions": found}
 
     async def _rooms(self, _: Nothing, state: RemoteState, __: str) -> Result:
-        def shared() -> list[Result]:
-            return [
+        return {
+            "rooms": [
                 item
-                for item in self._operations.running()
-                if _reachable(item) and self._shared(state, str(item["room"]))
+                for item in await self._operations.running()
+                if _reachable(item) and await self._shared(state, str(item["room"]))
             ]
-
-        return {"rooms": await asyncio.to_thread(shared)}
+        }
 
     async def _start(self, asked: Start, state: RemoteState, name: str) -> Result:
         project = state.project(asked.project)
@@ -139,13 +142,17 @@ class RemoteCommands:
         # The folder may be gone, or have become a link to somewhere else since it was shared.
         if folder is None or not await asyncio.to_thread(_usable, state, folder):
             raise Problem(400, "unknown_project", "this computer does not share that project")
+        relay = self._operations.agent.store.relay() or None
+        # A team room goes through the team's relay; this computer's own may be a local one.
+        if asked.team is None and relay is not None and _local(relay):
+            raise Problem(409, "local_only", "this computer's relay is reachable only from itself")
         return await self._operations.start(
             folder,
             asked.title,
             name=name,
             choice=self._choice(asked.agent),
             team=asked.team,
-            relay=self._operations.agent.store.relay() or None,
+            relay=relay,
         )
 
     async def _resume(self, asked: InRoom, state: RemoteState, name: str) -> Result:
@@ -165,12 +172,12 @@ class RemoteCommands:
         label = await self._operations.set_agent(asked.room, self._choice(asked.agent))
         return {"agent": label}
 
-    def _shared(self, state: RemoteState, room: str) -> bool:
-        folder = self._operations.workspace_of(room)
-        return folder is not None and state.allows(folder)
+    async def _shared(self, state: RemoteState, room: str) -> bool:
+        folder = await self._operations.workspace_of(room)
+        return folder is not None and await asyncio.to_thread(state.allows, folder)
 
     async def _require_shared(self, state: RemoteState, room: str) -> None:
-        if not await asyncio.to_thread(self._shared, state, room):
+        if not await self._shared(state, room):
             raise Problem(404, "no_session", "this computer shares no such session")
 
     def _choice(self, asked: Agent | None) -> Choice:

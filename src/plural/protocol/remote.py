@@ -9,11 +9,23 @@ import hashlib
 import json
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, TypeAdapter
+from pydantic import AfterValidator, Field, JsonValue, TypeAdapter
 
 from plural.protocol.models import Model
 
 REMOTE_VERSION = 1
+
+
+def _canonical_key(value: str) -> str:
+    """A 32-byte key in the one spelling it has, since keys are compared as text."""
+    raw = base64.urlsafe_b64decode(value + "=")
+    if base64.urlsafe_b64encode(raw).decode().rstrip("=") != value:
+        raise ValueError("not a key in canonical base64url")
+    return value
+
+
+# 43 characters of base64url without padding: exactly 32 bytes.
+Key32 = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$"), AfterValidator(_canonical_key)]
 
 
 def machine_id(key: str) -> str:
@@ -65,8 +77,8 @@ class ComputerReady(Model):
 class RemoteHello(Model):
     type: Literal["remote.hello"] = "remote.hello"
     v: int = REMOTE_VERSION
-    device: str = Field(max_length=64)
-    ephemeral: str = Field(max_length=64)
+    device: Key32
+    ephemeral: Key32
 
 
 class RemoteWelcome(Model):

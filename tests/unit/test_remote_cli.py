@@ -57,3 +57,16 @@ def test_a_damaged_state_is_not_read_as_empty(tmp_path: Path) -> None:
     (tmp_path / "remote" / "state.json").write_text("{")
     with pytest.raises(RemoteStoreError):
         store.set_enabled(False)
+
+
+def test_a_handshake_key_has_one_spelling() -> None:
+    from pydantic import ValidationError
+
+    from plural.protocol.remote import RemoteHello
+
+    key = "A" * 42 + "A"
+    RemoteHello(device=key, ephemeral=key)
+    # Padding, a stray newline, or unused low bits would decode to the same key as other text.
+    for spelling in (key + "=", key[:-1] + "\n", "A" * 42 + "B"):
+        with pytest.raises(ValidationError):
+            RemoteHello(device=spelling, ephemeral=key)
