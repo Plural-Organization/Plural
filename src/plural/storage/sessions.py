@@ -24,6 +24,8 @@ class SessionInfo(BaseModel):
     updated_at: datetime
     prompts: int
     people: int
+    # The session this one was forked from, when it is a fork.
+    forked_from: str | None = None
 
 
 def sessions_dir(data_dir: Path) -> Path:
@@ -79,6 +81,7 @@ def read_session(path: Path) -> SessionInfo | None:
             updated_at=datetime.fromisoformat(last),
             prompts=int(prompts) if isinstance(prompts, int) else 0,
             people=int(people) if isinstance(people, int) else 0,
+            forked_from=meta.get("forked_from") or None,
         )
     except (sqlite3.Error, ValueError):
         return None
