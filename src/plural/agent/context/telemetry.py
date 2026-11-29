@@ -5,6 +5,7 @@ provider served from its cache, the time to the first output and in all. With a 
 the request itself is saved too, so what the model saw can be read back after the fact.
 """
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
@@ -40,6 +41,13 @@ class RequestDump:
     def __init__(self, folder: Path) -> None:
         self._folder = folder
         self._count: int | None = None
+        # Sub-agents share their parent's dump: one save at a time keeps the numbers unique.
+        self._lock = asyncio.Lock()
+
+    async def save(self, request: LlmRequest, purpose: str) -> Path:
+        """`write` off the event loop: a long conversation takes a while to serialise."""
+        async with self._lock:
+            return await asyncio.to_thread(self.write, request, purpose)
 
     def write(self, request: LlmRequest, purpose: str) -> Path:
         self._folder.mkdir(parents=True, exist_ok=True)
@@ -67,8 +75,15 @@ async def observed(
     role: str,
     dumped: Path | None = None,
     span: Span | None = None,
+    dump: RequestDump | None = None,
 ) -> AsyncIterator[LlmEvent]:
     """Pass a model call's events through; log what it cost, and close its span, once it ends."""
+    if dump is not None:
+        try:
+            dumped = await dump.save(request, purpose)
+        except OSError as error:
+            # A debugging aid that cannot be written is no reason to fail the call.
+            log.warning("llm.dump_failed", purpose=purpose, error=str(error))
     started = time.monotonic()
     first: float | None = None
     usage = Usage()

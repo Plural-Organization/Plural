@@ -97,7 +97,6 @@ class Models:
     ) -> AsyncIterator[LlmEvent]:
         """One request to a model, the main one unless named, dumped and logged."""
         chosen = provider or self.main
-        dumped = self.dump.write(request, purpose) if self.dump is not None else None
         role = self.role(chosen)
         # A sub-agent's own main model may be its parent's fast one.
         model = self._main_role if role == "main" else role
@@ -107,8 +106,8 @@ class Models:
             request,
             purpose=purpose,
             role=role,
-            dumped=dumped,
             span=span,
+            dump=self.dump,
         )
 
     async def tagged(

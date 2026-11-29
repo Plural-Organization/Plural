@@ -861,14 +861,14 @@ class SessionActor:
             case PluginsCreate():
                 plugins = self._require_plugins()
                 try:
-                    plugins.create(command.name)
+                    await asyncio.to_thread(plugins.create, command.name)
                 except PluginError as error:
                     raise Conflict(str(error)) from None
                 await self._load_plugins(plugins, actor_id=participant.id)
             case PluginsRemove():
                 plugins = self._require_plugins()
                 try:
-                    plugins.remove(command.name)
+                    await asyncio.to_thread(plugins.remove, command.name)
                 except PluginError as error:
                     raise NotFound(str(error)) from None
                 await self._load_plugins(plugins, actor_id=participant.id)
@@ -1441,7 +1441,7 @@ class SessionActor:
                         env=dict(command.env),
                         headers=dict(command.headers),
                     )
-                    self._mcp.add(command.name, spec, command.scope)
+                    await self._mcp.add(command.name, spec, command.scope)
                 case McpRemove():
                     await self._mcp.remove(command.name)
                 case McpToggle():
@@ -1449,7 +1449,7 @@ class SessionActor:
                 case McpRestart():
                     await self._mcp.restart(command.name)
                 case McpImport():
-                    if not self._mcp.import_servers():
+                    if not await self._mcp.import_servers():
                         raise NotFound("no new MCP servers in Claude Code or Cursor settings")
         except McpError as error:
             raise Invalid(str(error)) from None
@@ -1470,9 +1470,9 @@ class SessionActor:
                         role=command.model,
                         tools=agent_tools(", ".join(command.tools)),
                     )
-                    self._agents.create(spec, command.scope)
+                    await asyncio.to_thread(self._agents.create, spec, command.scope)
                 case AgentsRemove():
-                    self._agents.remove(command.name)
+                    await asyncio.to_thread(self._agents.remove, command.name)
         except AgentError as error:
             raise Invalid(str(error)) from None
         await self._sync_agents(actor_id=actor_id)
