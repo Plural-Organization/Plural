@@ -32,6 +32,9 @@ REPLY_CHUNK_BYTES = 512 * 1024
 ACCOUNT_REFUSED = frozenset({4402, 4403})
 # The relay closes a host with this when its own word gave the room to another host's key.
 HANDED_OVER = 4411
+# The relay says nothing when it takes a host in and closes at once when it does not: a host whose
+# socket stays open this long was taken in.
+SETTLE_S = 0.5
 REFUSED_DELAY_S = 60.0
 # What the relay may send: a guest's message, or a preview request's body in base64 with headers.
 MAX_RELAY_MESSAGE_BYTES = 8 * 1024 * 1024
@@ -76,6 +79,7 @@ class RelayLink:
         self._on_displaced = on_displaced
         # A host that was handed this room carries the old host's word until the relay has taken it.
         self._succession: str | None = None
+        self._settled = asyncio.Event()
         self._url = url.rstrip("/")
         self._room = room
         self._signer = signer
@@ -83,6 +87,10 @@ class RelayLink:
         self._max_delay_s = max_delay_s
         self._preview = preview
         self._entitlement = entitlement
+
+    async def settled(self) -> None:
+        """Returns once the relay has taken this host in, so a person sent to it finds it."""
+        await self._settled.wait()
 
     def succeed_with(self, statement: str) -> None:
         """The old host's signed word that this host's key now holds the room (ADR 0019)."""
@@ -123,6 +131,7 @@ class RelayLink:
             succession=self._succession,
         )
         await socket.send(opening.model_dump_json())
+        settling = asyncio.get_running_loop().call_later(SETTLE_S, self._settled.set)
 
         outbox: asyncio.Queue[str] = asyncio.Queue(maxsize=self._queue_size)
         links: dict[str, RelayConnection] = {}
@@ -162,6 +171,7 @@ class RelayLink:
                     case RelayOpen() | RelayHttpRequest() | RelayHttpReply():
                         pass
         finally:
+            settling.cancel()
             writer.cancel()
             for task in requests:
                 task.cancel()

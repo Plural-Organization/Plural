@@ -18,6 +18,8 @@ export interface StartedRoom {
   folder: string;
   title: string | null;
   agent: string;
+  /** Set when the room was taken over: how this computer's folder differs from the old host's. */
+  notes?: string[];
 }
 
 export interface PickedFolder {
@@ -66,6 +68,7 @@ const REASONS: Record<string, string> = {
   agent_not_ready: "That agent is not ready yet. Finish its setup first.",
   denied: "That was not allowed on the computer.",
   remote_off: "Turn remote access on first.",
+  bad_link: "This page cannot take the host over from this link. Reload the room and try again.",
 };
 
 export function daemonMessage(error: DaemonError, signedInAs: string | null = null): string {
@@ -142,6 +145,12 @@ export function startRoom(folder: string, title: string, options: RoomOptions = 
     track("room_started", { resumed: false });
     return room;
   });
+}
+
+// The host of a room was offered to this person: start a host here that takes it over, from their own link to the
+// room, in a folder they picked. It waits for the old host's agent to be idle, so it can take minutes.
+export function takeOverRoom(folder: string, link: string, base?: string): Promise<StartedRoom> {
+  return ask<StartedRoom>("/v1/rooms/takeover", { method: "POST", body: JSON.stringify({ folder, link }) }, base);
 }
 
 // A session this computer keeps after its host stopped, which the person can pick up again.

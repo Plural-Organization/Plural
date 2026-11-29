@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -18,6 +18,7 @@ from plural.bridge.config import ConfigError as BridgeConfigError
 from plural.bridge.platform import PlatformError
 from plural.bridge.service import BridgeService
 from plural.daemon.confirm import Confirm, SystemConfirm
+from plural.client.reconnect import JoinLink
 from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.guard import LoopbackGuard
 from plural.daemon.operations import Operations, Problem
@@ -64,6 +65,12 @@ class BridgeSave(BaseModel):
 
 class BridgeTest(BaseModel):
     values: dict[str, str] = {}  # typed and not saved yet
+
+
+class TakeOver(BaseModel):
+    folder: str
+    # This person's own link to the room whose host was offered to them, with their token.
+    link: str = Field(min_length=20, max_length=2000)
 
 
 class SetAgent(BaseModel):
@@ -199,6 +206,31 @@ class Daemon:
             relay=relay,
         )
         return JSONResponse(room, 201)
+
+    async def take_over_room(self, request: Request) -> Response:
+        """Start a host here that takes over a room whose host was offered to this person."""
+        email = self.authorize(request)
+        body = await _body(request, TakeOver)
+        folder = self._folders.get(body.folder)
+        if folder is None:
+            raise Problem(400, "unknown_folder", "choose the folder again")
+        try:
+            link = JoinLink.parse(body.link)
+        except ValueError as error:
+            raise Problem(400, "bad_link", str(error)) from error
+        if link.token is None or ROOM_ID.fullmatch(link.room) is None:
+            raise Problem(400, "bad_link", "that is not your own link to a room")
+        try:
+            config = self._agent.config(self._agent.store.current())
+        except AgentSetupError as error:
+            raise Problem(409, "agent_not_ready", str(error)) from error
+        try:
+            room = await self._rooms.start(
+                folder, None, name=email.split("@")[0], agent=config, takeover=body.link
+            )
+        except RoomError as error:
+            raise Problem(409, error.code, str(error)) from error
+        return JSONResponse(room.public(), 201)
 
     def _relay(self, asked: str | None) -> str:
         """The relay for a new room. One the page names becomes this computer's relay."""
@@ -510,6 +542,7 @@ def create_app(
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),
             Route("/v1/rooms", _guarded(daemon.start_room), methods=["POST"]),
+            Route("/v1/rooms/takeover", _guarded(daemon.take_over_room), methods=["POST"]),
             Route("/v1/rooms/{room}", _guarded(daemon.stop_room), methods=["DELETE"]),
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),
             Route("/v1/settings", _guarded(daemon.settings)),
