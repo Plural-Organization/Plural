@@ -76,7 +76,10 @@ export function ThisComputer({ account }: { account: Account }) {
               <Description>Your other devices see and start sessions only in these folders.</Description>
               {status.projects.map((project) => (
                 <div key={project.id} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm" title={project.path}>{project.path}</span>
+                  <span className="flex min-w-0 flex-1 flex-col" title={project.path}>
+                    <span className="truncate text-sm">{project.name}</span>
+                    <span className="truncate text-xs text-muted">{project.path}</span>
+                  </span>
                   <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => run(() => unshareProject(project.id))}>Remove</Button>
                 </div>
               ))}

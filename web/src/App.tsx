@@ -192,7 +192,7 @@ export function App() {
       />
       {railTucked ? null : <ResizeHandle label="Width of the sessions" width={railWidth} bounds={RAIL_WIDTH} direction={1} onResize={setRailWidth} style={{ left: 8 + railWidth }} />}
       <button type="button" className="rail-scrim" aria-label="Close the list of sessions" onClick={() => setRailOpen(false)} />
-      <div className="workspace-main" data-adding={showForm}>
+      <div className="workspace-main" data-adding={showForm} data-page={showForm && adding === "computers" ? "computers" : undefined}>
         {spaces.map((space) => (
           <div key={space.link.room} style={{ display: space.link.room === active && !showForm ? "contents" : "none" }}>
             <RoomScreen
