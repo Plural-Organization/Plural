@@ -72,7 +72,7 @@ function openKeys(): Promise<IDBDatabase> {
   });
 }
 
-function keyStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+export function keyStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return openKeys().then(
     (database) =>
       new Promise<T>((resolve, reject) => {

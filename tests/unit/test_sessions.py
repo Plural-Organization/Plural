@@ -12,7 +12,14 @@ from plural.host.bootstrap import remember_session
 from plural.host.config import HostSettings
 from plural.protocol.events import ParticipantJoined, PromptAccepted
 from plural.protocol.models import Delivery, Origin, Participant, Provenance, Role
-from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
+from plural.storage.session_lock import SessionBusy, SessionLock
+from plural.storage.sessions import (
+    delete_session,
+    fork_session,
+    list_sessions,
+    read_session,
+    session_path,
+)
 from plural.storage.sqlite_store import SqliteEventStore
 
 runner = CliRunner()
@@ -151,6 +158,17 @@ def test_deleting_removes_the_log_and_its_side_files(data: Path) -> None:
     assert delete_session(data, "r_AAAA1") is False
 
 
+def test_a_session_a_host_serves_is_not_deleted(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a",))
+    path = session_path(data, "r_AAAA1")
+    held = SessionLock.take(path)
+    with pytest.raises(SessionBusy):
+        delete_session(data, "r_AAAA1")
+    assert path.exists()
+    held.release()
+    assert delete_session(data, "r_AAAA1") is True
+
+
 def test_the_sessions_command_gives_json_for_scripts(data: Path, tmp_path: Path) -> None:
     folder = tmp_path / "app"
     folder.mkdir()
@@ -161,6 +179,15 @@ def test_the_sessions_command_gives_json_for_scripts(data: Path, tmp_path: Path)
     assert [entry["room"] for entry in json.loads(result.output)] == ["r_BBBB2", "r_AAAA1"]
     scoped = runner.invoke(app, ["sessions", "--json", "--workspace", str(folder)])
     assert [entry["room"] for entry in json.loads(scoped.output)] == ["r_AAAA1"]
+
+
+def test_the_sessions_json_names_the_session_a_fork_came_from(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a", "b"))
+    fork_session(data, "r_AAAA1", "r_CCCC3", now=START + timedelta(hours=2))
+    listed = json.loads(runner.invoke(app, ["sessions", "--json"]).output)
+    found = {entry["room"]: entry for entry in listed}
+    assert found["r_CCCC3"]["forked_from"] == "r_AAAA1"
+    assert found["r_AAAA1"]["forked_from"] is None
 
 
 def test_the_sessions_table_names_the_title_and_the_full_id(data: Path) -> None:

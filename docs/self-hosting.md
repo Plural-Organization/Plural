@@ -82,6 +82,10 @@ This is a filter, not authentication: anyone can send the header, so the limits 
 
 `--require-account` (`PLURAL_RELAY_REQUIRE_ACCOUNT=1`, only together with `--accounts-url`) turns the log into a rule: a host that opens a room without a valid certificate is closed with 4402 (no certificate), 4403 (expired, forged, malformed or for another computer) or 4503 (the accounts key has not arrived yet, so try again), each with a reason that tells the person to run `plural login`; and a team can only be created by a signed-in person. Guests are never asked for anything, joining a team with an invite stays open, and `/healthz` says `{"ok": true, "accounts": "required"}` so a client can ask before it opens a room. Nothing else changes: a relay without the option, which is every self-hosted one by default, still lets everyone host. See ADR 0017.
 
+### Remote control
+
+A relay started with `--accounts-url` also joins a person's browser to their own computers (ADR 0020), at `/computer/{machine}`. It carries sealed messages it cannot read, and `/metrics` counts the computers connected. Without the option it offers none of this. A web client offers it only when built with `VITE_REMOTE=true`.
+
 ### Teams
 
 A relay can also keep a team directory: who is in which team and the invite codes. Start it with a file for the data:

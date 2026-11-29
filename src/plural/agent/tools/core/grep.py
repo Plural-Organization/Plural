@@ -1,3 +1,4 @@
+import asyncio
 import re
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
@@ -61,13 +62,12 @@ class GrepTool(TypedTool[GrepArgs]):
             if args.include and not fnmatchcase(PurePosixPath(relative).name, args.include):
                 continue
             data = await ctx.backend.read_file(file)
-            if b"\0" in data[:BINARY_PROBE]:
-                continue
-            for number, line in enumerate(data.decode(errors="replace").splitlines(), 1):
-                if regex.search(line):
-                    found += 1
-                    if found <= MAX_MATCHES:
-                        matches.append(f"{relative}:{number}: {line[:MAX_LINE_CHARS]}")
+            # Decoding and matching a big file is CPU work: off the loop, so the room stays live.
+            count, lines = await asyncio.to_thread(
+                _search, data, regex, max(MAX_MATCHES - found, 0)
+            )
+            found += count
+            matches.extend(f"{relative}:{number}: {line}" for number, line in lines)
         shown = truncate_head("\n".join(matches))
         if found > MAX_MATCHES:
             shown += (
@@ -75,3 +75,17 @@ class GrepTool(TypedTool[GrepArgs]):
                 "include, or run a shell command that filters and sorts them]"
             )
         return ToolResult(shown or "(no matches)")
+
+
+def _search(data: bytes, regex: re.Pattern[str], room: int) -> tuple[int, list[tuple[int, str]]]:
+    """How many lines of one file match, and the first `room` of them; nothing for a binary."""
+    if b"\0" in data[:BINARY_PROBE]:
+        return 0, []
+    found = 0
+    lines: list[tuple[int, str]] = []
+    for number, line in enumerate(data.decode(errors="replace").splitlines(), 1):
+        if regex.search(line):
+            found += 1
+            if found <= room:
+                lines.append((number, line[:MAX_LINE_CHARS]))
+    return found, lines

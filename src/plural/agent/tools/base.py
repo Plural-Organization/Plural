@@ -1,4 +1,6 @@
 import asyncio
+import copy
+import functools
 import hashlib
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
@@ -25,7 +27,15 @@ class ToolArgs(BaseModel):
 
 def args_schema(model: type[BaseModel]) -> dict[str, Any]:
     """The JSON schema of a tool's arguments, without the titles pydantic adds: they repeat the
-    names and cost the model tokens on every request."""
+    names and cost the model tokens on every request.
+
+    Built once per model: the tool list goes out with every model call, and pydantic takes
+    milliseconds to build a schema. The copy keeps a caller's change out of the cache."""
+    return copy.deepcopy(_schema_of(model))
+
+
+@functools.cache
+def _schema_of(model: type[BaseModel]) -> dict[str, Any]:
     return _untitled(model.model_json_schema())
 
 
@@ -91,6 +101,8 @@ class ToolCtx:
     cancel: asyncio.Event | None = None
     # The span of the call being run, for a tool that does traced work of its own.
     span: Span | None = None
+    # Runs another tool as a call of its own, for a tool that works through other tools.
+    call: "Callable[[str, Mapping[str, JsonValue]], Awaitable[ToolResult]] | None" = None
 
 
 @dataclass(frozen=True, slots=True)

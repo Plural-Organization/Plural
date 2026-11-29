@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import sys
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
@@ -18,8 +19,10 @@ from rich.table import Table
 from plural import __version__
 from plural.cli.account import login, logout, whoami
 from plural.cli.agent import agent_app
+from plural.cli.bridge import bridge_app
 from plural.cli.copies import copies_of
 from plural.cli.format import ago
+from plural.cli.remote import remote_app
 from plural.cli.stop import stop
 from plural.cli.team import ls, team_app
 from plural.host.config import DEFAULT_MCP_URL, DEFAULT_RELAY_URL, HostSettings
@@ -29,6 +32,7 @@ from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 from plural.relay.directory import TeamLimits
 from plural.relay.limits import RelayLimits
 from plural.storage.jsonl_export import export_jsonl
+from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
 from plural.storage.sqlite_store import SqliteEventStore
 
@@ -38,6 +42,8 @@ if TYPE_CHECKING:
 app = typer.Typer(name="plural-host", no_args_is_help=True, add_completion=False)
 app.add_typer(team_app, name="team")
 app.add_typer(agent_app, name="agent")
+app.add_typer(remote_app, name="remote")
+app.add_typer(bridge_app, name="bridge")
 app.command(name="ls")(ls)
 app.command(name="login")(login)
 app.command(name="stop")(stop)
@@ -106,6 +112,13 @@ def host(
             envvar="PLURAL_TEAM_ID",
         ),
     ] = None,
+    takeover: Annotated[
+        str | None,
+        typer.Option(
+            "--takeover",
+            help="Take over the host of a room it was offered you in: your own link to the room.",
+        ),
+    ] = None,
     machine: Annotated[
         bool,
         typer.Option(
@@ -125,6 +138,7 @@ def host(
         "room": room,
         "title": title,
         "import_from": import_from,
+        "takeover": takeover,
         "host_name": name,
         "prompt_mode": prompts,
         "chat_mode": chat,
@@ -144,18 +158,35 @@ def host(
         if _wants_relay(settings):
             settings = settings.model_copy(update={"relay_url": _default_relay(settings)})
     from plural.host.account_gate import AccountRequired
+    from plural.host.handover import HandedAway
     from plural.host.providers import ConfigError
+    from plural.host.takeover import TakeoverError
     from plural.host.team_presence import PresenceUnavailable
 
     try:
         asyncio.run(_host(settings, machine=machine))
-    except (ConfigError, PresenceUnavailable) as error:
+    except HandedAway:
+        # Not a failure: the room has another host now, and this one is done with it.
+        if machine:
+            print(json.dumps({"type": "handed_over"}), flush=True)
+        else:
+            console.print("This room has another host now. You are a participant in it.")
+    except (ConfigError, PresenceUnavailable, TakeoverError) as error:
         console.print(f"[red]{error}[/red]")
         raise typer.Exit(1) from error
     except AccountRequired as error:
         # On stderr, where the web client's daemon reads why a host stopped at start.
         Console(stderr=True).print(f"[red]{error}[/red]", highlight=False)
         raise typer.Exit(1) from error
+
+
+def _progress(machine: bool) -> "Callable[[str], None]":
+    """Where a takeover says what it is doing: stderr, so the JSON line on stdout stays clean."""
+
+    def say(text: str) -> None:
+        print(text, file=sys.stderr, flush=True)
+
+    return say if machine else console.print
 
 
 def _wants_relay(settings: HostSettings) -> bool:
@@ -194,7 +225,13 @@ def _saved_workspace(room: str) -> Path:
     return folder
 
 
-def ready_line(room: str, guest_link: str, host_link: str, import_url: str | None = None) -> str:
+def ready_line(
+    room: str,
+    guest_link: str,
+    host_link: str,
+    import_url: str | None = None,
+    notes: list[str] | None = None,
+) -> str:
     return json.dumps(
         {
             "type": "ready",
@@ -204,6 +241,8 @@ def ready_line(room: str, guest_link: str, host_link: str, import_url: str | Non
             "import_url": import_url,
             "version": __version__,
             "protocol": PROTOCOL_VERSION,
+            # Only a host that took a room over has any, so the line is the same for the others.
+            **({"notes": notes} if notes else {}),
         }
     )
 
@@ -221,17 +260,41 @@ def plain_links(room: str, guest_link: str, host_link: str) -> str:
 async def _host(settings: HostSettings, *, machine: bool) -> None:
     from plural.host.account_gate import ensure_signed_in
     from plural.host.bootstrap import build_host
+    from plural.host.takeover import Takeover
     from plural.host.team_presence import TeamPresence, ensure_ready
 
     _configure_logging(settings.state_dir / "logs" / "host.log" if machine else None)
-    await ensure_signed_in(settings)
-    if settings.team:
-        ensure_ready(settings, TeamStore(settings.state_dir, settings.team_id))
-    plural_host = await build_host(settings)
+    taking = (
+        Takeover(settings.takeover, settings, notice=_progress(machine))
+        if settings.takeover
+        else None
+    )
+    plural_host = None
+    try:
+        if taking is not None:
+            settings = await taking.receive()
+        await ensure_signed_in(settings)
+        if settings.team:
+            ensure_ready(settings, TeamStore(settings.state_dir, settings.team_id))
+        plural_host = await build_host(settings)
+        if taking is not None:
+            await taking.finish(plural_host)
+    except BaseException:
+        if taking is not None:
+            if plural_host is not None:
+                await plural_host.close()
+            await taking.abort()
+        raise
     room_link = plural_host.room_link.link
     if machine:
         print(
-            ready_line(plural_host.room, room_link, plural_host.host_link, plural_host.import_url),
+            ready_line(
+                plural_host.room,
+                room_link,
+                plural_host.host_link,
+                plural_host.import_url,
+                taking.notes if taking is not None else None,
+            ),
             flush=True,
         )
     elif console.is_terminal:
@@ -253,12 +316,22 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         if settings.team
         else None
     )
+    from plural.storage.running import announce, withdraw
+
+    announced = announce(
+        settings.state_dir,
+        room=plural_host.room,
+        host_link=plural_host.host_link,
+        guest_link=room_link,
+        workspace=settings.workspace,
+    )
     try:
         if machine:
             await _serve_until_stdin_closes(plural_host, settings)
         else:
             await plural_host.serve()
     finally:
+        withdraw(announced)
         if presence is not None:
             presence.cancel()
             with suppress(asyncio.CancelledError):
@@ -504,7 +577,11 @@ def rm(
         raise typer.Exit(1)
     if not yes and not typer.confirm(f"Delete “{info.title}” ({room}) for good?"):
         raise typer.Exit(1)
-    delete_session(data_dir, room)
+    try:
+        delete_session(data_dir, room)
+    except SessionBusy as error:
+        console.print(f"[red]{room} is running on this computer: stop its host first.[/red]")
+        raise typer.Exit(1) from error
     console.print(f"Deleted {room}.")
 
 

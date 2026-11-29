@@ -100,6 +100,7 @@ class SessionClient:
             else None,
             token=self._token,
             since=self.projection.state.last_seq if self.projection.ready else None,
+            handovers=self.projection.state.handovers,
         )
 
     def _absorb(self, envelope: Envelope) -> Event | None:

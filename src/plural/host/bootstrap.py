@@ -2,10 +2,10 @@ import asyncio
 import json
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, Protocol, cast
 
 import structlog
 
@@ -23,9 +23,11 @@ from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
+from plural.agent.tools.extra.people import AskUserTool, TeammateTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
+from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
-from plural.agent.tools.registry import Exposure, builtin_tools
+from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.policy.engine import Policy
 from plural.host.account import AccountStore
 from plural.host.actor import SessionActor
@@ -39,10 +41,12 @@ from plural.host.config import HostSettings
 from plural.host.conflicts import ConflictBoard
 from plural.host.extras import extra_for
 from plural.host.gateway import Gateway
-from plural.host.inbox import Inbox, McpUpdated, SkillsUpdated
+from plural.host.handover import HandedAway, HandoverDesk
+from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, SkillsUpdated
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
+from plural.host.people_desk import InboxPeople
 from plural.host.plugins import PluginHost
 from plural.host.policy_gate import HostPolicyGate
 from plural.host.providers import (
@@ -63,13 +67,19 @@ from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
 from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
+from plural.protocol.events import HostHandedOver
 from plural.protocol.models import HOST_PARTICIPANT_ID, Participant, Role
 from plural.security.keys import load_or_create_host_key
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
+from plural.storage.session_lock import SessionBusy, SessionLock
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
+
+
+class Closable(Protocol):
+    async def close(self) -> None: ...
 
 
 @dataclass(slots=True)
@@ -90,19 +100,51 @@ class Host:
     import_url: str | None = None
     chat_link: McpLink | None = None
     plugins: PluginHost | None = None
+    lock: SessionLock | None = None
+    code_mode: Closable | None = None
+    # Set when the relay gave this host's room to another host (ADR 0019).
+    displaced: asyncio.Event = field(default_factory=asyncio.Event)
 
     async def serve(self) -> None:
-        async with asyncio.TaskGroup() as group:
-            group.create_task(self.actor.run(), name="actor")
-            group.create_task(self.transport.serve(self.inbox), name="transport")
-            if self.chat_link is not None:
-                group.create_task(self.chat_link.serve(), name="mcp_link")
+        try:
+            async with asyncio.TaskGroup() as group:
+                group.create_task(self.actor.run(), name="actor")
+                group.create_task(self.transport.serve(self.inbox), name="transport")
+                group.create_task(self._leave_when_displaced(), name="displaced")
+                if self.chat_link is not None:
+                    group.create_task(self.chat_link.serve(), name="mcp_link")
+        except* HandedAway:
+            raise HandedAway(f"the room {self.room} is another host's now") from None
+
+    async def _leave_when_displaced(self) -> None:
+        await self.displaced.wait()
+        raise HandedAway
 
     async def close(self) -> None:
         if self.mcp is not None:
             await self.mcp.close()
         await self.agent_run.close()
+        if self.code_mode is not None:
+            await self.code_mode.close()
         await self.store.close()
+        if self.lock is not None:
+            self.lock.release()
+
+
+async def _code_mode(tools: ToolRegistry) -> Closable | None:
+    """Fold the file tools into `run_code`. Without the sandbox (an install that predates it),
+    the agent keeps the plain file tools rather than the host failing to start."""
+    try:
+        from plural.agent.providers.code_mode import FOLDED, CodeMode
+    except ModuleNotFoundError:
+        log.warning("code_mode.unavailable", hint="uv tool install --force plural-agent")
+        return None
+
+    code_mode = CodeMode(tools)
+    await code_mode.start()
+    tools.fold(FOLDED)
+    tools.add_source(code_mode)
+    return code_mode
 
 
 def build_web_search(
@@ -180,13 +222,25 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
     except FileNotFoundError as error:
         raise ConfigError(f"the workspace {settings.workspace} does not exist") from error
     imported = await _foreign(settings)
-    store = await SqliteEventStore.open(settings.state_dir / "sessions" / f"{room}.db")
+    database = settings.state_dir / "sessions" / f"{room}.db"
     try:
-        return await _assemble(settings, provider, room, workspace, store, imported)
+        lock = await asyncio.to_thread(SessionLock.take, database)
+    except SessionBusy as error:
+        raise ConfigError(
+            f"session {room} is already running on this computer: join it, or stop that host first"
+        ) from error
+    store: SqliteEventStore | None = None
+    try:
+        store = await SqliteEventStore.open(database)
+        host = await _assemble(settings, provider, room, workspace, store, imported)
     except BaseException:
         # The store's thread would keep a host that failed to start from exiting.
-        await store.close()
+        if store is not None:
+            await store.close()
+        lock.release()
         raise
+    host.lock = lock
+    return host
 
 
 async def _foreign(settings: HostSettings) -> BriefingImport | None:
@@ -277,7 +331,22 @@ async def _assemble(
     desk = InboxDesk(inbox)
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
+    people = InboxPeople(inbox)
+    tools.register(AskUserTool(people))
+    tools.register(TeammateTool(people))
+    if settings.team:
+        # A team session can ask the team's other sessions, each on its own repository.
+        from plural.host.team import TeamStore
+        from plural.host.team_sessions import TeamSessions
+
+        sessions = TeamSessions(
+            TeamStore(settings.state_dir, settings.team_id),
+            room=room,
+            repo=lambda: settings.workspace.name,
+        )
+        tools.register(AskSessionTool(sessions))
     tools.register(ToolSearchTool(tools))
+    code_mode = await _code_mode(tools) if settings.code_mode else None
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
     loop = AgentLoop(
         provider=agent,
@@ -308,6 +377,11 @@ async def _assemble(
     )
     delegate.attach(lambda: loop)
     log.info("agent.models", main=settings.agent_label(), fast=helper.label if helper else "")
+    previous_hosts = await _meta_json(store, "previous_hosts")
+    issued = await _meta_json(store, "issued_tokens")
+    pending = await _meta_json(store, "handover_pending")
+    handed_over = HostHandedOver.model_validate(pending) if pending else None
+    displaced = asyncio.Event()
     room_url = settings.room_url(room)
     invites = InviteBook(clock=clock, link_base=room_url)
     link_code = await store.meta("room_link")
@@ -323,6 +397,18 @@ async def _assemble(
         ids=ids,
         clock=clock,
         token_ttl_s=settings.token_ttl_s,
+        previous_hosts={str(key): str(value) for key, value in previous_hosts.items()},
+        issued={str(key): str(value) for key, value in issued.items()},
+    )
+    handover_desk = HandoverDesk(
+        room=room,
+        signer=signer,
+        data_dir=settings.state_dir,
+        workspace=workspace.root,
+        ids=ids,
+        clock=clock,
+        # The relay is what hands the room to another host; a direct address cannot move.
+        allowed=bool(settings.relay_url) and not settings.team,
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
     team = await _team_admission(settings, store, clock, room, profile) if profile else None
@@ -383,8 +469,13 @@ async def _assemble(
         team_sweep_s=settings.team_roster_ttl_s,
         imported=imported,
         import_url=import_url,
+        handover_desk=handover_desk,
+        handed_over=handed_over,
+        on_displaced=displaced.set,
     )
     desk.attach(actor.board)
+    people.attach(lambda: actor.state)
+    actor.lend_through(people)
     await actor.start()
     transport: HostTransport = (
         RelayLink(
@@ -393,6 +484,7 @@ async def _assemble(
             signer=signer,
             preview=actor.preview,
             entitlement=AccountStore(state_dir).certificate,
+            on_displaced=lambda: inbox.put(HostDisplaced()),
         )
         if settings.relay_url
         else DirectTransport(host=settings.bind_host, port=settings.port)
@@ -410,12 +502,23 @@ async def _assemble(
         host_token=host_token,
         host_link=f"{room_url}?token={host_token}",
         mcp=mcp,
+        code_mode=code_mode,
         web_search=web_search,
         conflicts=board,
         import_url=import_url,
         chat_link=chat_link,
         plugins=plugins,
+        displaced=displaced,
     )
+
+
+async def _meta_json(store: SqliteEventStore, key: str) -> dict[str, Any]:
+    """A JSON object kept in the session's meta; none, or one that is not an object, is empty."""
+    try:
+        found: object = json.loads(await store.meta(key) or "{}")
+    except ValueError:
+        return {}
+    return cast("dict[str, Any]", found) if isinstance(found, dict) else {}
 
 
 async def _chat_link(

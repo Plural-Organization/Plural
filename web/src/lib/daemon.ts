@@ -1,3 +1,4 @@
+import type { Pairing } from "@plural/client";
 import { track } from "./analytics";
 import { createTicket } from "./accounts";
 import type { AgentChoice } from "./agent";
@@ -63,6 +64,8 @@ const REASONS: Record<string, string> = {
   unknown_folder: "Choose the folder again.",
   bad_relay: "That relay address is not valid.",
   agent_not_ready: "That agent is not ready yet. Finish its setup first.",
+  denied: "That was not allowed on the computer.",
+  remote_off: "Turn remote access on first.",
 };
 
 export function daemonMessage(error: DaemonError, signedInAs: string | null = null): string {
@@ -179,6 +182,46 @@ export function resumeSession(room: string, base?: string): Promise<StartedRoom>
 export async function roomDefaults(base?: string): Promise<{ relay: string }> {
   const found = await ask<{ relay: string | null }>("/v1/settings", {}, base);
   return { relay: found.relay ?? "" };
+}
+
+export interface RemoteStatus {
+  enabled: boolean;
+  /** Whether the computer is on the relay right now. */
+  connected: boolean;
+  computer: string;
+  devices: { key: string; name: string; added_at: string }[];
+  projects: { id: string; name: string; path: string }[];
+}
+
+// Remote access of this computer (ADR 0020). An older daemon has none: null. Whatever widens access
+// also waits for a yes in the computer's own dialog.
+export async function remoteStatus(base?: string): Promise<RemoteStatus | null> {
+  try {
+    return await ask<RemoteStatus>("/v1/remote", {}, base);
+  } catch (error) {
+    if (error instanceof DaemonError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export function setRemote(enabled: boolean, base?: string): Promise<void> {
+  return ask<void>("/v1/remote", { method: "PUT", body: JSON.stringify({ enabled }) }, base);
+}
+
+export async function shareProject(folder: string, base?: string): Promise<void> {
+  await ask("/v1/remote/projects", { method: "POST", body: JSON.stringify({ folder }) }, base);
+}
+
+export function unshareProject(id: string, base?: string): Promise<void> {
+  return ask<void>(`/v1/remote/projects/${encodeURIComponent(id)}`, { method: "DELETE" }, base);
+}
+
+export function openPairing(base?: string): Promise<Pairing> {
+  return ask<Pairing>("/v1/remote/pair", { method: "POST" }, base);
+}
+
+export function revokeDevice(key: string, base?: string): Promise<void> {
+  return ask<void>(`/v1/remote/devices/${encodeURIComponent(key)}`, { method: "DELETE" }, base);
 }
 
 // Why an address cannot be a relay, or null. Empty means the Plural relay.

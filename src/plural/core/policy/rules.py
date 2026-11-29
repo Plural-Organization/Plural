@@ -44,12 +44,18 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "skill": {"*": "allow"},
         "agent": {"*": "allow"},
         "tool_search": {"*": "allow"},
+        # The code only computes: each tool call it makes is put to these rules as its own.
+        "run_code": {"*": "allow"},
         "skill_search": {"*": "allow"},
         # The board is the room's shared sketch, not the workspace: drawing on it asks no one.
         "board_view": {"*": "allow"},
         "board_draw": {"*": "allow"},
         "board_move": {"*": "allow"},
         "board_erase": {"*": "allow"},
+        # Asking the person a question changes nothing; handing a teammate a task sends it away.
+        "ask_user": {"*": "allow"},
+        "teammate": {"*": "ask"},
+        "ask_session": {"*": "ask"},
         "skill_install": {"*": "ask"},
         "write": {"*": "ask"},
         "edit": {"*": "ask"},

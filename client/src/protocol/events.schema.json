@@ -140,6 +140,10 @@
         "description": {
           "type": "string"
         },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -175,7 +179,8 @@
         "role",
         "tools",
         "scope",
-        "read_only"
+        "read_only",
+        "enabled"
       ],
       "type": "object"
     },
@@ -309,6 +314,27 @@
         "suggested_patterns",
         "warnings",
         "folder"
+      ],
+      "type": "object"
+    },
+    "ApproverChanged": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "approver.changed",
+          "default": "approver.changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "participant_id",
+        "enabled"
       ],
       "type": "object"
     },
@@ -1233,6 +1259,125 @@
       ],
       "type": "string"
     },
+    "DelegationAccepted": {
+      "properties": {
+        "delegation_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "delegation.accepted",
+          "default": "delegation.accepted",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "delegation_id"
+      ],
+      "type": "object"
+    },
+    "DelegationFinished": {
+      "description": "The task is over. The report itself goes to the agent as the tool's result.",
+      "properties": {
+        "delegation_id": {
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "outcome": {
+          "$ref": "#/$defs/DelegationOutcome"
+        },
+        "to": {
+          "type": "string"
+        },
+        "type": {
+          "const": "delegation.finished",
+          "default": "delegation.finished",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "delegation_id",
+        "to",
+        "outcome",
+        "error"
+      ],
+      "type": "object"
+    },
+    "DelegationOutcome": {
+      "enum": [
+        "done",
+        "declined",
+        "failed",
+        "cancelled",
+        "expired"
+      ],
+      "type": "string"
+    },
+    "DelegationRequested": {
+      "properties": {
+        "delegation": {
+          "$ref": "#/$defs/DelegationView"
+        },
+        "type": {
+          "const": "delegation.requested",
+          "default": "delegation.requested",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "delegation"
+      ],
+      "type": "object"
+    },
+    "DelegationStatus": {
+      "enum": [
+        "waiting",
+        "working"
+      ],
+      "type": "string"
+    },
+    "DelegationView": {
+      "description": "A task the host's agent handed to a teammate's agent, until it comes back.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "requested_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/DelegationStatus",
+          "default": "waiting"
+        },
+        "task": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "to",
+        "task",
+        "status",
+        "requested_at"
+      ],
+      "type": "object"
+    },
     "Delivery": {
       "enum": [
         "now",
@@ -1460,6 +1605,7 @@
               "agents.changed": "#/$defs/AgentsChanged",
               "approval.requested": "#/$defs/ApprovalRequested",
               "approval.resolved": "#/$defs/ApprovalResolved",
+              "approver.changed": "#/$defs/ApproverChanged",
               "attachment.added": "#/$defs/AttachmentAdded",
               "attachment.data": "#/$defs/AttachmentData",
               "board.cleared": "#/$defs/BoardCleared",
@@ -1478,7 +1624,17 @@
               "context.compacted": "#/$defs/ContextCompacted",
               "context.compacting": "#/$defs/ContextCompacting",
               "context.usage": "#/$defs/ContextUsage",
+              "delegation.accepted": "#/$defs/DelegationAccepted",
+              "delegation.finished": "#/$defs/DelegationFinished",
+              "delegation.requested": "#/$defs/DelegationRequested",
               "error": "#/$defs/ErrorRaised",
+              "helper.changed": "#/$defs/HelperChanged",
+              "host.handed_over": "#/$defs/HostHandedOver",
+              "host.handover_accepted": "#/$defs/HostHandoverAccepted",
+              "host.handover_chunk": "#/$defs/HostHandoverChunk",
+              "host.handover_ended": "#/$defs/HostHandoverEnded",
+              "host.handover_grant": "#/$defs/HostHandoverGrant",
+              "host.handover_offered": "#/$defs/HostHandoverOffered",
               "import.link": "#/$defs/ImportLinkShown",
               "invite.created": "#/$defs/InviteCreated",
               "join.requested": "#/$defs/JoinRequested",
@@ -1495,6 +1651,9 @@
               "participant.role_changed": "#/$defs/ParticipantRoleChanged",
               "participant.selected": "#/$defs/ParticipantSelected",
               "participant.typing": "#/$defs/ParticipantTyping",
+              "peer.answered": "#/$defs/PeerAnswered",
+              "peer.asked": "#/$defs/PeerAsked",
+              "peer.resolved": "#/$defs/PeerResolved",
               "plugin.asked": "#/$defs/PluginAsked",
               "plugin.context": "#/$defs/PluginContextAdded",
               "plugin.line": "#/$defs/PluginLineSet",
@@ -1510,10 +1669,13 @@
               "proposal.approved": "#/$defs/ProposalApproved",
               "proposal.created": "#/$defs/ProposalCreated",
               "proposal.rejected": "#/$defs/ProposalRejected",
+              "question.answered": "#/$defs/QuestionAnswered",
+              "question.asked": "#/$defs/QuestionAsked",
               "run.ended": "#/$defs/RunEnded",
               "run.started": "#/$defs/RunStarted",
               "session.chat_mode_changed": "#/$defs/ChatModeChanged",
               "session.forked": "#/$defs/SessionForked",
+              "session.guest_agent_changed": "#/$defs/GuestAgentChanged",
               "session.pending": "#/$defs/JoinPending",
               "session.permission_mode_changed": "#/$defs/PermissionModeChanged",
               "session.prompt_mode_changed": "#/$defs/PromptModeChanged",
@@ -1547,6 +1709,30 @@
             },
             {
               "$ref": "#/$defs/PromptModeChanged"
+            },
+            {
+              "$ref": "#/$defs/ApproverChanged"
+            },
+            {
+              "$ref": "#/$defs/HostHandoverOffered"
+            },
+            {
+              "$ref": "#/$defs/HostHandoverAccepted"
+            },
+            {
+              "$ref": "#/$defs/HostHandoverEnded"
+            },
+            {
+              "$ref": "#/$defs/HostHandedOver"
+            },
+            {
+              "$ref": "#/$defs/HostHandoverChunk"
+            },
+            {
+              "$ref": "#/$defs/HostHandoverGrant"
+            },
+            {
+              "$ref": "#/$defs/GuestAgentChanged"
             },
             {
               "$ref": "#/$defs/PermissionModeChanged"
@@ -1735,6 +1921,33 @@
               "$ref": "#/$defs/ApprovalResolved"
             },
             {
+              "$ref": "#/$defs/QuestionAsked"
+            },
+            {
+              "$ref": "#/$defs/QuestionAnswered"
+            },
+            {
+              "$ref": "#/$defs/HelperChanged"
+            },
+            {
+              "$ref": "#/$defs/DelegationRequested"
+            },
+            {
+              "$ref": "#/$defs/DelegationAccepted"
+            },
+            {
+              "$ref": "#/$defs/DelegationFinished"
+            },
+            {
+              "$ref": "#/$defs/PeerAsked"
+            },
+            {
+              "$ref": "#/$defs/PeerResolved"
+            },
+            {
+              "$ref": "#/$defs/PeerAnswered"
+            },
+            {
               "$ref": "#/$defs/PolicyRuleAdded"
             },
             {
@@ -1801,6 +2014,242 @@
       ],
       "type": "object"
     },
+    "GuestAgent": {
+      "description": "Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.",
+      "enum": [
+        "host",
+        "own"
+      ],
+      "type": "string"
+    },
+    "GuestAgentChanged": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/GuestAgent"
+        },
+        "type": {
+          "const": "session.guest_agent_changed",
+          "default": "session.guest_agent_changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "HandoverEnd": {
+      "enum": [
+        "declined",
+        "cancelled",
+        "expired"
+      ],
+      "type": "string"
+    },
+    "HandoverView": {
+      "description": "The host has offered its seat to a participant, who has not finished taking it yet.",
+      "properties": {
+        "accepted": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "participant_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "participant_id",
+        "name",
+        "accepted"
+      ],
+      "type": "object"
+    },
+    "HelperChanged": {
+      "description": "A participant lends their agent (helper set) or stops lending it (helper None).",
+      "properties": {
+        "helper": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HelperView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "helper.changed",
+          "default": "helper.changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "participant_id",
+        "helper"
+      ],
+      "type": "object"
+    },
+    "HelperView": {
+      "description": "A participant who lends their own agent: the host's agent may hand them a task.",
+      "properties": {
+        "agent": {
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "participant_id",
+        "agent",
+        "since"
+      ],
+      "type": "object"
+    },
+    "HostHandedOver": {
+      "description": "The host's seat is another person's now: the first event the new host writes.\n\nThe old host goes on as `former_host_id`, a participant like the others, and the participant\nwho took over leaves their old id for the seat, `p_host`. What each wrote follows them.",
+      "properties": {
+        "former_host_id": {
+          "type": "string"
+        },
+        "former_host_name": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "host.handed_over",
+          "default": "host.handed_over",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "former_host_id",
+        "former_host_name",
+        "participant_id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "HostHandoverAccepted": {
+      "properties": {
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "host.handover_accepted",
+          "default": "host.handover_accepted",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "participant_id"
+      ],
+      "type": "object"
+    },
+    "HostHandoverChunk": {
+      "description": "One part of the sealed session, sent only to the person taking it over.",
+      "properties": {
+        "data_b64": {
+          "type": "string"
+        },
+        "part": {
+          "type": "integer"
+        },
+        "parts": {
+          "type": "integer"
+        },
+        "type": {
+          "const": "host.handover_chunk",
+          "default": "host.handover_chunk",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "part",
+        "parts",
+        "data_b64"
+      ],
+      "type": "object"
+    },
+    "HostHandoverEnded": {
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/HandoverEnd"
+        },
+        "type": {
+          "const": "host.handover_ended",
+          "default": "host.handover_ended",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "HostHandoverGrant": {
+      "description": "The old host's signed word that the successor's key holds the room.",
+      "properties": {
+        "statement": {
+          "type": "string"
+        },
+        "type": {
+          "const": "host.handover_grant",
+          "default": "host.handover_grant",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "statement"
+      ],
+      "type": "object"
+    },
+    "HostHandoverOffered": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "host.handover_offered",
+          "default": "host.handover_offered",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "participant_id",
+        "name"
+      ],
+      "type": "object"
+    },
     "ImportLinkShown": {
       "properties": {
         "type": {
@@ -1828,6 +2277,17 @@
     },
     "InviteCreated": {
       "properties": {
+        "client_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "code": {
           "type": "string"
         },
@@ -1865,7 +2325,8 @@
         "role",
         "expires_at",
         "link",
-        "reusable"
+        "reusable",
+        "client_request_id"
       ],
       "type": "object"
     },
@@ -2324,6 +2785,141 @@
       ],
       "type": "object"
     },
+    "PeerAnswered": {
+      "description": "What this session's agent answered, for the session that asked.",
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "type": {
+          "const": "peer.answered",
+          "default": "peer.answered",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "to",
+        "text",
+        "error"
+      ],
+      "type": "object"
+    },
+    "PeerAsked": {
+      "description": "A teammate's session asks this session's agent; the host and the asker see it.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/PeerRequestView"
+        },
+        "type": {
+          "const": "peer.asked",
+          "default": "peer.asked",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request"
+      ],
+      "type": "object"
+    },
+    "PeerRequestView": {
+      "description": "Another session of the team asks this session's agent, and waits for the host to let it.",
+      "properties": {
+        "asked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "from_repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "participant_id",
+        "name",
+        "from_repo",
+        "text",
+        "asked_at"
+      ],
+      "type": "object"
+    },
+    "PeerResolved": {
+      "properties": {
+        "decided_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "granted": {
+          "type": "boolean"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "peer.resolved",
+          "default": "peer.resolved",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "request_id",
+        "participant_id",
+        "granted",
+        "decided_by"
+      ],
+      "type": "object"
+    },
     "PermissionMode": {
       "enum": [
         "default",
@@ -2774,6 +3370,17 @@
         "author_id": {
           "type": "string"
         },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "delivery": {
           "$ref": "#/$defs/Delivery"
         },
@@ -2823,7 +3430,8 @@
         "provenance",
         "attachments",
         "via",
-        "display"
+        "display",
+        "client_request_id"
       ],
       "type": "object"
     },
@@ -2947,6 +3555,17 @@
         "author_id": {
           "type": "string"
         },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "delivery": {
           "$ref": "#/$defs/Delivery"
         },
@@ -2962,7 +3581,8 @@
         "author_id",
         "text",
         "delivery",
-        "attachments"
+        "attachments",
+        "client_request_id"
       ],
       "type": "object"
     },
@@ -2982,6 +3602,149 @@
         "initiator_id",
         "initiator_role",
         "origin"
+      ],
+      "type": "object"
+    },
+    "QuestionAnswered": {
+      "description": "One answer per question, in order; skipped when the person or the run let it go.",
+      "properties": {
+        "answered_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "answers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "question_id": {
+          "type": "string"
+        },
+        "skipped": {
+          "default": false,
+          "type": "boolean"
+        },
+        "type": {
+          "const": "question.answered",
+          "default": "question.answered",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "question_id",
+        "answers",
+        "answered_by",
+        "skipped"
+      ],
+      "type": "object"
+    },
+    "QuestionAsked": {
+      "description": "The agent stopped to ask a person; it goes on once they answer.",
+      "properties": {
+        "question": {
+          "$ref": "#/$defs/QuestionView"
+        },
+        "type": {
+          "const": "question.asked",
+          "default": "question.asked",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "question"
+      ],
+      "type": "object"
+    },
+    "QuestionItem": {
+      "properties": {
+        "header": {
+          "default": "",
+          "maxLength": 24,
+          "type": "string"
+        },
+        "multi_select": {
+          "default": false,
+          "type": "boolean"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/QuestionOption"
+          },
+          "maxItems": 4,
+          "minItems": 2,
+          "type": "array"
+        },
+        "question": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "question",
+        "header",
+        "options",
+        "multi_select"
+      ],
+      "type": "object"
+    },
+    "QuestionOption": {
+      "properties": {
+        "description": {
+          "default": "",
+          "maxLength": 300,
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "description"
+      ],
+      "type": "object"
+    },
+    "QuestionView": {
+      "description": "A question from the agent that waits on the person whose prompt it is working on.",
+      "properties": {
+        "asked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "asked_of": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/QuestionItem"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "asked_of",
+        "items",
+        "asked_at"
       ],
       "type": "object"
     },
@@ -3212,6 +3975,13 @@
           },
           "type": "object"
         },
+        "approvers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "attachments": {
           "additionalProperties": {
             "$ref": "#/$defs/AttachmentMeta"
@@ -3267,9 +4037,40 @@
           ],
           "default": null
         },
+        "delegations": {
+          "additionalProperties": {
+            "$ref": "#/$defs/DelegationView"
+          },
+          "type": "object"
+        },
         "fast_agent": {
           "default": "",
           "type": "string"
+        },
+        "guest_agent": {
+          "$ref": "#/$defs/GuestAgent",
+          "default": "host"
+        },
+        "handover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HandoverView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "handovers": {
+          "default": 0,
+          "type": "integer"
+        },
+        "helpers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/HelperView"
+          },
+          "type": "object"
         },
         "join_requests": {
           "additionalProperties": {
@@ -3298,6 +4099,12 @@
         "participants": {
           "additionalProperties": {
             "$ref": "#/$defs/Participant"
+          },
+          "type": "object"
+        },
+        "peer_requests": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PeerRequestView"
           },
           "type": "object"
         },
@@ -3344,6 +4151,12 @@
         "proposals": {
           "additionalProperties": {
             "$ref": "#/$defs/ProposalView"
+          },
+          "type": "object"
+        },
+        "questions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/QuestionView"
           },
           "type": "object"
         },
@@ -3402,6 +4215,10 @@
         "preview",
         "last_seq",
         "prompt_mode",
+        "approvers",
+        "handover",
+        "handovers",
+        "guest_agent",
         "chat_mode",
         "permission_mode",
         "admission",
@@ -3413,6 +4230,10 @@
         "participants",
         "proposals",
         "approvals",
+        "questions",
+        "helpers",
+        "delegations",
+        "peer_requests",
         "attachments",
         "policy",
         "skills",
@@ -4147,6 +4968,7 @@
           "agents.changed": "#/$defs/AgentsChanged",
           "approval.requested": "#/$defs/ApprovalRequested",
           "approval.resolved": "#/$defs/ApprovalResolved",
+          "approver.changed": "#/$defs/ApproverChanged",
           "attachment.added": "#/$defs/AttachmentAdded",
           "attachment.data": "#/$defs/AttachmentData",
           "board.cleared": "#/$defs/BoardCleared",
@@ -4165,7 +4987,17 @@
           "context.compacted": "#/$defs/ContextCompacted",
           "context.compacting": "#/$defs/ContextCompacting",
           "context.usage": "#/$defs/ContextUsage",
+          "delegation.accepted": "#/$defs/DelegationAccepted",
+          "delegation.finished": "#/$defs/DelegationFinished",
+          "delegation.requested": "#/$defs/DelegationRequested",
           "error": "#/$defs/ErrorRaised",
+          "helper.changed": "#/$defs/HelperChanged",
+          "host.handed_over": "#/$defs/HostHandedOver",
+          "host.handover_accepted": "#/$defs/HostHandoverAccepted",
+          "host.handover_chunk": "#/$defs/HostHandoverChunk",
+          "host.handover_ended": "#/$defs/HostHandoverEnded",
+          "host.handover_grant": "#/$defs/HostHandoverGrant",
+          "host.handover_offered": "#/$defs/HostHandoverOffered",
           "import.link": "#/$defs/ImportLinkShown",
           "invite.created": "#/$defs/InviteCreated",
           "join.requested": "#/$defs/JoinRequested",
@@ -4182,6 +5014,9 @@
           "participant.role_changed": "#/$defs/ParticipantRoleChanged",
           "participant.selected": "#/$defs/ParticipantSelected",
           "participant.typing": "#/$defs/ParticipantTyping",
+          "peer.answered": "#/$defs/PeerAnswered",
+          "peer.asked": "#/$defs/PeerAsked",
+          "peer.resolved": "#/$defs/PeerResolved",
           "plugin.asked": "#/$defs/PluginAsked",
           "plugin.context": "#/$defs/PluginContextAdded",
           "plugin.line": "#/$defs/PluginLineSet",
@@ -4197,10 +5032,13 @@
           "proposal.approved": "#/$defs/ProposalApproved",
           "proposal.created": "#/$defs/ProposalCreated",
           "proposal.rejected": "#/$defs/ProposalRejected",
+          "question.answered": "#/$defs/QuestionAnswered",
+          "question.asked": "#/$defs/QuestionAsked",
           "run.ended": "#/$defs/RunEnded",
           "run.started": "#/$defs/RunStarted",
           "session.chat_mode_changed": "#/$defs/ChatModeChanged",
           "session.forked": "#/$defs/SessionForked",
+          "session.guest_agent_changed": "#/$defs/GuestAgentChanged",
           "session.pending": "#/$defs/JoinPending",
           "session.permission_mode_changed": "#/$defs/PermissionModeChanged",
           "session.prompt_mode_changed": "#/$defs/PromptModeChanged",
@@ -4234,6 +5072,30 @@
         },
         {
           "$ref": "#/$defs/PromptModeChanged"
+        },
+        {
+          "$ref": "#/$defs/ApproverChanged"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverOffered"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverAccepted"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverEnded"
+        },
+        {
+          "$ref": "#/$defs/HostHandedOver"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverChunk"
+        },
+        {
+          "$ref": "#/$defs/HostHandoverGrant"
+        },
+        {
+          "$ref": "#/$defs/GuestAgentChanged"
         },
         {
           "$ref": "#/$defs/PermissionModeChanged"
@@ -4420,6 +5282,33 @@
         },
         {
           "$ref": "#/$defs/ApprovalResolved"
+        },
+        {
+          "$ref": "#/$defs/QuestionAsked"
+        },
+        {
+          "$ref": "#/$defs/QuestionAnswered"
+        },
+        {
+          "$ref": "#/$defs/HelperChanged"
+        },
+        {
+          "$ref": "#/$defs/DelegationRequested"
+        },
+        {
+          "$ref": "#/$defs/DelegationAccepted"
+        },
+        {
+          "$ref": "#/$defs/DelegationFinished"
+        },
+        {
+          "$ref": "#/$defs/PeerAsked"
+        },
+        {
+          "$ref": "#/$defs/PeerResolved"
+        },
+        {
+          "$ref": "#/$defs/PeerAnswered"
         },
         {
           "$ref": "#/$defs/PolicyRuleAdded"

@@ -29,11 +29,15 @@ dependencies = [
   "typer>=0.15",
   "uvicorn>=0.34",
   "websockets>=15",
+  # Code mode is the default: the file tools run as Python functions inside a sandbox.
+  "pydantic-ai-harness[codemode]>=0.63.0",
 ]
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=2.3.0", "pydantic-ai-slim[anthropic]>=2.63.0"]
 openai = ["openai>=3.37.0", "pydantic-ai-slim[openai]>=2.63.0"]
+# Kept so `plural-agent[codemode]` installs still resolve; code mode is in the base install now.
+codemode = []
 
 [project.urls]
 Homepage = "https://github.com/Plural-Organization/Plural"
@@ -48,6 +52,7 @@ dev = [
   "anthropic>=2.3.0",
   "openai>=3.37.0",
   "pydantic-ai-slim[anthropic,openai]>=2.63.0",
+  "pydantic-ai-harness[codemode]>=0.63.0",
   "coverage>=7.6",
   "hypothesis>=6.125",
   "import-linter>=2.2",
@@ -142,6 +147,12 @@ name = "relay is dumb"
 type = "forbidden"
 source_modules = ["plural.relay"]
 forbidden_modules = ["plural.core", "plural.agent", "plural.host", "plural.storage", "plural.client"]
+
+[[tool.importlinter.contracts]]
+name = "a chat bridge is a client of the room"
+type = "forbidden"
+source_modules = ["plural.bridge"]
+forbidden_modules = ["plural.agent", "plural.host", "plural.relay", "plural.storage"]
 
 [[tool.importlinter.contracts]]
 name = "client knows nothing about the host"

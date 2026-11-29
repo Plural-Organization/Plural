@@ -21,13 +21,19 @@ from plural.protocol.models import (
     BriefingSharing,
     ChatMode,
     ContextView,
+    DelegationOutcome,
+    DelegationView,
     Delivery,
     DequeueReason,
+    GuestAgent,
+    HandoverEnd,
+    HelperView,
     JoinDecision,
     JoinRequestView,
     McpServerView,
     Model,
     Participant,
+    PeerRequestView,
     PermissionMode,
     PluginCommandView,
     PluginView,
@@ -36,6 +42,7 @@ from plural.protocol.models import (
     PromptMode,
     ProposalView,
     Provenance,
+    QuestionView,
     Role,
     RunEndReason,
     SessionState,
@@ -78,9 +85,65 @@ class ParticipantRevoked(EventBase):
     participant_id: str
 
 
+class GuestAgentChanged(EventBase):
+    type: Literal["session.guest_agent_changed"] = "session.guest_agent_changed"
+    mode: GuestAgent
+
+
 class PromptModeChanged(EventBase):
     type: Literal["session.prompt_mode_changed"] = "session.prompt_mode_changed"
     mode: PromptMode
+
+
+class ApproverChanged(EventBase):
+    type: Literal["approver.changed"] = "approver.changed"
+    participant_id: str
+    enabled: bool
+
+
+class HostHandoverOffered(EventBase):
+    type: Literal["host.handover_offered"] = "host.handover_offered"
+    participant_id: str
+    name: str
+
+
+class HostHandoverAccepted(EventBase):
+    type: Literal["host.handover_accepted"] = "host.handover_accepted"
+    participant_id: str
+
+
+class HostHandoverEnded(EventBase):
+    type: Literal["host.handover_ended"] = "host.handover_ended"
+    reason: HandoverEnd
+
+
+class HostHandedOver(EventBase):
+    """The host's seat is another person's now: the first event the new host writes.
+
+    The old host goes on as `former_host_id`, a participant like the others, and the participant
+    who took over leaves their old id for the seat, `p_host`. What each wrote follows them."""
+
+    type: Literal["host.handed_over"] = "host.handed_over"
+    former_host_id: str
+    former_host_name: str
+    participant_id: str
+    name: str
+
+
+class HostHandoverChunk(TransientEvent):
+    """One part of the sealed session, sent only to the person taking it over."""
+
+    type: Literal["host.handover_chunk"] = "host.handover_chunk"
+    part: int
+    parts: int
+    data_b64: str
+
+
+class HostHandoverGrant(TransientEvent):
+    """The old host's signed word that the successor's key holds the room."""
+
+    type: Literal["host.handover_grant"] = "host.handover_grant"
+    statement: str
 
 
 class ChatModeChanged(EventBase):
@@ -358,6 +421,7 @@ class PromptAccepted(EventBase):
     # the full one the agent gets.
     via: str | None = None
     display: str | None = None
+    client_request_id: str | None = None
 
 
 class RunStarted(EventBase):
@@ -547,6 +611,7 @@ class InviteCreated(TransientEvent):
     expires_at: datetime | None = None
     link: str
     reusable: bool = False
+    client_request_id: str | None = None
 
 
 class ImportLinkShown(TransientEvent):
@@ -560,12 +625,90 @@ class ErrorRaised(TransientEvent):
     message: str
 
 
+class QuestionAsked(EventBase):
+    """The agent stopped to ask a person; it goes on once they answer."""
+
+    type: Literal["question.asked"] = "question.asked"
+    question: QuestionView
+
+
+class QuestionAnswered(EventBase):
+    """One answer per question, in order; skipped when the person or the run let it go."""
+
+    type: Literal["question.answered"] = "question.answered"
+    question_id: str
+    answers: tuple[str, ...] = ()
+    answered_by: str | None = None
+    skipped: bool = False
+
+
+class HelperChanged(EventBase):
+    """A participant lends their agent (helper set) or stops lending it (helper None)."""
+
+    type: Literal["helper.changed"] = "helper.changed"
+    participant_id: str
+    helper: HelperView | None = None
+
+
+class DelegationRequested(EventBase):
+    type: Literal["delegation.requested"] = "delegation.requested"
+    delegation: DelegationView
+
+
+class DelegationAccepted(EventBase):
+    type: Literal["delegation.accepted"] = "delegation.accepted"
+    delegation_id: str
+
+
+class DelegationFinished(EventBase):
+    """The task is over. The report itself goes to the agent as the tool's result."""
+
+    type: Literal["delegation.finished"] = "delegation.finished"
+    delegation_id: str
+    to: str
+    outcome: DelegationOutcome
+    error: str | None = None
+
+
+class PeerAsked(EventBase):
+    """A teammate's session asks this session's agent; the host and the asker see it."""
+
+    type: Literal["peer.asked"] = "peer.asked"
+    request: PeerRequestView
+
+
+class PeerResolved(EventBase):
+    type: Literal["peer.resolved"] = "peer.resolved"
+    request_id: str
+    participant_id: str
+    granted: bool
+    decided_by: str | None = None
+
+
+class PeerAnswered(EventBase):
+    """What this session's agent answered, for the session that asked."""
+
+    type: Literal["peer.answered"] = "peer.answered"
+    request_id: str
+    to: str
+    text: str = ""
+    error: str | None = None
+
+
 Event = Annotated[
     ParticipantJoined
     | ParticipantLeft
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged
+    | ApproverChanged
+    | HostHandoverOffered
+    | HostHandoverAccepted
+    | HostHandoverEnded
+    | HostHandedOver
+    | HostHandoverChunk
+    | HostHandoverGrant
+    | GuestAgentChanged
     | PermissionModeChanged
     | ChatModeChanged
     | SkillsChanged
@@ -628,6 +771,15 @@ Event = Annotated[
     | ToolEnded
     | ApprovalRequested
     | ApprovalResolved
+    | QuestionAsked
+    | QuestionAnswered
+    | HelperChanged
+    | DelegationRequested
+    | DelegationAccepted
+    | DelegationFinished
+    | PeerAsked
+    | PeerResolved
+    | PeerAnswered
     | PolicyRuleAdded
     | PolicyRuleRemoved
     | AttachmentAdded

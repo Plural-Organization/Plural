@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 from pydantic import Field
 
@@ -46,12 +47,7 @@ class SkillTool(TypedTool[SkillArgs]):
             raise ToolError(f"cannot read {args.file}: {error.strerror}") from None
         if args.file != SKILL_FILE:
             return ToolResult(truncate_head(text))
-        root = path.parent
-        others = sorted(
-            str(item.relative_to(root))
-            for item in root.rglob("*")
-            if item.is_file() and item.name != SKILL_FILE
-        )
+        others = await asyncio.to_thread(_other_files, path.parent)
         listing = "\n".join(f"- {name}" for name in others[:MAX_LISTED_FILES])
         more = (
             f"\n- … {len(others) - MAX_LISTED_FILES} more" if len(others) > MAX_LISTED_FILES else ""
@@ -62,3 +58,11 @@ class SkillTool(TypedTool[SkillArgs]):
             else ""
         )
         return ToolResult(truncate_head(f"{text}{files}"))
+
+
+def _other_files(root: Path) -> list[str]:
+    return sorted(
+        str(item.relative_to(root))
+        for item in root.rglob("*")
+        if item.is_file() and item.name != SKILL_FILE
+    )

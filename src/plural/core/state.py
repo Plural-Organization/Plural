@@ -8,6 +8,7 @@ from plural.protocol.events import (
     AgentsChanged,
     ApprovalRequested,
     ApprovalResolved,
+    ApproverChanged,
     AttachmentAdded,
     BoardCleared,
     BoardErased,
@@ -22,7 +23,16 @@ from plural.protocol.events import (
     ChatPosted,
     ContextCompacted,
     ContextUsage,
+    DelegationAccepted,
+    DelegationFinished,
+    DelegationRequested,
     EventRecord,
+    GuestAgentChanged,
+    HelperChanged,
+    HostHandedOver,
+    HostHandoverAccepted,
+    HostHandoverEnded,
+    HostHandoverOffered,
     JoinRequested,
     JoinResolved,
     McpChanged,
@@ -31,6 +41,8 @@ from plural.protocol.events import (
     ParticipantLeft,
     ParticipantRevoked,
     ParticipantRoleChanged,
+    PeerAsked,
+    PeerResolved,
     PermissionModeChanged,
     PluginLineSet,
     PluginsChanged,
@@ -43,6 +55,8 @@ from plural.protocol.events import (
     ProposalApproved,
     ProposalCreated,
     ProposalRejected,
+    QuestionAnswered,
+    QuestionAsked,
     RunEnded,
     RunStarted,
     SkillsChanged,
@@ -54,12 +68,18 @@ from plural.protocol.events import (
 from plural.protocol.models import (
     BOARD_STROKES_LIMIT,
     BOARD_TOTAL_POINTS,
+    HOST_PARTICIPANT_ID,
+    AdmissionMode,
     BoardStroke,
     ChatEntry,
+    DelegationStatus,
     EntryKind,
+    HandoverView,
+    Participant,
     PluginLine,
     PluginStatus,
     QueuedPrompt,
+    Role,
     RunView,
     SessionState,
     TranscriptEntry,
@@ -94,16 +114,34 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             )
         case ParticipantLeft(participant_id=participant_id):
             left = _patch_participant(state, participant_id, {"connected": False})
+            # Someone who left cannot run a task, so they stop lending their agent.
+            left = left.model_copy(
+                update={
+                    "helpers": _without(left.helpers, participant_id),
+                    # An ask from a session that went away has no one to answer.
+                    "peer_requests": {
+                        key: ask
+                        for key, ask in left.peer_requests.items()
+                        if ask.participant_id != participant_id
+                    },
+                }
+            )
             return _without_briefings(left, participant_id)
         case ParticipantRoleChanged(participant_id=participant_id, role=role):
             patched = _patch_participant(state, participant_id, {"role": role})
             return patched.model_copy(
-                update={"access_requests": _without(patched.access_requests, participant_id)}
+                update={
+                    "access_requests": _without(patched.access_requests, participant_id),
+                    "approvers": patched.approvers
+                    if role is Role.PARTICIPANT
+                    else _kept_approvers(patched, participant_id, False),
+                }
             )
         case ParticipantRevoked(participant_id=participant_id):
             return state.model_copy(
                 update={
                     "participants": _without(state.participants, participant_id),
+                    "approvers": _kept_approvers(state, participant_id, False),
                     "access_requests": _without(state.access_requests, participant_id),
                     "briefing_requests": {
                         key: ask
@@ -111,6 +149,45 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                         if ask.participant_id != participant_id
                     },
                 }
+            )
+        case GuestAgentChanged(mode=mode):
+            return state.model_copy(update={"guest_agent": mode})
+        case PeerAsked(request=request):
+            return state.model_copy(
+                update={"peer_requests": {**state.peer_requests, request.id: request}}
+            )
+        case PeerResolved(request_id=request_id):
+            return state.model_copy(
+                update={"peer_requests": _without(state.peer_requests, request_id)}
+            )
+        case QuestionAsked(question=question):
+            return state.model_copy(
+                update={"questions": {**state.questions, question.id: question}}
+            )
+        case QuestionAnswered(question_id=question_id):
+            return state.model_copy(update={"questions": _without(state.questions, question_id)})
+        case HelperChanged(participant_id=participant_id, helper=helper):
+            helpers = _without(state.helpers, participant_id)
+            return state.model_copy(
+                update={
+                    "helpers": helpers if helper is None else {**helpers, participant_id: helper}
+                }
+            )
+        case DelegationRequested(delegation=delegation):
+            return state.model_copy(
+                update={"delegations": {**state.delegations, delegation.id: delegation}}
+            )
+        case DelegationAccepted(delegation_id=delegation_id):
+            found = state.delegations.get(delegation_id)
+            if found is None:
+                return state
+            working = found.model_copy(update={"status": DelegationStatus.WORKING})
+            return state.model_copy(
+                update={"delegations": {**state.delegations, delegation_id: working}}
+            )
+        case DelegationFinished(delegation_id=delegation_id):
+            return state.model_copy(
+                update={"delegations": _without(state.delegations, delegation_id)}
             )
         case BriefingRequested(request=request):
             return state.model_copy(
@@ -150,6 +227,24 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             return state.model_copy(update={"agent": agent, "fast_agent": fast})
         case PromptModeChanged(mode=mode):
             return state.model_copy(update={"prompt_mode": mode})
+        case HostHandoverOffered(participant_id=participant_id, name=name):
+            return state.model_copy(
+                update={"handover": HandoverView(participant_id=participant_id, name=name)}
+            )
+        case HostHandoverAccepted():
+            if state.handover is None:
+                return state
+            return state.model_copy(
+                update={"handover": state.handover.model_copy(update={"accepted": True})}
+            )
+        case HostHandoverEnded():
+            return state.model_copy(update={"handover": None})
+        case HostHandedOver():
+            return _handed_over(state, event)
+        case ApproverChanged(participant_id=participant_id, enabled=enabled):
+            return state.model_copy(
+                update={"approvers": _kept_approvers(state, participant_id, enabled)}
+            )
         case PermissionModeChanged(mode=mode):
             return state.model_copy(update={"permission_mode": mode})
         case ChatModeChanged(mode=mode):
@@ -274,7 +369,7 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
         case ToolStarted(call=call):
             return _append(state, TranscriptEntry(id=call.id, kind=EntryKind.TOOL, tool=call))
         case ToolEnded(call_id=call_id, ok=ok, output=output):
-            finished = {"ok": ok, "output": output[:OUTPUT_PREVIEW_CHARS]}
+            finished = {"ok": ok, "output": output_preview(output)}
             transcript = tuple(
                 entry.model_copy(update=finished) if entry.id == call_id else entry
                 for entry in state.transcript
@@ -328,6 +423,82 @@ def _without_briefings(state: SessionState, participant_id: str) -> SessionState
     )
 
 
+def _handed_over(state: SessionState, event: HostHandedOver) -> SessionState:
+    """The seat `p_host` passes to the participant who took it; its old holder is a participant.
+
+    Everything either of them wrote stays theirs: entries by `p_host` are now the old host's, and
+    entries by the successor, written as a participant, are now the host's."""
+    seat, took = HOST_PARTICIPANT_ID, event.participant_id
+    moved = {seat: event.former_host_id, took: seat}
+
+    def own(person: str) -> str:
+        return moved.get(person, person)
+
+    people = {
+        key: person
+        for key, person in state.participants.items()
+        if key not in {seat, took, event.former_host_id}
+    }
+    people[event.former_host_id] = Participant(
+        id=event.former_host_id, name=event.former_host_name, role=Role.PARTICIPANT
+    )
+    people[seat] = Participant(id=seat, name=event.name, role=Role.HOST)
+    return state.model_copy(
+        update={
+            "participants": people,
+            "handover": None,
+            "handovers": state.handovers + 1,
+            # Whom a host trusts with approvals and who may walk in are its own choice, about its
+            # own computer: neither moves with the seat.
+            "approvers": (),
+            "admission": AdmissionMode.APPROVE,
+            "access_requests": _without(state.access_requests, took),
+            "briefing_requests": {
+                key: ask
+                for key, ask in state.briefing_requests.items()
+                if ask.participant_id not in {seat, took}
+            },
+            "transcript": tuple(
+                entry
+                if entry.author_id is None
+                else entry.model_copy(update={"author_id": own(entry.author_id)})
+                for entry in state.transcript
+            ),
+            "chat": tuple(
+                entry.model_copy(
+                    update={
+                        "author_id": own(entry.author_id),
+                        "to": None if entry.to is None else own(entry.to),
+                        "mentions": tuple(own(person) for person in entry.mentions),
+                    }
+                )
+                for entry in state.chat
+            ),
+            "proposals": {
+                key: proposal.model_copy(update={"author_id": own(proposal.author_id)})
+                for key, proposal in state.proposals.items()
+            },
+            "attachments": {
+                key: meta.model_copy(update={"owner_id": own(meta.owner_id)})
+                for key, meta in state.attachments.items()
+            },
+            "board": state.board.model_copy(
+                update={
+                    "strokes": tuple(
+                        stroke.model_copy(update={"author_id": own(stroke.author_id)})
+                        for stroke in state.board.strokes
+                    )
+                }
+            ),
+        }
+    )
+
+
+def _kept_approvers(state: SessionState, participant_id: str, approves: bool) -> tuple[str, ...]:
+    others = tuple(person for person in state.approvers if person != participant_id)
+    return (*others, participant_id) if approves else others
+
+
 def _without[V](mapping: dict[str, V], key: str) -> dict[str, V]:
     return {k: v for k, v in mapping.items() if k != key}
 
@@ -345,3 +516,15 @@ def _add_usage(total: tuple[UsageLine, ...], lines: tuple[UsageLine, ...]) -> tu
             )
         )
     return tuple(merged.values())
+
+
+def output_preview(output: str, limit: int = OUTPUT_PREVIEW_CHARS) -> str:
+    """The start of a tool's output, and its closing "[...]" signature line when it has one:
+    clients read who answered (a sub-agent, a teammate) and how much it did from that line."""
+    if len(output) <= limit:
+        return output
+    at = output.rfind("\n\n[")
+    tail = (
+        output[at:] if at >= 0 and len(output) - at <= 300 and output.rstrip().endswith("]") else ""
+    )
+    return output[: limit - len(tail)] + tail

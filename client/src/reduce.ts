@@ -12,11 +12,19 @@ export function emptyState(): SessionState {
     preview: null,
     last_seq: 0,
     prompt_mode: "open",
+    approvers: [],
+    handover: null,
+    handovers: 0,
+    guest_agent: "host",
     permission_mode: "default",
     chat_mode: "all",
     participants: {},
     proposals: {},
     approvals: {},
+    questions: {},
+    helpers: {},
+    delegations: {},
+    peer_requests: {},
     attachments: {},
     policy: [],
     skills: [],
@@ -75,16 +83,22 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       };
     case "participant.left": {
       const left = patchParticipant(state, event.participant_id, { connected: false });
-      return { ...left, briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
+      // Someone who left cannot run a task, so they stop lending their agent.
+      return { ...left, helpers: without(left.helpers, event.participant_id), peer_requests: withoutAsker(left.peer_requests, event.participant_id), briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
     }
     case "participant.role_changed": {
       const patched = patchParticipant(state, event.participant_id, { role: event.role });
-      return { ...patched, access_requests: without(patched.access_requests, event.participant_id) };
+      return {
+        ...patched,
+        approvers: event.role === "participant" ? patched.approvers : patched.approvers.filter((id) => id !== event.participant_id),
+        access_requests: without(patched.access_requests, event.participant_id),
+      };
     }
     case "participant.revoked":
       return {
         ...state,
         participants: without(state.participants, event.participant_id),
+        approvers: state.approvers.filter((id) => id !== event.participant_id),
         access_requests: without(state.access_requests, event.participant_id),
         briefing_requests: withoutAsker(state.briefing_requests, event.participant_id),
       };
@@ -144,6 +158,18 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       return { ...state, agent: event.agent, fast_agent: event.fast };
     case "session.prompt_mode_changed":
       return { ...state, prompt_mode: event.mode };
+    case "host.handover_offered":
+      return { ...state, handover: { participant_id: event.participant_id, name: event.name, accepted: false } };
+    case "host.handover_accepted":
+      return state.handover === null ? state : { ...state, handover: { ...state.handover, accepted: true } };
+    case "host.handover_ended":
+      return { ...state, handover: null };
+    case "host.handed_over":
+      return handedOver(state, event);
+    case "approver.changed": {
+      const others = state.approvers.filter((id) => id !== event.participant_id);
+      return { ...state, approvers: event.enabled ? [...others, event.participant_id] : others };
+    }
     case "session.permission_mode_changed":
       return { ...state, permission_mode: event.mode };
     case "session.chat_mode_changed":
@@ -249,7 +275,7 @@ function apply(state: SessionState, record: EventRecord): SessionState {
         ...state,
         transcript: state.transcript.map((entry) =>
           entry.id === event.call_id
-            ? { ...entry, ok: event.ok, output: event.output.slice(0, OUTPUT_PREVIEW_CHARS) }
+            ? { ...entry, ok: event.ok, output: outputPreview(event.output) }
             : entry,
         ),
       };
@@ -257,6 +283,28 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       return { ...state, approvals: { ...state.approvals, [event.approval.id]: event.approval } };
     case "approval.resolved":
       return { ...state, approvals: without(state.approvals, event.approval_id) };
+    case "question.asked":
+      return { ...state, questions: { ...state.questions, [event.question.id]: event.question } };
+    case "question.answered":
+      return { ...state, questions: without(state.questions, event.question_id) };
+    case "helper.changed": {
+      const helpers = without(state.helpers, event.participant_id);
+      return { ...state, helpers: event.helper ? { ...helpers, [event.participant_id]: event.helper } : helpers };
+    }
+    case "session.guest_agent_changed":
+      return { ...state, guest_agent: event.mode };
+    case "peer.asked":
+      return { ...state, peer_requests: { ...state.peer_requests, [event.request.id]: event.request } };
+    case "peer.resolved":
+      return { ...state, peer_requests: without(state.peer_requests, event.request_id) };
+    case "delegation.requested":
+      return { ...state, delegations: { ...state.delegations, [event.delegation.id]: event.delegation } };
+    case "delegation.accepted": {
+      const found = state.delegations[event.delegation_id];
+      return found ? { ...state, delegations: { ...state.delegations, [event.delegation_id]: { ...found, status: "working" } } } : state;
+    }
+    case "delegation.finished":
+      return { ...state, delegations: without(state.delegations, event.delegation_id) };
     case "policy.rule_added":
       return { ...state, policy: [...state.policy, event.rule] };
     case "policy.rule_removed":
@@ -269,6 +317,42 @@ function apply(state: SessionState, record: EventRecord): SessionState {
     default:
       return state;
   }
+}
+
+// The seat `p_host` passes to the participant who took it, and its old holder is a participant. What
+// each wrote stays theirs. Mirrors core/state.py `_handed_over`.
+const HOST_SEAT = "p_host";
+
+function handedOver(state: SessionState, event: Extract<EventRecord["event"], { type: "host.handed_over" }>): SessionState {
+  const took = event.participant_id;
+  const own = (person: string): string => (person === HOST_SEAT ? event.former_host_id : person === took ? HOST_SEAT : person);
+  const skipped = new Set([HOST_SEAT, took, event.former_host_id]);
+  const participants = Object.fromEntries(Object.entries(state.participants).filter(([id]) => !skipped.has(id)));
+  participants[event.former_host_id] = { id: event.former_host_id, name: event.former_host_name, role: "participant", connected: false };
+  participants[HOST_SEAT] = { id: HOST_SEAT, name: event.name, role: "host", connected: false };
+  return {
+    ...state,
+    participants,
+    handover: null,
+    handovers: state.handovers + 1,
+    // Mirrors the host: a new host names its own approvers and decides who may walk in.
+    approvers: [],
+    admission: "approve",
+    access_requests: without(state.access_requests, took),
+    briefing_requests: Object.fromEntries(
+      Object.entries(state.briefing_requests).filter(([, ask]) => ask.participant_id !== HOST_SEAT && ask.participant_id !== took),
+    ),
+    transcript: state.transcript.map((entry) => (entry.author_id == null ? entry : { ...entry, author_id: own(entry.author_id) })),
+    chat: state.chat.map((entry) => ({
+      ...entry,
+      author_id: own(entry.author_id),
+      to: entry.to === null ? null : own(entry.to),
+      mentions: entry.mentions.map(own),
+    })),
+    proposals: Object.fromEntries(Object.entries(state.proposals).map(([id, proposal]) => [id, { ...proposal, author_id: own(proposal.author_id) }])),
+    attachments: Object.fromEntries(Object.entries(state.attachments).map(([id, meta]) => [id, { ...meta, owner_id: own(meta.owner_id) }])),
+    board: { ...state.board, strokes: state.board.strokes.map((stroke) => ({ ...stroke, author_id: own(stroke.author_id) })) },
+  };
 }
 
 function patchParticipant(
@@ -321,4 +405,13 @@ function addUsage(total: UsageLine[], lines: UsageLine[]): UsageLine[] {
     );
   }
   return [...merged.values()];
+}
+
+/** The start of a tool's output, and its closing "[...]" signature line when it has one (mirrors
+ * the host's transcript preview). */
+export function outputPreview(output: string, limit: number = OUTPUT_PREVIEW_CHARS): string {
+  if (output.length <= limit) return output;
+  const at = output.lastIndexOf("\n\n[");
+  const tail = at >= 0 && output.length - at <= 300 && output.trimEnd().endsWith("]") ? output.slice(at) : "";
+  return output.slice(0, limit - tail.length) + tail;
 }

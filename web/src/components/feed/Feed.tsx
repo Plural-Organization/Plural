@@ -13,6 +13,7 @@ import { PersonAvatar } from "../PersonAvatar";
 import { Activity } from "./Activity";
 import { DocCard } from "./DocCard";
 import { Markdown } from "./Markdown";
+import { TeammateLine } from "./TeammateLine";
 import { ToolLine } from "./ToolLine";
 import styles from "./Feed.module.css";
 
@@ -69,7 +70,7 @@ export function Feed({ items, people = [], meId = null, activity = null, onOpenD
       {blocks(items).map((block) =>
         block.kind === "steps" ? (
           <div key={block.id} className={styles.steps}>
-            {block.tools.map((tool) => (
+            {block.tools.map((tool) => tool.call.name === "teammate" || tool.call.name === "ask_session" ? <TeammateLine key={tool.id} item={tool} /> : (
               <ToolLine
                 key={tool.id}
                 item={tool}

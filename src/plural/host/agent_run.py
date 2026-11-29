@@ -47,6 +47,13 @@ class AgentRun:
         async for event in self._loop.run(turn, cancel=cancel):
             yield event
 
+    def relay(
+        self, run_id: str, events: Callable[[asyncio.Event], AsyncIterator[AgentEvent]]
+    ) -> None:
+        """Runs a turn that is not this agent's: the events come from elsewhere (a guest's own
+        agent), and the room sees them like any run."""
+        self._launch(run_id, events)
+
     def compact(self, run_id: str) -> None:
         self._launch(run_id, lambda cancel: self._loop.compact(cancel=cancel))
 

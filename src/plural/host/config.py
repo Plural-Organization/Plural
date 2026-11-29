@@ -28,6 +28,8 @@ class HostSettings(BaseSettings):
     data_dir: Path = Path("~/.plural")
     room: str | None = None
     import_from: str | None = None
+    # Your own link to a room whose host was offered to you: take its seat over (ADR 0019).
+    takeover: str | None = None
     title: str | None = Field(default=None, min_length=1, max_length=80)
     host_name: str = "host"
     prompt_mode: PromptMode | None = None
@@ -73,6 +75,9 @@ class HostSettings(BaseSettings):
     max_pending_joins: int = Field(default=5, gt=0)
     max_participants: int = Field(default=20, gt=1)
     browser: str = "launch"
+    # The file tools become Python functions the model calls from `run_code`, in a sandbox.
+    # On by default; PLURAL_CODE_MODE=0 gives the agent the plain file tools instead.
+    code_mode: bool = True
     web_search: bool = True
     web_search_model: str | None = None
     web_search_context_size: Literal["low", "medium", "high"] = "medium"

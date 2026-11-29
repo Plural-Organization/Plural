@@ -42,3 +42,6 @@
 }
 
 @media (min-width: 981px) { .tucked { display: none; } }
+
+/* A teammate who lends their agent: a quiet second line under the name. */
+.lends { display: block; font-size: 11px; color: var(--muted); }
