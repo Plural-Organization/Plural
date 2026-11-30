@@ -19,7 +19,7 @@ import {
 import { alertMention, alertNotice } from "../lib/alert";
 import { forgetRoom, rememberRoom } from "../lib/saved";
 import { teamProof, type Team } from "../lib/team";
-import { track, trackCommand } from "../lib/analytics";
+import { track, trackCommand, trackRoomEvent } from "../lib/analytics";
 
 const CLIENT = { kind: "web", version: "0.2.0" };
 
@@ -136,6 +136,7 @@ export class SessionStore {
               track("room_joined", { role: event.participant.role, via: this.team === null ? "link" : "team" });
             }
           }
+          trackRoomEvent(this.link.room, event, client.projection.me?.role ?? "unknown", this.peopleHere());
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
             alertMention(author ? label(client.projection.state, author) : "someone", event.to !== null);

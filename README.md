@@ -77,7 +77,7 @@ for contributors and self-hosters, in this repo: [sessions in Telegram and Disco
 
 ## analytics
 
-The web client on plrl.host counts visits and a fixed list of actions with PostHog (EU): starting and joining rooms, sending a message, answering a request. No cookies, no screen recording, and never message text, file names, commands, names, room ids or links. The list is in [`web/src/lib/analytics.ts`](web/src/lib/analytics.ts). A copy served from any other address, the terminal client and the host send nothing. Download totals come from GitHub releases once a day.
+The web client on plrl.host counts visits and a fixed list of actions with PostHog (EU): starting and joining rooms, sending a message, answering a request, a room's first agent reply and first prompt from someone other than the host, and the landing link's `utm_` tags. No cookies, no screen recording, and never message text, file names, commands, names, room ids or links. The list is in [`web/src/lib/analytics.ts`](web/src/lib/analytics.ts). A copy served from any other address, the terminal client and the host send nothing. Download totals come from GitHub releases once a day.
 
 ## acknowledgements
 
