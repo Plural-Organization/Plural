@@ -14,6 +14,7 @@ from plural.host.account import AccountError, AccountStore
 from plural.host.config import DEFAULT_RELAY_URL, HostSettings
 from plural.host.team import (
     DirectoryClient,
+    NotInTeam,
     TeamError,
     TeamProfile,
     TeamStore,
@@ -275,7 +276,21 @@ def leave() -> None:
     if _left_closed_tunnel(store) is not None:
         return
     profile = _joined(store)
-    _run(DirectoryClient(store, profile).remove(profile.member.id))
+    try:
+        asyncio.run(DirectoryClient(store, profile).remove(profile.member.id))
+    except NotInTeam:
+        # The relay dropped this computer already (kicked, or the relay was reset): asking it
+        # again can never succeed, so the team goes from this computer and nothing is left stuck.
+        store.clear()
+        console.print(
+            f"The relay had already dropped you from {escape(profile.team_name)}, "
+            "so the team is removed from this computer only.",
+            soft_wrap=True,
+        )
+        return
+    except TeamError as error:
+        console.print(f"[red]{escape(str(error))}[/red]")
+        raise typer.Exit(1) from error
     store.clear()
     console.print(f"You left {escape(profile.team_name)}.")
 
