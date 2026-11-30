@@ -10,7 +10,7 @@ function render(over: { command?: string | null; email?: string | null; offer?: 
   const phase = over.phase ?? "ready";
   const current = over.offer ?? offer;
   return renderToStaticMarkup(
-    <TakeOverCard command={over.command === undefined ? "plural-host host --takeover 'wss://r/x?token=t'" : over.command} who="Bob" email={email} phase={phase} stuck={false} offer={current} step={over.step ?? "asking"} problem={over.problem ?? null} ready={email !== null && phase === "ready" && !current.accepted} onDecline={() => undefined} onTake={() => undefined} />,
+    <TakeOverCard command={over.command === undefined ? "plural-host host --takeover 'wss://r/x?token=t'" : over.command} who="Bob" email={email} phase={phase} stuck={false} offer={current} step={over.step ?? "asking"} problem={over.problem ?? null} ready={phase === "ready" && !current.accepted} onDecline={() => undefined} onTake={() => undefined} />,
   );
 }
 
@@ -24,10 +24,9 @@ test("the person is told plainly who offers what, with a yes and a no", () => {
   expect(html).toContain("what it");
 });
 
-test("a page that is not signed in is told to sign in, and cannot say yes", () => {
-  const html = render({ email: null });
-  expect(html).toContain("Sign in on this page first");
-  expect(html).toMatch(/disabled[^>]*>[^<]*(<[^>]+>)*[^<]*Yes, take over the host/);
+test("a page without an account is shown the same setup as anyone, and can say yes once Plural runs", () => {
+  expect(render({ email: null, phase: "absent" })).toContain("Plural is not running on this computer yet");
+  expect(render({ email: null })).not.toContain("Sign in on this page first");
 });
 
 test("someone already taking it over from another window cannot start it twice", () => {

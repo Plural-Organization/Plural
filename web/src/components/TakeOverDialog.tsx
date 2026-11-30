@@ -31,7 +31,8 @@ export function TakeOverDialog({ offer, state, address, email, send, onTakenOver
   const [step, setStep] = useState<Step>("asking");
   const [problem, setProblem] = useState<string | null>(null);
   // The same person may already be taking it over from another client of theirs: not twice.
-  const ready = email !== null && phase === "ready" && !offer.accepted;
+  // What the computer runs is the Plural program signed in on it: this page needs no account of its own.
+  const ready = phase === "ready" && !offer.accepted;
 
   useEffect(() => {
     // The offer is gone while nothing was started: the dialog goes with it (the parent unmounts it).
@@ -105,9 +106,7 @@ export function TakeOverCard({ command, who, email, phase, stuck, offer, step, p
           The whole session moves to this computer: the conversation, the files and the room link stay as they are, and you carry on from here. The agent then works in a folder you choose, with your model key, and what it runs, it
           runs here. {who} stays in the room as a participant.
         </p>
-        {email === null ? (
-          <p className="text-sm text-danger">Sign in on this page first: the host runs on this computer as your account.</p>
-        ) : phase === "checking" ? (
+        {phase === "checking" ? (
           <p className="flex items-center gap-2 text-sm text-muted">
             <Spinner size="sm" color="current" />
             {stuck ? "Your browser may be asking to reach the local network: choose Allow." : "Looking for Plural on this computer…"}

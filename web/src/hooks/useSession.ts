@@ -299,7 +299,7 @@ export class SessionStore {
     if (error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
       forgetRoom(this.link.room);
     }
-    this.onFatal(error instanceof CommandRejected ? describe(error, this.team !== null) : messageOf(error));
+    this.onFatal(error instanceof CommandRejected ? describe(error, this.team !== null || this.token !== null) : messageOf(error));
   }
 }
 
@@ -329,7 +329,7 @@ function messageOf(error: unknown): string {
 }
 
 function describe(error: CommandRejected, viaTeam: boolean): string {
-  // Someone joining through a team holds no invite; the host says what is really wrong.
+  // Someone joining through a team or with their own token holds no invite; the host says what is really wrong.
   if (viaTeam && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
     return error.error.message;
   }
