@@ -6,7 +6,8 @@ export function unwrapLink(raw: string): string {
     .replace(/^plural join\s+/, "")
     .replace(/^["']|["']$/g, "");
   if (!/^https?:\/\//.test(text)) {
-    return text;
+    // A link copied from a terminal box arrives wrapped over lines, with the box's border in between.
+    return /^wss?:\/\//.test(text) ? text.replace(/[\s│┃|]+/g, "") : text;
   }
   try {
     return new URL(text).searchParams.get("join") ?? text;

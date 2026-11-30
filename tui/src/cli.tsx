@@ -21,6 +21,7 @@ import { fixDashes } from "./args";
 import { loadJoined, rejoinLink, rememberJoined } from "./joined";
 import { emptyOptions, parseArgs, UsageError, type SessionOptions } from "./options";
 import { pickSession } from "./picker";
+import { chooseWorkFolder } from "./folder-dialog";
 import { composePrompt, readStdin, runPrint } from "./print";
 import { startupCommands } from "./startup";
 import { runUpdate, skewNote, Updater } from "./update";
@@ -220,15 +221,21 @@ function backToRoom(link: string, error: unknown): Target {
 
 /** Start a host that takes the room over from the host that offered it, and be that host. */
 async function takingOver(link: string, name: string): Promise<Target> {
+  // The agent works where this person says, not where the terminal happens to be.
+  progress.done();
+  const folder = await chooseWorkFolder();
+  if (folder === null) {
+    throw new Error("no folder was chosen, so the host stayed where it was");
+  }
   progress.step("taking the host over…");
-  const host = await startLocalHost(["--takeover", link, "--workspace", process.cwd(), "--name", name], TAKEOVER_TIMEOUT_MS);
+  const host = await startLocalHost(["--takeover", link, "--workspace", folder, "--name", name], TAKEOVER_TIMEOUT_MS);
   return {
     link: host.hostLink,
     room: host.room,
     guestLink: host.guestLink,
     host,
     tunnel: null,
-    note: ["you are the host of this room now; its link is the same, and the agent works in this folder", ...host.notes].join(". "),
+    note: [`you are the host of this room now; its link is the same, and the agent works in ${folder}`, ...host.notes].join(". "),
     joined: false,
     visiting: null,
     shared: false,

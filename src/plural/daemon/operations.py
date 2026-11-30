@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from plural.agent_setup import AgentSetup, AgentSetupError, Choice
+from plural.client.reconnect import JoinLink
 from plural.daemon.rooms import RoomError, Rooms
 from plural.host.control import AgentConfig
 from plural.host.team import TeamError, TeamStore
@@ -120,6 +121,22 @@ class Operations:
                 relay=None if team is not None else relay,
                 team=team,
             )
+        except RoomError as error:
+            raise Problem(409, error.code, str(error)) from error
+        return room.public()
+
+    async def take_over(self, folder: Path, link: str, *, name: str) -> dict[str, object]:
+        """Start a host here that takes over a room whose host was offered to this person, with
+        their own link to it (ADR 0019). The agent works in `folder`."""
+        try:
+            parsed = JoinLink.parse(link)
+        except ValueError as error:
+            raise Problem(400, "bad_link", str(error)) from error
+        if parsed.token is None or ROOM_ID.fullmatch(parsed.room) is None:
+            raise Problem(400, "bad_link", "that is not your own link to a room")
+        config = self.agent_config(self.agent.store.current())
+        try:
+            room = await self.rooms.start(folder, None, name=name, agent=config, takeover=link)
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
         return room.public()

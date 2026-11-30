@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { computerSessions, computerTeams, DaemonError, daemonMessage, daemonStatus, pickFolder, relayProblem, resumeSession, startRoom } from "./daemon";
+import { computerSessions, computerTeams, DaemonError, daemonMessage, daemonStatus, pickFolder, relayProblem, resumeSession, startRoom, takeOverRoom } from "./daemon";
 
 // The build under test has no accounts address, so the accounts service is reached at a bare path.
 const TICKETS = "/tickets";
@@ -145,5 +145,22 @@ describe("kept sessions", () => {
   test("a session that cannot be continued says why in words", async () => {
     wire(() => json({ error: { code: "folder_missing", message: "x" } }, 409));
     await expect(resumeSession("r_one1", DAEMON)).rejects.toSatisfy((error: unknown) => error instanceof DaemonError && daemonMessage(error).includes("folder"));
+  });
+});
+
+describe("taking a room over", () => {
+  test("sends the folder the person picked and their own link, and gets the new host's address back", async () => {
+    const sent = wire(() => json({ room: "r_1", guest_link: "g", host_link: "wss://relay/r_1?token=new", folder: "app", title: null, agent: "", notes: ["the session was on commit abc1234"] }, 201));
+    const room = await takeOverRoom("f_1", "wss://relay/r_1?token=mine", DAEMON);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.path).toBe("/v1/rooms/takeover");
+    expect(JSON.parse(sent[0]?.body ?? "{}")).toEqual({ folder: "f_1", link: "wss://relay/r_1?token=mine" });
+    expect(room.host_link).toBe("wss://relay/r_1?token=new");
+    expect(room.notes).toEqual(["the session was on commit abc1234"]);
+  });
+
+  test("a host that could not take it over says why", async () => {
+    wire(() => json({ error: { code: "host_failed", message: "nobody has offered you the host of this room" } }, 409));
+    await expect(takeOverRoom("f_1", "wss://relay/r_1?token=mine", DAEMON)).rejects.toMatchObject({ code: "host_failed", message: "nobody has offered you the host of this room" });
   });
 });

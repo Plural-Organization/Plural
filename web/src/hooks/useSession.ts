@@ -140,6 +140,10 @@ export class SessionStore {
             const author = client.projection.state.participants[event.author_id];
             alertMention(author ? label(client.projection.state, author) : "someone", event.to !== null);
           }
+          if (event.type === "host.handover_offered" && event.participant_id === client.projection.meId) {
+            // The host's seat is offered to this person: a banner they cannot miss, in the room and in the tab.
+            alertNotice("The host is offered to you");
+          }
           if (client.projection.me?.role === "host") {
             if (event.type === "participant.joined" && event.participant.id !== client.projection.meId) {
               alertNotice(`${label(client.projection.state, event.participant)} joined`);
@@ -295,7 +299,7 @@ export class SessionStore {
     if (error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
       forgetRoom(this.link.room);
     }
-    this.onFatal(error instanceof CommandRejected ? describe(error, this.team !== null) : messageOf(error));
+    this.onFatal(error instanceof CommandRejected ? describe(error, this.team !== null || this.token !== null) : messageOf(error));
   }
 }
 
@@ -325,7 +329,7 @@ function messageOf(error: unknown): string {
 }
 
 function describe(error: CommandRejected, viaTeam: boolean): string {
-  // Someone joining through a team holds no invite; the host says what is really wrong.
+  // Someone joining through a team or with their own token holds no invite; the host says what is really wrong.
   if (viaTeam && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
     return error.error.message;
   }
