@@ -831,7 +831,7 @@ export interface BoardMoved {
   type: "board.moved";
 }
 /**
- * The picture of a board image, sent only to the person who asked for it.
+ * A picture someone asked for with attachment.fetch, sent only to them.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "AttachmentData".
@@ -1760,6 +1760,7 @@ export interface RunView {
  * via the `definition` "TranscriptEntry".
  */
 export interface TranscriptEntry {
+  attachments: string[];
   author_id: string | null;
   display: string | null;
   id: string;

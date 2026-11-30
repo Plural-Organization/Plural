@@ -211,7 +211,7 @@
       "type": "object"
     },
     "AttachmentFetch": {
-      "description": "Asks for the picture of an image on the board; only those are handed out.",
+      "description": "Asks for a picture: one on the board, one a prompt or proposal of this session carried, or\none the asker attached. Only pictures are handed out, never other files.",
       "properties": {
         "attachment_id": {
           "maxLength": 64,

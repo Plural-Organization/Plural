@@ -788,7 +788,8 @@ export interface BoardMove {
   type?: "board.move";
 }
 /**
- * Asks for the picture of an image on the board; only those are handed out.
+ * Asks for a picture: one on the board, one a prompt or proposal of this session carried, or
+ * one the asker attached. Only pictures are handed out, never other files.
  *
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "AttachmentFetch".

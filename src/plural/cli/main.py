@@ -598,7 +598,13 @@ def fork(
             raise ValueError(f"there is no prompt {before} in {room}")
         new_room = UlidGenerator().new("r_")
         fork_session(
-            data_dir, room, new_room, before_seq=before_seq, title=title, now=datetime.now(UTC)
+            data_dir,
+            room,
+            new_room,
+            before_seq=before_seq,
+            before_prompt_id=before,
+            title=title,
+            now=datetime.now(UTC),
         )
     except (ValueError, OSError, sqlite3.Error) as error:
         console.print(f"[red]{escape(str(error))}[/red]")

@@ -432,6 +432,8 @@ class TranscriptEntry(Model):
     output: str = ""
     via: str | None = None
     display: str | None = None
+    # The files a prompt carried, by attachment id, so a client can show them on the message.
+    attachments: tuple[str, ...] = ()
 
 
 class TextSelection(Model):

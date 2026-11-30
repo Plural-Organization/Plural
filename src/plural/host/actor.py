@@ -969,9 +969,14 @@ class SessionActor:
                     PreviewOpened(preview_id=preview.id, path=self._preview.grant(participant.id)),
                 )
             case AttachmentFetch():
-                if not any(s.image == command.attachment_id for s in self._state.board.strokes):
-                    raise NotFound("no such picture on the board")
-                data = await self._vault.read(command.attachment_id)
+                if not await self._shown(command.attachment_id, participant.id):
+                    raise NotFound("no such picture in this session")
+                try:
+                    data = await self._vault.read(command.attachment_id)
+                except OSError:
+                    raise NotFound("this picture is no longer kept") from None
+                if image_type(data) is None:
+                    raise NotFound("only pictures are handed out")
                 self._publisher.deliver(
                     connection,
                     AttachmentData(
@@ -1996,6 +2001,7 @@ class SessionActor:
                 self._publisher.room,
                 room,
                 before_seq=before_seq,
+                before_prompt_id=before_prompt_id,
                 title=name,
                 now=self._clock.now(),
             )
@@ -2343,6 +2349,27 @@ class SessionActor:
             await self._emit(QuestionAnswered(question_id=question_id, skipped=True))
         for delegation_id in list(self._state.delegations):
             await self._end_task(delegation_id, outcome, reason)
+
+    async def _shown(self, attachment_id: str, participant_id: str) -> bool:
+        """Whether the room has seen this attachment: on the board, on a prompt or a proposal of
+        this session, or it is the asker's own. Only then may they fetch it."""
+        state = self._state
+        meta = state.attachments.get(attachment_id)
+        if meta is None:
+            return False
+        if meta.owner_id == participant_id:
+            return True
+        if any(stroke.image == attachment_id for stroke in state.board.strokes):
+            return True
+        if any(attachment_id in entry.attachments for entry in state.transcript):
+            return True
+        if any(attachment_id in proposal.attachments for proposal in state.proposals.values()):
+            return True
+        # A prompt older than the transcript keeps is still in the log.
+        return any(
+            isinstance(record.event, PromptAccepted) and attachment_id in record.event.attachments
+            for record in await self._store.read()
+        )
 
     async def _attach(self, participant: Participant, command: FileAttach) -> None:
         if is_denied_path(PurePath(command.name)):

@@ -364,7 +364,7 @@
       "type": "object"
     },
     "AttachmentData": {
-      "description": "The picture of a board image, sent only to the person who asked for it.",
+      "description": "A picture someone asked for with attachment.fetch, sent only to them.",
       "properties": {
         "attachment_id": {
           "type": "string"
@@ -4789,6 +4789,13 @@
     },
     "TranscriptEntry": {
       "properties": {
+        "attachments": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "author_id": {
           "anyOf": [
             {
@@ -4868,7 +4875,8 @@
         "ok",
         "output",
         "via",
-        "display"
+        "display",
+        "attachments"
       ],
       "type": "object"
     },

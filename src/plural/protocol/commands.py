@@ -397,7 +397,8 @@ class PreviewOpen(Model):
 
 
 class AttachmentFetch(Model):
-    """Asks for the picture of an image on the board; only those are handed out."""
+    """Asks for a picture: one on the board, one a prompt or proposal of this session carried, or
+    one the asker attached. Only pictures are handed out, never other files."""
 
     type: Literal["attachment.fetch"] = "attachment.fetch"
     attachment_id: str = Field(max_length=64)

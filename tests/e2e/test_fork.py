@@ -40,7 +40,7 @@ async def test_the_host_forks_a_session_before_a_prompt_and_continues_the_fork(
     info = read_session(session_path(data, forked.room))
     assert info is not None
     assert (info.title, info.prompts) == ("try again", 1)
-    assert info.forked_from == ROOM
+    assert (info.forked_from, info.forked_before) == (ROOM, second.prompt_id)
     assert {found.room: found.forked_from for found in list_sessions(data)}[ROOM] is None
     assert {found.room for found in list_sessions(data)} == {ROOM, forked.room}
 
