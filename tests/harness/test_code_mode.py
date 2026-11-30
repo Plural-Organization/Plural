@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 from tests.doubles import FakeProvider, reply, use_tool
@@ -127,3 +129,19 @@ async def test_a_failing_command_returns_its_output_to_the_code(tmp_path: Path) 
         await code_mode.close()
     end = next(event for event in events if isinstance(event, ToolEnd))
     assert end.result.content == "true"
+
+
+def test_a_sandbox_that_is_only_half_there_leaves_the_plain_tools() -> None:
+    # As in a bundle that lost the module the sandbox's compiled part imports by itself. A fresh
+    # process, since this one has the sandbox imported already.
+    script = """
+import asyncio, sys
+sys.modules["pydantic_monty._binary"] = None
+from plural.agent.tools.registry import builtin_tools
+from plural.host.bootstrap import _code_mode
+tools = builtin_tools()
+assert asyncio.run(_code_mode(tools)) is None
+assert "read" in {schema.name for schema in tools.schemas()}
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

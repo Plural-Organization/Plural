@@ -134,14 +134,18 @@ class Host:
 async def _code_mode(tools: ToolRegistry) -> Closable | None:
     """Fold the file tools into `run_code`. Without the sandbox (an install that predates it),
     the agent keeps the plain file tools rather than the host failing to start."""
+    # The sandbox may be missing, or half there (a bundle without its compiled parts): both
+    # show as an ImportError, at import or when the toolset starts.
     try:
         from plural.agent.providers.code_mode import FOLDED, CodeMode
-    except ModuleNotFoundError:
-        log.warning("code_mode.unavailable", hint="uv tool install --force plural-agent")
-        return None
 
-    code_mode = CodeMode(tools)
-    await code_mode.start()
+        code_mode = CodeMode(tools)
+        await code_mode.start()
+    except ImportError as error:
+        log.warning(
+            "code_mode.unavailable", error=str(error), hint="uv tool install --force plural-agent"
+        )
+        return None
     tools.fold(FOLDED)
     tools.add_source(code_mode)
     return code_mode
