@@ -25,6 +25,7 @@ export type {
   BoardShape,
   BoardStroke,
   BoardView,
+  PreviewView,
   ChatEntry,
   ChatMode,
   AccessRequestView,

@@ -24,6 +24,7 @@ from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
 from plural.agent.tools.extra.people import AskUserTool, TeammateTool
+from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
@@ -34,7 +35,7 @@ from plural.host.actor import SessionActor
 from plural.host.agent_run import AgentRun
 from plural.host.approval_registry import ApprovalRegistry
 from plural.host.attachments import AttachmentVault
-from plural.host.board_desk import InboxDesk
+from plural.host.board_desk import InboxDesk, InboxPreview
 from plural.host.briefing import BriefingService
 from plural.host.chat_import import ChatDesk
 from plural.host.config import HostSettings
@@ -315,6 +316,7 @@ async def _assemble(
     desk = InboxDesk(inbox)
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
+    tools.register(PreviewTool(InboxPreview(inbox)))
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))

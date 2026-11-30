@@ -17,6 +17,8 @@ import {
   findInFeed,
   findPerson,
   matchPreview,
+  parsePreviewInput,
+  PREVIEW_TITLE_CHARS,
   nextPermissionMode,
   parseChat,
   inMentionMode,
@@ -1346,18 +1348,19 @@ export function App({
         return true;
       }
       case "preview": {
-        const [value, ...title] = rest;
-        const port = Number(value);
+        const [value, ...words] = rest;
+        const parsed = value === undefined || value === "off" ? null : parsePreviewInput(value);
+        const title = words.join(" ").slice(0, PREVIEW_TITLE_CHARS);
         if (!isHost) {
-          warn("preview", "only the host shares a local server");
+          warn("preview", "only the host shares the preview");
         } else if (value === "off") {
           send({ type: "preview.set", port: null });
-          notify("dim", "the local preview is no longer shared");
-        } else if (value !== undefined && /^\d+$/.test(value) && port >= 1 && port <= 65535) {
-          send({ type: "preview.set", port, title: title.join(" ") || `localhost:${port}` });
-          notify("accent", `localhost:${port} opens in the canvas of everyone on the web`);
+          notify("dim", "the preview is no longer shared");
+        } else if (parsed?.ok) {
+          send({ ...parsed.command, ...(title ? { title } : {}) });
+          notify("accent", parsed.external ? `${parsed.label} opens in everyone's preview, loaded by each browser` : `${parsed.label} opens in the canvas of everyone on the web`);
         } else {
-          warn("preview", "usage: /preview <port> [title] or /preview off");
+          warn("preview", "usage: /preview <port|url> [title] or /preview off");
         }
         return true;
       }

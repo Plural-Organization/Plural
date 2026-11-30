@@ -798,15 +798,19 @@ export interface AttachmentFetch {
   type?: "attachment.fetch";
 }
 /**
- * The host explicitly shares one loopback HTTP server; None disables it.
+ * The host shares one loopback HTTP server by `port`, or a page by `url`; neither stops it.
+ *
+ * A `url` is absolute http(s), without a user name or password; one on the host's own computer
+ * (`http://localhost:3000/docs`) is that port and path. The title defaults to the address.
  *
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PreviewSet".
  */
 export interface PreviewSet {
   port?: number | null;
-  title?: string;
+  title?: string | null;
   type?: "preview.set";
+  url?: string | null;
 }
 /**
  * Asks for this participant's own link to the shared server, answered with `preview.opened`.

@@ -1,9 +1,10 @@
 import asyncio
 from collections.abc import Callable
 
-from plural.host.inbox import BoardRequest, Inbox
+from plural.host.inbox import BoardRequest, Inbox, PreviewRequest
 from plural.protocol.commands import BoardDraw, BoardErase, BoardMove, BoardOpen
-from plural.protocol.models import BoardView
+from plural.protocol.models import BoardView, PreviewView
+from plural.protocol.preview import PreviewTarget
 
 
 class InboxDesk:
@@ -23,4 +24,16 @@ class InboxDesk:
     async def apply(self, command: BoardOpen | BoardDraw | BoardMove | BoardErase) -> str:
         reply: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._inbox.put(BoardRequest(command=command, reply=reply))
+        return await reply
+
+
+class InboxPreview:
+    """The agent's PreviewDesk: the session sets the preview, as it does for the host."""
+
+    def __init__(self, inbox: Inbox) -> None:
+        self._inbox = inbox
+
+    async def show(self, target: PreviewTarget, title: str | None) -> PreviewView:
+        reply: asyncio.Future[PreviewView] = asyncio.get_running_loop().create_future()
+        self._inbox.put(PreviewRequest(target=target, title=title, reply=reply))
         return await reply

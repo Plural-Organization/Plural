@@ -54,6 +54,9 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "board_erase": {"*": "allow"},
         # Asking the person a question changes nothing; handing a teammate a task sends it away.
         "ask_user": {"*": "allow"},
+        # A server on the host's computer is shown like a file is read; a site on the internet
+        # goes in front of everyone, so the host approves it. The subject of one is its url.
+        "preview": {"*": "ask", "localhost:*": "allow"},
         "teammate": {"*": "ask"},
         "ask_session": {"*": "ask"},
         "skill_install": {"*": "ask"},

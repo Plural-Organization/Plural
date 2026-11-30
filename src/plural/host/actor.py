@@ -22,6 +22,7 @@ from plural.agent.prompts import prompt
 from plural.agent.providers.base import LlmImage
 from plural.agent.skills import SKILL_COMMAND, Package, SkillError, SkillLibrary, parse_package
 from plural.agent.subagents import AgentError, AgentLibrary, AgentSpec, agent_tools
+from plural.agent.tools.base import ToolError
 from plural.agent.tools.extra.board import AGENT_AUTHOR, BoardRefused
 from plural.agent.tools.extra.people import Helper
 from plural.core import (
@@ -81,6 +82,7 @@ from plural.host.inbox import (
     PluginQuestion,
     PluginReply,
     PluginShow,
+    PreviewRequest,
     QuestionNeeded,
     Reconfigure,
     SkillsReply,
@@ -306,6 +308,12 @@ from plural.protocol.models import (
     SpanKind,
     Usage,
     UsageLine,
+)
+from plural.protocol.preview import (
+    PREVIEW_TITLE_CHARS,
+    LocalTarget,
+    PreviewTarget,
+    SiteTarget,
 )
 from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
 from plural.storage.sessions import fork_session, read_session, session_path
@@ -675,6 +683,14 @@ class SessionActor:
                 await self._hand_task(needed)
             case PeopleDropped(reply=reply, reason=reason):
                 await self._drop_waiting(reply, reason)
+            case PreviewRequest(target=target, title=title, reply=reply):
+                try:
+                    shown = await self._set_preview(target, title, AGENT_AUTHOR, by_agent=True)
+                except (DomainError, ValueError) as error:
+                    reply.set_exception(ToolError(str(error)))
+                else:
+                    if shown is not None:
+                        reply.set_result(shown)
             case BoardRequest(command=command, reply=reply):
                 try:
                     reply.set_result(await self._board(command, AGENT_AUTHOR, privileged=True))
@@ -950,24 +966,22 @@ class SessionActor:
                 await self._set_cursor(participant.id, command)
             case BoardOpen() | BoardDraw() | BoardMove():
                 await self._board(command, participant.id, privileged=participant.role is Role.HOST)
-            case PreviewSet(port=None) if self._state.preview is None:
+            case PreviewSet(port=None, url=None) if self._state.preview is None:
                 pass
             case PreviewSet():
-                preview = (
-                    PreviewView(id=self._ids.new("pv_"), port=command.port, title=command.title)
-                    if command.port is not None
-                    else None
-                )
-                self._preview.share(command.port)
-                await self._emit(PreviewChanged(preview=preview), actor_id=participant.id)
+                await self._set_preview(command.target(), command.title, participant.id)
             case PreviewOpen():
                 preview = self._state.preview
                 if preview is None or preview.id != command.preview_id:
                     raise NotFound("this preview is no longer shared")
-                self._publisher.deliver(
-                    connection,
-                    PreviewOpened(preview_id=preview.id, path=self._preview.grant(participant.id)),
+                # A site is the same address for everyone, loaded by each browser; only the host's
+                # own server goes through the relay, on a link of the participant's own.
+                path = (
+                    preview.url
+                    if preview.url is not None
+                    else self._preview.grant(participant.id) + preview.path.removeprefix("/")
                 )
+                self._publisher.deliver(connection, PreviewOpened(preview_id=preview.id, path=path))
             case AttachmentFetch():
                 if not any(s.image == command.attachment_id for s in self._state.board.strokes):
                     raise NotFound("no such picture on the board")
@@ -1418,6 +1432,38 @@ class SessionActor:
         if stroke.author_id != author_id and not privileged:
             raise Forbidden("only the host changes someone else's drawing")
         return stroke
+
+    async def _set_preview(
+        self,
+        target: PreviewTarget | None,
+        title: str | None,
+        actor_id: str,
+        *,
+        by_agent: bool = False,
+    ) -> PreviewView | None:
+        """Points everyone's preview at the host's server or a site; a new one ends the old links.
+        Only a port reaches the proxy: a site is never fetched by the host or the relay."""
+        match target:
+            case LocalTarget(port=port, path=path):
+                preview = PreviewView(
+                    id=self._ids.new("pv_"),
+                    port=port,
+                    path=path,
+                    title=(title or target.address)[:PREVIEW_TITLE_CHARS],
+                    by_agent=by_agent,
+                )
+            case SiteTarget(url=url, host=host):
+                preview = PreviewView(
+                    id=self._ids.new("pv_"),
+                    url=url,
+                    title=(title or host)[:PREVIEW_TITLE_CHARS],
+                    by_agent=by_agent,
+                )
+            case None:
+                preview = None
+        self._preview.share(preview.port if preview is not None else None)
+        await self._emit(PreviewChanged(preview=preview), actor_id=actor_id)
+        return preview
 
     def board(self) -> tuple[BoardView, dict[str, str]]:
         """The board and the names of everyone who drew on it, for the agent to look at."""
