@@ -15,6 +15,8 @@ uv run --python 3.12 --extra anthropic --extra openai --with pyinstaller sh -c '
   pyi-makespec --onedir --strip --name plural-host --specpath "$1" \
     --collect-submodules plural --collect-data plural --collect-submodules pydantic_ai \
     --collect-submodules anthropic --collect-submodules openai \
+    --collect-all pydantic_monty --collect-submodules pydantic_ai_harness \
+    --add-binary "$(python -c "from pydantic_monty._binary import find_monty_binary; print(find_monty_binary())"):." \
     --recursive-copy-metadata plural-agent --recursive-copy-metadata pydantic-ai-slim \
     --recursive-copy-metadata anthropic --recursive-copy-metadata openai \
     --recursive-copy-metadata mcp \
