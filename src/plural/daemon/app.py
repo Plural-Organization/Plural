@@ -18,7 +18,6 @@ from plural.bridge.config import ConfigError as BridgeConfigError
 from plural.bridge.platform import PlatformError
 from plural.bridge.service import BridgeService
 from plural.daemon.confirm import Confirm, SystemConfirm
-from plural.client.reconnect import JoinLink
 from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.guard import LoopbackGuard
 from plural.daemon.operations import Operations, Problem
@@ -214,23 +213,8 @@ class Daemon:
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
-        try:
-            link = JoinLink.parse(body.link)
-        except ValueError as error:
-            raise Problem(400, "bad_link", str(error)) from error
-        if link.token is None or ROOM_ID.fullmatch(link.room) is None:
-            raise Problem(400, "bad_link", "that is not your own link to a room")
-        try:
-            config = self._agent.config(self._agent.store.current())
-        except AgentSetupError as error:
-            raise Problem(409, "agent_not_ready", str(error)) from error
-        try:
-            room = await self._rooms.start(
-                folder, None, name=email.split("@")[0], agent=config, takeover=body.link
-            )
-        except RoomError as error:
-            raise Problem(409, error.code, str(error)) from error
-        return JSONResponse(room.public(), 201)
+        room = await self._operations.take_over(folder, body.link, name=email.split("@")[0])
+        return JSONResponse(room, 201)
 
     def _relay(self, asked: str | None) -> str:
         """The relay for a new room. One the page names becomes this computer's relay."""

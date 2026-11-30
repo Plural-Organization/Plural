@@ -292,7 +292,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     room_link = plural_host.room_link.link
     if machine:
 
-        def announce() -> None:
+        def say_ready() -> None:
             print(
                 ready_line(
                     plural_host.room,
@@ -305,11 +305,11 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
             )
 
         if taking is None:
-            announce()
+            say_ready()
         else:
             # A person sent to this host's address must not arrive before the relay gives it the
             # room: the old host would still answer there, and refuse this host's token.
-            plural_host.announce = announce
+            plural_host.announce = say_ready
     elif console.is_terminal:
         console.print(
             Panel(
