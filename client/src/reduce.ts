@@ -1,3 +1,4 @@
+import { normalizePreview } from "./preview";
 import type { EventRecord, SessionState, TranscriptEntry, UsageLine } from "./protocol";
 
 export const TRANSCRIPT_LIMIT = 200;
@@ -137,7 +138,7 @@ function apply(state: SessionState, record: EventRecord): SessionState {
         ].slice(-CHAT_LIMIT),
       };
     case "preview.changed":
-      return { ...state, preview: event.preview };
+      return { ...state, preview: normalizePreview(event.preview) };
     case "board.opened":
       return { ...state, board: { ...state.board, open: event.open } };
     case "board.stroked":

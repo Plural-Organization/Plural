@@ -12,8 +12,10 @@ from plural.protocol.models import (
     ApprovalView,
     BriefingRequestView,
     DelegationOutcome,
+    PreviewView,
     QuestionItem,
 )
+from plural.protocol.preview import PreviewTarget
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +122,15 @@ class BoardRequest:
 
     command: BoardOpen | BoardDraw | BoardMove | BoardErase
     reply: "asyncio.Future[str]"
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewRequest:
+    """The agent points the shared preview at a server or a site; the reply is the new preview."""
+
+    target: PreviewTarget
+    title: str | None
+    reply: "asyncio.Future[PreviewView]"
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +243,7 @@ InboxMessage = (
     | TeamSweep
     | SkillsReply
     | BoardRequest
+    | PreviewRequest
     | PluginReply
     | PluginPrompt
     | PluginShow

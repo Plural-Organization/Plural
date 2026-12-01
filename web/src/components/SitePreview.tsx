@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { BoardCursor, Command } from "@plural/client";
+import { ArrowSquareOut, Globe, HardDrives, Robot } from "@phosphor-icons/react";
+import { hostAddress, parsePreviewInput, PREVIEW_URL_CHARS, previewInput, previewLabel, safeFrameAddress, type BoardCursor, type Command, type PreviewInput, type PreviewSet, type PreviewView } from "@plural/client";
 import { BRIDGE_CODE, bridgeScript, readFrame, TO_FRAME, type PickedComponent, type ToFrame } from "../lib/bridge";
 import { colorFor } from "../lib/colors";
 import { componentPrompt } from "../lib/quote";
@@ -16,8 +17,9 @@ const NOTE_HEIGHT = 120;
 
 interface SitePreviewProps {
   entry: string;
-  // A server the host shares: it runs as itself in the frame, from the address the host hands out.
-  remote?: { id: string; open: (previewId: string) => Promise<string> };
+  // What the host shares: their own server, from the link the host hands out, or a site, which
+  // loads from its own address. The host may point it elsewhere.
+  remote?: { id: string; open: (previewId: string) => Promise<string>; preview?: PreviewView; onChange?: (command: PreviewSet) => void };
   site: Site;
   pointers: Pointer[];
   // My own pointer as the host sent it back.
@@ -41,6 +43,9 @@ export function SitePreview({ entry, remote, site, pointers, echo, canPick, send
   const [note, setNote] = useState("");
   const scrolled = useRef(0);
   const root = entry.includes("/") ? entry.slice(0, entry.lastIndexOf("/")) : "";
+  // A site on the internet gets nothing of the session: no bridge, no names, and its messages are not read.
+  const shownSite = remote?.preview?.url ?? null;
+  const external = shownSite !== null;
 
   useEffect(() => {
     setPage(entry);
@@ -51,13 +56,17 @@ export function SitePreview({ entry, remote, site, pointers, echo, canPick, send
     if (!remote) return;
     let alive = true;
     setError(null);
+    if (shownSite !== null) {
+      setAddress(shownSite);
+      return;
+    }
     remote.open(remote.id).then((url) => alive && setAddress(url)).catch((reason: unknown) => {
       if (alive) setError(reason instanceof Error ? reason.message : String(reason));
     });
     return () => {
       alive = false;
     };
-  }, [remote?.id, remote?.open]);
+  }, [remote?.id, remote?.open, shownSite]);
 
   // The page is rebuilt from the files whenever the agent changes one, keeping the scroll.
   useEffect(() => {
@@ -81,12 +90,13 @@ export function SitePreview({ entry, remote, site, pointers, echo, canPick, send
 
   // The host's loader in the page runs this once per page load; the app's scripts run as they are.
   const bridge = () => {
+    if (external) return;
     if (address !== null) frame.current?.contentWindow?.postMessage({ from: BRIDGE_CODE, code: bridgeScript(0, true) }, new URL(address).origin);
     resend();
   };
 
   // A live page can go to other sites, which must not get the names on the pointers.
-  const tell = (message: ToFrame) => frame.current?.contentWindow?.postMessage({ from: TO_FRAME, ...message }, address === null ? "*" : new URL(address).origin);
+  const tell = (message: ToFrame) => external || frame.current?.contentWindow?.postMessage({ from: TO_FRAME, ...message }, address === null ? "*" : new URL(address).origin);
 
   const cursors = JSON.stringify(pointers.map(({ id, name, cursor }) => ({ id, name, color: colorFor(id), x: cursor.x, y: cursor.y })));
   const resend = () => {
@@ -145,7 +155,7 @@ export function SitePreview({ entry, remote, site, pointers, echo, canPick, send
 
   useEffect(() => {
     const listen = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow) {
+      if (external || event.source !== frame.current?.contentWindow) {
         return;
       }
       const message = readFrame(event.data);
@@ -190,7 +200,7 @@ export function SitePreview({ entry, remote, site, pointers, echo, canPick, send
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
-  }, [page, site, canPick, remote?.id]);
+  }, [page, site, canPick, remote?.id, external]);
 
   const send = () => {
     if (picked === null || note.trim() === "") {
@@ -213,18 +223,32 @@ export function SitePreview({ entry, remote, site, pointers, echo, canPick, send
   const problems = [...(built?.problems ?? []), ...(error ? [error] : [])];
 
   return (
-    <div className={styles.preview} ref={box} onPointerLeave={() => share(null)}>
+    <div className={styles.preview}>
+      {remote?.preview ? <AddressBar key={remote.preview.id} preview={remote.preview} address={address} onChange={remote.onChange} /> : null}
+    <div className={styles.stage} ref={box} onPointerLeave={() => share(null)}>
       {remote ? (
         address !== null ? (
-          <iframe
-            key={reload}
-            ref={frame}
-            className={cx(styles.frame, picking && styles.picking)}
-            title="Shared server preview"
-            sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-downloads"
-            src={address}
-            onLoad={bridge}
-          />
+          external ? (
+            <iframe
+              key={reload}
+              ref={frame}
+              className={styles.frame}
+              title={`Site preview: ${previewLabel(remote.preview!)}`}
+              sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+              referrerPolicy="no-referrer"
+              src={safeFrameAddress(address, window.location.origin)}
+            />
+          ) : (
+            <iframe
+              key={reload}
+              ref={frame}
+              className={cx(styles.frame, picking && styles.picking)}
+              title="Shared server preview"
+              sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-downloads"
+              src={address}
+              onLoad={bridge}
+            />
+          )
         ) : (
           <div className={styles.loading}>opening the shared server…</div>
         )
@@ -249,7 +273,7 @@ export function SitePreview({ entry, remote, site, pointers, echo, canPick, send
         <button className="btn small ghost" type="button" onClick={() => setReload((value) => value + 1)} aria-label="Reload the page" title="Reload the page">
           ↻
         </button>
-        {canPick ? (
+        {canPick && !external ? (
           <button
             className={cx("btn small", !picking && "ghost", picking && styles.on)}
             type="button"
@@ -309,6 +333,98 @@ export function SitePreview({ entry, remote, site, pointers, echo, canPick, send
             <div key={problem}>{problem}</div>
           ))}
         </div>
+      ) : null}
+    </div>
+    </div>
+  );
+}
+
+const REASONS: Record<Exclude<PreviewInput, { ok: true }>["reason"], string> = {
+  empty: "type a port or an address",
+  long: `the address is longer than ${PREVIEW_URL_CHARS} characters`,
+  scheme: "only http and https addresses open in the preview",
+  credentials: "an address with a user name or password is refused",
+  host: "that is not an address",
+  port: "a port is 1 to 65535",
+};
+
+function AddressBar({ preview, address, onChange }: { preview: PreviewView; address: string | null; onChange?: (command: PreviewSet) => void }) {
+  const external = preview.url !== null;
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(() => previewInput(preview));
+  const [tried, setTried] = useState(false);
+  const parsed = parsePreviewInput(value);
+  const problem = editing && !parsed.ok && (tried || parsed.reason !== "empty") ? REASONS[parsed.reason] : null;
+  const opens = external ? preview.url : address;
+  if (editing && onChange) {
+    return (
+      <form
+        className={styles.bar}
+        onSubmit={(event) => {
+          event.preventDefault();
+          setTried(true);
+          if (!parsed.ok) return;
+          onChange(parsed.command);
+          setEditing(false);
+        }}
+      >
+        <label className={cx(styles.field, problem && styles.invalid)}>
+          <input
+            autoFocus
+            aria-label="Port or address"
+            value={value}
+            maxLength={PREVIEW_URL_CHARS}
+            spellCheck={false}
+            placeholder="5173, localhost:3000/docs or https://example.com"
+            aria-invalid={problem !== null}
+            aria-describedby={problem ? "preview-address-problem" : undefined}
+            onChange={(event) => setValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setEditing(false);
+              }
+            }}
+          />
+        </label>
+        <button className="btn small primary" type="submit" disabled={!parsed.ok}>
+          {parsed.ok && parsed.external ? "show this site" : "show"}
+        </button>
+        <button className="btn small ghost" type="button" onClick={() => setEditing(false)}>
+          cancel
+        </button>
+        {problem ? (
+          <span id="preview-address-problem" className={styles.problem} role="alert">
+            {problem}
+          </span>
+        ) : parsed.ok && parsed.external ? (
+          <span className={styles.hint}>everyone in the session will see {parsed.label}</span>
+        ) : null}
+      </form>
+    );
+  }
+  return (
+    <div className={styles.bar}>
+      <span className={cx(styles.origin, external && styles.external)} title={hostAddress(preview)}>
+        {external ? <Globe size={14} aria-hidden /> : <HardDrives size={14} aria-hidden />}
+        <span className={styles.address}>{previewLabel(preview)}</span>
+      </span>
+      {external ? <span className={cx(styles.badge, styles.warnBadge)}>Everyone sees this site</span> : null}
+      {preview.by_agent ? (
+        <span className={styles.badge}>
+          <Robot size={12} aria-hidden /> Opened by the agent
+        </span>
+      ) : null}
+      <span className={styles.grow} />
+      {onChange ? (
+        <button className="btn small ghost" type="button" onClick={() => setEditing(true)}>
+          change
+        </button>
+      ) : null}
+      {opens ? (
+        <a className="btn small ghost" href={opens} target="_blank" rel="noopener noreferrer" title={opens}>
+          Open in browser <ArrowSquareOut size={12} aria-hidden />
+        </a>
       ) : null}
     </div>
   );

@@ -14224,13 +14224,26 @@
         "ts": "2026-10-26T12:01:25Z",
         "actor_id": null,
         "event": {
-          "type": "approver.changed",
-          "participant_id": "p_bek2222",
-          "enabled": true
+          "type": "preview.changed",
+          "preview": {
+            "id": "pv_1",
+            "port": 3000,
+            "path": "/docs?tab=1",
+            "url": null,
+            "title": "Docs",
+            "by_agent": false
+          }
         }
       },
       "state": {
-        "preview": null,
+        "preview": {
+          "id": "pv_1",
+          "port": 3000,
+          "path": "/docs?tab=1",
+          "url": null,
+          "title": "Docs",
+          "by_agent": false
+        },
         "last_seq": 85,
         "prompt_mode": "review",
         "approvers": [
@@ -14524,13 +14537,901 @@
         "ts": "2026-10-26T12:01:26Z",
         "actor_id": null,
         "event": {
+          "type": "preview.changed",
+          "preview": {
+            "id": "pv_2",
+            "port": null,
+            "path": "/",
+            "url": "https://example.com/",
+            "title": "example.com",
+            "by_agent": true
+          }
+        }
+      },
+      "state": {
+        "preview": {
+          "id": "pv_2",
+          "port": null,
+          "path": "/",
+          "url": "https://example.com/",
+          "title": "example.com",
+          "by_agent": true
+        },
+        "last_seq": 86,
+        "prompt_mode": "review",
+        "approvers": [
+          "p_bek2222"
+        ],
+        "handover": null,
+        "handovers": 0,
+        "guest_agent": "own",
+        "chat_mode": "mention",
+        "permission_mode": "default",
+        "admission": "approve",
+        "join_requests": {},
+        "access_requests": {},
+        "briefing_sharing": "off",
+        "briefing_requests": {},
+        "briefings_imported": [
+          {
+            "id": "bi_1",
+            "source": "alia",
+            "as_of_seq": 7,
+            "chars": 12,
+            "at": "2026-10-26T12:00:00Z"
+          }
+        ],
+        "participants": {
+          "p_host": {
+            "id": "p_host",
+            "name": "vlad",
+            "role": "host",
+            "connected": true
+          },
+          "p_bek1111": {
+            "id": "p_bek1111",
+            "name": "Bek",
+            "role": "participant",
+            "connected": false
+          },
+          "p_bek2222": {
+            "id": "p_bek2222",
+            "name": "Bek",
+            "role": "participant",
+            "connected": true
+          }
+        },
+        "proposals": {},
+        "approvals": {},
+        "questions": {
+          "q_2": {
+            "id": "q_2",
+            "asked_of": "p_host",
+            "items": [
+              {
+                "question": "Which database?",
+                "header": "Database",
+                "options": [
+                  {
+                    "label": "Redis",
+                    "description": ""
+                  },
+                  {
+                    "label": "SQLite",
+                    "description": ""
+                  }
+                ],
+                "multi_select": false
+              }
+            ],
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "helpers": {
+          "p_alia": {
+            "participant_id": "p_alia",
+            "agent": "Claude Code",
+            "since": "2026-10-26T12:00:00Z"
+          }
+        },
+        "delegations": {
+          "dg_2": {
+            "id": "dg_2",
+            "to": "p_alia",
+            "task": "Run the iOS tests",
+            "status": "working",
+            "requested_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "peer_requests": {
+          "pa_2": {
+            "id": "pa_2",
+            "participant_id": "p_alia",
+            "name": "alia",
+            "from_repo": "frontend",
+            "text": "What does POST /orders take?",
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "attachments": {
+          "at_1": {
+            "id": "at_1",
+            "name": "notes.md",
+            "size": 12,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "owner_id": "p_alia"
+          }
+        },
+        "policy": [],
+        "skills": [],
+        "context": null,
+        "mcp": [],
+        "usage": [],
+        "agents": [],
+        "loaded_tools": [],
+        "plugins": [],
+        "commands": [],
+        "plugin_lines": [],
+        "queue": [
+          {
+            "prompt_id": "pm_2",
+            "author_id": "p_alia",
+            "text": "again",
+            "delivery": "now"
+          }
+        ],
+        "agent": "anthropic · claude-opus-5-5",
+        "fast_agent": "",
+        "summary": "notes were read",
+        "run": null,
+        "transcript": [
+          {
+            "id": "pm_1",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "check the notes",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q1",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "then this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q2",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "and later this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "m1",
+            "kind": "assistant",
+            "author_id": null,
+            "text": "Looking around",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t1",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t1",
+              "name": "bash",
+              "risk": "exec",
+              "subject": "ls -la",
+              "args": {}
+            },
+            "ok": true,
+            "output": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t2",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t2",
+              "name": "edit",
+              "risk": "write",
+              "subject": "calc.py",
+              "args": {}
+            },
+            "ok": false,
+            "output": "denied by policy",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "e_69",
+            "kind": "compaction",
+            "author_id": null,
+            "text": "context compacted (900 tokens summarized)",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_2",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "again",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          }
+        ],
+        "chat": [
+          {
+            "id": "c_1",
+            "author_id": "p_host",
+            "text": "standup in five",
+            "ts": "2026-10-26T12:01:15Z",
+            "to": null,
+            "mentions": [],
+            "agent_sees": false
+          },
+          {
+            "id": "c_2",
+            "author_id": "p_alia",
+            "text": "@Bek can you look at this",
+            "ts": "2026-10-26T12:01:16Z",
+            "to": null,
+            "mentions": [
+              "p_bek2222"
+            ],
+            "agent_sees": false
+          },
+          {
+            "id": "c_3",
+            "author_id": "p_host",
+            "text": "only for Alia",
+            "ts": "2026-10-26T12:01:17Z",
+            "to": "p_alia",
+            "mentions": [],
+            "agent_sees": false
+          },
+          {
+            "id": "c_4",
+            "author_id": "p_alia",
+            "text": "lunch?",
+            "ts": "2026-10-26T12:01:19Z",
+            "to": null,
+            "mentions": [],
+            "agent_sees": true
+          }
+        ],
+        "board": {
+          "open": false,
+          "strokes": []
+        }
+      },
+      "streaming": {},
+      "reasoning": 0
+    },
+    {
+      "kind": "record",
+      "record": {
+        "seq": 87,
+        "id": "e_87",
+        "ts": "2026-10-26T12:01:27Z",
+        "actor_id": null,
+        "event": {
+          "type": "preview.changed",
+          "preview": null
+        }
+      },
+      "state": {
+        "preview": null,
+        "last_seq": 87,
+        "prompt_mode": "review",
+        "approvers": [
+          "p_bek2222"
+        ],
+        "handover": null,
+        "handovers": 0,
+        "guest_agent": "own",
+        "chat_mode": "mention",
+        "permission_mode": "default",
+        "admission": "approve",
+        "join_requests": {},
+        "access_requests": {},
+        "briefing_sharing": "off",
+        "briefing_requests": {},
+        "briefings_imported": [
+          {
+            "id": "bi_1",
+            "source": "alia",
+            "as_of_seq": 7,
+            "chars": 12,
+            "at": "2026-10-26T12:00:00Z"
+          }
+        ],
+        "participants": {
+          "p_host": {
+            "id": "p_host",
+            "name": "vlad",
+            "role": "host",
+            "connected": true
+          },
+          "p_bek1111": {
+            "id": "p_bek1111",
+            "name": "Bek",
+            "role": "participant",
+            "connected": false
+          },
+          "p_bek2222": {
+            "id": "p_bek2222",
+            "name": "Bek",
+            "role": "participant",
+            "connected": true
+          }
+        },
+        "proposals": {},
+        "approvals": {},
+        "questions": {
+          "q_2": {
+            "id": "q_2",
+            "asked_of": "p_host",
+            "items": [
+              {
+                "question": "Which database?",
+                "header": "Database",
+                "options": [
+                  {
+                    "label": "Redis",
+                    "description": ""
+                  },
+                  {
+                    "label": "SQLite",
+                    "description": ""
+                  }
+                ],
+                "multi_select": false
+              }
+            ],
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "helpers": {
+          "p_alia": {
+            "participant_id": "p_alia",
+            "agent": "Claude Code",
+            "since": "2026-10-26T12:00:00Z"
+          }
+        },
+        "delegations": {
+          "dg_2": {
+            "id": "dg_2",
+            "to": "p_alia",
+            "task": "Run the iOS tests",
+            "status": "working",
+            "requested_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "peer_requests": {
+          "pa_2": {
+            "id": "pa_2",
+            "participant_id": "p_alia",
+            "name": "alia",
+            "from_repo": "frontend",
+            "text": "What does POST /orders take?",
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "attachments": {
+          "at_1": {
+            "id": "at_1",
+            "name": "notes.md",
+            "size": 12,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "owner_id": "p_alia"
+          }
+        },
+        "policy": [],
+        "skills": [],
+        "context": null,
+        "mcp": [],
+        "usage": [],
+        "agents": [],
+        "loaded_tools": [],
+        "plugins": [],
+        "commands": [],
+        "plugin_lines": [],
+        "queue": [
+          {
+            "prompt_id": "pm_2",
+            "author_id": "p_alia",
+            "text": "again",
+            "delivery": "now"
+          }
+        ],
+        "agent": "anthropic · claude-opus-5-5",
+        "fast_agent": "",
+        "summary": "notes were read",
+        "run": null,
+        "transcript": [
+          {
+            "id": "pm_1",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "check the notes",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q1",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "then this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q2",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "and later this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "m1",
+            "kind": "assistant",
+            "author_id": null,
+            "text": "Looking around",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t1",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t1",
+              "name": "bash",
+              "risk": "exec",
+              "subject": "ls -la",
+              "args": {}
+            },
+            "ok": true,
+            "output": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t2",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t2",
+              "name": "edit",
+              "risk": "write",
+              "subject": "calc.py",
+              "args": {}
+            },
+            "ok": false,
+            "output": "denied by policy",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "e_69",
+            "kind": "compaction",
+            "author_id": null,
+            "text": "context compacted (900 tokens summarized)",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_2",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "again",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          }
+        ],
+        "chat": [
+          {
+            "id": "c_1",
+            "author_id": "p_host",
+            "text": "standup in five",
+            "ts": "2026-10-26T12:01:15Z",
+            "to": null,
+            "mentions": [],
+            "agent_sees": false
+          },
+          {
+            "id": "c_2",
+            "author_id": "p_alia",
+            "text": "@Bek can you look at this",
+            "ts": "2026-10-26T12:01:16Z",
+            "to": null,
+            "mentions": [
+              "p_bek2222"
+            ],
+            "agent_sees": false
+          },
+          {
+            "id": "c_3",
+            "author_id": "p_host",
+            "text": "only for Alia",
+            "ts": "2026-10-26T12:01:17Z",
+            "to": "p_alia",
+            "mentions": [],
+            "agent_sees": false
+          },
+          {
+            "id": "c_4",
+            "author_id": "p_alia",
+            "text": "lunch?",
+            "ts": "2026-10-26T12:01:19Z",
+            "to": null,
+            "mentions": [],
+            "agent_sees": true
+          }
+        ],
+        "board": {
+          "open": false,
+          "strokes": []
+        }
+      },
+      "streaming": {},
+      "reasoning": 0
+    },
+    {
+      "kind": "record",
+      "record": {
+        "seq": 88,
+        "id": "e_88",
+        "ts": "2026-10-26T12:01:28Z",
+        "actor_id": null,
+        "event": {
+          "type": "approver.changed",
+          "participant_id": "p_bek2222",
+          "enabled": true
+        }
+      },
+      "state": {
+        "preview": null,
+        "last_seq": 88,
+        "prompt_mode": "review",
+        "approvers": [
+          "p_bek2222"
+        ],
+        "handover": null,
+        "handovers": 0,
+        "guest_agent": "own",
+        "chat_mode": "mention",
+        "permission_mode": "default",
+        "admission": "approve",
+        "join_requests": {},
+        "access_requests": {},
+        "briefing_sharing": "off",
+        "briefing_requests": {},
+        "briefings_imported": [
+          {
+            "id": "bi_1",
+            "source": "alia",
+            "as_of_seq": 7,
+            "chars": 12,
+            "at": "2026-10-26T12:00:00Z"
+          }
+        ],
+        "participants": {
+          "p_host": {
+            "id": "p_host",
+            "name": "vlad",
+            "role": "host",
+            "connected": true
+          },
+          "p_bek1111": {
+            "id": "p_bek1111",
+            "name": "Bek",
+            "role": "participant",
+            "connected": false
+          },
+          "p_bek2222": {
+            "id": "p_bek2222",
+            "name": "Bek",
+            "role": "participant",
+            "connected": true
+          }
+        },
+        "proposals": {},
+        "approvals": {},
+        "questions": {
+          "q_2": {
+            "id": "q_2",
+            "asked_of": "p_host",
+            "items": [
+              {
+                "question": "Which database?",
+                "header": "Database",
+                "options": [
+                  {
+                    "label": "Redis",
+                    "description": ""
+                  },
+                  {
+                    "label": "SQLite",
+                    "description": ""
+                  }
+                ],
+                "multi_select": false
+              }
+            ],
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "helpers": {
+          "p_alia": {
+            "participant_id": "p_alia",
+            "agent": "Claude Code",
+            "since": "2026-10-26T12:00:00Z"
+          }
+        },
+        "delegations": {
+          "dg_2": {
+            "id": "dg_2",
+            "to": "p_alia",
+            "task": "Run the iOS tests",
+            "status": "working",
+            "requested_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "peer_requests": {
+          "pa_2": {
+            "id": "pa_2",
+            "participant_id": "p_alia",
+            "name": "alia",
+            "from_repo": "frontend",
+            "text": "What does POST /orders take?",
+            "asked_at": "2026-10-26T12:00:00Z"
+          }
+        },
+        "attachments": {
+          "at_1": {
+            "id": "at_1",
+            "name": "notes.md",
+            "size": 12,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "owner_id": "p_alia"
+          }
+        },
+        "policy": [],
+        "skills": [],
+        "context": null,
+        "mcp": [],
+        "usage": [],
+        "agents": [],
+        "loaded_tools": [],
+        "plugins": [],
+        "commands": [],
+        "plugin_lines": [],
+        "queue": [
+          {
+            "prompt_id": "pm_2",
+            "author_id": "p_alia",
+            "text": "again",
+            "delivery": "now"
+          }
+        ],
+        "agent": "anthropic · claude-opus-5-5",
+        "fast_agent": "",
+        "summary": "notes were read",
+        "run": null,
+        "transcript": [
+          {
+            "id": "pm_1",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "check the notes",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q1",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "then this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_q2",
+            "kind": "prompt",
+            "author_id": "p_bek1111",
+            "text": "and later this",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "m1",
+            "kind": "assistant",
+            "author_id": null,
+            "text": "Looking around",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t1",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t1",
+              "name": "bash",
+              "risk": "exec",
+              "subject": "ls -la",
+              "args": {}
+            },
+            "ok": true,
+            "output": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "t2",
+            "kind": "tool",
+            "author_id": null,
+            "text": "",
+            "tool": {
+              "id": "t2",
+              "name": "edit",
+              "risk": "write",
+              "subject": "calc.py",
+              "args": {}
+            },
+            "ok": false,
+            "output": "denied by policy",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "e_69",
+            "kind": "compaction",
+            "author_id": null,
+            "text": "context compacted (900 tokens summarized)",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          },
+          {
+            "id": "pm_2",
+            "kind": "prompt",
+            "author_id": "p_alia",
+            "text": "again",
+            "tool": null,
+            "ok": null,
+            "output": "",
+            "via": null,
+            "display": null
+          }
+        ],
+        "chat": [
+          {
+            "id": "c_1",
+            "author_id": "p_host",
+            "text": "standup in five",
+            "ts": "2026-10-26T12:01:15Z",
+            "to": null,
+            "mentions": [],
+            "agent_sees": false
+          },
+          {
+            "id": "c_2",
+            "author_id": "p_alia",
+            "text": "@Bek can you look at this",
+            "ts": "2026-10-26T12:01:16Z",
+            "to": null,
+            "mentions": [
+              "p_bek2222"
+            ],
+            "agent_sees": false
+          },
+          {
+            "id": "c_3",
+            "author_id": "p_host",
+            "text": "only for Alia",
+            "ts": "2026-10-26T12:01:17Z",
+            "to": "p_alia",
+            "mentions": [],
+            "agent_sees": false
+          },
+          {
+            "id": "c_4",
+            "author_id": "p_alia",
+            "text": "lunch?",
+            "ts": "2026-10-26T12:01:19Z",
+            "to": null,
+            "mentions": [],
+            "agent_sees": true
+          }
+        ],
+        "board": {
+          "open": false,
+          "strokes": []
+        }
+      },
+      "streaming": {},
+      "reasoning": 0
+    },
+    {
+      "kind": "record",
+      "record": {
+        "seq": 89,
+        "id": "e_89",
+        "ts": "2026-10-26T12:01:29Z",
+        "actor_id": null,
+        "event": {
           "type": "link.admission_changed",
           "mode": "open"
         }
       },
       "state": {
         "preview": null,
-        "last_seq": 86,
+        "last_seq": 89,
         "prompt_mode": "review",
         "approvers": [
           "p_bek2222"
@@ -14818,9 +15719,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 87,
-        "id": "e_87",
-        "ts": "2026-10-26T12:01:27Z",
+        "seq": 90,
+        "id": "e_90",
+        "ts": "2026-10-26T12:01:30Z",
         "actor_id": null,
         "event": {
           "type": "host.handover_offered",
@@ -14830,7 +15731,7 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 87,
+        "last_seq": 90,
         "prompt_mode": "review",
         "approvers": [
           "p_bek2222"
@@ -15122,9 +16023,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 88,
-        "id": "e_88",
-        "ts": "2026-10-26T12:01:28Z",
+        "seq": 91,
+        "id": "e_91",
+        "ts": "2026-10-26T12:01:31Z",
         "actor_id": null,
         "event": {
           "type": "host.handover_accepted",
@@ -15133,7 +16034,7 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 88,
+        "last_seq": 91,
         "prompt_mode": "review",
         "approvers": [
           "p_bek2222"
@@ -15425,9 +16326,9 @@
     {
       "kind": "record",
       "record": {
-        "seq": 89,
-        "id": "e_89",
-        "ts": "2026-10-26T12:01:29Z",
+        "seq": 92,
+        "id": "e_92",
+        "ts": "2026-10-26T12:01:32Z",
         "actor_id": null,
         "event": {
           "type": "host.handed_over",
@@ -15439,7 +16340,7 @@
       },
       "state": {
         "preview": null,
-        "last_seq": 89,
+        "last_seq": 92,
         "prompt_mode": "review",
         "approvers": [],
         "handover": null,

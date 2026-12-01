@@ -851,13 +851,19 @@ export interface PreviewChanged {
   type: "preview.changed";
 }
 /**
+ * What the shared preview shows: the host's own server by `port` and `path`, which guests reach
+ * through the relay, or a site by `url`, which each viewer's browser loads itself.
+ *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PreviewView".
  */
 export interface PreviewView {
+  by_agent: boolean;
   id: string;
-  port: number;
+  path: string;
+  port: number | null;
   title: string;
+  url: string | null;
 }
 /**
  * The requester's own link to the shared server, relative to the relay the session runs on.

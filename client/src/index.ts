@@ -8,6 +8,7 @@ export * from "./history";
 export * from "./inbox";
 export * from "./link";
 export * from "./presenter";
+export * from "./preview";
 export * from "./projection";
 export * from "./protocol";
 export * from "./reduce";

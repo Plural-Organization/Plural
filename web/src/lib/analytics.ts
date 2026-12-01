@@ -25,7 +25,7 @@ export type Events = {
   join_answered: { decision: string };
   invite_created: { invited_as: string };
   permission_mode_changed: { mode: string };
-  preview_shared: Record<string, never>;
+  preview_shared: { target: "port" | "url" };
   team_created: Record<string, never>;
   team_joined: Record<string, never>;
   tour_closed: { how: "done" | "skipped" };
@@ -104,6 +104,7 @@ export function trackCommand(command: Command, role: string, people: number): vo
     case "session.set_permission_mode":
       return track("permission_mode_changed", { mode: command.mode });
     case "preview.set":
-      return command.port == null ? undefined : track("preview_shared");
+      // Only whether it was a port or an address: the address itself stays out of analytics.
+      return command.port == null && command.url == null ? undefined : track("preview_shared", { target: command.url == null ? "port" : "url" });
   }
 }

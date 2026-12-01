@@ -1,6 +1,6 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from plural.protocol.models import (
     BOARD_POINTS_LIMIT,
@@ -23,6 +23,12 @@ from plural.protocol.models import (
     SkillScope,
     TextSelection,
     Unit,
+)
+from plural.protocol.preview import (
+    PREVIEW_URL_CHARS,
+    LocalTarget,
+    PreviewTarget,
+    preview_target,
 )
 
 MAX_PROMPT_CHARS = 32_000
@@ -382,11 +388,28 @@ class BoardMove(Model):
 
 
 class PreviewSet(Model):
-    """The host explicitly shares one loopback HTTP server; None disables it."""
+    """The host shares one loopback HTTP server by `port`, or a page by `url`; neither stops it.
+
+    A `url` is absolute http(s), without a user name or password; one on the host's own computer
+    (`http://localhost:3000/docs`) is that port and path. The title defaults to the address."""
 
     type: Literal["preview.set"] = "preview.set"
     port: int | None = Field(default=None, ge=1, le=65535)
-    title: str = Field(default="Local preview", min_length=1, max_length=80)
+    url: str | None = Field(default=None, min_length=1, max_length=PREVIEW_URL_CHARS)
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+
+    @model_validator(mode="after")
+    def _valid_target(self) -> Self:
+        if self.port is not None and self.url is not None:
+            raise ValueError("send either a port or a url")
+        if self.url is not None:
+            preview_target(self.url)
+        return self
+
+    def target(self) -> PreviewTarget | None:
+        if self.url is not None:
+            return preview_target(self.url)
+        return LocalTarget(port=self.port) if self.port is not None else None
 
 
 class PreviewOpen(Model):

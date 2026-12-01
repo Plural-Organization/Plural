@@ -46,6 +46,7 @@ from plural.protocol.events import (
     PeerResolved,
     PolicyRuleAdded,
     PolicyRuleRemoved,
+    PreviewChanged,
     PromptAccepted,
     PromptDequeued,
     PromptModeChanged,
@@ -85,6 +86,7 @@ from plural.protocol.models import (
     PeerRequestView,
     PolicyAction,
     PolicyRuleView,
+    PreviewView,
     PromptMode,
     ProposalView,
     Provenance,
@@ -440,6 +442,22 @@ def _steps() -> list[tuple[str, Event]]:
         ),
         ("record", AdmissionChanged(mode=AdmissionMode.APPROVE)),
         ("record", ParticipantRevoked(participant_id="p_alia")),
+        # The host's server with a path, then a site the agent opened, then nothing.
+        (
+            "record",
+            PreviewChanged(
+                preview=PreviewView(id="pv_1", port=3000, path="/docs?tab=1", title="Docs")
+            ),
+        ),
+        (
+            "record",
+            PreviewChanged(
+                preview=PreviewView(
+                    id="pv_2", url="https://example.com/", title="example.com", by_agent=True
+                )
+            ),
+        ),
+        ("record", PreviewChanged(preview=None)),
         # Neither of these moves with the seat.
         ("record", ApproverChanged(participant_id="p_bek2222", enabled=True)),
         ("record", AdmissionChanged(mode=AdmissionMode.OPEN)),

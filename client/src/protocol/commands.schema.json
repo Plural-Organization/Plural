@@ -1459,7 +1459,7 @@
       "type": "object"
     },
     "PreviewSet": {
-      "description": "The host explicitly shares one loopback HTTP server; None disables it.",
+      "description": "The host shares one loopback HTTP server by `port`, or a page by `url`; neither stops it.\n\nA `url` is absolute http(s), without a user name or password; one on the host's own computer\n(`http://localhost:3000/docs`) is that port and path. The title defaults to the address.",
       "properties": {
         "port": {
           "anyOf": [
@@ -1475,15 +1475,35 @@
           "default": null
         },
         "title": {
-          "default": "Local preview",
-          "maxLength": 80,
-          "minLength": 1,
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "type": {
           "const": "preview.set",
           "default": "preview.set",
           "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "type": "object"
