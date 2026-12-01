@@ -3,6 +3,7 @@ import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
@@ -389,10 +390,15 @@ class Daemon:
             raise Problem(404, "no_bridge", str(error)) from error
         return Response(status_code=204)
 
+    def _project(self, folder: Path) -> dict[str, str]:
+        """A folder as the page knows it: an id to start a room in it again, and its name."""
+        folder_id, path = self._folders.remember(folder)
+        return {"id": folder_id, "name": path.name}
+
     async def list_sessions(self, request: Request) -> Response:
         """The sessions this computer keeps, newest first, to offer to continue."""
         self.authorize(request)
-        sessions = await self._operations.sessions()
+        sessions = await self._operations.sessions(project=self._project)
         return JSONResponse({"sessions": sessions})
 
     async def resume_session(self, request: Request) -> Response:
@@ -405,7 +411,7 @@ class Daemon:
 
     async def list_rooms(self, request: Request) -> Response:
         self.authorize(request)
-        return JSONResponse({"rooms": await self._operations.running()})
+        return JSONResponse({"rooms": await self._operations.running(project=self._project)})
 
     async def stop_room(self, request: Request) -> Response:
         self.authorize(request)

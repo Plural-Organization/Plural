@@ -7,7 +7,6 @@ interface Hotkeys {
   first: InboxItem | undefined;
   /** The person answering is a participant the host named: once or refuse only. */
   approver?: boolean;
-  canAbort: boolean;
   send: (command: Command) => void;
   onEdit: (proposal: ProposalView) => void;
   onFocusInput: () => void;
@@ -15,7 +14,7 @@ interface Hotkeys {
   onTrace?: () => void;
 }
 
-export function useHotkeys({ enabled, first, approver = false, canAbort, send, onEdit, onFocusInput, onTrace }: Hotkeys) {
+export function useHotkeys({ enabled, first, approver = false, send, onEdit, onFocusInput, onTrace }: Hotkeys) {
   useEffect(() => {
     if (!enabled) {
       return;
@@ -26,9 +25,7 @@ export function useHotkeys({ enabled, first, approver = false, canAbort, send, o
       if (typing || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
-      if (event.key === "Escape" && canAbort) {
-        send({ type: "run.abort" });
-      } else if (first?.kind === "join" && (event.key === "y" || event.key === "v" || event.key === "n")) {
+      if (first?.kind === "join" && (event.key === "y" || event.key === "v" || event.key === "n")) {
         event.preventDefault();
         send({ type: "join.decide", request_id: first.id, decision: event.key === "y" ? "allow" : event.key === "v" ? "viewer" : "deny" });
       } else if (first?.kind === "briefing" && (event.key === "y" || event.key === "n")) {
@@ -55,5 +52,5 @@ export function useHotkeys({ enabled, first, approver = false, canAbort, send, o
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [enabled, first, canAbort, send, onEdit, onFocusInput, onTrace]);
+  }, [enabled, first, send, onEdit, onFocusInput, onTrace]);
 }

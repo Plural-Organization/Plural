@@ -1,9 +1,12 @@
-const PALETTE = ["#b9b4ff", "#9fd8ff", "#ffc48a", "#a6e3b4", "#ff9fc4", "#e3d27a", "#c7b5ff", "#8fe0d6"];
-
+// A pastel colour for each person, taken from the whole hue circle so two people rarely look alike.
+// Lightness and saturation vary a little on top of the hue, and stay readable on the dark theme.
 export function colorFor(id: string): string {
-  let hash = 0;
+  let hash = 2166136261;
   for (const char of id) {
-    hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
   }
-  return PALETTE[hash % PALETTE.length]!;
+  const hue = hash % 360;
+  const saturation = 60 + ((hash >>> 9) % 25);
+  const lightness = 68 + ((hash >>> 17) % 12);
+  return `hsl(${hue} ${saturation}% ${lightness}%)`;
 }

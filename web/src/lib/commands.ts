@@ -12,7 +12,6 @@ const KEYS = [
   "enter                              send",
   "shift+enter                        new line",
   "y / a / n / b                      answer the approval card (host)",
-  "esc                                stop the run (host, with an empty input)",
   "click a tool line                  open its output or diff",
 ];
 

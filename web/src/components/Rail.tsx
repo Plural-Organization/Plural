@@ -1,13 +1,15 @@
 import { Button, Description, Header, Label, ListBox, Separator, type Selection } from "@heroui/react";
 import { Desktop, Eye, GearSix, Plus, Warning, SidebarSimple } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { reachable, type SessionCard } from "@plural/client";
 import type { Space } from "../App";
 import type { AccountState } from "../hooks/useAccount";
 import type { TeamState } from "../hooks/useTeam";
 import { AccountModal } from "./AccountModal";
 import { ComputerStatus } from "./ComputerStatus";
-import { useDaemon } from "../hooks/useDaemon";
+import type { DaemonPhase } from "../hooks/useDaemon";
+import { hostOf } from "../lib/links";
+import { savedRooms, type SavedRoom } from "../lib/saved";
 import { TeamSwitcher } from "./TeamSwitcher";
 import { TeamWindow } from "./TeamWindow";
 import { LogoMark } from "./LogoMark";
@@ -22,7 +24,17 @@ interface RailProps {
   account: AccountState;
   spaces: Space[];
   active: string | null;
+  /** The computer's Plural program, as the page last found it. */
+  daemon: { phase: DaemonPhase; stuck: boolean };
+  /** This computer's projects and their sessions, on top of the list. */
+  projects?: ReactNode;
+  /** Rooms the projects already list, so they are not listed twice. */
+  inProjects?: ReadonlySet<string>;
+  /** A new session in the most recent project, or in a folder to choose. */
+  onNewSession: () => void;
   onSwitch: (room: string) => void;
+  /** Opens a room this browser was in and that is not open now. */
+  onReopen: (room: SavedRoom) => void;
   onWatch: (card: SessionCard, url: string) => void;
   onAdd: () => void;
   onStart: () => void;
@@ -34,17 +46,17 @@ interface RailProps {
 
 // The left column: the team's live sessions and the rooms joined by link. Picking one opens it on the right, and
 // a room stays connected once opened, so moving back is instant.
-export function Rail({ team, account, spaces, active, onSwitch, onWatch, onAdd, onStart, onCreateTeam, onHide, onComputers }: RailProps) {
+export function Rail({ team, account, spaces, active, daemon, projects, inProjects = new Set(), onNewSession, onSwitch, onReopen, onWatch, onAdd, onStart, onCreateTeam, onHide, onComputers }: RailProps) {
   const [note, setNote] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [managing, setManaging] = useState(false);
   const signedIn = account.status === "in" && account.account !== null;
-  // Only a signed-in page asks the computer: the browser may ask to allow the local network, and that should come with a reason.
-  const daemon = useDaemon(signedIn);
   const profile = team.team?.profile ?? null;
   const open = new Set(spaces.map((space) => space.link.room));
   const teamRooms = new Set(team.sessions.map((card) => card.room));
-  const byLink = spaces.filter((space) => !teamRooms.has(space.link.room));
+  const byLink = spaces.filter((space) => !teamRooms.has(space.link.room) && !inProjects.has(space.link.room));
+  // Open rooms live only as long as the page; these bring one back after a reload or after leaving it.
+  const earlier = savedRooms().filter((saved) => !open.has(saved.room) && !teamRooms.has(saved.room) && !inProjects.has(saved.room));
   const selected = new Set(active === null ? [] : [active]);
 
   const pick = (keys: Selection) => {
@@ -57,6 +69,11 @@ export function Rail({ team, account, spaces, active, onSwitch, onWatch, onAdd, 
     }
     if (open.has(room)) {
       onSwitch(room);
+      return;
+    }
+    const saved = earlier.find((item) => item.room === room);
+    if (saved !== undefined) {
+      onReopen(saved);
       return;
     }
     const card = team.sessions.find((item) => item.room === room);
@@ -93,8 +110,9 @@ export function Rail({ team, account, spaces, active, onSwitch, onWatch, onAdd, 
       </div>
       <Separator />
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {projects}
         {profile !== null ? (
-          <section aria-label={profile.team_name}>
+          <section aria-label={profile.team_name} className={projects ? "mt-3" : undefined}>
             {team.sessions.length === 0 ? (
               <div className="flex flex-col items-start gap-3 px-2.5 py-2">
                 <p className="text-sm leading-relaxed text-muted">Nobody shares a session in {profile.team_name} right now. Start one, or wait: sessions show up here the moment someone does.</p>
@@ -151,6 +169,23 @@ export function Rail({ team, account, spaces, active, onSwitch, onWatch, onAdd, 
             </ListBox.Section>
           </ListBox>
         ) : null}
+
+        {earlier.length > 0 ? (
+          <ListBox aria-label="Rooms you were in" selectionMode="single" selectedKeys={selected} onSelectionChange={pick} className={profile !== null || byLink.length > 0 ? "mt-3" : ""}>
+            <ListBox.Section>
+              <Header>Rooms you were in</Header>
+              {earlier.map((saved) => (
+                <ListBox.Item key={saved.room} id={saved.room} textValue={saved.room}>
+                  <PersonAvatar seed={saved.room} />
+                  <div className="flex min-w-0 flex-col">
+                    <Label className="truncate font-mono text-[13px]">{saved.room}</Label>
+                    <Description className="truncate">as {saved.name} on {hostOf(saved.url)}</Description>
+                  </div>
+                </ListBox.Item>
+              ))}
+            </ListBox.Section>
+          </ListBox>
+        ) : null}
       </div>
 
       {note !== null ? <p className="px-4 pb-2 text-[13px] leading-snug text-muted">{note}</p> : null}
@@ -159,10 +194,18 @@ export function Rail({ team, account, spaces, active, onSwitch, onWatch, onAdd, 
       <div className="flex flex-none flex-col gap-2 p-3">
         {signedIn ? <ComputerStatus phase={daemon.phase} stuck={daemon.stuck} onFix={onStart} /> : null}
         {account.status === "in" && account.account !== null ? (
-          <Button size="sm" fullWidth onPress={onStart}>
-            <Plus size={15} />
-            {profile === null ? "Start a room" : `Start a room in ${profile.team_name}`}
-          </Button>
+          <>
+            <Button size="sm" fullWidth onPress={onNewSession}>
+              <Plus size={15} />
+              New session
+            </Button>
+            {profile !== null ? (
+              <Button variant="tertiary" size="sm" fullWidth onPress={onStart}>
+                <Plus size={15} />
+                Start a room in {profile.team_name}
+              </Button>
+            ) : null}
+          </>
         ) : null}
         {onComputers === undefined ? null : (
           <Button variant="tertiary" size="sm" fullWidth onPress={onComputers}>

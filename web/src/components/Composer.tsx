@@ -24,13 +24,15 @@ interface ComposerProps {
   attachments?: Attachment[];
   onAttach?: (files: File[]) => void;
   onDetach?: (key: string) => void;
-  onSubmit: (text: string) => void;
+  // False when the text was not taken (offline, not let in yet, refused): it stays in the box.
+  onSubmit: (text: string) => boolean;
+  // A line under the box about where the draft will go.
+  note?: (draft: string) => string | null;
   onCancelEdit: () => void;
-  onEscape: () => void;
   onActivity: (text: string) => void;
 }
 
-export function Composer({ role, commands, people = [], placeholder, disabled, editing, quote = null, attachments = [], onAttach, onDetach, onSubmit, onCancelEdit, onEscape, onActivity }: ComposerProps) {
+export function Composer({ role, commands, people = [], placeholder, disabled, editing, quote = null, attachments = [], onAttach, onDetach, onSubmit, note, onCancelEdit, onActivity }: ComposerProps) {
   const [value, setValue] = useState("");
   const [pick, setPick] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -91,10 +93,12 @@ export function Composer({ role, commands, people = [], placeholder, disabled, e
     if (text === "" && attachments.length === 0) {
       return;
     }
+    if (!onSubmit(text)) {
+      return;
+    }
     history.current = remember(history.current, text);
     saveHistory(history.current);
     setBrowsing(NOT_BROWSING);
-    onSubmit(text);
     setValue("");
   };
 
@@ -165,8 +169,9 @@ export function Composer({ role, commands, people = [], placeholder, disabled, e
       event.preventDefault();
       setValue("");
     } else if (event.key === "Escape" && value === "") {
+      // Only leaves the box, so the answer keys work; stopping a run takes the Stop button or /abort.
       event.preventDefault();
-      onEscape();
+      event.currentTarget.blur();
     }
   };
 
@@ -194,6 +199,8 @@ export function Composer({ role, commands, people = [], placeholder, disabled, e
     onActivity(next);
     area.current?.focus();
   };
+
+  const destination = editing ? null : (note?.(value) ?? null);
 
   return (
     <div
@@ -245,6 +252,7 @@ export function Composer({ role, commands, people = [], placeholder, disabled, e
           ))}
         </ul>
       ) : null}
+      <div className={styles.note} aria-live="polite">{destination}</div>
       <div className={`${styles.box} ${dragging ? styles.dragging : ""}`}>
         <textarea
           id="composer"

@@ -11,6 +11,13 @@ export interface DaemonStatus {
   linked: boolean;
 }
 
+// A folder this computer works in, as the daemon names it for this page: an id to start a room in it again, and
+// its name. Never its path.
+export interface Project {
+  id: string;
+  name: string;
+}
+
 export interface StartedRoom {
   room: string;
   guest_link: string;
@@ -18,6 +25,8 @@ export interface StartedRoom {
   folder: string;
   title: string | null;
   agent: string;
+  /** The folder it works in; an older daemon leaves it out. */
+  project?: Project;
   /** Set when the room was taken over: how this computer's folder differs from the old host's. */
   notes?: string[];
 }
@@ -167,12 +176,24 @@ export interface SavedSession {
   updated_at: string;
   /** Already running on this computer; continuing it opens it again. */
   running: boolean;
+  /** The folder it works in, when that folder is still there; an older daemon leaves it out. */
+  project?: Project;
 }
 
 // The sessions this computer keeps, newest first. An older daemon has no list to offer: null.
 export async function computerSessions(base?: string): Promise<SavedSession[] | null> {
   try {
     return (await ask<{ sessions: SavedSession[] }>("/v1/sessions", {}, base)).sessions;
+  } catch (error) {
+    if (error instanceof DaemonError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+// The rooms hosts on this computer serve right now. An older daemon has no list: null.
+export async function computerRooms(base?: string): Promise<StartedRoom[] | null> {
+  try {
+    return (await ask<{ rooms: StartedRoom[] }>("/v1/rooms", {}, base)).rooms;
   } catch (error) {
     if (error instanceof DaemonError && error.status === 404) return null;
     throw error;

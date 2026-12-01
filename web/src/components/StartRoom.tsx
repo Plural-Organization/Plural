@@ -19,6 +19,8 @@ interface StartRoomProps {
   onOpen: (link: JoinLink, name: string) => void;
   // A team to show the room to from the start, when the person began from that team.
   team?: string | null;
+  // The kept sessions to continue; left out where the page lists them already, as the projects do.
+  continuing?: boolean;
 }
 
 // Shown while no Plural answers on this computer. The agent does everything, or the person runs three
@@ -65,8 +67,29 @@ export function Setup({ unlinked }: { unlinked: boolean }) {
   );
 }
 
+// Shown while the page has not heard from the computer yet.
+export function Searching({ stuck }: { stuck: boolean }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex items-center gap-2 text-sm text-muted">
+        <Spinner size="sm" color="current" />
+        Looking for Plural on this computer…
+      </p>
+      {stuck ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Your browser may be waiting for you</Alert.Title>
+            <Alert.Description>Look near the address bar: when it asks to access the local network (devices on your network), choose Allow. Plural talks only to your own computer. Nothing happens? Reload the page.</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+    </div>
+  );
+}
+
 // Start a room on this computer from the page: the folder comes from the system's own dialog.
-export function StartRoom({ account, onBack, onOpen, team = null }: StartRoomProps) {
+export function StartRoom({ account, onBack, onOpen, team = null, continuing = true }: StartRoomProps) {
   const { phase, stuck, check } = useDaemon(true);
   const agent = useAgentSetup(phase === "ready");
   const [relay, setRelay] = useState<string | null>(null);
@@ -192,7 +215,7 @@ export function StartRoom({ account, onBack, onOpen, team = null }: StartRoomPro
           <Chip color="success" variant="soft" className="self-start">
             <Chip.Label>Plural is running on this computer</Chip.Label>
           </Chip>
-          <SessionsToContinue sessions={kept} opening={opening} onContinue={continueSession} />
+          {continuing ? <SessionsToContinue sessions={kept} opening={opening} onContinue={continueSession} /> : null}
           <Card variant="secondary">
             <Card.Content className="flex-row items-center gap-3">
               {folder === null ? <Folder size={20} className="flex-none text-muted" /> : <FolderOpen size={20} weight="fill" className="flex-none" />}
@@ -286,21 +309,7 @@ export function StartRoom({ account, onBack, onOpen, team = null }: StartRoomPro
           </Button>
         </div>
       ) : phase === "checking" ? (
-        <div className="flex flex-col gap-2">
-          <p className="flex items-center gap-2 text-sm text-muted">
-            <Spinner size="sm" color="current" />
-            Looking for Plural on this computer…
-          </p>
-          {stuck ? (
-            <Alert status="warning">
-              <Alert.Indicator />
-              <Alert.Content>
-                <Alert.Title>Your browser may be waiting for you</Alert.Title>
-                <Alert.Description>Look near the address bar: when it asks to access the local network (devices on your network), choose Allow. Plural talks only to your own computer. Nothing happens? Reload the page.</Alert.Description>
-              </Alert.Content>
-            </Alert>
-          ) : null}
-        </div>
+        <Searching stuck={stuck} />
       ) : (
         <Setup unlinked={phase === "unlinked"} />
       )}

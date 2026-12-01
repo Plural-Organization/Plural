@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { tourSteps } from "../lib/onboarding";
 import { TourCard } from "./Tour";
 
-const steps = tourSteps(true);
+const steps = tourSteps(true, true);
 const card = (index: number, back = index > 0) =>
   renderToStaticMarkup(<TourCard step={steps[index]!} index={index} count={steps.length} onBack={back ? () => undefined : undefined} onNext={() => undefined} onSkip={() => undefined} />);
 

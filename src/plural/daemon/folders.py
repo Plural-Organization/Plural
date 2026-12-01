@@ -74,11 +74,20 @@ class Folders:
             path = await self._picker.pick()
         if path is None:
             return None
+        return self.remember(path)
+
+    def remember(self, path: Path) -> tuple[str, Path]:
+        """A folder's id: the same one each time it is named, while the daemon runs."""
+        resolved = path.resolve()
+        for folder_id, known in self._chosen.items():
+            if known == resolved:
+                self._chosen.move_to_end(folder_id)
+                return folder_id, known
         folder_id = f"f_{secrets.token_urlsafe(9)}"
-        self._chosen[folder_id] = path.resolve()
+        self._chosen[folder_id] = resolved
         while len(self._chosen) > MAX_FOLDERS:
             self._chosen.popitem(last=False)
-        return folder_id, self._chosen[folder_id]
+        return folder_id, resolved
 
     def get(self, folder_id: str) -> Path | None:
         return self._chosen.get(folder_id)

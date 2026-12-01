@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { finishTour, isNewcomer, tourSteps } from "./onboarding";
+import { finishTour, isNewcomer, saveSetupStep, setupStep, tourSteps } from "./onboarding";
 
 function memory(entries: Record<string, string> = {}) {
   const data = new Map(Object.entries(entries));
@@ -32,11 +32,11 @@ test("without storage nobody is pestered", () => {
 });
 
 test("the host is shown the agent switch; a guest, who cannot use it, is not", () => {
-  const host = tourSteps(true).map((step) => step.target);
-  const guest = tourSteps(false).map((step) => step.target);
+  const host = tourSteps(true, true).map((step) => step.target);
+  const guest = tourSteps(false, true).map((step) => step.target);
   expect(host).toContain("agent");
   expect(guest).not.toContain("agent");
-  for (const steps of [tourSteps(true), tourSteps(false)]) {
+  for (const steps of [tourSteps(true, true), tourSteps(false, true)]) {
     expect(steps[0]!.target).toBeNull();
     expect(steps.at(-1)!.target).toBeNull();
     expect(new Set(steps.map((step) => step.id)).size).toBe(steps.length);
@@ -45,7 +45,25 @@ test("the host is shown the agent switch; a guest, who cannot use it, is not", (
 
 test("host and guest are both told what the danger zone means before they meet it", () => {
   for (const isHost of [true, false]) {
-    const step = tourSteps(isHost).find((item) => item.target === "permissions");
+    const step = tourSteps(isHost, true).find((item) => item.target === "permissions");
     expect(step?.points?.some((point) => point.tone === "danger" && point.label === "Danger zone")).toBe(true);
   }
+});
+
+test("the tour tells the way to ask the agent that this room really needs", () => {
+  for (const isHost of [true, false]) {
+    expect(tourSteps(isHost, true).find((step) => step.id === "composer")?.body).toContain("Start with @plrl");
+    expect(tourSteps(isHost, false).find((step) => step.id === "composer")?.body).not.toContain("@plrl");
+  }
+});
+
+test("the setup starts for a newcomer, resumes where it was left and stays closed once left", () => {
+  expect(setupStep(false, memory())).toBeNull();
+  const store = memory();
+  expect(setupStep(true, store)).toBe("welcome");
+  saveSetupStep("account", store);
+  // Back from signing in, the browser may hold traces by now: the saved step still wins.
+  expect(setupStep(false, store)).toBe("account");
+  saveSetupStep("done", store);
+  expect(setupStep(true, store)).toBeNull();
 });
