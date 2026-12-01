@@ -97,6 +97,10 @@ class AgentRun:
     def sees_images(self) -> bool:
         return self._loop.sees_images
 
+    @property
+    def image_limit(self) -> int | None:
+        return self._loop.image_limit
+
     def request_compaction(self) -> None:
         self._loop.request_compaction()
 

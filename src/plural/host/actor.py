@@ -1995,13 +1995,13 @@ class SessionActor:
         await self._emit(accepted, actor_id=author.id)
         await self._set_typing(author.id, typing=False)
         body, images = await self._with_attachments(text, attachments)
-        if images and not self._agent.sees_images:
+        if images and (problem := self._unseen(images)) is not None:
             # The model gets only a note that a picture was attached; the room is told why.
             model = self._agent_label or "this session's model"
             self._publisher.publish_transient(
                 ErrorRaised(
                     code=ErrorCode.INVALID,
-                    message=f"{model} can't see pictures: it was told only that "
+                    message=f"{model} {problem}: it was told only that "
                     f"{len(images)} image(s) were attached",
                 ),
                 actor_id=self._host.id,
@@ -2464,6 +2464,15 @@ class SessionActor:
                 except (KeyError, OSError):
                     log.warning("actor.attachment_missing", prompt_id=event.prompt_id)
         return history.replay(records, names=names, texts=texts)
+
+    def _unseen(self, images: tuple[LlmImage, ...]) -> str | None:
+        """Why the model will not see these pictures, if it will not."""
+        if not self._agent.sees_images:
+            return "can't see pictures"
+        limit = self._agent.image_limit
+        if limit is not None and sum(len(image.data) for image in images) > limit:
+            return "can't take pictures this large"
+        return None
 
     async def _with_attachments(
         self, text: str, attachment_ids: tuple[str, ...], *, images: bool = True

@@ -133,6 +133,8 @@ class GrokCliProvider(ClaudeStreamCli):
     login = "grok login"
     models = ("grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5")
     supports_images = True
+    # The argument holds the new messages' text too; a continuation's is short.
+    image_limit = PROMPT_JSON_LIMIT - 16 * 1024
 
     def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
         super().__init__(model=model, workspace=workspace, cli=cli)

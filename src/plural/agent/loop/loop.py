@@ -280,6 +280,12 @@ class AgentLoop:
         """Whether the main model is shown the pictures attached to a prompt."""
         return bool(getattr(self._models.main.inner, "supports_images", True))
 
+    @property
+    def image_limit(self) -> int | None:
+        """How much base64 image data one prompt to the main model can carry, if limited."""
+        limit = getattr(self._models.main.inner, "image_limit", None)
+        return limit if isinstance(limit, int) else None
+
     def request_compaction(self) -> None:
         self._compact_requested = True
 
