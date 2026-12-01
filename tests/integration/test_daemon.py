@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -970,6 +971,36 @@ async def test_the_sessions_a_computer_keeps_are_offered_and_one_is_continued(
         )
         assert (status, again["room"]) == (200, "r_kept1")
         assert len(daemon.host_arguments()) == 1
+
+
+async def test_sessions_and_rooms_name_their_project_to_start_another_in(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=project, title="Login loop")
+    await keep_session(state, "r_kept2", workspace=project, title="Signup")
+    await keep_session(state, "r_gone1", workspace=tmp_path / "deleted", title="Old")
+    async with running_daemon(tmp_path) as daemon:
+        _, listing, _ = await daemon.call("GET", "/v1/sessions", ticket=daemon.ticket(nonce="a"))
+        by_room = {item["room"]: item for item in listing["sessions"]}
+        # Two sessions in one folder are one project; a folder that is gone is none.
+        named = by_room["r_kept1"]["project"]
+        assert named["name"] == "project"
+        assert by_room["r_kept2"]["project"] == named
+        assert "project" not in by_room["r_gone1"]
+        assert str(tmp_path) not in json.dumps(listing)
+        # The same folder picked in the dialog is the same project.
+        assert await picked(daemon, project, "b") == named["id"]
+
+        status, room, _ = await daemon.call(
+            "POST", "/v1/rooms", ticket=daemon.ticket(nonce="c"), body={"folder": named["id"]}
+        )
+        assert status == 201, room
+        arguments = daemon.host_arguments()[-1]
+        workspace = arguments[arguments.index("--workspace") + 1]
+        assert await asyncio.to_thread(os.path.samefile, workspace, project)
+        _, rooms, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="d"))
+        assert [item["project"] for item in rooms["rooms"]] == [named]
 
 
 async def test_a_session_that_cannot_be_continued_says_why_and_starts_nothing(

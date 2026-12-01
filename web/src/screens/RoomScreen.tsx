@@ -42,6 +42,9 @@ import styles from "./RoomScreen.module.css";
 import { isNarrow, SIDE_WIDTH } from "../lib/panels";
 import { ResizeHandle } from "../components/ResizeHandle";
 
+// Commands this page answers on its own, so they work before and between connections.
+const WORKS_OFFLINE = /^\/(help|who|copy|leave)(\s|$)/;
+
 interface RoomScreenProps {
   link: JoinLink;
   name: string;
@@ -197,26 +200,32 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
   // Prompts leave in the order they were written, even when one waits for its files to upload.
   const outbox = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(0);
-  const submit = (text: string) => {
+  // shortcut: a command lost while already on the wire is only reported (↑ brings the text back); resending needs the host to drop duplicates.
+  const submit = (text: string): boolean => {
+    if ((connection !== "online" || !projection.ready) && !WORKS_OFFLINE.test(text)) {
+      flash(projection.ready ? "not sent: reconnecting to the host" : "not sent: you are not in the room yet");
+      return false;
+    }
     const withFiles = files.attachments.length > 0;
     // Files go with a prompt; a command, a chat message or a private one leaves them in place.
     const route = text === "" ? "agent" : routeOf(text, state, projection.meId).kind;
     if (withFiles && (editing !== null || route !== "agent")) {
       if (text === "") {
         flash("write something to go with the files");
-        return;
+        return false;
       }
-      submitText(text);
-      flash(route === "room" && inMentionMode(state) ? `the files stay: tag @${AGENT_HANDLE} to give them to the agent` : "the files stay for your next prompt");
-      return;
+      const taken = submitText(text);
+      if (taken) {
+        flash(route === "room" && inMentionMode(state) ? `the files stay: tag @${AGENT_HANDLE} to give them to the agent` : "the files stay for your next prompt");
+      }
+      return taken;
     }
     if (withFiles && !files.ready) {
       flash("the files are still loading");
-      return;
+      return false;
     }
     if (!withFiles && waiting.current === 0) {
-      submitText(text);
-      return;
+      return submitText(text);
     }
     const pending = withFiles ? files.take() : [];
     waiting.current += 1;
@@ -238,16 +247,15 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
         waiting.current -= 1;
       }
     });
+    return true;
   };
   // Each open space has its own composer, so the lookup stays inside this room.
   const root = useRef<HTMLDivElement>(null);
   const focusInput = useCallback(() => root.current?.querySelector<HTMLElement>("#composer")?.focus(), []);
-  const canAbort = isHost && state.run !== null && editing === null;
-
   const traceOpen = session.trace !== null;
   const toggleTrace = () => (traceOpen ? session.closeTrace() : session.openTrace());
-  // While the trace is open its own keys rule: esc closes it instead of stopping the run.
-  useHotkeys({ enabled: invite === null && active && !traceOpen, first: items[0], approver, canAbort, send, onEdit: setEditing, onFocusInput: focusInput, onTrace: session.openTrace });
+  // While the trace is open its own keys rule.
+  useHotkeys({ enabled: invite === null && active && !traceOpen, first: items[0], approver, send, onEdit: setEditing, onFocusInput: focusInput, onTrace: session.openTrace });
   useEffect(() => {
     if (!traceOpen) return;
     // t closes the trace too, unless someone is typing.
@@ -323,7 +331,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
                 <h2 className="font-display">
                   One agent, the whole team.
                   <br />
-                  <span className="tone-2">Ask it anything.</span>
+                  <span className="tone-2">{inMentionMode(state) ? `Start with @${AGENT_HANDLE} to ask it.` : "Ask it anything."}</span>
                 </h2>
                 <p>Everyone here sees the same conversation. Type <kbd>/</kbd> for commands or <kbd>@</kbd> to tag someone.</p>
               </div>
@@ -382,10 +390,14 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
             onSubmit={(text) => {
               typing.stop();
               scroll.pin();
-              submit(text);
+              return submit(text);
             }}
+            note={(draft) =>
+              draft.trim() !== "" && !draft.startsWith("/") && routeOf(draft, state, projection.meId).kind === "room"
+                ? `Chat: the agent reads this but won't answer. Add @${AGENT_HANDLE} to ask it.`
+                : null
+            }
             onCancelEdit={() => setEditing(null)}
-            onEscape={() => canAbort && send({ type: "run.abort" })}
             onActivity={typing.activity}
           />
         </div>
@@ -476,7 +488,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
       {session.trace && active ? <TraceView trace={session.trace} projection={projection} send={send} onClose={session.closeTrace} /> : null}
       {tour && active && projection.ready && me !== undefined && me.role !== "viewer" ? (
         <Tour
-          steps={tourSteps(isHost)}
+          steps={tourSteps(isHost, inMentionMode(state))}
           onStep={(step) => {
             // Each step's element has to be on screen: the panel opens for the panel's steps, and on a narrow screen,
             // where it covers the room, it closes again for the others.

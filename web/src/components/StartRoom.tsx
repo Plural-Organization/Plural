@@ -65,6 +65,27 @@ export function Setup({ unlinked }: { unlinked: boolean }) {
   );
 }
 
+// Shown while the page has not heard from the computer yet.
+export function Searching({ stuck }: { stuck: boolean }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex items-center gap-2 text-sm text-muted">
+        <Spinner size="sm" color="current" />
+        Looking for Plural on this computer…
+      </p>
+      {stuck ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Your browser may be waiting for you</Alert.Title>
+            <Alert.Description>Look near the address bar: when it asks to access the local network (devices on your network), choose Allow. Plural talks only to your own computer. Nothing happens? Reload the page.</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+    </div>
+  );
+}
+
 // Start a room on this computer from the page: the folder comes from the system's own dialog.
 export function StartRoom({ account, onBack, onOpen, team = null }: StartRoomProps) {
   const { phase, stuck, check } = useDaemon(true);
@@ -286,21 +307,7 @@ export function StartRoom({ account, onBack, onOpen, team = null }: StartRoomPro
           </Button>
         </div>
       ) : phase === "checking" ? (
-        <div className="flex flex-col gap-2">
-          <p className="flex items-center gap-2 text-sm text-muted">
-            <Spinner size="sm" color="current" />
-            Looking for Plural on this computer…
-          </p>
-          {stuck ? (
-            <Alert status="warning">
-              <Alert.Indicator />
-              <Alert.Content>
-                <Alert.Title>Your browser may be waiting for you</Alert.Title>
-                <Alert.Description>Look near the address bar: when it asks to access the local network (devices on your network), choose Allow. Plural talks only to your own computer. Nothing happens? Reload the page.</Alert.Description>
-              </Alert.Content>
-            </Alert>
-          ) : null}
-        </div>
+        <Searching stuck={stuck} />
       ) : (
         <Setup unlinked={phase === "unlinked"} />
       )}

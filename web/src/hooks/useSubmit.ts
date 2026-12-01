@@ -264,33 +264,41 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
     }
   };
 
-  const chat = (text: string): boolean => {
+  // Null when the text is not chat.
+  const chat = (text: string): "sent" | "refused" | null => {
     try {
       const intent = parseChat(text, state, projection.meId);
       if (intent === null) {
-        return false;
+        return null;
       }
       send(intent.command);
     } catch (error) {
       notify("warn", error instanceof SlashError ? error.message : String(error));
+      return "refused";
     }
-    return true;
+    return "sent";
   };
 
-  return (text: string) => {
+  // False when the text was refused, so the box keeps it.
+  return (text: string): boolean => {
     if (routeOf(text, state, projection.meId).label === "watching") {
       notify("warn", "you are only watching. /access asks the host for the right to write");
-      return;
+      return false;
     }
     if (editing) {
       send({ type: "proposal.decide", proposal_id: editing.id, decision: "approve", edited_text: text });
       onEdited();
-    } else if (chat(text)) {
-      return;
-    } else if (text.startsWith("/") && !isSkillCommand(text)) {
+      return true;
+    }
+    const chatted = chat(text);
+    if (chatted !== null) {
+      return chatted === "sent";
+    }
+    if (text.startsWith("/") && !isSkillCommand(text)) {
       slash(text);
     } else {
       send({ type: "prompt.submit", text, delivery: "now" });
     }
+    return true;
   };
 }

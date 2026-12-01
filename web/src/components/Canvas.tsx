@@ -61,7 +61,7 @@ export function Canvas({ doc, docs, selectors, full, onToggleFull, onPick, onClo
       className={cx(styles.canvas, full && styles.full)}
       aria-label="Canvas"
       onKeyDown={(event) => {
-        // Inside the canvas Esc closes it; elsewhere it still stops the run.
+        // Esc closes the canvas only from inside it.
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();

@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Alert, Button } from "@heroui/react";
+import { SidebarSimple } from "@phosphor-icons/react";
 import { firstSession, parseLink, type JoinLink, type SessionCard } from "@plural/client";
 import { JoinFlow } from "./components/JoinFlow";
 import { Computers } from "./components/Computers";
@@ -17,10 +18,17 @@ import { useTeam } from "./hooks/useTeam";
 import type { Team } from "./lib/team";
 import { isNarrow, RAIL_WIDTH, SIDE_WIDTH, useTucked, useWidth } from "./lib/panels";
 import { ResizeHandle } from "./components/ResizeHandle";
-import { finishTour, isNewcomer } from "./lib/onboarding";
+import { finishTour, isNewcomer, saveSetupStep, setupStep, type SetupStep } from "./lib/onboarding";
+import { Onboarding } from "./components/Onboarding";
 import { track } from "./lib/analytics";
 import { sharedOnLoad } from "./lib/links";
-import type { StartedRoom } from "./lib/daemon";
+import { linkOf } from "./lib/saved";
+import { DaemonError, daemonMessage, pickFolder, resumeSession, startRoom, type StartedRoom } from "./lib/daemon";
+import { useDaemon } from "./hooks/useDaemon";
+import { useProjects } from "./hooks/useProjects";
+import { Projects, type ProjectsBusy } from "./components/Projects";
+import { Welcome } from "./components/Welcome";
+import type { Thread } from "./lib/projects";
 
 export interface Space {
   link: JoinLink;
@@ -59,6 +67,11 @@ export function App() {
   const [entering, setEntering] = useState(false);
   // Read before the first room leaves its traces in this browser: only someone new to Plural gets the tour.
   const [newcomer, setNewcomer] = useState(isNewcomer);
+  const [setup, setSetup] = useState(() => setupStep(newcomer));
+  const toSetup = (step: SetupStep | null) => {
+    saveSetupStep(step ?? "done");
+    setSetup(step);
+  };
   const endTour = (how: "done" | "skipped") => {
     finishTour(how);
     track("tour_closed", { how });
@@ -67,6 +80,8 @@ export function App() {
 
   const open = (space: Space) => {
     unlockAudio();
+    // In a room, there is nothing left to set up.
+    if (setup !== null) toSetup(null);
     setNotice(null);
     setAdding(false);
     setRailOpen(false);
@@ -97,6 +112,68 @@ export function App() {
     setSpaces((current) => current.map((item) => (item.link.room === room ? { ...item, link: parseLink(started.host_link), name: hostName(account), owner: null, epoch: (item.epoch ?? 0) + 1 } : item)));
     setNotice(started.notes && started.notes.length > 0 ? `You are the host now. ${started.notes.join(". ")}.` : null);
   };
+  // This computer's folders and sessions, as in the desktop app. Only a signed-in page asks the computer: the browser
+  // may ask to allow the local network, and that should come with a reason.
+  const signedIn = account.status === "in" && account.account !== null;
+  const daemon = useDaemon(signedIn);
+  const computer = useProjects(signedIn && daemon.phase === "ready");
+  const [busy, setBusy] = useState<ProjectsBusy>(null);
+  const failed = (error: unknown) => {
+    setNotice(error instanceof DaemonError ? daemonMessage(error, account.status === "in" ? (account.account?.email ?? null) : null) : "Something went wrong. Try again.");
+    if (error instanceof DaemonError && (error.code === "unreachable" || error.code === "not_linked")) daemon.check();
+  };
+  // A started or continued room opens as its host, as a chat, and the list learns of it.
+  const opened = (room: StartedRoom) => {
+    join(parseLink(room.host_link), hostName(account));
+    computer.refresh();
+  };
+  // With the computer's own agent, relay and no team: the form below has the rest.
+  const startIn = (project: string) => {
+    setBusy({ kind: "project", id: project });
+    startRoom(project, "")
+      .then(opened)
+      .catch(failed)
+      .finally(() => setBusy(null));
+  };
+  const openFolder = () => {
+    setNotice(null);
+    setBusy({ kind: "folder" });
+    pickFolder()
+      .then((picked) => {
+        if (picked === null) {
+          setBusy(null);
+          return;
+        }
+        setBusy({ kind: "project", id: picked.folder });
+        return startRoom(picked.folder, "").then(opened);
+      })
+      .catch(failed)
+      .finally(() => setBusy(null));
+  };
+  const newSession = () => {
+    setRailOpen(false);
+    const latest = computer.projects[0];
+    if (latest !== undefined) startIn(latest.id);
+    else openFolder();
+  };
+  const openThread = (thread: Thread) => {
+    setRailOpen(false);
+    if (spaces.some((item) => item.link.room === thread.room)) {
+      setAdding(false);
+      setActive(thread.room);
+      return;
+    }
+    if (thread.hostLink !== null) {
+      join(parseLink(thread.hostLink), hostName(account));
+      return;
+    }
+    setBusy({ kind: "thread", room: thread.room });
+    resumeSession(thread.room)
+      .then(opened)
+      .catch(failed)
+      .finally(() => setBusy(null));
+  };
+
   // Called from a session's own callbacks too, so it reads the latest spaces through the updaters.
   const close = (room: string, reason: string | null) => {
     setSpaces((current) => {
@@ -157,22 +234,35 @@ export function App() {
     return null;
   }
   const createTeam = creating ? <CreateTeam team={team} email={account.status === "in" ? (account.account?.email ?? null) : null} onClose={() => setCreating(false)} onStartRoom={account.status === "in" && account.account !== null ? () => { setCreating(false); setAdding("start"); } : undefined} /> : null;
-  if (team.teams.length === 0 && spaces.length === 0 && adding !== "computers") {
+  // A shared link opens the join form (`adding`), so a guest never meets the setup. Someone who already has a
+  // team is past the welcome; the later steps stay, as signing in on them is what brings the teams.
+  if (setup !== null && account.enabled && spaces.length === 0 && adding === false && (setup !== "welcome" || team.teams.length === 0)) {
+    return <Onboarding step={setup} account={account} onStep={toSetup} onExit={() => toSetup(null)} onOpen={join} />;
+  }
+  if (!signedIn && team.teams.length === 0 && spaces.length === 0 && adding !== "computers") {
     return (
       <>
-        <JoinScreen notice={notice} team={team} account={account} onJoin={join} onTeamJoined={() => setEntering(true)} onCreateTeam={() => setCreating(true)} onComputers={remoteEnabled ? () => setAdding("computers") : undefined} />
+        <JoinScreen notice={notice} team={team} account={account} onJoin={join} onTeamJoined={() => setEntering(true)} onCreateTeam={() => setCreating(true)} onComputers={remoteEnabled ? () => setAdding("computers") : undefined} onSetup={account.enabled ? () => { setAdding(false); toSetup("welcome"); } : undefined} />
         {createTeam}
       </>
     );
   }
-  const showForm = adding !== false || (active === null && team.teams.length === 0);
+  // Signed in, an empty page greets as the desktop app does; without an account there is only joining.
+  const showForm = adding !== false || (active === null && team.teams.length === 0 && !signedIn);
+  const showRail = () => (isNarrow() ? setRailOpen(true) : setRailTucked(false));
   return (
     <div className="workspace" data-rail={railOpen ? "open" : "closed"} data-rail-tucked={railTucked} style={{ "--rail-w": `${railWidth}px` } as CSSProperties} data-room={active === null ? "none" : "open"}>
       <Rail
         team={team}
         account={account}
         spaces={spaces}
-        active={active}
+        // A form covers the room, so no row is "in view": pressing the room's own row brings it back.
+        active={showForm ? null : active}
+        onReopen={(saved) => join(linkOf(saved), saved.name)}
+        daemon={daemon}
+        projects={signedIn && daemon.phase === "ready" ? <Projects projects={computer.projects} active={showForm ? null : active} busy={busy} onOpenFolder={openFolder} onNewSession={startIn} onOpenThread={openThread} /> : undefined}
+        inProjects={new Set(computer.projects.flatMap((project) => project.threads.map((thread) => thread.room)))}
+        onNewSession={newSession}
         onSwitch={(room) => {
           setAdding(false);
           setRailOpen(false);
@@ -201,6 +291,12 @@ export function App() {
       {railTucked ? null : <ResizeHandle label="Width of the sessions" width={railWidth} bounds={RAIL_WIDTH} direction={1} onResize={setRailWidth} style={{ left: 8 + railWidth }} />}
       <button type="button" className="rail-scrim" aria-label="Close the list of sessions" onClick={() => setRailOpen(false)} />
       <div className="workspace-main" data-adding={showForm} data-page={showForm && adding === "computers" ? "computers" : undefined}>
+        {/* A room has its own button in its top bar. Without one, a hidden list would have no way back. */}
+        {showForm || active === null ? (
+          <Button isIconOnly variant="ghost" size="sm" className="rail-show" aria-label="Show the sessions" onPress={showRail}>
+            <SidebarSimple size={18} />
+          </Button>
+        ) : null}
         {spaces.map((space) => (
           <div key={`${space.link.room}:${space.epoch ?? 0}`} style={{ display: space.link.room === active && !showForm ? "contents" : "none" }}>
             <RoomScreen
@@ -221,7 +317,7 @@ export function App() {
           </div>
         ))}
         {showForm ? (
-          <div className="flex h-full justify-center overflow-y-auto p-6">
+          <div className="flex h-full justify-center overflow-y-auto p-6 pt-14">
             <div className="my-auto h-fit w-full max-w-[26rem]">
               {adding === "computers" ? (
                 <Computers account={account} onBack={() => setAdding(false)} onOpen={join} />
@@ -239,8 +335,12 @@ export function App() {
         ) : active === null ? (
           <div className="relative isolate flex h-full flex-col items-center justify-center overflow-hidden p-6 text-center">
             <div className="pixel-grid" aria-hidden="true" />
-            {team.team !== null && team.sessions.length === 0 && spaces.length === 0 ? (
-              <TeamNext team={team} canStart={account.status === "in" && account.account !== null} onStart={() => setAdding("start")} />
+            {signedIn && !(team.team !== null && team.sessions.length === 0 && spaces.length === 0 && computer.projects.length === 0) ? (
+              <div className="absolute inset-0">
+                <Welcome phase={daemon.phase} stuck={daemon.stuck} busy={busy !== null} problem={notice} onOpenFolder={openFolder} onJoin={() => setAdding("join")} onOptions={() => setAdding("start")} />
+              </div>
+            ) : team.team !== null && team.sessions.length === 0 && spaces.length === 0 ? (
+              <TeamNext team={team} canStart={signedIn} onStart={() => setAdding("start")} />
             ) : (
             <>
             <h2 className="text-4xl font-medium leading-[1.05] tracking-[-0.022em]">

@@ -17,11 +17,13 @@ interface JoinScreenProps {
   onCreateTeam: () => void;
   /** Opens the person's computers; left out where remote control is off. */
   onComputers?: () => void;
+  /** Opens the step-by-step setup again; left out where there are no accounts. */
+  onSetup?: () => void;
 }
 
 // The page for someone with no room open and no team yet. Every action sits in the one centred
 // column: people do not read the bottom of a page.
-export function JoinScreen({ notice, team, account, onJoin, onTeamJoined, onCreateTeam, onComputers }: JoinScreenProps) {
+export function JoinScreen({ notice, team, account, onJoin, onTeamJoined, onCreateTeam, onComputers, onSetup }: JoinScreenProps) {
   const [rooms, setRooms] = useState<SavedRoom[]>(savedRooms);
   // In a step (signing in, setting up a room, joining) the headline and the recent rooms step aside.
   const [inStep, setInStep] = useState(false);
@@ -71,6 +73,11 @@ export function JoinScreen({ notice, team, account, onJoin, onTeamJoined, onCrea
           {inStep || onComputers === undefined ? null : (
             <button type="button" className="pl-quiet-button self-center text-sm" onClick={onComputers}>
               My computers
+            </button>
+          )}
+          {inStep || onSetup === undefined ? null : (
+            <button type="button" className="pl-quiet-button self-center text-sm" onClick={onSetup}>
+              Set up Plural step by step
             </button>
           )}
           <p className="text-center text-sm text-muted">

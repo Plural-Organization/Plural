@@ -34,7 +34,6 @@ const WELCOME = "Your agent runs on the host's computer, and everyone in the roo
 
 const HOST: TourStep[] = [
   { id: "welcome", target: null, panel: false, placement: "bottom", title: "Welcome to Plural", body: WELCOME },
-  { id: "composer", target: "composer", panel: false, placement: "top", title: "Talk to the agent", body: "Write here. / opens the commands, @ tags a person, and ↑ brings back what you sent before." },
   { id: "agent", target: "agent", panel: true, placement: "left", title: "Pick the agent", body: "Claude Code, Codex or a model by API key. Switch agent changes it at any time and the conversation stays." },
   { id: "replies", target: "replies", panel: true, placement: "left", title: "When it answers", body: "With @plrl the agent answers only when tagged and reads the rest as the team's chat. With Every message it answers all of them." },
   { id: "prompts", target: "prompts", panel: true, placement: "left", title: "Who may prompt", body: "Open lets guests prompt the agent directly. Review sends their prompts to you first, to approve or edit." },
@@ -53,7 +52,6 @@ const HOST: TourStep[] = [
 
 const GUEST: TourStep[] = [
   { id: "welcome", target: null, panel: false, placement: "bottom", title: "Welcome to Plural", body: WELCOME },
-  { id: "composer", target: "composer", panel: false, placement: "top", title: "Talk to the agent", body: "Write here. / opens the commands, @ tags a person, and ↑ brings back what you sent before." },
   { id: "replies", target: "replies", panel: true, placement: "left", title: "When it answers", body: "This says whether the agent answers every message, or only the ones that tag @plrl. The host decides." },
   { id: "prompts", target: "prompts", panel: true, placement: "left", title: "Who may prompt", body: "In review mode the host approves each prompt before the agent sees it." },
   {
@@ -68,8 +66,14 @@ const GUEST: TourStep[] = [
   { id: "done", target: null, panel: false, placement: "bottom", title: "You are all set", body: "Say hello, or ask the agent what it is working on." },
 ];
 
-export function tourSteps(isHost: boolean): TourStep[] {
-  return isHost ? HOST : GUEST;
+// What the words say about asking the agent follows the room: in mention mode a plain message gets no answer.
+export function tourSteps(isHost: boolean, mention: boolean): TourStep[] {
+  const [welcome, ...rest] = isHost ? HOST : GUEST;
+  const composer: TourStep = {
+    id: "composer", target: "composer", panel: false, placement: "top", title: "Talk to the agent",
+    body: `${mention ? "Start with @plrl to ask the agent; a message without it is chat it reads but does not answer." : "Write here to ask the agent."} / opens the commands, @ tags a person, and ↑ brings back what you sent before.`,
+  };
+  return [welcome!, composer, ...rest];
 }
 
 function storage(): Store | null {
@@ -102,6 +106,33 @@ export function isNewcomer(store: Store | null = storage()): boolean {
 export function finishTour(how: "done" | "skipped", store: Store | null = storage()): void {
   try {
     store?.setItem(DONE_KEY, how);
+  } catch {
+    return;
+  }
+}
+
+// The setup walked through before the first room. Its step is kept so that signing in, which leaves the page,
+// and a reload both come back to it.
+export const SETUP_STEPS = ["welcome", "account", "computer", "agent", "start"] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
+const SETUP_KEY = "plural.setup";
+
+// The step to show, or null when there is nothing to set up: left or finished, or not a newcomer.
+export function setupStep(newcomer: boolean, store: Store | null = storage()): SetupStep | null {
+  let saved: string | null = null;
+  try {
+    saved = store?.getItem(SETUP_KEY) ?? null;
+  } catch {
+    return null;
+  }
+  if (saved === null) return newcomer ? "welcome" : null;
+  return SETUP_STEPS.find((step) => step === saved) ?? null;
+}
+
+export function saveSetupStep(step: SetupStep | "done", store: Store | null = storage()): void {
+  try {
+    store?.setItem(SETUP_KEY, step);
   } catch {
     return;
   }

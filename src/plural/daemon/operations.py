@@ -14,6 +14,8 @@ from plural.storage.running import running_rooms
 from plural.storage.sessions import ROOM_ID, list_sessions, read_session, session_path
 
 MAX_SESSIONS_LISTED = 50
+# Names the folder a session works in for whoever asked, without saying its path.
+Project = Callable[[Path], dict[str, str]]
 
 
 class Problem(Exception):
@@ -31,12 +33,18 @@ class Operations:
         self.agent = agent
         self.teams = teams
 
-    async def running(self) -> list[dict[str, object]]:
+    async def running(self, *, project: Project | None = None) -> list[dict[str, object]]:
         """Every room a host on this computer serves: the daemon's, and those started in a
-        terminal or another app, which announce themselves (`storage/running.py`)."""
+        terminal or another app, which announce themselves (`storage/running.py`). With
+        `project`, each says which folder it works in, as `project` names it."""
         # The daemon's rooms belong to the event loop: read here, and only the files in a thread.
         mine = self.rooms.listing()
         known = {item["room"] for item in mine}
+        if project is not None:
+            for item in mine:
+                room = self.rooms.running(str(item["room"]))
+                if room is not None:
+                    item["project"] = project(room.folder)
         for entry in await asyncio.to_thread(running_rooms, self._state):
             if entry.room in known:
                 continue
@@ -49,6 +57,7 @@ class Operations:
                     "title": None,
                     "agent": "",
                     "external": True,
+                    **({} if project is None else {"project": project(Path(entry.workspace))}),
                 }
             )
         return mine
@@ -70,32 +79,42 @@ class Operations:
         return None if info is None else info.workspace
 
     async def sessions(
-        self, *, only: Callable[[str], bool] | None = None
+        self, *, only: Callable[[str], bool] | None = None, project: Project | None = None
     ) -> list[dict[str, object]]:
-        """The saved sessions, newest first; with `only`, those whose folder passes."""
+        """The saved sessions, newest first; with `only`, those whose folder passes. With
+        `project`, each whose folder is still there says which one, as `project` names it."""
         running = {item["room"] for item in await self.running()}
-        return await asyncio.to_thread(self._sessions_view, running, only)
+        found = await asyncio.to_thread(self._sessions_view, running, only)
+        if project is not None:
+            # Naming a folder may change what the namer holds: done here, on the event loop.
+            for row, workspace in found:
+                if workspace is not None and row["available"]:
+                    row["project"] = project(Path(workspace))
+        return [row for row, _ in found]
 
     def _sessions_view(
         self, running: set[object], only: Callable[[str], bool] | None
-    ) -> list[dict[str, object]]:
+    ) -> list[tuple[dict[str, object], str | None]]:
         found = [
             info
             for info in list_sessions(self._state)
             if only is None or (info.workspace is not None and only(info.workspace))
         ]
         return [
-            {
-                "room": info.room,
-                "title": info.title,
-                "folder": Path(info.workspace).name if info.workspace else None,
-                "available": _existing_folder(info.workspace) is not None,
-                "prompts": info.prompts,
-                "people": info.people,
-                "team": info.team,
-                "updated_at": info.updated_at.isoformat(),
-                "running": info.room in running,
-            }
+            (
+                {
+                    "room": info.room,
+                    "title": info.title,
+                    "folder": Path(info.workspace).name if info.workspace else None,
+                    "available": _existing_folder(info.workspace) is not None,
+                    "prompts": info.prompts,
+                    "people": info.people,
+                    "team": info.team,
+                    "updated_at": info.updated_at.isoformat(),
+                    "running": info.room in running,
+                },
+                info.workspace,
+            )
             for info in found[:MAX_SESSIONS_LISTED]
         ]
 

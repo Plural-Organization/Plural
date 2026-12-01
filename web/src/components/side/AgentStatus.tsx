@@ -1,4 +1,4 @@
-import { Button, Kbd, Spinner } from "@heroui/react";
+import { Button, Spinner } from "@heroui/react";
 import { ArrowsClockwise } from "@phosphor-icons/react";
 import type { Command, Projection } from "@plural/client";
 import { Section } from "./Section";
@@ -38,7 +38,6 @@ export function AgentStatus({ projection, status, isHost, send, onSwitch }: Agen
       {isHost && running ? (
         <Button size="sm" variant="danger" onPress={() => send({ type: "run.abort" })}>
           Stop the run
-          <Kbd className="h-5 px-1 text-[11px]"><Kbd.Content>esc</Kbd.Content></Kbd>
         </Button>
       ) : null}
     </Section>
