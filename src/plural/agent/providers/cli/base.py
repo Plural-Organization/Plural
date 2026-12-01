@@ -27,6 +27,8 @@ class CliProvider(ABC):
     # The CLI keeps the conversation in its own session and is sent only what is new, so what
     # it was sent before must not change: old tool results are not shortened for it.
     keeps_history: ClassVar[bool] = True
+    # The model is shown the pictures attached to a prompt. When not, the room is told.
+    supports_images: ClassVar[bool] = True
 
     def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
         path = cli or shutil.which(self.binary)

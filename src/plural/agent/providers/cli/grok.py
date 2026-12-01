@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import shutil
+import sys
 import tempfile
 from collections import OrderedDict
 from collections.abc import AsyncIterator
@@ -9,17 +10,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from plural.agent.providers.base import LlmEvent, LlmMessage, LlmRequest, Stop
+import structlog
+
+from plural.agent.providers.base import LlmEvent, LlmImage, LlmMessage, LlmRequest, Stop
 from plural.agent.providers.cli.answer import answer_schema
 from plural.agent.providers.cli.prompt_cli import (
     INSTRUCTIONS,
     Call,
     Event,
+    Part,
     as_dict,
-    continuation_text,
+    continuation_parts,
     conversation_key,
+    image_count,
     int_of,
-    prompt_text,
+    join_text,
+    prompt_parts,
 )
 from plural.agent.providers.cli.stream_json import ClaudeStreamCli
 from plural.protocol.models import Usage
@@ -71,6 +77,39 @@ QUIET = {
 # How many conversations keep a Grok session: the room's, and its sub-agents'.
 MAX_SESSIONS = 4
 
+log = structlog.get_logger(__name__)
+
+
+def _argument_limit() -> int:
+    """How long `--prompt-json`, the one way Grok Build takes an image headless, may be: the
+    images are inline in that argument. Linux caps one argument at 128 KiB, macOS all of them
+    with the environment at `ARG_MAX`."""
+    try:
+        total = os.sysconf("SC_ARG_MAX")
+    except (AttributeError, ValueError, OSError):
+        return 30_000
+    limit = total - 128 * 1024
+    return min(limit, 127 * 1024) if sys.platform.startswith("linux") else limit
+
+
+PROMPT_JSON_LIMIT = _argument_limit()
+
+
+def prompt_json(parts: list[Part]) -> str:
+    """The prompt as ACP content blocks: runs of text, each image after the message it is in."""
+    blocks: list[dict[str, str]] = []
+    text: list[str] = []
+    for part in [*parts, None]:
+        if isinstance(part, str):
+            text.append(part)
+            continue
+        if text:
+            blocks.append({"type": "text", "text": "\n".join(text)})
+            text = []
+        if isinstance(part, LlmImage):
+            blocks.append({"type": "image", "data": part.data, "mimeType": part.media_type})
+    return json.dumps(blocks, ensure_ascii=False)
+
 
 @dataclass(slots=True)
 class _Session:
@@ -79,15 +118,21 @@ class _Session:
 
     id: str
     sent: tuple[LlmMessage, ...] = ()
+    # The images the session was sent, so the next ones' labels go on.
+    images: int = 0
 
 
 class GrokCliProvider(ClaudeStreamCli):
+    """Grok Build's headless mode, the conversation kept in its own session. Images go in
+    `--prompt-json` as ACP image blocks; a prompt without one goes in `--prompt-file`."""
+
     adapter = "grok_cli"
     label = "Grok CLI"
     binary = "grok"
     install = "see x.ai/cli"
     login = "grok login"
     models = ("grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5")
+    supports_images = True
 
     def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
         super().__init__(model=model, workspace=workspace, cli=cli)
@@ -104,6 +149,8 @@ class GrokCliProvider(ClaudeStreamCli):
         # The session the next command starts or resumes, and the answer's schema.
         self._session: tuple[str, bool] | None = None
         self._schema: str | None = None
+        # The prompt as content blocks, when it carries images.
+        self._blocks: str | None = None
 
     async def close(self) -> None:
         self._sessions.clear()
@@ -118,12 +165,20 @@ class GrokCliProvider(ClaudeStreamCli):
             held = len(session.sent) if session is not None else 0
             new = [message for message in request.messages[held:] if message.role != "assistant"]
             if session is not None and request.messages[:held] == session.sent and new:
-                prompt, resumed = continuation_text(new), True
+                parts, resumed = continuation_parts(new, shown=session.images), True
             else:
-                session, prompt, resumed = _Session(uuid4().hex), prompt_text(request), False
+                session, resumed = _Session(uuid4().hex), False
+                parts = prompt_parts(request, images=True)
             self._session = (_uuid(session.id), resumed)
             self._schema = json.dumps(answer_schema(request))
-            call = self.command(prompt, self._home)
+            images = image_count(parts)
+            self._blocks = prompt_json(parts) if images else None
+            if self._blocks is not None and len(self._blocks) > PROMPT_JSON_LIMIT:
+                # Too long for one argument: the text alone, each image a note instead.
+                log.warning("grok.images_too_large", size=len(self._blocks), images=images)
+                self._blocks, images = None, 0
+                parts = continuation_parts(new) if resumed else prompt_parts(request, images=False)
+            call = self.command(join_text(parts), self._home)
             finished = False
             async for event in self._run(request, call, self._home, cancel):
                 if isinstance(event, Stop):
@@ -131,6 +186,7 @@ class GrokCliProvider(ClaudeStreamCli):
                 yield event
             if finished and not cancel.is_set():
                 session.sent = request.messages
+                session.images += images
                 self._sessions[key] = session
                 while len(self._sessions) > MAX_SESSIONS:
                     self._sessions.popitem(last=False)
@@ -139,9 +195,14 @@ class GrokCliProvider(ClaudeStreamCli):
         return {**QUIET, "GROK_HOME": str(self._grok_home), "GROK_AUTH_PATH": self._auth}
 
     def command(self, prompt: str, run_dir: Path) -> Call:
-        # A long conversation would not fit in one argument, so it goes in a file.
-        request = run_dir / f"request-{uuid4().hex}.md"
-        request.write_text(prompt, encoding="utf-8")
+        if self._blocks is not None:
+            # Grok Build takes images only as content blocks, which have no file of their own.
+            source = ["--prompt-json", self._blocks]
+        else:
+            # A long conversation would not fit in one argument, so it goes in a file.
+            request = run_dir / f"request-{uuid4().hex}.md"
+            request.write_text(prompt, encoding="utf-8")
+            source = ["--prompt-file", str(request)]
         session: list[str] = []
         if self._session is not None:
             session_id, resumed = self._session
@@ -149,8 +210,7 @@ class GrokCliProvider(ClaudeStreamCli):
         return Call(
             [
                 *self.model_flag("-m"),
-                "--prompt-file",
-                str(request),
+                *source,
                 "--output-format",
                 "streaming-json",
                 "--system-prompt-override",

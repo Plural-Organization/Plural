@@ -275,6 +275,11 @@ class AgentLoop:
     async def close(self) -> None:
         await self._models.close()
 
+    @property
+    def sees_images(self) -> bool:
+        """Whether the main model is shown the pictures attached to a prompt."""
+        return bool(getattr(self._models.main.inner, "supports_images", True))
+
     def request_compaction(self) -> None:
         self._compact_requested = True
 

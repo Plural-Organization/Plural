@@ -1995,6 +1995,17 @@ class SessionActor:
         await self._emit(accepted, actor_id=author.id)
         await self._set_typing(author.id, typing=False)
         body, images = await self._with_attachments(text, attachments)
+        if images and not self._agent.sees_images:
+            # The model gets only a note that a picture was attached; the room is told why.
+            model = self._agent_label or "this session's model"
+            self._publisher.publish_transient(
+                ErrorRaised(
+                    code=ErrorCode.INVALID,
+                    message=f"{model} can't see pictures: it was told only that "
+                    f"{len(images)} image(s) were attached",
+                ),
+                actor_id=self._host.id,
+            )
         if self._state.permission_mode is PermissionMode.PLAN:
             body = f"{body}\n\n{PLAN_NOTE}"
         turn = self._with_unheard(
