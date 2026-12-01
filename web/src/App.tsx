@@ -23,10 +23,11 @@ import { Onboarding } from "./components/Onboarding";
 import { track } from "./lib/analytics";
 import { sharedOnLoad } from "./lib/links";
 import { linkOf } from "./lib/saved";
-import { DaemonError, daemonMessage, pickFolder, resumeSession, startRoom, type StartedRoom } from "./lib/daemon";
+import type { StartedRoom } from "./lib/daemon";
 import { useDaemon } from "./hooks/useDaemon";
 import { useProjects } from "./hooks/useProjects";
-import { Projects, type ProjectsBusy } from "./components/Projects";
+import { Projects } from "./components/Projects";
+import { useStarter } from "./hooks/useStarter";
 import { Welcome } from "./components/Welcome";
 import type { Thread } from "./lib/projects";
 
@@ -117,45 +118,14 @@ export function App() {
   const signedIn = account.status === "in" && account.account !== null;
   const daemon = useDaemon(signedIn);
   const computer = useProjects(signedIn && daemon.phase === "ready");
-  const [busy, setBusy] = useState<ProjectsBusy>(null);
-  const failed = (error: unknown) => {
-    setNotice(error instanceof DaemonError ? daemonMessage(error, account.status === "in" ? (account.account?.email ?? null) : null) : "Something went wrong. Try again.");
-    if (error instanceof DaemonError && (error.code === "unreachable" || error.code === "not_linked")) daemon.check();
-  };
-  // A started or continued room opens as its host, as a chat, and the list learns of it.
-  const opened = (room: StartedRoom) => {
-    join(parseLink(room.host_link), hostName(account));
-    computer.refresh();
-  };
-  // With the computer's own agent, relay and no team: the form below has the rest.
-  const startIn = (project: string) => {
-    setBusy({ kind: "project", id: project });
-    startRoom(project, "")
-      .then(opened)
-      .catch(failed)
-      .finally(() => setBusy(null));
-  };
-  const openFolder = () => {
-    setNotice(null);
-    setBusy({ kind: "folder" });
-    pickFolder()
-      .then((picked) => {
-        if (picked === null) {
-          setBusy(null);
-          return;
-        }
-        setBusy({ kind: "project", id: picked.folder });
-        return startRoom(picked.folder, "").then(opened);
-      })
-      .catch(failed)
-      .finally(() => setBusy(null));
-  };
+  const starter = useStarter(hostName(account), account.status === "in" ? (account.account?.email ?? null) : null, join, computer.refresh, daemon.check);
   const newSession = () => {
     setRailOpen(false);
     const latest = computer.projects[0];
-    if (latest !== undefined) startIn(latest.id);
-    else openFolder();
+    if (latest !== undefined) starter.startIn(latest.id);
+    else starter.openFolder();
   };
+  // One already open here is only brought into view.
   const openThread = (thread: Thread) => {
     setRailOpen(false);
     if (spaces.some((item) => item.link.room === thread.room)) {
@@ -163,15 +133,7 @@ export function App() {
       setActive(thread.room);
       return;
     }
-    if (thread.hostLink !== null) {
-      join(parseLink(thread.hostLink), hostName(account));
-      return;
-    }
-    setBusy({ kind: "thread", room: thread.room });
-    resumeSession(thread.room)
-      .then(opened)
-      .catch(failed)
-      .finally(() => setBusy(null));
+    starter.openThread(thread);
   };
 
   // Called from a session's own callbacks too, so it reads the latest spaces through the updaters.
@@ -260,7 +222,7 @@ export function App() {
         active={showForm ? null : active}
         onReopen={(saved) => join(linkOf(saved), saved.name)}
         daemon={daemon}
-        projects={signedIn && daemon.phase === "ready" ? <Projects projects={computer.projects} active={showForm ? null : active} busy={busy} onOpenFolder={openFolder} onNewSession={startIn} onOpenThread={openThread} /> : undefined}
+        projects={signedIn && daemon.phase === "ready" ? <Projects projects={computer.projects} active={showForm ? null : active} busy={starter.busy} onOpenFolder={starter.openFolder} onNewSession={starter.startIn} onOpenThread={openThread} /> : undefined}
         inProjects={new Set(computer.projects.flatMap((project) => project.threads.map((thread) => thread.room)))}
         onNewSession={newSession}
         onSwitch={(room) => {
@@ -304,7 +266,7 @@ export function App() {
               name={space.name}
               member={space.team}
               active={space.link.room === active && !showForm}
-              notice={space.link.room === active ? notice : null}
+              notice={space.link.room === active ? (starter.problem ?? notice) : null}
               railTucked={railTucked}
               side={{ tucked: sideTucked, width: sideWidth, setTucked: setSideTucked, setWidth: setSideWidth }}
               onToggleRail={() => (isNarrow() ? setRailOpen(true) : setRailTucked(!railTucked))}
@@ -322,7 +284,7 @@ export function App() {
               {adding === "computers" ? (
                 <Computers account={account} onBack={() => setAdding(false)} onOpen={join} />
               ) : adding === "start" && account.status === "in" && account.account !== null ? (
-                <StartRoom account={account.account} team={team.team?.profile.team_id ?? null} onBack={() => setAdding(false)} onOpen={join} />
+                <StartRoom account={account.account} team={team.team?.profile.team_id ?? null} onBack={() => setAdding(false)} onOpen={join} continuing={computer.projects.length === 0} />
               ) : (
                 <>
                   <h2 className="mb-5 text-3xl font-medium tracking-[-0.022em]">Join another room</h2>
@@ -337,7 +299,7 @@ export function App() {
             <div className="pixel-grid" aria-hidden="true" />
             {signedIn && !(team.team !== null && team.sessions.length === 0 && spaces.length === 0 && computer.projects.length === 0) ? (
               <div className="absolute inset-0">
-                <Welcome phase={daemon.phase} stuck={daemon.stuck} busy={busy !== null} problem={notice} onOpenFolder={openFolder} onJoin={() => setAdding("join")} onOptions={() => setAdding("start")} />
+                <Welcome phase={daemon.phase} stuck={daemon.stuck} busy={starter.busy !== null} problem={starter.problem ?? notice} onOpenFolder={starter.openFolder} onJoin={() => setAdding("join")} onOptions={() => setAdding("start")} />
               </div>
             ) : team.team !== null && team.sessions.length === 0 && spaces.length === 0 ? (
               <TeamNext team={team} canStart={signedIn} onStart={() => setAdding("start")} />

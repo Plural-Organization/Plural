@@ -16,6 +16,7 @@ import { AgentSetup } from "./AgentSetup";
 import { LogoMark } from "./LogoMark";
 import { PersonAvatar } from "./PersonAvatar";
 import { Searching, Setup, StartRoom } from "./StartRoom";
+import { StartStep } from "./StartStep";
 
 const LABELS: Record<SetupStep, string> = { welcome: "Welcome", account: "Account", computer: "Computer", agent: "AI", start: "Start" };
 const SHOWCASE = ["Claude", "OpenAI", "Gemini", "OpenRouter", "Ollama"];
@@ -36,6 +37,8 @@ export function Onboarding({ step, account, onStep, onExit, onOpen }: Onboarding
   const index = SETUP_STEPS.indexOf(shown);
   const go = (offset: number) => onStep(SETUP_STEPS[index + offset]!);
   const back = () => go(-1);
+  // The last step starts with one press; the form with every option is a step aside.
+  const [options, setOptions] = useState(false);
 
   return (
     <div className="relative isolate flex h-full flex-col overflow-hidden">
@@ -84,7 +87,13 @@ export function Onboarding({ step, account, onStep, onExit, onOpen }: Onboarding
           {shown === "account" ? <AccountStep account={account} onNext={() => go(1)} /> : null}
           {shown === "computer" ? <ComputerStep onBack={back} onNext={() => go(1)} /> : null}
           {shown === "agent" ? <AgentStep onBack={back} onNext={() => go(1)} /> : null}
-          {shown === "start" && account.account !== null ? <StartRoom account={account.account} onBack={back} onOpen={onOpen} /> : null}
+          {shown === "start" && account.account !== null ? (
+            options ? (
+              <StartRoom account={account.account} onBack={() => setOptions(false)} onOpen={onOpen} continuing={false} />
+            ) : (
+              <StartStep account={account.account} onBack={back} onOptions={() => setOptions(true)} onOpen={onOpen} />
+            )
+          ) : null}
 
           <button type="button" className="pl-quiet-button self-center" onClick={onExit}>
             I have a link, just let me join

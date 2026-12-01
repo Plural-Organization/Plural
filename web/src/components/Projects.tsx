@@ -1,14 +1,13 @@
 import { Button, Label, ListBox, Spinner, type Selection } from "@heroui/react";
 import { Folder, FolderPlus, Plus } from "@phosphor-icons/react";
+import type { StarterBusy } from "../hooks/useStarter";
 import type { ProjectGroup, Thread } from "../lib/projects";
 
-// What is being started or opened, so its row can say so.
-export type ProjectsBusy = { kind: "folder" } | { kind: "project"; id: string } | { kind: "thread"; room: string } | null;
 
 interface ProjectsProps {
   projects: ProjectGroup[];
   active: string | null;
-  busy: ProjectsBusy;
+  busy: StarterBusy;
   onOpenFolder: () => void;
   onNewSession: (project: string) => void;
   onOpenThread: (thread: Thread) => void;
