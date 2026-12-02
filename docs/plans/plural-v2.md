@@ -525,6 +525,35 @@ ContextDoc channel|org, kind (pinned|note), path, body, version, updated_by, acc
 Готово, когда: desktop и web собираются из одного кода, все функции из матрицы работают в обоих
 (или отмечены как «только desktop»), старый `web/` удалён.
 
+Статус (2026-12-03):
+
+- [x] `engine/` вынесен из `tui/` (15 файлов: `host-process`, `agent`, `credentials`, `presets`,
+      `sessions`, `settings`, `share`, `control`, `options`, `paths`, `theme`, `extras`, `tools`,
+      `tunnel`, `team-host`), импорт `@plural/engine/<модуль>`, тесты чистых модулей переехали в
+      `engine/test`, у TUI и desktop общий тестовый каталог провайдеров.
+- [x] `plural-code` скопирован в `desktop/` **без истории** (в его коммитах 79 строк `Co-Authored-By`,
+      в историю монорепо не переносим; репозиторий `plural-code` остаётся с историей), без `packages/`,
+      `sync` и его CI. Клиент и движок берутся из workspaces.
+- [x] Влита `chore/release-0.3.0` (9 коммитов, ещё не в `main`: preview URL, вложения, картинки): на её
+      клиенте собран desktop. Когда она попадёт в `main` отдельно, дублей не будет.
+- [x] CI: проверки `engine` и `desktop` (typecheck, тесты, сборка без бинарника Electron).
+- [ ] Слой `Platform` и общий демон (первым шагом замер).
+- [ ] Матрица функций web и desktop, перенос web-only функций на дизайн desktop.
+- [ ] `web/` пересобирается из общего кода.
+
+Найдено по пути:
+
+- **Релизы desktop.** Его workflow собирает `.dmg` по тегам `v*` и публикует ассеты
+  `Plural-Code-arm64.dmg`, ссылки на них ведут на `releases/latest` репозитория `plural-code`. В
+  монорепо теги `v*` уже принадлежат релизам хоста (`release.yml`), а `latest` один на репозиторий.
+  До переезда релизов desktop нужна схема (теги `desktop-v*`, ссылки на загрузку) и перенос workflow.
+  Пока desktop релизится из `plural-code`.
+- **Версии.** Release-процесс правит пять файлов; у `desktop` (0.2.30) и `engine` своя версия, их
+  в процесс не включали.
+- **Зависимости.** Подключение desktop подняло `@heroui/react` и `styles` (3.2.7 → 3.2.8) и
+  `tailwind-variants` (3.3.1 → 4.0.2) для всех workspace; web проверен (тесты и сборка проходят).
+- **Хелперы в клиенте.** desktop уже ждал `client/src/attach.ts` и `preview.ts`: они в ветке 0.3.0.
+
 ### Фаза 3b. Раскладка v2 (параллельно с фазой 2, после 1 и 3a)
 
 - Орг-рейл, дерево каналов/комнат, центр, правая панель (пока пустая): `AppSidebar` и

@@ -1,0 +1,274 @@
+# Features
+
+What each part of Plural Code does, and how to use it. For how it works inside, see [architecture.md](architecture.md).
+
+- [First run](#first-run)
+- [Sessions](#sessions)
+- [Joining a session](#joining-a-session)
+- [Approvals and permission modes](#approvals-and-permission-modes)
+- [Who the agent answers](#who-the-agent-answers)
+- [The agent's questions](#the-agents-questions)
+- [Mission control, quick prompt and the menu bar](#mission-control-quick-prompt-and-the-menu-bar)
+- [Teams](#teams)
+- [Sub-agents and the Crew tab](#sub-agents-and-the-crew-tab)
+- [Teammates lending agents](#teammates-lending-agents)
+- [Sessions asking sessions](#sessions-asking-sessions)
+- [Changes](#changes)
+- [Branches](#branches)
+- [Preview](#preview)
+- [Board](#board)
+- [Attachments](#attachments)
+- [Voice](#voice)
+- [Usage and budget](#usage-and-budget)
+- [Session details](#session-details)
+- [Telegram bridge](#telegram-bridge)
+- [Settings](#settings)
+
+## First run
+
+The first time it opens, the app walks through five steps. Each can be done later from Settings, except the first, since nothing runs without it.
+
+1. **The Plural engine.** The app drives `plural-host`, which runs sessions and the agent. If it is missing, the app opens Terminal with the install command so you can watch it run.
+2. **Your Plural account.** Sign in to share sessions through the Plural relay and to join a team. The app shows a code, the browser opens Plural's sign-in, you confirm the code there, and the app hears back on its own.
+3. **The AI.** An agent app you already pay for and are signed in to (Claude Code, Codex), an API key, or a model on this computer. Switch any time in Settings, AI provider, or per session from the model menu under the message box.
+4. **Chat apps.** Optionally connect Telegram (see [Telegram bridge](#telegram-bridge)).
+5. **A project.** Open a folder and start the first session.
+
+![The welcome screen](images/welcome.png)
+
+## Sessions
+
+A session is one conversation with an agent in one project folder. Open a folder (`⌘N` starts a new session in the most recent one), and the app starts a `plural-host` for it. The sidebar groups sessions by project; a green dot means the session is running.
+
+![A session with a conversation and a diff](images/session.png)
+
+- **Prompting.** Type in the message box and press Enter (or `⌘Enter`, as set in Settings, Chat). `/` lists commands and skills, `@` mentions people and the agent. While the agent works, new prompts queue.
+- **The timeline.** Your prompts on the right, the agent's answers as prose, and tool calls as compact rows (`read`, `edit`, `bash`). An edit opens as a diff with line numbers. Long runs fold their older steps behind one toggle so the answer stays in view.
+- **Stopping.** The host can stop a run with the stop button in the message box.
+- **Header.** The title, the folder (click to show it in Finder), who else is here, Invite, and toggles for the preview (`⌘⇧P`), the board (`⌘⇧B`) and session details (`⌘I`). The more menu has room and sharing options, the trace, skills, plugins, MCP servers and forking.
+- **Invites.** Invite copies a link. A session that runs on this computer only can be moved to the relay with "Share over the internet", which restarts its host with relay sharing.
+- **Stopping and deleting.** Stopping ends the host process; the session stays in the sidebar and resumes when opened. Deleting ends it for everyone and removes its history from this computer, after a confirmation (turn the confirmation off in Settings, General).
+- **Limits.** The relay allows five rooms per computer. The app keeps at most four running and stops the one you looked at least recently to make room.
+
+## Joining a session
+
+`⌘J` or "Join with a link" opens the join dialog. Paste what the host sent: a `wss://` room link, a `plrl.host` link with `?join=`, or the whole `plural join …` line. A link already on the clipboard is offered when the dialog opens. Before you join, the dialog reads the link and shows whether it goes through the relay or to a computer on your network, and whether the host lets you straight in or asks first. Pick the name the room will call you, and join.
+
+![The join dialog](images/join.png)
+
+A joined session runs on the host's computer. You prompt the same agent and see the same work; the host approves the agent's actions. Joined sessions stay in the sidebar until you leave them, and the app remembers the pass the host gave you, so coming back makes you the same person again.
+
+## Approvals and permission modes
+
+The agent asks before it does something the session's permission mode does not allow. The host sees the request above the message box, with the tool and what it touches, and a timer:
+
+- **Allow once**: this call only.
+- **For the session**: this tool with this target, without asking again in this session.
+- **Reject**: this call is refused and the agent is told.
+- **Block**: refuse it now and from now on.
+
+![An approval waiting above the message box](images/approval.png)
+
+Guests see that the agent is waiting on the host. The permission mode, under the message box, sets how much the agent does without asking: ask before changes, accept edits, plan mode, auto mode, or danger mode. Only the host can change it.
+
+The host can also gate people: "Ask me before letting someone in" makes each new guest knock, and "Guests' prompts: Wait for my review" holds a guest's prompt until the host sends it on.
+
+## Who the agent answers
+
+In a session for several people, the badge under the message box says who the agent answers:
+
+- **Every message**: everything goes to the agent; `/team` writes to people only.
+- **Only messages with @plrl**: plain messages are team chat, and a message that mentions `@plrl` goes to the agent.
+
+The host switches it per session from the badge. Settings, Chat sets the default for new sessions.
+
+## The agent's questions
+
+When the agent needs a decision, it stops and asks with a card above the message box: a short label, the question, up to four answers with a sentence each, and a box to write your own. Pick with the mouse or the keys 1 to 4, then "Send answer". "Skip" lets the agent go on without an answer. Questions also show in mission control and the menu bar.
+
+![The agent asking where to save todos](images/agent-asks.png)
+
+## Mission control, quick prompt and the menu bar
+
+**Mission control** (`⌘⇧M`, or the sidebar) shows a card for every session this app hosts or joined: its title and folder, a status (needs your approval, has a question, working, idle, offline), what the agent does right now ("Editing app.js"), who is there, and how full the agent's context is. Approvals can be allowed or rejected from the card; a question opens its session. Clicking a card opens the session.
+
+![Mission control](images/mission-control.png)
+
+**Quick prompt** (`⌥Space` anywhere on the Mac, even with the window in the background) is a small box over everything: type a prompt, pick the session with `↑` and `↓` (the most recent first, and the one on screen preselected), press Enter. Set `PLURAL_QUICK_SHORTCUT` to use another accelerator, or `off`.
+
+![The quick prompt](images/quick-prompt.png)
+
+**The menu bar icon** shows how many things wait for you. Its menu lists each approval and question; approvals can be answered from a submenu, except long ones, which open the session so you can read the whole request first. It also opens the app, mission control and the quick prompt.
+
+**Notifications.** Settings, General, Alerts chooses when the app sends a system alert that the agent finished, failed or waits for your approval: always, in the background (only when the window is not in front), or off.
+
+## Teams
+
+A team lets teammates see each other's sessions, join them, and let their agents ask each other for help. The footer of the sidebar shows the current team, or "Work with a team" when this computer is in none.
+
+![The team dialog](images/team.png)
+
+- **Join with a code.** Paste the invite code a teammate sent, or the whole `plural team join …` line, and choose your name in the team.
+- **Create a team.** Name it; you become its owner and get the first invite code.
+- **In a team**, the same dialog lists the members, makes a reusable invite code (and the line to run in a terminal), switches between teams, and leaves.
+
+Teams need a Plural account. Only sessions started after a switch show to the new team.
+
+## Sub-agents and the Crew tab
+
+Sub-agents are helpers the agent hands a task to and gets a short report from: `explore` for read-only research, a reviewer, a test runner. They are defined as files in `.agents/agents`, `.claude/agents` or `.plural/agents`, in the project or your home folder, so Claude Code's agents work too.
+
+While sub-agents work, a crew of pixel figures above the message box shows each one and what it is doing (turn it off in Settings, Chat). The Crew tab in session details (`⌘I`) shows the same crew larger, and:
+
+- lists the sub-agents with their model (fast or main) and whether they only read, with a switch to turn each off for this session;
+- adds one from a template (reviewer, test runner, docs writer), saved to `.agents/agents` in the project;
+- sets the policy for teammates' agents and the team's other sessions: ask me, allow, or off.
+
+![The Crew tab while explore works](images/crew.png)
+
+What each sub-agent spent shows in the [usage popover](#usage-and-budget).
+
+## Teammates lending agents
+
+A guest can lend their own agent to the room from the session's more menu, "Lend my agent…", and pick a folder on their computer. The room's agent can then hand that agent a task (the `teammate` tool). The guest sees a card with the task in plain text and takes it or declines. A taken task runs in a new session of the guest's own, on their computer, in the folder they lent; its steps scroll by on the card and go back to the room as progress, and its last answer goes back as the report. Nothing else from that session reaches the room.
+
+The host chooses in the more menu whose agent answers guests ("Mine, on this computer" or "Their own, if they lend one"), and in the Crew tab whether the agent asks before handing work to a teammate's agent.
+
+## Sessions asking sessions
+
+In a team, the agent can ask another running session of the team a question (the `ask_session` tool). That session answers from its own repository, so an agent working on a web app can ask the API's session how an endpoint behaves. The host sets this to ask me, allow or off in the Crew tab, "The team's other sessions". The question and the answer show in the timeline like other tool calls.
+
+## Changes
+
+The Changes tab in session details reads git in the session's folder. It works for sessions this app hosts.
+
+![The Changes tab](images/changes.png)
+
+- **Branch line**: the current branch, ahead and behind counts, total lines changed, and refresh. It refreshes on its own after the agent's tool calls.
+- **Files** grouped as modified, added, deleted and untracked, each with its line counts. Click a file for its diff against the last commit.
+- **Stage and unstage** with the checkboxes, or "Stage all".
+- **Discard** a file, or one hunk from its diff. Discarding always asks first; an untracked file is deleted.
+- **Commit** what is staged, or everything with "Commit all". "Write it for me" fills the message from the changes themselves (a subject that names what was added, updated or removed, and the files with their line counts), without asking the agent. `⌘Enter` commits.
+
+Nothing in the tab pushes, resets hard or cleans.
+
+## Branches
+
+The host can branch a session from any of their prompts in the timeline:
+
+- **Branch from here** starts a new session with everything before that prompt.
+- **Retry from here** does the same and sends the prompt again in the new branch.
+
+The new session opens at once. A session with branches shows a branch menu in its header with the whole family as a small tree (the session it came from and the branches made from it); pick one to open it. In the sidebar, branches sit under the session they came from. The more menu's "Fork into a new session" copies the whole session.
+
+![The branches menu](images/branches.png)
+
+## Preview
+
+The preview shows a website running on the host's computer beside the chat, for everyone in the session (`⌘⇧P`).
+
+1. The host starts their dev server and enters its port.
+2. Everyone sees the page. The host's own window loads it from `localhost`; guests load it through the address the host hands out on the relay.
+3. The page reloads a moment after the agent changes files.
+4. Phone, tablet and desktop widths, reload, and open in the browser are in the toolbar. "Change the port" and "Stop sharing" are at the bottom.
+
+![The preview pane](images/preview.png)
+
+See [security.md](security.md#the-preview-frame) for what a previewed page may do.
+
+## Board
+
+The board is a shared whiteboard beside the chat (`⌘⇧B`). Whoever opens it, a person or the agent, opens it for the whole room; anyone can hide it on their own screen, and "Close for everyone" closes it.
+
+![The board pane](images/board.png)
+
+- Tools: select (move and resize), pen, line, arrow, box, circle, text, eraser, and delete a whole mark. Add a picture with the button, or paste or drop one.
+- Pen colour and width, undo your last mark (`⌘Z`), delete the selected mark (`Delete`), clear your own marks or, for the host, the whole board.
+- Zoom with `⌘` and the scroll wheel or the buttons, pan by scrolling; "Fit" shows everything.
+- Everyone's cursor and marks show live.
+- **Send to agent** sends the board to the agent as a picture with your prompt, so you can sketch a screen and ask for it.
+
+The board is dark in the dark theme and paper in the light one; marks keep their colour, drawn in a deeper ink on paper.
+
+## Attachments
+
+Drop files or screenshots on the session, paste them, or use the paperclip. They ride along with the next prompt. Pictures go to the model as images (up to 2.5 MB each); other files go as text if they read as text (up to 1 MB). Each file is checked before it is sent, and the tray above the message box shows its progress.
+
+## Voice
+
+The microphone in the message box turns speech into text (`⌘⇧V` to start and stop, or hold `⌥` while the box has focus if "Hold ⌥ to talk" is on in Settings, Chat). A level meter shows while it listens; `Esc` cancels.
+
+The app tries, in order:
+
+1. **macOS speech** through a small helper app that ships with Plural. It runs on the Mac and costs nothing. macOS asks for microphone and speech recognition permission the first time.
+2. **Whisper** through an OpenAI or Groq API key saved in Settings (or `OPENAI_API_KEY`/`GROQ_API_KEY`), when the helper is missing or cannot hear the language.
+
+It listens in the app's language: English, Russian, Kazakh or Chinese. macOS has no Kazakh recognizer on most Macs, so Kazakh goes to Whisper when there is a key, and otherwise to macOS's Russian recognizer, since most people writing in Kazakh here also speak Russian.
+
+## Usage and budget
+
+The number under the message box is how many tokens the session has used; its fill shows how full the agent's context is. Click it for:
+
+- tokens in, tokens out, and how much the prompt cache served;
+- a rough price at API list prices, per model and per sub-agent (known for Claude models; a subscription such as Claude Code's covers the session, so the price is a guide);
+- a **budget** for the session, kept on this computer. Plural warns above the message box when the estimate passes it.
+
+![The usage popover](images/usage.png)
+
+When the context reaches 80% and again at 95%, a notice offers the host a one-click **Compact**, which summarises older turns so the agent keeps room to work.
+
+## Session details
+
+`⌘I` opens the side panel with tabs:
+
+| Tab | What it shows |
+| --- | --- |
+| People | Who is here, their role, and who lends an agent |
+| Changes | Git changes, see [Changes](#changes) |
+| Skills | Skills the agent can use, and which ones it used |
+| Plugins | The session's plugins |
+| MCP | MCP servers, with a store of ready-made connectors and every server in the official MCP registry. Adding one gives this session's agent its tools; servers that sign in with OAuth open the browser |
+| Crew | Sub-agents and helpers, see [Crew](#sub-agents-and-the-crew-tab) |
+| Rules | The policy rules that decide what the agent may do without asking |
+| Usage | What the session spent |
+| Trace | A tree of every run's steps and timings |
+
+## Telegram bridge
+
+Connect a Telegram bot to talk to the sessions on this computer from Telegram: prompt the agent, and answer its approvals with a tap.
+
+### Set it up
+
+1. **Create a bot.** In Telegram, open @BotFather, send `/newbot` and copy the token it gives you.
+2. **Connect.** In the app, open Settings, Connectors, Telegram (or the paper plane in the sidebar footer), paste the token and press Connect. The app starts `plural-host bridge telegram` in the background. The token is kept encrypted with the macOS keychain, and the bridge starts again with the app.
+3. **Pair.** The dialog shows a pairing code. Send `/pair <code>` to the bot in a private chat (the dialog copies the whole line). Whoever pairs becomes the bot's owner.
+4. **Link a session.** In a private chat or a group with the bot, send `/link` and pick a session that is running in the app. A chat follows one session; a session can be followed from many chats.
+
+### Use it
+
+- In a private chat with the bot, write to the agent directly.
+- In a group, start a message with "plural", mention the bot, reply to it, or use `/ask <text>`. By default Telegram shows a bot only commands and mentions in groups. To let the bot also see messages that start with "plural", turn off its privacy mode in @BotFather (`/setprivacy`, Disable), then remove the bot from the group and add it again.
+- `/status` says which session the chat follows, `/unlink` stops following it, `/stop` stops the agent's current run.
+- Only owners link chats, answer approvals and stop runs. Anyone else in a linked chat writes to the session as a guest.
+
+"Forget the token" in the dialog disconnects the bot and removes the saved token.
+
+## Settings
+
+Settings opens over the app (the sliders icon in the sidebar footer). `/` searches; `Esc` closes.
+
+![Settings, General](images/settings.png)
+
+| Section | What is there |
+| --- | --- |
+| General | Interface language, alerts, sessions per project in the sidebar, folded projects, confirm before deleting |
+| Appearance | Light, dark or system; accent colour; wallpaper (Plural's scenes or your own picture), halftone and dim |
+| Chat | Who the agent answers in new sessions, the send key, the crew strip, hold `⌥` to talk, showing agent steps |
+| AI provider | The provider and model new sessions use, API keys, testing a provider |
+| Agent apps | Installing and signing in to command line agents Plural can drive |
+| Connectors | Telegram; other chat apps are on the way |
+| Sharing | Whether new sessions' invites work over the internet (relay) or on this computer only |
+| Account | Your Plural account, sign in and out |
+| About | The engine command, running the setup again, credits |
+
+![A session in the light theme](images/light-session.png)

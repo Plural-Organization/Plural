@@ -46,7 +46,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # The desktop app's checks need Electron's types, not its binary.
       - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: npm run gen --workspace client
       - run: git diff --exit-code client/src/protocol
       - run: npm run typecheck --workspace client
@@ -58,6 +61,9 @@ jobs:
       - run: npm run typecheck --workspace web
       - run: npm test --workspace web
       - run: npm run build --workspace web
+      - run: npm run typecheck --workspace desktop
+      - run: npm test --workspace desktop
+      - run: npm run build --workspace desktop
       - run: sh scripts/install-native-renderer.sh
       - run: npm run build --workspace tui
       - name: Start the compiled client in a pseudo terminal

@@ -1,0 +1,349 @@
+// The prompt box: T3 Code's composer surface (https://github.com/pingdotgg/t3code, MIT License)
+// around Plural's input, with / commands and @ mentions from @plural/client.
+import { preferences, usePreferences } from "~/state/preferences";
+import { mentionCompletions, mentionNote, type Mentionable, type Role } from "@plural/client";
+import { ArrowUpIcon, MicIcon, PaperclipIcon, SquareIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
+import { t } from "~/i18n";
+import type { Attachments } from "~/session/useAttachments";
+import { useVoice } from "~/session/useVoice";
+import { suggestions, type CommandHint } from "~/lib/commands";
+import { cn } from "~/lib/utils";
+import { Button } from "../ui/button";
+import { Tip } from "../ui/tip";
+import { AttachmentTray } from "./AttachmentTray";
+import { ComposerSurface } from "./ComposerSurface";
+import { VoiceStrip } from "./VoiceStrip";
+
+const MAX_HEIGHT = 240;
+/** The most suggestions the menu lists at once. */
+const MAX_HINTS = 12;
+
+interface Hint {
+  key: string;
+  usage: string;
+  description: string;
+  insert: string;
+}
+
+interface ComposerProps {
+  role: Role | undefined;
+  people: Mentionable[];
+  commands: CommandHint[];
+  placeholder: string;
+  disabled: string | null;
+  running: boolean;
+  canStop: boolean;
+  /** Shown attached above the box, like T3 Code's approval and status banners. */
+  banner?: ReactNode;
+  footer?: ReactNode;
+  /** Files riding with the next prompt; without it the box takes text only. */
+  attachments?: Attachments;
+  onOpenSettings?: () => void;
+  onSubmit: (text: string) => void;
+  onStop: () => void;
+  onTyping: (text: string) => void;
+}
+
+export function Composer({ role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, onStop, onTyping }: ComposerProps) {
+  const [value, setValue] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
+  // Spoken words land where the cursor was, for a read before sending.
+  const voice = useVoice((spoken) => {
+    const element = area.current;
+    setValue((current) => {
+      const at = element !== null && document.activeElement === element ? element.selectionStart : current.length;
+      const before = current.slice(0, at);
+      const after = current.slice(at);
+      const glue = before === "" || /\s$/.test(before) ? "" : " ";
+      return `${before}${glue}${spoken}${after === "" || /^\s/.test(after) ? "" : " "}${after}`;
+    });
+    requestAnimationFrame(() => element?.focus());
+  });
+  const listening = voice.phase === "starting" || voice.phase === "recording" || voice.phase === "transcribing";
+  const [pick, setPick] = useState(0);
+  // Escape hides the menu for the text as it stands; typing brings it back.
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const menuId = useId();
+  const commandHints = suggestions(value, role, commands);
+  const mentions = commandHints.length === 0 ? mentionCompletions(value, people) : [];
+  const hints: Hint[] = [
+    ...commandHints.map((hint) => ({ key: hint.name, usage: hint.usage, description: hint.description, insert: hint.insert ?? `/${hint.name}${hint.usage.includes(" ") ? " " : ""}` })),
+    ...mentions.map(({ person, insert }) => ({ key: person.id, usage: `@${person.label}`, description: mentionNote(person), insert })),
+  ].slice(0, MAX_HINTS);
+  const menuOpen = hints.length > 0 && value !== hints[pick]?.insert && dismissed !== value;
+  const optionId = (index: number) => `${menuId}-option-${index}`;
+
+  useEffect(() => {
+    const element = area.current;
+    if (element === null) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT)}px`;
+    // A scrollbar only once the text outgrows the box, not for a line or two.
+    element.style.overflowY = element.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
+  }, [value]);
+
+  // A placeholder never wraps: when the whole hint does not fit on one line, its first part does.
+  const [fits, setFits] = useState(true);
+  useEffect(() => {
+    const element = area.current;
+    if (element === null) return;
+    const measure = document.createElement("canvas").getContext("2d");
+    const check = () => {
+      if (measure === null) return;
+      const style = getComputedStyle(element);
+      measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const room = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setFits(measure.measureText(disabled ?? placeholder).width <= room);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [placeholder, disabled]);
+  const shownPlaceholder = fits ? (disabled ?? placeholder) : (disabled ?? placeholder).split(" · ")[0]!;
+
+  useEffect(() => setPick(0), [hints.length]);
+  // Arrow keys can walk past the menu's visible rows; keep the picked one on screen.
+  useEffect(() => {
+    if (menuOpen) document.getElementById(optionId(pick))?.scrollIntoView({ block: "nearest" });
+  }, [pick, menuOpen]);
+
+  const choose = (hint: Hint) => {
+    setValue(hint.insert);
+    area.current?.focus();
+  };
+
+  const filesBusy = attachments?.busy ?? false;
+  const canSend = (value.trim() !== "" || (attachments?.ready ?? 0) > 0) && disabled === null && !filesBusy && !listening;
+  const submit = () => {
+    const text = value.trim();
+    if ((text === "" && (attachments?.ready ?? 0) === 0) || disabled !== null || filesBusy || listening) return;
+    onSubmit(text);
+    setValue("");
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (menuOpen) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDismissed(value);
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setPick((current) => (current + (event.key === "ArrowDown" ? 1 : hints.length - 1)) % hints.length);
+        return;
+      }
+      if (!event.nativeEvent.isComposing && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && hints[pick] && !value.includes(" ")))) {
+        event.preventDefault();
+        choose(hints[pick]!);
+        return;
+      }
+    }
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      const withMod = event.metaKey || event.ctrlKey;
+      if (preferences().send === "enter" || withMod) {
+        event.preventDefault();
+        submit();
+        return;
+      }
+    }
+    if (event.key === "Escape" && listening) {
+      event.preventDefault();
+      voice.cancel();
+      return;
+    }
+    if (event.key === "Escape" && value === "" && running && canStop) {
+      event.preventDefault();
+      onStop();
+    }
+  };
+
+  // ⌘⇧V starts and stops the mic. Holding Option alone talks while it is held, when the person
+  // turned that on, and only from this box: Option also moves by word, picks characters and
+  // changes clicks, so anything else that happens while it is down cancels the hold.
+  // Hidden sessions stay mounted, so only the composer on screen listens.
+  const root = useRef<HTMLDivElement>(null);
+  const holdToTalk = usePreferences().holdToTalk;
+  useEffect(() => {
+    let hold: ReturnType<typeof setTimeout> | null = null;
+    let holding = false;
+    const onScreen = () => root.current?.offsetParent != null;
+    const disarm = () => {
+      if (hold !== null) clearTimeout(hold);
+      hold = null;
+    };
+    const down = (event: globalThis.KeyboardEvent) => {
+      if (disabled !== null || !onScreen()) return;
+      if (event.key.toLowerCase() === "v" && event.shiftKey && (event.metaKey || event.ctrlKey) && !event.altKey) {
+        event.preventDefault();
+        voice.toggle();
+        return;
+      }
+      if (event.key === "Escape" && (voice.phase === "recording" || voice.phase === "starting")) {
+        event.preventDefault();
+        voice.cancel();
+        return;
+      }
+      const inBox = area.current !== null && document.activeElement === area.current;
+      if (holdToTalk && inBox && event.key === "Alt" && !event.repeat && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        disarm();
+        hold = setTimeout(() => {
+          hold = null;
+          holding = true;
+          voice.start();
+        }, 350);
+      } else {
+        // Option as part of a shortcut or a special character, not a hold.
+        disarm();
+      }
+    };
+    const up = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Alt") return;
+      disarm();
+      if (holding) {
+        holding = false;
+        voice.stop();
+      }
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("mousedown", disarm, true);
+    window.addEventListener("wheel", disarm, { capture: true, passive: true });
+    window.addEventListener("blur", disarm);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("mousedown", disarm, true);
+      window.removeEventListener("wheel", disarm, { capture: true });
+      window.removeEventListener("blur", disarm);
+      disarm();
+    };
+  }, [disabled, voice.phase, holdToTalk]);
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (attachments === undefined) return;
+    const pasted = [...event.clipboardData.files];
+    if (pasted.length === 0) return;
+    event.preventDefault();
+    attachments.add(pasted);
+  };
+
+  return (
+    <div ref={root} className="@container/composer relative mx-auto w-full max-w-(--chat-content-max-width) px-(--workspace-gutter) pb-3">
+      <ComposerSurface.Shell>
+        {banner}
+        {menuOpen ? (
+          <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? "Commands" : "People"} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
+            {hints.map((hint, index) => (
+              <button
+                key={hint.key}
+                id={optionId(index)}
+                type="button"
+                tabIndex={-1}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  choose(hint);
+                }}
+                role="option"
+                aria-selected={index === pick}
+                onMouseEnter={() => setPick(index)}
+                className={cn("flex w-full items-baseline gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm", index === pick ? "bg-accent text-foreground" : "text-muted-foreground")}
+              >
+                <span className="min-w-28 shrink-0 font-mono text-xs text-foreground">{hint.usage}</span>
+                <span className="min-w-0 truncate text-xs">{hint.description}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <ComposerSurface.Host className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
+          {/* With a banner attached the outline moves to Main, so the focus cue follows it there. */}
+          <ComposerSurface.Main className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
+            <div className="relative flex flex-col">
+              {attachments ? <AttachmentTray items={attachments.items} onRemove={attachments.remove} onRetry={attachments.retry} /> : null}
+              <VoiceStrip voice={voice} onOpenSettings={onOpenSettings} />
+              <textarea
+                ref={area}
+                rows={1}
+                value={value}
+                disabled={disabled !== null}
+                placeholder={shownPlaceholder}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-haspopup="listbox"
+                aria-expanded={menuOpen}
+                aria-controls={menuOpen ? menuId : undefined}
+                aria-activedescendant={menuOpen ? optionId(pick) : undefined}
+                onChange={(event) => {
+                  setValue(event.target.value);
+                  setDismissed(null);
+                  onTyping(event.target.value);
+                }}
+                onKeyDown={onKeyDown}
+                onPaste={onPaste}
+                hidden={voice.phase === "starting" || voice.phase === "recording" || voice.phase === "transcribing"}
+                className="max-h-60 min-h-12 w-full resize-none overflow-y-hidden bg-transparent px-4 pt-3.5 pb-1.5 text-sm leading-relaxed text-foreground outline-none placeholder:truncate placeholder:text-placeholder disabled:cursor-not-allowed"
+              />
+              <div className="flex items-center gap-0.5 px-2 pb-2">
+                {attachments ? (
+                  <>
+                    <input
+                      ref={picker}
+                      type="file"
+                      multiple
+                      hidden
+                      onChange={(event) => {
+                        attachments.add([...(event.target.files ?? [])]);
+                        event.target.value = "";
+                      }}
+                    />
+                    <Tip label={t("Attach files or images (or drop them here)")} side="top">
+                      <Button size="icon-xs" variant="ghost-muted" className="shrink-0 rounded-full before:rounded-full" disabled={disabled !== null} onClick={() => picker.current?.click()} aria-label={t("Attach files")}>
+                        <PaperclipIcon />
+                      </Button>
+                    </Tip>
+                  </>
+                ) : null}
+                <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-xs text-muted-foreground">{footer}</div>
+                <Tip label={voice.phase === "recording" ? t("Stop and transcribe") : holdToTalk ? t("Talk, or hold ⌥") : t("Talk")} keys={voice.phase === "recording" ? null : "⌘⇧V"} side="top">
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    className={cn("shrink-0 rounded-full before:rounded-full", voice.phase === "recording" && "bg-destructive/12 text-destructive-foreground")}
+                    disabled={disabled !== null || voice.phase === "transcribing"}
+                    onClick={voice.toggle}
+                    aria-pressed={voice.phase === "recording"}
+                    aria-label={voice.phase === "recording" ? t("Stop and transcribe") : t("Talk")}
+                  >
+                    <MicIcon />
+                  </Button>
+                </Tip>
+                {running && canStop ? (
+                  <Tip label={t("Stop the run")} keys="Esc" side="top">
+                    <Button size="icon-sm" variant="outline" className="shrink-0 rounded-full before:rounded-full" onClick={onStop} aria-label={t("Stop the run")}>
+                      <SquareIcon className="size-3 fill-current" />
+                    </Button>
+                  </Tip>
+                ) : null}
+                <Tip label={filesBusy ? t("Waiting for the files to upload") : t("Send")} keys={filesBusy ? null : preferences().send === "enter" ? "↵" : "⌘↵"} side="top">
+                  <Button
+                    size="icon-sm"
+                    variant={canSend ? "default" : "secondary"}
+                    className="ms-0.5 shrink-0 rounded-full before:rounded-full disabled:opacity-100 disabled:text-muted-foreground"
+                    disabled={!canSend}
+                    onClick={submit}
+                    aria-label={t("Send")}
+                  >
+                    <ArrowUpIcon />
+                  </Button>
+                </Tip>
+              </div>
+            </div>
+          </ComposerSurface.Main>
+        </ComposerSurface.Host>
+      </ComposerSurface.Shell>
+    </div>
+  );
+}
