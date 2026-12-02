@@ -11,7 +11,7 @@ mock.module("../src/lib/clipboard", () => ({
   IMAGE_LIMIT_BYTES: 2_500_000,
 }));
 const { App } = await import("../src/App");
-const { DEFAULT_SETTINGS } = await import("../src/settings");
+const { DEFAULT_SETTINGS } = await import("@plural/engine/settings");
 const { TOAST_MS } = await import("../src/components/Toast");
 
 type Setup = Awaited<ReturnType<typeof testRender>>;

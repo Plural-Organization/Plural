@@ -1,5 +1,5 @@
-import { setPresets } from "../src/presets";
-import { TEST_CATALOG } from "./support/catalog";
+import { setPresets } from "@plural/engine/presets";
+import { TEST_CATALOG } from "@plural/engine/test-catalog";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 

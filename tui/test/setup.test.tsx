@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { App } from "../src/App";
-import type { AgentControl, ControlResult } from "../src/control";
-import { setExtras, type ExtraStatus } from "../src/extras";
-import { setPresets, type AgentConfig, type Preset } from "../src/presets";
-import { DEFAULT_SETTINGS, type Settings } from "../src/settings";
-import { setTools, type ToolStatus } from "../src/tools";
+import type { AgentControl, ControlResult } from "@plural/engine/control";
+import { setExtras, type ExtraStatus } from "@plural/engine/extras";
+import { setPresets, type AgentConfig, type Preset } from "@plural/engine/presets";
+import { DEFAULT_SETTINGS, type Settings } from "@plural/engine/settings";
+import { setTools, type ToolStatus } from "@plural/engine/tools";
 import { actionFor, checklist, flat, listing, stepFor } from "../src/setup";
-import { TEST_CATALOG } from "./support/catalog";
+import { TEST_CATALOG } from "@plural/engine/test-catalog";
 import { FakeSession, HOST } from "./support/fake-session";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;

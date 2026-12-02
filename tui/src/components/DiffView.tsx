@@ -1,7 +1,7 @@
 import { gutterWidth, languageFor, parseDiff } from "../lib/diff";
 import { highlightLines } from "../lib/highlight";
 import { changedSpans } from "../lib/wordDiff";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 
 interface Piece {
   text: string;

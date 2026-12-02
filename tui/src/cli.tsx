@@ -6,29 +6,29 @@ import { parseLink, pickTeamSession, SessionClient, TeamWatcher } from "@plural/
 import pkg from "../package.json" with { type: "json" };
 import { basename } from "node:path";
 import { Shell } from "./Shell";
-import { loadKeys, saveKeys } from "./credentials";
-import { setExtras } from "./extras";
-import { setTools } from "./tools";
-import { setPresets, toConfig } from "./presets";
+import { loadKeys, saveKeys } from "@plural/engine/credentials";
+import { setExtras } from "@plural/engine/extras";
+import { setTools } from "@plural/engine/tools";
+import { setPresets, toConfig } from "@plural/engine/presets";
 import { loadHistory, saveHistory } from "./history";
-import { loadSettings, saveSettings } from "./settings";
-import { freePort, HostUnavailable, runHostCommand, startLocalHost, type HostHandle } from "./host-process";
+import { loadSettings, saveSettings } from "@plural/engine/settings";
+import { freePort, HostUnavailable, runHostCommand, startLocalHost, type HostHandle } from "@plural/engine/host-process";
 import { startProgress } from "./lib/progress";
-import { ADDRESS_FLAGS, lanAddress, shareLaunch } from "./share";
-import { agentEnv, planAgent } from "./agent";
+import { ADDRESS_FLAGS, lanAddress, shareLaunch } from "@plural/engine/share";
+import { agentEnv, planAgent } from "@plural/engine/agent";
 import { Alerts } from "./alerts";
 import { fixDashes } from "./args";
 import { loadJoined, rejoinLink, rememberJoined } from "./joined";
-import { emptyOptions, parseArgs, UsageError, type SessionOptions } from "./options";
+import { emptyOptions, parseArgs, UsageError, type SessionOptions } from "@plural/engine/options";
 import { pickSession } from "./picker";
 import { chooseWorkFolder } from "./folder-dialog";
 import { composePrompt, readStdin, runPrint } from "./print";
 import { startupCommands } from "./startup";
 import { runUpdate, skewNote, Updater } from "./update";
 import { fetchSessions, leaveClosedTunnel, leaveTeam, loadTeam, teamProof, type Team } from "./team";
-import { listSessions, resolveSession, type SessionInfo } from "./sessions";
-import { openTeam, type TeamHosting } from "./team-host";
-import { parseTunnelKind, startTunnel, TunnelUnavailable, type Tunnel } from "./tunnel";
+import { listSessions, resolveSession, type SessionInfo } from "@plural/engine/sessions";
+import { openTeam, type TeamHosting } from "@plural/engine/team-host";
+import { parseTunnelKind, startTunnel, TunnelUnavailable, type Tunnel } from "@plural/engine/tunnel";
 
 const USAGE = `plural ${pkg.version}
 

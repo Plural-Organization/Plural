@@ -18,7 +18,7 @@ import {
 } from "@plural/client";
 import { visibleCommands, type CommandHint } from "./commands";
 import type { Row } from "./components/Tray";
-import { colorFor, theme } from "./theme";
+import { colorFor, theme } from "@plural/engine/theme";
 
 const KEYS: [string, string][] = [
   ["enter", "send"],

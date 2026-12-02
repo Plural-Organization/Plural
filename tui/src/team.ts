@@ -17,7 +17,7 @@ import {
 } from "@plural/client";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { dataDir } from "./paths";
+import { dataDir } from "@plural/engine/paths";
 
 const TIMEOUT_MS = 8000;
 

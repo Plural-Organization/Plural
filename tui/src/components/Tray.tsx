@@ -1,6 +1,6 @@
 import type { AgentView, McpServerView, SkillHit } from "@plural/client";
 import { MCP_CATALOG, type McpField } from "../mcpCatalog";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 import { Spinner, useElapsed } from "./Spinner";
 
 // A piece of a tray row: plain text or text with its own color and weight.

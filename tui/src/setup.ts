@@ -1,6 +1,6 @@
-import { missingFor, type ExtraStatus } from "./extras";
-import { problemWith, type AgentChoice, type Preset } from "./presets";
-import { toolFor, type ToolStatus } from "./tools";
+import { missingFor, type ExtraStatus } from "@plural/engine/extras";
+import { problemWith, type AgentChoice, type Preset } from "@plural/engine/presets";
+import { toolFor, type ToolStatus } from "@plural/engine/tools";
 
 export const POPULAR: readonly string[] = ["claude_code", "codex_cli", "anthropic", "openai", "gemini", "openrouter", "ollama", "demo"];
 

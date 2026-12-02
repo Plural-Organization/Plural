@@ -3,9 +3,9 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { createRoot } from "@opentui/react";
 import { useReducer, useRef } from "react";
 import type { JoinedRoom } from "./joined";
-import { ago, inFolder, type SessionInfo } from "./sessions";
+import { ago, inFolder, type SessionInfo } from "@plural/engine/sessions";
 import { truncate } from "./lib/wrap";
-import { theme } from "./theme";
+import { theme } from "@plural/engine/theme";
 
 export type Pick = { kind: "host"; info: SessionInfo } | { kind: "joined"; room: JoinedRoom };
 

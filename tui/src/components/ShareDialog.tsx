@@ -2,7 +2,7 @@ import { useKeyboard } from "@opentui/react";
 import { useState } from "react";
 import { checkFolder, type Folder } from "../folders";
 import { truncate } from "../lib/wrap";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 
 interface ShareDialogProps {
   width: number;

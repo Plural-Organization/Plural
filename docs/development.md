@@ -20,6 +20,7 @@ uv run python scripts/gen_team_vectors.py --check
 uv run pytest
 
 npm run typecheck --workspace client && npm test --workspace client
+npm run typecheck --workspace engine && npm test --workspace engine
 npm run typecheck --workspace tui && npm test --workspace tui
 npm run typecheck --workspace web && npm test --workspace web && npm run build --workspace web
 ```
@@ -74,6 +75,7 @@ src/plural/
 ├── client/     connection and projection, used by tests
 └── cli/        plural-host entry point
 client/         @plural/client, the TypeScript protocol client. `client/src/commands.ts` lists every slash command once, for both clients: add a command there, and for a `local` one TypeScript then asks each client that has it for a handler
+engine/         @plural/engine, what a client on a computer needs to start and talk to plural-host: the host process, the agent and provider catalog, credentials, saved sessions, settings, the tunnel and team hosting. Imported as `@plural/engine/<module>` by the terminal client and the desktop app
 tui/            the terminal client
 web/            the browser client: screens, components, hooks and lib in web/src
 ```

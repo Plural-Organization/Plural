@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { shortTokens } from "@plural/client";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 import { VERBS, verbAt } from "../verbs";
 import { Spinner, useElapsed } from "./Spinner";
 

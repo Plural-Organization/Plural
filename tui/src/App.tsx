@@ -39,7 +39,7 @@ import {
   type Session,
 } from "@plural/client";
 import { COMMANDS, pluginHints, shortcutCommand, skillHints, type AskTarget } from "./commands";
-import { listSessions, resolveSession } from "./sessions";
+import { listSessions, resolveSession } from "@plural/engine/sessions";
 import { parseAsk } from "./lib/ask";
 import { feedId, FeedRow, PinnedPrompt, pinId } from "./components/Cards";
 import { onCodeCopy } from "./code";
@@ -49,7 +49,7 @@ import { Inbox, type InboxItem } from "./components/Inbox";
 import { ExtrasDialog } from "./components/ExtrasDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { SetupDialog } from "./components/SetupDialog";
-import { type ExtraStatus } from "./extras";
+import { type ExtraStatus } from "@plural/engine/extras";
 import { Splash } from "./components/Splash";
 import { Sidebar, SIDEBAR_WIDTH } from "./components/Sidebar";
 import { preview, Toast, TOAST_MS, type ToastMessage } from "./components/Toast";
@@ -68,17 +68,17 @@ import type { UpdateState, Updater } from "./update";
 import { describeConflict, type SpaceRow, type Summary } from "./spaces";
 import { explain } from "./failure";
 import { absorb, emptyFeed, lastReply, withBanner, withBriefing, withNotice, type Feed, type FeedItem, type Tone } from "./feed";
-import type { AgentControl } from "./control";
-import type { Keys } from "./credentials";
-import type { AgentChoice, PresetId } from "./presets";
+import type { AgentControl } from "@plural/engine/control";
+import type { Keys } from "@plural/engine/credentials";
+import type { AgentChoice, PresetId } from "@plural/engine/presets";
 import type { Tab } from "./settingsModel";
 import { copyToClipboard, IMAGE_LIMIT_BYTES, pasteImage } from "./lib/clipboard";
 import { imageKind, readImageFile } from "./lib/image-paste";
 import { createSyntaxStyle } from "./syntax";
 import { toolRuns } from "./steps";
 import { doneText, firstVerb } from "./verbs";
-import { DEFAULT_SETTINGS, type Settings } from "./settings";
-import { setTheme, theme } from "./theme";
+import { DEFAULT_SETTINGS, type Settings } from "@plural/engine/settings";
+import { setTheme, theme } from "@plural/engine/theme";
 import * as sound from "./lib/sound";
 
 export interface AppProps {

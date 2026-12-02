@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { hostCommand } from "./host-process";
+import { hostCommand } from "@plural/engine/host-process";
 
 // The chat apps this computer can connect, as `plural-host bridge list --json` reports them. The terminal keeps
 // no list of services or of the fields each needs: that list is the host's, so a new service appears here

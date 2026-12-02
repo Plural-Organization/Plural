@@ -1,5 +1,5 @@
 import type { Command, Event, Session } from "@plural/client";
-import type { OutputFormat } from "./options";
+import type { OutputFormat } from "@plural/engine/options";
 
 export interface Writer {
   write: (text: string) => void;

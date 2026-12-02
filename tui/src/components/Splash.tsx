@@ -1,7 +1,7 @@
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useState } from "react";
 import { figures, LOGO, LOGO_MINI, shrink, type Mark } from "../logo";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 import { Spinner } from "./Spinner";
 
 const FULL = figures(LOGO);

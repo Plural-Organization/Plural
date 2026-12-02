@@ -3,7 +3,7 @@ import { createPrivateKey } from "node:crypto";
 import { testRender } from "@opentui/react/test-utils";
 import { TeamWatcher, type Session, type SessionCard } from "@plural/client";
 import { Shell } from "../src/Shell";
-import { DEFAULT_SETTINGS } from "../src/settings";
+import { DEFAULT_SETTINGS } from "@plural/engine/settings";
 import { fetchSessions, type Team } from "../src/team";
 import { FakeSession, HOST } from "./support/fake-session";
 
