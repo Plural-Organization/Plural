@@ -1,5 +1,5 @@
 import posthog, { type CaptureResult } from "posthog-js";
-import type { Command } from "@plural/client";
+import type { Command, Event } from "@plural/client";
 
 // The one place the web client talks to PostHog. It runs only on plrl.host, so a self-hosted or local copy sends
 // nothing. No cookies or browser storage, no recording of clicks or screens: only page visits and the events named
@@ -11,7 +11,7 @@ const HOST = "https://eu.i.posthog.com";
 const SITE = "plrl.host";
 
 export type Events = {
-  app_opened: { entry: "direct" | "room_link" | "team_invite" | "device_link" };
+  app_opened: { entry: "direct" | "room_link" | "team_invite" | "device_link" } & Campaign;
   sign_in_started: Record<string, never>;
   computer_checked: { found: "absent" | "unlinked" | "ready" };
   computer_linked: { approved: boolean };
@@ -20,6 +20,8 @@ export type Events = {
   room_joined: { role: string; via: "link" | "team" };
   prompt_sent: { role: string; people: number };
   chat_sent: { role: string; people: number };
+  agent_replied: { role: string; people: number };
+  guest_prompted: { people: number };
   approval_answered: { decision: string };
   proposal_answered: { decision: string };
   join_answered: { decision: string };
@@ -30,6 +32,19 @@ export type Events = {
   team_joined: Record<string, never>;
   tour_closed: { how: "done" | "skipped" };
 };
+
+// Where the landing page says a visit came from. Only short plain tags are kept, so a link cannot smuggle anything else in.
+export type Campaign = Partial<Record<"utm_source" | "utm_medium" | "utm_campaign", string>>;
+
+export function campaignOf(location: Pick<Location, "search">): Campaign {
+  const query = new URLSearchParams(location.search);
+  const campaign: Campaign = {};
+  for (const name of ["utm_source", "utm_medium", "utm_campaign"] as const) {
+    const value = query.get(name);
+    if (value !== null && /^[\w.-]{1,64}$/.test(value)) campaign[name] = value;
+  }
+  return campaign;
+}
 
 // An address can carry a secret in its query or fragment: a room link, a team invite, a device code.
 function withoutSecrets(value: unknown): unknown {
@@ -105,5 +120,41 @@ export function trackCommand(command: Command, role: string, people: number): vo
       return track("permission_mode_changed", { mode: command.mode });
     case "preview.set":
       return command.port == null ? undefined : track("preview_shared");
+  }
+}
+
+// What the room's own events say about it being used, each at most once per room per page load. Only the kind of
+// an event, the end of a run and the author's role are read; the room is a key in this page's memory and is never sent.
+interface Room {
+  runs: Set<string>;
+  replied: boolean;
+  guestPrompted: boolean;
+}
+
+const rooms = new Map<string, Room>();
+
+export function trackRoomEvent(room: string, event: Event, role: string, people: number): void {
+  let seen = rooms.get(room);
+  if (seen === undefined) {
+    seen = { runs: new Set(), replied: false, guestPrompted: false };
+    rooms.set(room, seen);
+  }
+  switch (event.type) {
+    case "prompt.accepted":
+      // The host's own rule for a guest's prompt: a participant wrote it, or the host approved their proposal.
+      if (!seen.guestPrompted && (event.provenance.origin === "proposal" || event.provenance.initiator_role !== "host")) {
+        seen.guestPrompted = true;
+        track("guest_prompted", { people });
+      }
+      return;
+    case "run.started":
+      // A run starts for a prompt; one already running when the page opened is not counted.
+      seen.runs.add(event.run_id);
+      return;
+    case "run.ended":
+      if (!seen.runs.delete(event.run_id) || seen.replied || event.reason !== "stop") return;
+      seen.replied = true;
+      track("agent_replied", { role, people });
+      return;
   }
 }

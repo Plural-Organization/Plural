@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Send today's release download totals to PostHog
         env:
+          # The job's own token. It also reads plural-code's releases, which needs no other secret
+          # since that repository is public.
           GH_TOKEN: ${{ github.token }}
           # A project key is public by design: it can only send events.
           POSTHOG_KEY: phc_nVCUUk3yBXYqwPnZDFCYxu69hrnnoqqyw42UMxXmdFXC
