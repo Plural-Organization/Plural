@@ -511,6 +511,8 @@ function fromEntry(entry: TranscriptEntry, state: SessionState, counter: number)
         role: author?.role ?? "participant",
         viaProposal: false,
         ...promptText(entry.text, entry.via, entry.display),
+        // A host older than 0.3.0 sends no attachments on its entries.
+        ...(entry.attachments?.length ? { files: entry.attachments.map((id) => state.attachments[id]?.name ?? "a file") } : {}),
       };
     }
     case "assistant":

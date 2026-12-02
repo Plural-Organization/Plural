@@ -2,7 +2,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+
+from plural.protocol.preview import PREVIEW_URL_CHARS
 
 
 class Model(BaseModel):
@@ -432,6 +434,8 @@ class TranscriptEntry(Model):
     output: str = ""
     via: str | None = None
     display: str | None = None
+    # The files a prompt carried, by attachment id, so a client can show them on the message.
+    attachments: tuple[str, ...] = ()
 
 
 class TextSelection(Model):
@@ -577,9 +581,21 @@ class BriefingImportView(Model):
 
 
 class PreviewView(Model):
+    """What the shared preview shows: the host's own server by `port` and `path`, which guests reach
+    through the relay, or a site by `url`, which each viewer's browser loads itself."""
+
     id: str
-    port: int = Field(ge=1, le=65535)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    path: str = Field(default="/", min_length=1, max_length=PREVIEW_URL_CHARS)
+    url: str | None = Field(default=None, max_length=PREVIEW_URL_CHARS)
     title: str = Field(min_length=1, max_length=80)
+    by_agent: bool = False
+
+    @model_validator(mode="after")
+    def _one_target(self) -> Self:
+        if (self.port is None) == (self.url is None):
+            raise ValueError("a preview shows either a port or a url")
+        return self
 
 
 # The agent asks a person: one to four questions, each with two to four answers to pick from.

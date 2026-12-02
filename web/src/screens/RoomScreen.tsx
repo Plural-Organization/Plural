@@ -438,7 +438,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
             <SitePreview
               key={page.id}
               entry={page.text}
-              remote={page.previewId ? { id: page.previewId, open: session.openPreview } : undefined}
+              remote={page.previewId ? { id: page.previewId, open: session.openPreview, preview: state.preview?.id === page.previewId ? state.preview : undefined, onChange: isHost ? send : undefined } : undefined}
               site={site}
               pointers={previewPointers}
               echo={projection.meId === null ? undefined : projection.cursors.get(projection.meId)}

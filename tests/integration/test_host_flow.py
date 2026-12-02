@@ -26,6 +26,7 @@ from plural.protocol.envelope import Envelope, ErrorCode, Kind
 from plural.protocol.events import (
     ApprovalRequested,
     AttachmentAdded,
+    ErrorRaised,
     Event,
     PromptAccepted,
     ProposalCreated,
@@ -209,10 +210,22 @@ async def test_reconnect_replays_since(host: Host) -> None:
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
-async def test_a_pasted_image_reaches_the_model_beside_the_prompt(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("sees", "limit", "note"),
+    [
+        (True, None, None),
+        (False, None, "can't see pictures"),
+        (True, 10, "can't take pictures this large"),
+    ],
+)
+async def test_a_pasted_image_reaches_the_model_beside_the_prompt(
+    tmp_path: Path, sees: bool, limit: int | None, note: str | None
+) -> None:
     workspace = tmp_path / "ws"
     workspace.mkdir()
     provider = FakeProvider([reply("A tiny image.")])
+    provider.supports_images = sees  # type: ignore[attr-defined]
+    provider.image_limit = limit  # type: ignore[attr-defined]
     settings = HostSettings(workspace=workspace, data_dir=tmp_path / "data", room="r_test")
     plural_host = await build_host(settings, provider=provider)
     task = asyncio.create_task(plural_host.actor.run())
@@ -241,6 +254,10 @@ async def test_a_pasted_image_reaches_the_model_beside_the_prompt(tmp_path: Path
         assert [(image.media_type, image.data) for image in user.images] == [("image/png", content)]
         assert "[image paste.png, untrusted, attached]" in user.content
         assert content not in user.content
+        # A model that won't see the picture: the room is told why, not left to wonder.
+        notes = [e.message for e in owner.events() if isinstance(e, ErrorRaised)]
+        told = "it was told only that 1 image(s) were attached"
+        assert notes == ([] if note is None else [f"demo agent (scripted) {note}: {told}"])
     finally:
         task.cancel()
         await plural_host.close()

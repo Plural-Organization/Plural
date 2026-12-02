@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Coroutine
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 import typer
 from rich.console import Console
@@ -14,12 +15,16 @@ from plural.host.account import AccountError, AccountStore
 from plural.host.config import DEFAULT_RELAY_URL, HostSettings
 from plural.host.team import (
     DirectoryClient,
+    NotInTeam,
+    RelayUnreachable,
     TeamError,
     TeamProfile,
     TeamStore,
     account_proof,
     account_teams,
     create_team,
+    http_base,
+    is_tunnel_host,
     join_team,
     tunnel_closed,
 )
@@ -275,7 +280,36 @@ def leave() -> None:
     if _left_closed_tunnel(store) is not None:
         return
     profile = _joined(store)
-    _run(DirectoryClient(store, profile).remove(profile.member.id))
+    try:
+        asyncio.run(DirectoryClient(store, profile).remove(profile.member.id))
+    except RelayUnreachable as error:
+        # A team on a tunnel lives only as long as the tunnel: once its address stops answering
+        # (a quick tunnel's name is gone from DNS), nobody can tell the relay, so leaving forgets
+        # it here. A team on a lasting relay stays, since that relay may only be offline.
+        host = urlsplit(http_base(profile.relay)).netloc
+        if not is_tunnel_host(host):
+            console.print(f"[red]{escape(str(error))}[/red]")
+            raise typer.Exit(1) from error
+        store.clear()
+        console.print(
+            f"The tunnel {escape(host)} does not answer, "
+            f"so {escape(profile.team_name)} is removed from this computer only.",
+            soft_wrap=True,
+        )
+        return
+    except NotInTeam:
+        # The relay dropped this computer already (kicked, or the relay was reset): asking it
+        # again can never succeed, so the team goes from this computer and nothing is left stuck.
+        store.clear()
+        console.print(
+            f"The relay had already dropped you from {escape(profile.team_name)}, "
+            "so the team is removed from this computer only.",
+            soft_wrap=True,
+        )
+        return
+    except TeamError as error:
+        console.print(f"[red]{escape(str(error))}[/red]")
+        raise typer.Exit(1) from error
     store.clear()
     console.print(f"You left {escape(profile.team_name)}.")
 

@@ -28,6 +28,8 @@ class SessionInfo(BaseModel):
     people: int
     # The session this one was forked from, when it is a fork.
     forked_from: str | None = None
+    # The prompt of that session the fork was cut before, when it was cut before one.
+    forked_before: str | None = None
 
 
 def sessions_dir(data_dir: Path) -> Path:
@@ -84,6 +86,7 @@ def read_session(path: Path) -> SessionInfo | None:
             prompts=int(prompts) if isinstance(prompts, int) else 0,
             people=int(people) if isinstance(people, int) else 0,
             forked_from=meta.get("forked_from") or None,
+            forked_before=meta.get("forked_before") or None,
         )
     except (sqlite3.Error, ValueError):
         return None
@@ -120,8 +123,9 @@ def delete_session(data_dir: Path, room: str) -> bool:
     return removed
 
 
-# Meta a fork leaves behind: its own link, title and start are its own.
-_NOT_FORKED: Final = ("room_link", "title", "created_at")
+# Meta a fork leaves behind: its own link, title, start and origin are its own, so a fork of a
+# fork names the session it came from.
+_NOT_FORKED: Final = ("room_link", "title", "created_at", "forked_from", "forked_before")
 
 
 def fork_session(
@@ -130,12 +134,15 @@ def fork_session(
     new_room: str,
     *,
     before_seq: int | None = None,
+    before_prompt_id: str | None = None,
     title: str | None = None,
     now: datetime,
 ) -> Path:
     """Copy session `room` into a new session `new_room`: its whole history, or only what came
     before event `before_seq`. The copy gets its own room link, title and start time, and
-    remembers which session it came from. The original is left as it is."""
+    remembers which session it came from and the prompt it was cut before, `before_prompt_id`,
+    so the forks cut at one prompt can be listed as its versions. The original is left as it
+    is."""
     # The source is a session this machine already keeps, under whatever id it was given.
     source = sessions_dir(data_dir) / f"{Path(room).name}.db"
     target = session_path(data_dir, new_room)
@@ -164,6 +171,7 @@ def fork_session(
             [
                 ("forked_from", room),
                 ("created_at", now.isoformat()),
+                *([("forked_before", before_prompt_id)] if before_prompt_id else []),
                 *([("title", title[:TITLE_CHARS])] if title else []),
             ],
         )

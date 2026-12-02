@@ -1,4 +1,5 @@
 export * from "./ask";
+export * from "./attach";
 export * from "./chat";
 export * from "./commands";
 export * from "./decode";
@@ -8,6 +9,7 @@ export * from "./history";
 export * from "./inbox";
 export * from "./link";
 export * from "./presenter";
+export * from "./preview";
 export * from "./projection";
 export * from "./protocol";
 export * from "./reduce";

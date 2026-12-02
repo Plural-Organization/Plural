@@ -360,7 +360,7 @@ class PreviewOpened(TransientEvent):
 
 
 class AttachmentData(TransientEvent):
-    """The picture of a board image, sent only to the person who asked for it."""
+    """A picture someone asked for with attachment.fetch, sent only to them."""
 
     type: Literal["attachment.data"] = "attachment.data"
     attachment_id: str

@@ -831,7 +831,7 @@ export interface BoardMoved {
   type: "board.moved";
 }
 /**
- * The picture of a board image, sent only to the person who asked for it.
+ * A picture someone asked for with attachment.fetch, sent only to them.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "AttachmentData".
@@ -851,13 +851,19 @@ export interface PreviewChanged {
   type: "preview.changed";
 }
 /**
+ * What the shared preview shows: the host's own server by `port` and `path`, which guests reach
+ * through the relay, or a site by `url`, which each viewer's browser loads itself.
+ *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PreviewView".
  */
 export interface PreviewView {
+  by_agent: boolean;
   id: string;
-  port: number;
+  path: string;
+  port: number | null;
   title: string;
+  url: string | null;
 }
 /**
  * The requester's own link to the shared server, relative to the relay the session runs on.
@@ -1760,6 +1766,7 @@ export interface RunView {
  * via the `definition` "TranscriptEntry".
  */
 export interface TranscriptEntry {
+  attachments: string[];
   author_id: string | null;
   display: string | null;
   id: string;

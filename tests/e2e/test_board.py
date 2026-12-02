@@ -228,6 +228,42 @@ async def test_only_pictures_on_the_board_are_handed_out_or_drawn(session: Sessi
     assert rejected.value.error.code is ErrorCode.INVALID
 
 
+async def test_a_picture_sent_with_a_prompt_is_handed_out_to_the_room(session: Session) -> None:
+    from plural.protocol.commands import AttachmentFetch, PromptSubmit
+    from plural.protocol.events import AttachmentData, PromptAccepted
+
+    owner = await session.owner()
+    guest = await session.guest("Alia")
+    picture = await _picture(session, "screen.png")
+    notes = await _picture(session, "notes.txt", b"plain words")
+    with pytest.raises(CommandRejected) as rejected:
+        await guest.client.send(AttachmentFetch(attachment_id=picture))
+    assert rejected.value.error.code is ErrorCode.NOT_FOUND
+
+    await owner.client.send(PromptSubmit(text="look", attachments=(picture, notes)))
+    accepted = await guest.next(PromptAccepted)
+    entry = next(e for e in guest.client.projection.state.transcript if e.id == accepted.prompt_id)
+    assert entry.attachments == (picture, notes)
+
+    await guest.client.send(AttachmentFetch(attachment_id=picture))
+    data = await guest.next(AttachmentData)
+    assert (data.attachment_id, base64.b64decode(data.content_b64)) == (picture, PNG)
+    # A text file rides along to the agent but is not handed out as a picture.
+    with pytest.raises(CommandRejected) as rejected:
+        await guest.client.send(AttachmentFetch(attachment_id=notes))
+    assert rejected.value.error.code is ErrorCode.NOT_FOUND
+
+
+async def test_the_owner_fetches_their_own_picture_before_sending_it(session: Session) -> None:
+    from plural.protocol.commands import AttachmentFetch
+    from plural.protocol.events import AttachmentData
+
+    owner = await session.owner()
+    picture = await _picture(session, "draft.png")
+    await owner.client.send(AttachmentFetch(attachment_id=picture))
+    assert (await owner.next(AttachmentData)).attachment_id == picture
+
+
 async def test_only_the_author_or_the_host_moves_a_mark(session: Session) -> None:
     from plural.protocol.commands import BoardMove
 

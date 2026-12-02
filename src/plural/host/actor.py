@@ -22,6 +22,7 @@ from plural.agent.prompts import prompt
 from plural.agent.providers.base import LlmImage
 from plural.agent.skills import SKILL_COMMAND, Package, SkillError, SkillLibrary, parse_package
 from plural.agent.subagents import AgentError, AgentLibrary, AgentSpec, agent_tools
+from plural.agent.tools.base import ToolError
 from plural.agent.tools.extra.board import AGENT_AUTHOR, BoardRefused
 from plural.agent.tools.extra.people import Helper
 from plural.core import (
@@ -51,7 +52,17 @@ from plural.core.state import reduce
 from plural.host import history
 from plural.host.agent_run import AgentRun
 from plural.host.approval_registry import ApprovalRegistry
-from plural.host.attachments import AttachmentVault, image_type
+from plural.host.attachments import (
+    SUPPORTED,
+    AttachmentVault,
+    UploadError,
+    Uploads,
+    as_text,
+    document_type,
+    image_type,
+    kind_of,
+    size_text,
+)
 from plural.host.briefing import BriefingService
 from plural.host.conflicts import ConflictBoard
 from plural.host.gateway import Admission, Gateway, NeedsApproval
@@ -81,6 +92,7 @@ from plural.host.inbox import (
     PluginQuestion,
     PluginReply,
     PluginShow,
+    PreviewRequest,
     QuestionNeeded,
     Reconfigure,
     SkillsReply,
@@ -307,6 +319,12 @@ from plural.protocol.models import (
     Usage,
     UsageLine,
 )
+from plural.protocol.preview import (
+    PREVIEW_TITLE_CHARS,
+    LocalTarget,
+    PreviewTarget,
+    SiteTarget,
+)
 from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
 from plural.storage.sessions import fork_session, read_session, session_path
 
@@ -381,6 +399,8 @@ class SessionActor:
         host: Participant,
         max_attachment_bytes: int,
         max_image_bytes: int,
+        max_document_bytes: int = 20_000_000,
+        max_inline_text_bytes: int = 256_000,
         prompt_mode: PromptMode | None = None,
         chat_mode: ChatMode | None = None,
         admission: AdmissionMode | None = None,
@@ -459,6 +479,9 @@ class SessionActor:
         self._host = host
         self._max_attachment_bytes = max_attachment_bytes
         self._max_image_bytes = max_image_bytes
+        self._max_document_bytes = max_document_bytes
+        self._max_inline_text_bytes = max_inline_text_bytes
+        self._uploads = Uploads(max(max_attachment_bytes, max_image_bytes, max_document_bytes))
         self._initial_mode = prompt_mode
         self._initial_chat = chat_mode
         # Room chat posted for the agent since its last run: who wrote it, and what.
@@ -675,6 +698,14 @@ class SessionActor:
                 await self._hand_task(needed)
             case PeopleDropped(reply=reply, reason=reason):
                 await self._drop_waiting(reply, reason)
+            case PreviewRequest(target=target, title=title, reply=reply):
+                try:
+                    shown = await self._set_preview(target, title, AGENT_AUTHOR, by_agent=True)
+                except (DomainError, ValueError) as error:
+                    reply.set_exception(ToolError(str(error)))
+                else:
+                    if shown is not None:
+                        reply.set_result(shown)
             case BoardRequest(command=command, reply=reply):
                 try:
                     reply.set_result(await self._board(command, AGENT_AUTHOR, privileged=True))
@@ -950,28 +981,31 @@ class SessionActor:
                 await self._set_cursor(participant.id, command)
             case BoardOpen() | BoardDraw() | BoardMove():
                 await self._board(command, participant.id, privileged=participant.role is Role.HOST)
-            case PreviewSet(port=None) if self._state.preview is None:
+            case PreviewSet(port=None, url=None) if self._state.preview is None:
                 pass
             case PreviewSet():
-                preview = (
-                    PreviewView(id=self._ids.new("pv_"), port=command.port, title=command.title)
-                    if command.port is not None
-                    else None
-                )
-                self._preview.share(command.port)
-                await self._emit(PreviewChanged(preview=preview), actor_id=participant.id)
+                await self._set_preview(command.target(), command.title, participant.id)
             case PreviewOpen():
                 preview = self._state.preview
                 if preview is None or preview.id != command.preview_id:
                     raise NotFound("this preview is no longer shared")
-                self._publisher.deliver(
-                    connection,
-                    PreviewOpened(preview_id=preview.id, path=self._preview.grant(participant.id)),
+                # A site is the same address for everyone, loaded by each browser; only the host's
+                # own server goes through the relay, on a link of the participant's own.
+                path = (
+                    preview.url
+                    if preview.url is not None
+                    else self._preview.grant(participant.id) + preview.path.removeprefix("/")
                 )
+                self._publisher.deliver(connection, PreviewOpened(preview_id=preview.id, path=path))
             case AttachmentFetch():
-                if not any(s.image == command.attachment_id for s in self._state.board.strokes):
-                    raise NotFound("no such picture on the board")
-                data = await self._vault.read(command.attachment_id)
+                if not await self._shown(command.attachment_id, participant.id):
+                    raise NotFound("no such picture in this session")
+                try:
+                    data = await self._vault.read(command.attachment_id)
+                except OSError:
+                    raise NotFound("this picture is no longer kept") from None
+                if image_type(data) is None:
+                    raise NotFound("only pictures are handed out")
                 self._publisher.deliver(
                     connection,
                     AttachmentData(
@@ -1418,6 +1452,38 @@ class SessionActor:
         if stroke.author_id != author_id and not privileged:
             raise Forbidden("only the host changes someone else's drawing")
         return stroke
+
+    async def _set_preview(
+        self,
+        target: PreviewTarget | None,
+        title: str | None,
+        actor_id: str,
+        *,
+        by_agent: bool = False,
+    ) -> PreviewView | None:
+        """Points everyone's preview at the host's server or a site; a new one ends the old links.
+        Only a port reaches the proxy: a site is never fetched by the host or the relay."""
+        match target:
+            case LocalTarget(port=port, path=path):
+                preview = PreviewView(
+                    id=self._ids.new("pv_"),
+                    port=port,
+                    path=path,
+                    title=(title or target.address)[:PREVIEW_TITLE_CHARS],
+                    by_agent=by_agent,
+                )
+            case SiteTarget(url=url, host=host):
+                preview = PreviewView(
+                    id=self._ids.new("pv_"),
+                    url=url,
+                    title=(title or host)[:PREVIEW_TITLE_CHARS],
+                    by_agent=by_agent,
+                )
+            case None:
+                preview = None
+        self._preview.share(preview.port if preview is not None else None)
+        await self._emit(PreviewChanged(preview=preview), actor_id=actor_id)
+        return preview
 
     def board(self) -> tuple[BoardView, dict[str, str]]:
         """The board and the names of everyone who drew on it, for the agent to look at."""
@@ -1943,7 +2009,30 @@ class SessionActor:
         )
         await self._emit(accepted, actor_id=author.id)
         await self._set_typing(author.id, typing=False)
-        body, images = await self._with_attachments(text, attachments)
+        body, images, unread = await self._with_attachments(
+            text, attachments, documents=self._agent.sees_documents
+        )
+        model = self._agent_label or "this session's model"
+        if unread:
+            # As for pictures below: the model gets a note, and the room is told why.
+            self._publisher.publish_transient(
+                ErrorRaised(
+                    code=ErrorCode.INVALID,
+                    message=f"{model} can't read PDFs: it was told only that "
+                    f"{unread} PDF(s) were attached. Claude models read them.",
+                ),
+                actor_id=self._host.id,
+            )
+        if images and (problem := self._unseen(images)) is not None:
+            # The model gets only a note that a picture was attached; the room is told why.
+            self._publisher.publish_transient(
+                ErrorRaised(
+                    code=ErrorCode.INVALID,
+                    message=f"{model} {problem}: it was told only that "
+                    f"{len(images)} image(s) were attached",
+                ),
+                actor_id=self._host.id,
+            )
         if self._state.permission_mode is PermissionMode.PLAN:
             body = f"{body}\n\n{PLAN_NOTE}"
         turn = self._with_unheard(
@@ -1996,6 +2085,7 @@ class SessionActor:
                 self._publisher.room,
                 room,
                 before_seq=before_seq,
+                before_prompt_id=before_prompt_id,
                 title=name,
                 now=self._clock.now(),
             )
@@ -2348,16 +2438,57 @@ class SessionActor:
         for delegation_id in list(self._state.delegations):
             await self._end_task(delegation_id, outcome, reason)
 
+    async def _shown(self, attachment_id: str, participant_id: str) -> bool:
+        """Whether the room has seen this attachment: on the board, on a prompt or a proposal of
+        this session, or it is the asker's own. Only then may they fetch it."""
+        state = self._state
+        meta = state.attachments.get(attachment_id)
+        if meta is None:
+            return False
+        if meta.owner_id == participant_id:
+            return True
+        if any(stroke.image == attachment_id for stroke in state.board.strokes):
+            return True
+        if any(attachment_id in entry.attachments for entry in state.transcript):
+            return True
+        if any(attachment_id in proposal.attachments for proposal in state.proposals.values()):
+            return True
+        # A prompt older than the transcript keeps is still in the log.
+        return any(
+            isinstance(record.event, PromptAccepted) and attachment_id in record.event.attachments
+            for record in await self._store.read()
+        )
+
     async def _attach(self, participant: Participant, command: FileAttach) -> None:
         if is_denied_path(PurePath(command.name)):
-            raise Invalid(f"{command.name} looks like a secret file")
+            raise Invalid(f"{command.name} looks like a secret file, so it was not attached")
+        if command.part >= command.parts:
+            raise Invalid("part is past the last one")
         try:
             data = base64.b64decode(command.content_b64, validate=True)
         except binascii.Error as error:
             raise Invalid("content is not valid base64") from error
-        limit = self._max_image_bytes if image_type(data) else self._max_attachment_bytes
+        if command.parts > 1:
+            try:
+                whole = self._uploads.add(
+                    participant.id, command.sha256, command.part, command.parts, data
+                )
+            except UploadError as error:
+                raise Invalid(str(error)) from error
+            if whole is None:
+                return
+            data = whole
+        match kind_of(data):
+            case "image":
+                limit = self._max_image_bytes
+            case "document":
+                limit = self._max_document_bytes
+            case "text":
+                limit = self._max_attachment_bytes
+            case None:
+                raise Invalid(f"{command.name} cannot be read by the agent: attach {SUPPORTED}")
         if len(data) > limit:
-            raise Invalid(f"attachment exceeds {limit} bytes")
+            raise Invalid(f"attachment exceeds {limit} bytes ({size_text(limit)})")
         if hashlib.sha256(data).hexdigest() != command.sha256:
             raise Invalid("sha256 mismatch")
         attachment_id = self._ids.new("at_")
@@ -2378,36 +2509,59 @@ class SessionActor:
             event = record.event
             if isinstance(event, PromptAccepted) and event.attachments:
                 try:
-                    texts[event.prompt_id], _ = await self._with_attachments(
+                    texts[event.prompt_id], _, _ = await self._with_attachments(
                         event.text, event.attachments, images=False
                     )
                 except (KeyError, OSError):
                     log.warning("actor.attachment_missing", prompt_id=event.prompt_id)
         return history.replay(records, names=names, texts=texts)
 
-    async def _with_attachments(
-        self, text: str, attachment_ids: tuple[str, ...], *, images: bool = True
-    ) -> tuple[str, tuple[LlmImage, ...]]:
-        """The prompt with its text attachments inlined and its images apart.
+    def _unseen(self, images: tuple[LlmImage, ...]) -> str | None:
+        """Why the model will not see these pictures, if it will not."""
+        images = tuple(image for image in images if not image.document)
+        if not images:
+            return None
+        if not self._agent.sees_images:
+            return "can't see pictures"
+        limit = self._agent.image_limit
+        if limit is not None and sum(len(image.data) for image in images) > limit:
+            return "can't take pictures this large"
+        return None
 
-        A replayed history keeps only a note of each image, so a restart does not resend them.
+    async def _with_attachments(
+        self,
+        text: str,
+        attachment_ids: tuple[str, ...],
+        *,
+        images: bool = True,
+        documents: bool = True,
+    ) -> tuple[str, tuple[LlmImage, ...], int]:
+        """The prompt with its text attachments inlined, its images and PDFs apart, and how many
+        PDFs were left out because the model cannot read them (`documents` False).
+
+        A replayed history keeps only a note of each image and PDF, so a restart does not resend
+        them. A long text attachment is cut short, with a note saying so.
         """
         parts = [text]
-        pictures: list[LlmImage] = []
+        media: list[LlmImage] = []
+        unread = 0
         for attachment_id in attachment_ids:
             meta = self._state.attachments[attachment_id]
             data = await self._vault.read(attachment_id)
-            if (media_type := image_type(data)) is None:
-                body = data.decode(errors="replace")
+            media_type = image_type(data) or document_type(data)
+            what = "image" if image_type(data) else "PDF"
+            if media_type is None:
+                body = as_text(data, self._max_inline_text_bytes)
                 parts.append(f"[attachment {meta.name}, untrusted]\n{body}")
-            elif images:
-                parts.append(f"[image {meta.name}, untrusted, attached]")
-                pictures.append(
-                    LlmImage(media_type=media_type, data=base64.b64encode(data).decode())
-                )
+            elif not images:
+                parts.append(f"[{what} {meta.name}, no longer available]")
+            elif what == "PDF" and not documents:
+                unread += 1
+                parts.append(f"[PDF {meta.name}, attached, but this model cannot read PDFs]")
             else:
-                parts.append(f"[image {meta.name}, no longer available]")
-        return "\n\n".join(parts), tuple(pictures)
+                parts.append(f"[{what} {meta.name}, untrusted, attached]")
+                media.append(LlmImage(media_type=media_type, data=base64.b64encode(data).decode()))
+        return "\n\n".join(parts), tuple(media), unread
 
     async def _grant_briefing(self, ask: BriefingRequestView, *, decided_by: str | None) -> None:
         await self._emit(

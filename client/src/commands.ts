@@ -54,8 +54,8 @@ const SPECS = [
   { name: "approver", usage: "/approver [add|rm <name>]", description: "let a participant answer tool calls when you are away (once or refuse, never a rule)", hostOnly: true, kind: "local" },
   { name: "access", usage: "/access [note]", description: "ask the host for the right to write (host: allow|deny|revoke <name>)", kind: "local" },
   {
-    name: "preview", usage: "/preview <port> [title] | off", description: "show a server running on this machine in the web canvas", hostOnly: true, kind: "local",
-    describe: { web: "show a server running on this machine in the canvas" },
+    name: "preview", usage: "/preview <port|url> [title] | off", description: "show a server on this machine, or a site, in everyone's preview", hostOnly: true, kind: "local",
+    describe: { web: "show a server on this machine, or a site, in the canvas" },
   },
   { name: "kick", usage: "/kick <name>", description: "remove someone from the session; a team member stays out", hostOnly: true, kind: "local" },
   { name: "mode", usage: "/mode open|review", description: "who may prompt directly", hostOnly: true, kind: "parsed", parse: mode },

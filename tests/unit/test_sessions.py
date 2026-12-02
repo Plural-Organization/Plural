@@ -190,6 +190,23 @@ def test_the_sessions_json_names_the_session_a_fork_came_from(data: Path) -> Non
     assert found["r_AAAA1"]["forked_from"] is None
 
 
+def test_a_fork_names_the_prompt_it_was_cut_before_and_can_be_forked_again(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a", "b"))
+    fork_session(data, "r_AAAA1", "r_CCCC3", before_prompt_id="p_b", now=START + timedelta(hours=2))
+    fork_session(data, "r_CCCC3", "r_DDDD4", now=START + timedelta(hours=3))
+    listed = json.loads(runner.invoke(app, ["sessions", "--json"]).output)
+    found = {entry["room"]: entry for entry in listed}
+    assert (found["r_CCCC3"]["forked_from"], found["r_CCCC3"]["forked_before"]) == (
+        "r_AAAA1",
+        "p_b",
+    )
+    assert (found["r_DDDD4"]["forked_from"], found["r_DDDD4"]["forked_before"]) == (
+        "r_CCCC3",
+        None,
+    )
+    assert found["r_AAAA1"]["forked_before"] is None
+
+
 def test_the_sessions_table_names_the_title_and_the_full_id(data: Path) -> None:
     build(data, "r_01M61965AM97DT4NBFAZJ6V6VT", when=START, prompts=("fix the login bug",))
     result = runner.invoke(app, ["sessions"])

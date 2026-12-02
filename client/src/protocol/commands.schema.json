@@ -211,7 +211,7 @@
       "type": "object"
     },
     "AttachmentFetch": {
-      "description": "Asks for the picture of an image on the board; only those are handed out.",
+      "description": "Asks for a picture: one on the board, one a prompt or proposal of this session carried, or\none the asker attached. Only pictures are handed out, never other files.",
       "properties": {
         "attachment_id": {
           "maxLength": 64,
@@ -778,6 +778,7 @@
       "type": "string"
     },
     "FileAttach": {
+      "description": "Attaches a file. One too big for a WebSocket frame comes in `parts`, in order, each with\nthe sha256 of the whole file; the room hears of it once the last part is in.",
       "properties": {
         "content_b64": {
           "type": "string"
@@ -786,6 +787,18 @@
           "maxLength": 255,
           "minLength": 1,
           "type": "string"
+        },
+        "part": {
+          "default": 0,
+          "exclusiveMaximum": 64,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parts": {
+          "default": 1,
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
         },
         "sha256": {
           "pattern": "^[0-9a-f]{64}$",
@@ -1459,7 +1472,7 @@
       "type": "object"
     },
     "PreviewSet": {
-      "description": "The host explicitly shares one loopback HTTP server; None disables it.",
+      "description": "The host shares one loopback HTTP server by `port`, or a page by `url`; neither stops it.\n\nA `url` is absolute http(s), without a user name or password; one on the host's own computer\n(`http://localhost:3000/docs`) is that port and path. The title defaults to the address.",
       "properties": {
         "port": {
           "anyOf": [
@@ -1475,15 +1488,35 @@
           "default": null
         },
         "title": {
-          "default": "Local preview",
-          "maxLength": 80,
-          "minLength": 1,
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "type": {
           "const": "preview.set",
           "default": "preview.set",
           "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "type": "object"
