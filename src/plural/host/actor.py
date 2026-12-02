@@ -52,7 +52,17 @@ from plural.core.state import reduce
 from plural.host import history
 from plural.host.agent_run import AgentRun
 from plural.host.approval_registry import ApprovalRegistry
-from plural.host.attachments import AttachmentVault, image_type
+from plural.host.attachments import (
+    SUPPORTED,
+    AttachmentVault,
+    UploadError,
+    Uploads,
+    as_text,
+    document_type,
+    image_type,
+    kind_of,
+    size_text,
+)
 from plural.host.briefing import BriefingService
 from plural.host.conflicts import ConflictBoard
 from plural.host.gateway import Admission, Gateway, NeedsApproval
@@ -389,6 +399,8 @@ class SessionActor:
         host: Participant,
         max_attachment_bytes: int,
         max_image_bytes: int,
+        max_document_bytes: int = 20_000_000,
+        max_inline_text_bytes: int = 256_000,
         prompt_mode: PromptMode | None = None,
         chat_mode: ChatMode | None = None,
         admission: AdmissionMode | None = None,
@@ -467,6 +479,9 @@ class SessionActor:
         self._host = host
         self._max_attachment_bytes = max_attachment_bytes
         self._max_image_bytes = max_image_bytes
+        self._max_document_bytes = max_document_bytes
+        self._max_inline_text_bytes = max_inline_text_bytes
+        self._uploads = Uploads(max(max_attachment_bytes, max_image_bytes, max_document_bytes))
         self._initial_mode = prompt_mode
         self._initial_chat = chat_mode
         # Room chat posted for the agent since its last run: who wrote it, and what.
@@ -1994,10 +2009,22 @@ class SessionActor:
         )
         await self._emit(accepted, actor_id=author.id)
         await self._set_typing(author.id, typing=False)
-        body, images = await self._with_attachments(text, attachments)
+        body, images, unread = await self._with_attachments(
+            text, attachments, documents=self._agent.sees_documents
+        )
+        model = self._agent_label or "this session's model"
+        if unread:
+            # As for pictures below: the model gets a note, and the room is told why.
+            self._publisher.publish_transient(
+                ErrorRaised(
+                    code=ErrorCode.INVALID,
+                    message=f"{model} can't read PDFs: it was told only that "
+                    f"{unread} PDF(s) were attached. Claude models read them.",
+                ),
+                actor_id=self._host.id,
+            )
         if images and (problem := self._unseen(images)) is not None:
             # The model gets only a note that a picture was attached; the room is told why.
-            model = self._agent_label or "this session's model"
             self._publisher.publish_transient(
                 ErrorRaised(
                     code=ErrorCode.INVALID,
@@ -2430,14 +2457,34 @@ class SessionActor:
 
     async def _attach(self, participant: Participant, command: FileAttach) -> None:
         if is_denied_path(PurePath(command.name)):
-            raise Invalid(f"{command.name} looks like a secret file")
+            raise Invalid(f"{command.name} looks like a secret file, so it was not attached")
+        if command.part >= command.parts:
+            raise Invalid("part is past the last one")
         try:
             data = base64.b64decode(command.content_b64, validate=True)
         except binascii.Error as error:
             raise Invalid("content is not valid base64") from error
-        limit = self._max_image_bytes if image_type(data) else self._max_attachment_bytes
+        if command.parts > 1:
+            try:
+                whole = self._uploads.add(
+                    participant.id, command.sha256, command.part, command.parts, data
+                )
+            except UploadError as error:
+                raise Invalid(str(error)) from error
+            if whole is None:
+                return
+            data = whole
+        match kind_of(data):
+            case "image":
+                limit = self._max_image_bytes
+            case "document":
+                limit = self._max_document_bytes
+            case "text":
+                limit = self._max_attachment_bytes
+            case None:
+                raise Invalid(f"{command.name} cannot be read by the agent: attach {SUPPORTED}")
         if len(data) > limit:
-            raise Invalid(f"attachment exceeds {limit} bytes")
+            raise Invalid(f"attachment exceeds {limit} bytes ({size_text(limit)})")
         if hashlib.sha256(data).hexdigest() != command.sha256:
             raise Invalid("sha256 mismatch")
         attachment_id = self._ids.new("at_")
@@ -2458,7 +2505,7 @@ class SessionActor:
             event = record.event
             if isinstance(event, PromptAccepted) and event.attachments:
                 try:
-                    texts[event.prompt_id], _ = await self._with_attachments(
+                    texts[event.prompt_id], _, _ = await self._with_attachments(
                         event.text, event.attachments, images=False
                     )
                 except (KeyError, OSError):
@@ -2467,6 +2514,9 @@ class SessionActor:
 
     def _unseen(self, images: tuple[LlmImage, ...]) -> str | None:
         """Why the model will not see these pictures, if it will not."""
+        images = tuple(image for image in images if not image.document)
+        if not images:
+            return None
         if not self._agent.sees_images:
             return "can't see pictures"
         limit = self._agent.image_limit
@@ -2475,28 +2525,39 @@ class SessionActor:
         return None
 
     async def _with_attachments(
-        self, text: str, attachment_ids: tuple[str, ...], *, images: bool = True
-    ) -> tuple[str, tuple[LlmImage, ...]]:
-        """The prompt with its text attachments inlined and its images apart.
+        self,
+        text: str,
+        attachment_ids: tuple[str, ...],
+        *,
+        images: bool = True,
+        documents: bool = True,
+    ) -> tuple[str, tuple[LlmImage, ...], int]:
+        """The prompt with its text attachments inlined, its images and PDFs apart, and how many
+        PDFs were left out because the model cannot read them (`documents` False).
 
-        A replayed history keeps only a note of each image, so a restart does not resend them.
+        A replayed history keeps only a note of each image and PDF, so a restart does not resend
+        them. A long text attachment is cut short, with a note saying so.
         """
         parts = [text]
-        pictures: list[LlmImage] = []
+        media: list[LlmImage] = []
+        unread = 0
         for attachment_id in attachment_ids:
             meta = self._state.attachments[attachment_id]
             data = await self._vault.read(attachment_id)
-            if (media_type := image_type(data)) is None:
-                body = data.decode(errors="replace")
+            media_type = image_type(data) or document_type(data)
+            what = "image" if image_type(data) else "PDF"
+            if media_type is None:
+                body = as_text(data, self._max_inline_text_bytes)
                 parts.append(f"[attachment {meta.name}, untrusted]\n{body}")
-            elif images:
-                parts.append(f"[image {meta.name}, untrusted, attached]")
-                pictures.append(
-                    LlmImage(media_type=media_type, data=base64.b64encode(data).decode())
-                )
+            elif not images:
+                parts.append(f"[{what} {meta.name}, no longer available]")
+            elif what == "PDF" and not documents:
+                unread += 1
+                parts.append(f"[PDF {meta.name}, attached, but this model cannot read PDFs]")
             else:
-                parts.append(f"[image {meta.name}, no longer available]")
-        return "\n\n".join(parts), tuple(pictures)
+                parts.append(f"[{what} {meta.name}, untrusted, attached]")
+                media.append(LlmImage(media_type=media_type, data=base64.b64encode(data).decode()))
+        return "\n\n".join(parts), tuple(media), unread
 
     async def _grant_briefing(self, ask: BriefingRequestView, *, decided_by: str | None) -> None:
         await self._emit(

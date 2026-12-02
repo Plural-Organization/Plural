@@ -98,6 +98,10 @@ class AgentRun:
         return self._loop.sees_images
 
     @property
+    def sees_documents(self) -> bool:
+        return self._loop.sees_documents
+
+    @property
     def image_limit(self) -> int | None:
         return self._loop.image_limit
 

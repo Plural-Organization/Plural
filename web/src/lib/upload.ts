@@ -1,5 +1,4 @@
-import type { Command, Projection } from "@plural/client";
-import { base64 } from "../hooks/useAttachments";
+import { attachCommands, type Command, type Projection } from "@plural/client";
 import { sha256 } from "./sha256";
 
 const WAIT_MS = 15_000;
@@ -8,7 +7,7 @@ const WAIT_MS = 15_000;
 export async function upload(file: Blob, name: string, projection: Projection, send: (command: Command) => void): Promise<string | null> {
   const data = new Uint8Array(await file.arrayBuffer());
   const hash = await sha256(data);
-  send({ type: "file.attach", name, content_b64: base64(data), sha256: hash });
+  attachCommands(name, data, hash).forEach((command) => send(command));
   const deadline = Date.now() + WAIT_MS;
   while (Date.now() < deadline) {
     const found = Object.values(projection.state.attachments).find((meta) => meta.sha256 === hash && meta.owner_id === projection.meId);

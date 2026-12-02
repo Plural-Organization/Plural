@@ -868,12 +868,17 @@ export interface PolicyRemove {
   type?: "policy.remove";
 }
 /**
+ * Attaches a file. One too big for a WebSocket frame comes in `parts`, in order, each with
+ * the sha256 of the whole file; the room hears of it once the last part is in.
+ *
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "FileAttach".
  */
 export interface FileAttach {
   content_b64: string;
   name: string;
+  part?: number;
+  parts?: number;
   sha256: string;
   type?: "file.attach";
 }

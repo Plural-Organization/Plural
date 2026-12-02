@@ -778,6 +778,7 @@
       "type": "string"
     },
     "FileAttach": {
+      "description": "Attaches a file. One too big for a WebSocket frame comes in `parts`, in order, each with\nthe sha256 of the whole file; the room hears of it once the last part is in.",
       "properties": {
         "content_b64": {
           "type": "string"
@@ -786,6 +787,18 @@
           "maxLength": 255,
           "minLength": 1,
           "type": "string"
+        },
+        "part": {
+          "default": 0,
+          "exclusiveMaximum": 64,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parts": {
+          "default": 1,
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
         },
         "sha256": {
           "pattern": "^[0-9a-f]{64}$",

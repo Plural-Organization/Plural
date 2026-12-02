@@ -106,6 +106,12 @@ _PROMISE = re.compile(
 )
 
 
+def _about_media(reason: str) -> bool:
+    """Whether a provider's error is about an attached picture or PDF."""
+    lowered = reason.lower()
+    return "image" in lowered or "pdf" in lowered or "document" in lowered
+
+
 def promises(text: str) -> bool:
     """A reply that announces work instead of reporting it. A long reply is a report even when
     it says what comes next, so only short ones count."""
@@ -279,6 +285,11 @@ class AgentLoop:
     def sees_images(self) -> bool:
         """Whether the main model is shown the pictures attached to a prompt."""
         return bool(getattr(self._models.main.inner, "supports_images", True))
+
+    @property
+    def sees_documents(self) -> bool:
+        """Whether the main model reads the PDFs attached to a prompt itself."""
+        return getattr(self._models.main.inner, "supports_documents", False) is True
 
     @property
     def image_limit(self) -> int | None:
@@ -461,7 +472,7 @@ class AgentLoop:
                 except ProviderError as error:
                     yield MessageEnd(turn.message_id, "".join(turn.text), "".join(turn.thinking))
                     reason = str(error)
-                    if "image" in reason.lower() and self._drop_images():
+                    if _about_media(reason) and self._drop_images():
                         reason = f"{reason} (the images were removed so the session can go on)"
                     yield RunEnd(RunEndReason.ERROR, self._usage, reason)
                     return
@@ -720,7 +731,10 @@ class AgentLoop:
             return ""
         request = LlmRequest(
             system=self._context.system(),
-            messages=(*to_llm(history), LlmMessage(role="user", content=instruction)),
+            messages=(
+                *to_llm(history, documents=False),
+                LlmMessage(role="user", content=instruction),
+            ),
             tools=self._tools.schemas(),
         )
         try:
@@ -733,7 +747,8 @@ class AgentLoop:
 
     async def ask(self, question: str, *, history: bool, main: bool, cancel: asyncio.Event) -> str:
         """Answer one question outside any run, without changing the conversation."""
-        past = to_llm(settled(self._conversation)) if history else ()
+        documents = main and self.sees_documents
+        past = to_llm(settled(self._conversation), documents=documents) if history else ()
         request = LlmRequest(
             system=self._context.system(),
             messages=(*past, LlmMessage(role="user", content=question + ASIDE)),
@@ -777,7 +792,7 @@ class AgentLoop:
         sections, tools = self._prompt_parts()
         return LlmRequest(
             system=system_text(sections),
-            messages=to_llm(self._sent_conversation()),
+            messages=to_llm(self._sent_conversation(), documents=self.sees_documents),
             tools=tools,
         )
 

@@ -434,6 +434,8 @@ async def _assemble(
         host=host,
         max_attachment_bytes=settings.max_attachment_bytes,
         max_image_bytes=settings.max_image_bytes,
+        max_document_bytes=settings.max_document_bytes,
+        max_inline_text_bytes=settings.max_inline_text_bytes,
         prompt_mode=settings.prompt_mode,
         chat_mode=settings.chat_mode,
         admission=settings.admission,

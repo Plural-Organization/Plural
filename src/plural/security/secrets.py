@@ -51,9 +51,16 @@ MASK: Final = "[REDACTED]"
 MIN_SECRET_LENGTH: Final = 8
 
 
+# Templates that sit next to a real .env, with placeholders for the values: not secrets.
+SAFE_ENV_SUFFIXES: Final = frozenset({"example", "sample", "template", "dist", "defaults"})
+
+
 def is_denied_path(path: PurePath) -> bool:
     if DENIED_DIRECTORIES.intersection(path.parts):
         return True
+    name = path.name.lower()
+    if name.startswith(".env.") and name.rsplit(".", 1)[-1] in SAFE_ENV_SUFFIXES:
+        return False
     posix = path.as_posix()
     return any(fnmatchcase(posix, p) or fnmatchcase(path.name, p) for p in DENIED_PATH_PATTERNS)
 

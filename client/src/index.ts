@@ -1,4 +1,5 @@
 export * from "./ask";
+export * from "./attach";
 export * from "./chat";
 export * from "./commands";
 export * from "./decode";

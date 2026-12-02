@@ -457,10 +457,15 @@ class PolicyRemove(Model):
 
 
 class FileAttach(Model):
+    """Attaches a file. One too big for a WebSocket frame comes in `parts`, in order, each with
+    the sha256 of the whole file; the room hears of it once the last part is in."""
+
     type: Literal["file.attach"] = "file.attach"
     name: str = Field(min_length=1, max_length=255)
     content_b64: str
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    part: int = Field(default=0, ge=0, lt=64)
+    parts: int = Field(default=1, ge=1, le=64)
 
 
 class QuestionAnswer(Model):

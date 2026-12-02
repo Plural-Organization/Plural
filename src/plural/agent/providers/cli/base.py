@@ -32,6 +32,8 @@ class CliProvider(ABC):
     # How much base64 image data one prompt can carry, if the CLI has a limit; past it the model
     # is told only that images were attached, and so is the room.
     image_limit: ClassVar[int | None] = None
+    # The model reads an attached PDF itself. When not, it is told only that one was attached.
+    supports_documents: ClassVar[bool] = False
 
     def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
         path = cli or shutil.which(self.binary)
