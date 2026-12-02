@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
-import { parseArgs, UsageError } from "@plural/engine/options";
+import { parseArgs, UsageError } from "../src/options";
 import { createArgs, openTeam, relayArgs, resolvable, type TeamHostDeps } from "../src/team-host";
 import type { Tunnel } from "../src/tunnel";
 

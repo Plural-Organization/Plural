@@ -3,10 +3,10 @@ import { promises as dns } from "node:dns";
 import { mkdirSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { freePort, HostUnavailable, runHostCommand } from "@plural/engine/host-process";
-import { UsageError } from "@plural/engine/options";
+import { freePort, HostUnavailable, runHostCommand } from "./host-process";
+import { UsageError } from "./options";
 import { parseTunnelKind, startTunnel, type Tunnel, type TunnelKind } from "./tunnel";
-import { dataDir } from "@plural/engine/paths";
+import { dataDir } from "./paths";
 
 export interface TeamHostRequest {
   name: string;
