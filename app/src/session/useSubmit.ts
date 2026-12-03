@@ -1,8 +1,7 @@
-import { assertNever, cacheHitLabel, findPerson, isSkillCommand, label, localCommand, lastReply, mentionable, parseChat, parsePreviewInput, participantName, parseSlash, PREVIEW_TITLE_CHARS, routeOf, ruleLine, SlashError, type ProposalView } from "@plural/client";
+import { assertNever, cacheHitLabel, contextText, findPerson, isSkillCommand, label, localCommand, lastReply, mentionable, parseChat, parsePreviewInput, participantName, parseSlash, PREVIEW_TITLE_CHARS, routeOf, ruleLine, SlashError, type ProposalView } from "@plural/client";
 import { t } from "~/i18n";
 import { copyText } from "../lib/clipboard";
 import { commandName, helpText, isHostOnly, pluginHints } from "../lib/commands";
-import { contextText } from "../lib/context";
 import type { Session } from "./useSession";
 
 interface Submit {

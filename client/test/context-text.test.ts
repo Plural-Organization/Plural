@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { contextText } from "./context";
+import { contextText } from "../src/context-text";
 
 describe("/context", () => {
   test("lists the parts largest first and flags a cache miss", () => {

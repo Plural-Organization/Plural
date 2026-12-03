@@ -1,4 +1,6 @@
-import { contextLines, missedCache, shortTokens, type ContextView } from "@plural/client";
+import { shortTokens } from "./presenter";
+import type { ContextView } from "./protocol";
+import { contextLines, missedCache } from "./usage";
 
 /** The /context answer: what fills the agent's prompt, and how much of it the cache served. */
 export function contextText(context: ContextView | null): string {
