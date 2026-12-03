@@ -22,6 +22,7 @@ export * from "./search";
 export * from "./sha256";
 export * from "./session";
 export * from "./slash";
+export * from "./takeover";
 export * from "./team";
 export * from "./tools";
 export * from "./trace";

@@ -17,6 +17,7 @@ import { StartingView } from "./components/StartingView";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
+import type { StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -29,7 +30,7 @@ import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, listHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, listHosted, toHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -123,6 +124,17 @@ export function App() {
     forgetParked(room);
     setMounted((current) => current.filter((item) => item !== room));
     if (active === room) setActive(null);
+  };
+
+  // The host's seat of a joined room was taken over on this computer: the same room carries on, now hosted from here.
+  const tookOver = (room: string, started: StartedRoom) => {
+    const entry = toHosted(started);
+    setHosted((current) => [entry, ...current.filter((item) => item.room !== room)]);
+    forgetParked(room);
+    leaveJoined(room);
+    setMounted((current) => (current.includes(room) ? current : [...current, room]));
+    setActive(room);
+    void refresh();
   };
 
   const refresh = useCallback(async () => {
@@ -481,6 +493,8 @@ export function App() {
                     onRestart={async () => undefined}
                     onDelete={() => leave(room)}
                     onLeave={() => leave(room)}
+                    onTakenOver={(started) => tookOver(room, started)}
+                    {...(browser ? { onSetup: () => setGuest(false) } : {})}
                     onHost={(host) => updateJoined(room, { host, seenAt: Date.now() })}
                     onOpenSettings={() => setSettings("ai")}
                     onClosed={(text) => {

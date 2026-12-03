@@ -15,12 +15,14 @@ import {
   PERMISSION_MODES,
   routeOf,
   type JoinLink,
+  type StartedRoom,
 } from "@plural/client";
 import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { cn, sentenceCase } from "~/lib/utils";
 import { shell, folderName, type Hosted } from "~/platform";
+import { TakeOverDialog } from "./TakeOverDialog";
 import { rememberFolderId, startRoom } from "~/state/rooms";
 import { useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
@@ -71,6 +73,10 @@ interface SessionViewProps {
   onClosed: (reason: string) => void;
   /** A joined session: leave it and forget it on this computer. */
   onLeave?: () => void;
+  /** A joined session: the host's seat was offered here and this computer took it; the room is now hosted from it. */
+  onTakenOver?: (room: StartedRoom) => void;
+  /** A joined session in a browser without Plural on this computer: where to set it up when the host's seat is offered. */
+  onSetup?: () => void;
   /** A joined session: the host's name, once the room says it. */
   onHost?: (name: string) => void;
   /** The sessions this one was branched from and into, when it has any. */
@@ -92,7 +98,7 @@ export function SessionView(props: SessionViewProps) {
   return <Connected key={source.kind === "hosted" ? source.hosted.hostLink : source.room} link={link} {...props} />;
 }
 
-function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onLeave, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
+function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onLeave, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
   const hosted = source.kind === "hosted" ? source.hosted : null;
   const room = hosted?.room ?? link.room;
   const closed = useRef(onClosed);
@@ -833,6 +839,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         </div>
       ) : null}
       {waiting ? <Knocking host={hostName} room={link.room} onLeave={onLeave} /> : null}
+      {hosted === null && onTakenOver !== undefined && !isHost && projection.ready && state.handover !== null && state.handover.participant_id === projection.meId ? (
+        <TakeOverDialog offer={state.handover} state={state} address={session.address} send={send} onTakenOver={onTakenOver} {...(onSetup === undefined ? {} : { onSetup })} />
+      ) : null}
       {loadingState ? (
         <div className="relative min-h-0 flex-1 overflow-hidden" aria-busy="true">{showSkeleton ? <FeedSkeleton rows={5} /> : null}</div>
       ) : null}
