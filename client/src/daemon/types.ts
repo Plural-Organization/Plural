@@ -131,10 +131,21 @@ export interface LocalServer {
   models: string[];
 }
 
+// A command line agent this computer may have (`claude`, `codex`): whether it is installed and what installs it.
+export interface AgentToolInfo {
+  id: string;
+  label: string;
+  installed: boolean;
+  command: string;
+  canInstall: boolean;
+  login: string;
+}
+
 export interface AgentCatalog {
   presets: AgentProvider[];
   current: AgentChoice;
   local: LocalServer[];
+  tools: AgentToolInfo[];
 }
 
 export type AgentTool = "claude" | "codex";

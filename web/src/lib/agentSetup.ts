@@ -38,13 +38,7 @@ export function statusOf(provider: Provider): { label: string; tone: Tone } {
   return STATUS[provider.readiness.state];
 }
 
-// The choice to start from: what is set now if it is this provider, else what it was last set to.
-export function choiceFor(provider: Provider, current: AgentChoice): AgentChoice {
-  if (current.preset === provider.id) {
-    return { ...current, model: current.model === "" ? (provider.models[0] ?? "") : current.model };
-  }
-  return provider.saved ?? { preset: provider.id, model: provider.models[0] ?? "", baseUrl: provider.baseUrl, contextWindow: "", fastModel: "" };
-}
+export { choiceFor } from "@plural/client";
 
 // The models to offer: what a local server on this computer reports first, then the catalog's.
 export function modelOptions(provider: Provider, local: readonly LocalServer[]): string[] {

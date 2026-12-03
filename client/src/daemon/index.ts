@@ -1,3 +1,4 @@
+export { choiceFor } from "./choice";
 export { DaemonError, daemonMessage, errorFrom } from "./error";
 export { fetchTransport, type FetchTransportOptions } from "./fetch";
 export { forwardTransport, type ForwardedReply, type ForwardInvoke } from "./forward";
