@@ -61,8 +61,9 @@ guarantees.
   authenticated machine. There is no hub write shape for a private room.
 
 The first executable slice covers create/list organizations, invite/accept membership, create/list
-channels and publish/list shared-room records. Archive, role management, event emission, cards and
-room-log storage extend this contract in later slices.
+channels and publish/list shared-room records. Organization management (members, roles, ownership
+transfer, invite revocation, channel archive) is part of the contract too and is described in
+`docs/protocol.md`. Event emission, cards and room-log storage extend this contract in later slices.
 
 ### Storage and the public fake
 

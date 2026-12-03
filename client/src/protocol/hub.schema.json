@@ -178,11 +178,52 @@
           "$ref": "#/$defs/BillingRole",
           "default": "guest"
         },
+        "expires_in_days": {
+          "default": 7,
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_uses": {
+          "default": 1,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
         "role": {
           "$ref": "#/$defs/InviteRole",
           "default": "member"
         }
       },
+      "type": "object"
+    },
+    "InvitePage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/InviteSummary"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
       "type": "object"
     },
     "InviteRole": {
@@ -191,6 +232,92 @@
         "member"
       ],
       "type": "string"
+    },
+    "InviteSummary": {
+      "description": "An invite as it is listed: the secret code is shown only to whoever created it.",
+      "properties": {
+        "billing_role": {
+          "$ref": "#/$defs/BillingRole"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "max_uses": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/InviteRole"
+        },
+        "uses": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "role",
+        "billing_role",
+        "max_uses",
+        "uses",
+        "created_by",
+        "created_at",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "MemberUpdate": {
+      "additionalProperties": false,
+      "description": "What changes about a member. Making someone the owner transfers ownership.",
+      "properties": {
+        "billing_role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BillingRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrgRole"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
     },
     "OrgEntitlements": {
       "properties": {
@@ -267,6 +394,20 @@
         "billing_role": {
           "$ref": "#/$defs/BillingRole"
         },
+        "invite_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "joined_at": {
           "format": "date-time",
           "type": "string"
@@ -296,7 +437,37 @@
         "role",
         "billing_role",
         "seat_status",
-        "joined_at"
+        "joined_at",
+        "invite_id"
+      ],
+      "type": "object"
+    },
+    "OrgMemberPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OrgMember"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
       ],
       "type": "object"
     },
@@ -399,6 +570,16 @@
           "minLength": 16,
           "type": "string"
         },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
         "expires_at": {
           "format": "date-time",
           "type": "string"
@@ -409,6 +590,10 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "max_uses": {
+          "minimum": 1,
+          "type": "integer"
+        },
         "organization_id": {
           "maxLength": 64,
           "minLength": 3,
@@ -417,15 +602,23 @@
         },
         "role": {
           "$ref": "#/$defs/InviteRole"
+        },
+        "uses": {
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "id",
         "organization_id",
-        "code",
         "role",
         "billing_role",
-        "expires_at"
+        "max_uses",
+        "uses",
+        "created_by",
+        "created_at",
+        "expires_at",
+        "code"
       ],
       "type": "object"
     },
@@ -455,6 +648,20 @@
       "required": [
         "items",
         "next_cursor"
+      ],
+      "type": "object"
+    },
+    "OrganizationUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     },
@@ -639,7 +846,7 @@
       "type": "object"
     }
   },
-  "description": "Schema root that keeps every initial Hub type reachable by the TS generator.",
+  "description": "Schema root that keeps every Hub type reachable by the TS generator.",
   "properties": {
     "channel": {
       "$ref": "#/$defs/Channel"
@@ -659,6 +866,21 @@
     "invite_create": {
       "$ref": "#/$defs/InviteCreate"
     },
+    "invite_page": {
+      "$ref": "#/$defs/InvitePage"
+    },
+    "invite_summary": {
+      "$ref": "#/$defs/InviteSummary"
+    },
+    "member": {
+      "$ref": "#/$defs/OrgMember"
+    },
+    "member_page": {
+      "$ref": "#/$defs/OrgMemberPage"
+    },
+    "member_update": {
+      "$ref": "#/$defs/MemberUpdate"
+    },
     "organization": {
       "$ref": "#/$defs/Organization"
     },
@@ -667,6 +889,9 @@
     },
     "organization_page": {
       "$ref": "#/$defs/OrganizationPage"
+    },
+    "organization_update": {
+      "$ref": "#/$defs/OrganizationUpdate"
     },
     "problem": {
       "$ref": "#/$defs/HubProblem"
@@ -685,12 +910,18 @@
     "organization",
     "organization_create",
     "organization_page",
+    "organization_update",
+    "member",
+    "member_update",
+    "member_page",
     "channel",
     "channel_create",
     "channel_page",
     "invite",
     "invite_create",
     "invite_accept",
+    "invite_summary",
+    "invite_page",
     "shared_room",
     "shared_room_publish",
     "shared_room_page",

@@ -86,6 +86,58 @@ describe("Hub operations", () => {
     ]);
   });
 
+  it("maps managing an organization's people, channels and invites", async () => {
+    const { sent, hub } = recording((request) =>
+      request.method === "GET"
+        ? { status: 200, body: { items: [] } }
+        : { status: request.method === "DELETE" ? 204 : 200, body: undefined },
+    );
+
+    await hub.renameOrganization("org_1", "Better");
+    await hub.members("org_1");
+    await hub.updateMember("org_1", "a_1", { role: "admin", billingRole: "contributor" });
+    expect(await hub.removeMember("org_1", "a_1")).toBeUndefined();
+    await hub.archiveChannel("org_1", "ch_1");
+    await hub.createInvite("org_1", { maxUses: 5, expiresInDays: 1 }, "invite-request");
+    await hub.invites("org_1");
+    await hub.revokeInvite("org_1", "inv_1");
+
+    expect(sent).toEqual([
+      { method: "PATCH", path: "/v1/orgs/org_1", body: { name: "Better" } },
+      { method: "GET", path: "/v1/orgs/org_1/members" },
+      {
+        method: "PATCH",
+        path: "/v1/orgs/org_1/members/a_1",
+        body: { role: "admin", billing_role: "contributor" },
+      },
+      { method: "DELETE", path: "/v1/orgs/org_1/members/a_1" },
+      { method: "DELETE", path: "/v1/orgs/org_1/channels/ch_1" },
+      {
+        method: "POST",
+        path: "/v1/orgs/org_1/invites",
+        body: { max_uses: 5, expires_in_days: 1 },
+        idempotencyKey: "invite-request",
+      },
+      { method: "GET", path: "/v1/orgs/org_1/invites" },
+      { method: "DELETE", path: "/v1/orgs/org_1/invites/inv_1" },
+    ]);
+  });
+
+  it("reads every page of a collection", async () => {
+    const { sent, hub } = recording((request) => ({
+      status: 200,
+      body: request.path.includes("cursor=")
+        ? { items: [{ account_id: "a_2" }], next_cursor: null }
+        : { items: [{ account_id: "a_1" }], next_cursor: "next page" },
+    }));
+
+    expect(await hub.members("org_1")).toEqual([{ account_id: "a_1" }, { account_id: "a_2" }]);
+    expect(sent.map((request) => request.path)).toEqual([
+      "/v1/orgs/org_1/members",
+      "/v1/orgs/org_1/members?cursor=next%20page",
+    ]);
+  });
+
   it("preserves structured refusals", async () => {
     const { hub } = recording(() => ({
       status: 403,

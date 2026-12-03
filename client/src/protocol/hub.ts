@@ -17,11 +17,6 @@ export type BillingRole = "guest" | "contributor";
 export type InviteRole = "admin" | "member";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "OrgPlan".
- */
-export type OrgPlan = "team_free" | "team_pro" | "enterprise";
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgRole".
  */
 export type OrgRole = "owner" | "admin" | "member";
@@ -32,12 +27,17 @@ export type OrgRole = "owner" | "admin" | "member";
 export type SeatStatus = "none" | "inactive" | "active";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgPlan".
+ */
+export type OrgPlan = "team_free" | "team_pro" | "enterprise";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "RoomStatus".
  */
 export type RoomStatus = "idle" | "running" | "waiting" | "offline" | "archived";
 
 /**
- * Schema root that keeps every initial Hub type reachable by the TS generator.
+ * Schema root that keeps every Hub type reachable by the TS generator.
  */
 export interface HubSchema {
   channel: Channel;
@@ -46,9 +46,15 @@ export interface HubSchema {
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
   invite_create: InviteCreate;
+  invite_page: InvitePage;
+  invite_summary: InviteSummary;
+  member: OrgMember;
+  member_page: OrgMemberPage;
+  member_update: MemberUpdate;
   organization: Organization;
   organization_create: OrganizationCreate;
   organization_page: OrganizationPage;
+  organization_update: OrganizationUpdate;
   problem: HubProblem;
   shared_room: SharedRoom;
   shared_room_page: SharedRoomPage;
@@ -93,10 +99,14 @@ export interface ChannelPage {
 export interface OrganizationInvite {
   billing_role: BillingRole;
   code: string;
+  created_at: string;
+  created_by: string;
   expires_at: string;
   id: string;
+  max_uses: number;
   organization_id: string;
   role: InviteRole;
+  uses: number;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -111,7 +121,72 @@ export interface InviteAccept {
  */
 export interface InviteCreate {
   billing_role?: "guest" | "contributor";
+  expires_in_days?: number;
+  max_uses?: number;
   role?: "admin" | "member";
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InvitePage".
+ */
+export interface InvitePage {
+  /**
+   * @maxItems 100
+   */
+  items: InviteSummary[];
+  next_cursor: string | null;
+}
+/**
+ * An invite as it is listed: the secret code is shown only to whoever created it.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InviteSummary".
+ */
+export interface InviteSummary {
+  billing_role: BillingRole;
+  created_at: string;
+  created_by: string;
+  expires_at: string;
+  id: string;
+  max_uses: number;
+  organization_id: string;
+  role: InviteRole;
+  uses: number;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgMember".
+ */
+export interface OrgMember {
+  account_id: string;
+  billing_role: BillingRole;
+  invite_id: string | null;
+  joined_at: string;
+  name: string;
+  organization_id: string;
+  role: OrgRole;
+  seat_status: SeatStatus;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgMemberPage".
+ */
+export interface OrgMemberPage {
+  /**
+   * @maxItems 100
+   */
+  items: OrgMember[];
+  next_cursor: string | null;
+}
+/**
+ * What changes about a member. Making someone the owner transfers ownership.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MemberUpdate".
+ */
+export interface MemberUpdate {
+  billing_role?: BillingRole | null;
+  role?: OrgRole | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -165,16 +240,10 @@ export interface OrganizationView {
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "OrgMember".
+ * via the `definition` "OrganizationUpdate".
  */
-export interface OrgMember {
-  account_id: string;
-  billing_role: BillingRole;
-  joined_at: string;
+export interface OrganizationUpdate {
   name: string;
-  organization_id: string;
-  role: OrgRole;
-  seat_status: SeatStatus;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

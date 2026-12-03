@@ -536,7 +536,9 @@ org-level `entitlements` и лимиты; у `OrgMember` — `billing_role` (`gu
 с identity и hub domains; production storage — PostgreSQL. Публичный контракт использует HTTPS JSON
 `/v1` и resumable SSE, browser session или подписанную machine identity, opaque ids/cursors,
 idempotency и N-1. В B1 готовы Python-модели, JSON Schema/TS-типы, TS-клиент и in-memory fake Hub:
-org → invite/member → channel → `shared` room; `private` write отвергается. Дальше — локальный
+org → invite/member → channel → `shared` room; `private` write отвергается. Управление организацией
+(участники, роли, владение, инвайты, trial/over-limit, архив канала) тоже в контракте — правила в
+`docs/protocol.md`. Дальше — локальный
 room contract/daemon publication, затем production implementation в `accounts`.
 
 Что: Team → Org (переименование), сущность Channel, реестр `shared` Room хранит и офлайн-комнаты.

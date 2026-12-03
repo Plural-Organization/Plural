@@ -1,4 +1,10 @@
-export { createHub, type NewChannel, type NewInvite, type RoomPublication } from "./operations";
+export {
+  createHub,
+  type MemberChange,
+  type NewChannel,
+  type NewInvite,
+  type RoomPublication,
+} from "./operations";
 export {
   fetchHubTransport,
   HubError,
@@ -12,6 +18,7 @@ export type {
   BillingRole,
   Channel as HubChannel,
   InviteRole,
+  InviteSummary,
   Organization,
   OrganizationInvite,
   OrganizationView,

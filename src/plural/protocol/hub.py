@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from plural.protocol.models import Model
 
@@ -78,6 +78,7 @@ class OrgMember(Model):
     billing_role: BillingRole
     seat_status: SeatStatus
     joined_at: AwareDatetime
+    invite_id: ResourceId | None = None
 
 
 class OrganizationView(Model):
@@ -89,8 +90,30 @@ class OrganizationCreate(HubWrite):
     name: DisplayName
 
 
+class OrganizationUpdate(HubWrite):
+    name: DisplayName
+
+
 class OrganizationPage(Model):
     items: tuple[OrganizationView, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
+class MemberUpdate(HubWrite):
+    """What changes about a member. Making someone the owner transfers ownership."""
+
+    role: OrgRole | None = None
+    billing_role: BillingRole | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "MemberUpdate":
+        if self.role is None and self.billing_role is None:
+            raise ValueError("name a role or a billing role")
+        return self
+
+
+class OrgMemberPage(Model):
+    items: tuple[OrgMember, ...] = Field(max_length=100)
     next_cursor: Cursor | None = None
 
 
@@ -114,18 +137,34 @@ class ChannelPage(Model):
     next_cursor: Cursor | None = None
 
 
-class OrganizationInvite(Model):
+class InviteSummary(Model):
+    """An invite as it is listed: the secret code is shown only to whoever created it."""
+
     id: ResourceId
     organization_id: ResourceId
-    code: str = Field(min_length=16, max_length=128)
     role: InviteRole
     billing_role: BillingRole
+    max_uses: int = Field(ge=1)
+    uses: int = Field(ge=0)
+    created_by: ResourceId
+    created_at: AwareDatetime
     expires_at: AwareDatetime
+
+
+class OrganizationInvite(InviteSummary):
+    code: str = Field(min_length=16, max_length=128)
+
+
+class InvitePage(Model):
+    items: tuple[InviteSummary, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
 
 
 class InviteCreate(HubWrite):
     role: InviteRole = InviteRole.MEMBER
     billing_role: BillingRole = BillingRole.GUEST
+    max_uses: int = Field(default=1, ge=1, le=100)
+    expires_in_days: int = Field(default=7, ge=1, le=30)
 
 
 class InviteAccept(HubWrite):
@@ -166,17 +205,23 @@ class HubProblem(Model):
 
 
 class HubContract(BaseModel):
-    """Schema root that keeps every initial Hub type reachable by the TS generator."""
+    """Schema root that keeps every Hub type reachable by the TS generator."""
 
     organization: Organization
     organization_create: OrganizationCreate
     organization_page: OrganizationPage
+    organization_update: OrganizationUpdate
+    member: OrgMember
+    member_update: MemberUpdate
+    member_page: OrgMemberPage
     channel: Channel
     channel_create: ChannelCreate
     channel_page: ChannelPage
     invite: OrganizationInvite
     invite_create: InviteCreate
     invite_accept: InviteAccept
+    invite_summary: InviteSummary
+    invite_page: InvitePage
     shared_room: SharedRoom
     shared_room_publish: SharedRoomPublish
     shared_room_page: SharedRoomPage

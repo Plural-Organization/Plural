@@ -1,4 +1,4 @@
-export type HubMethod = "GET" | "POST" | "PUT" | "DELETE";
+export type HubMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface HubRequest {
   method: HubMethod;

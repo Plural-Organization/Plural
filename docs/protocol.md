@@ -12,15 +12,40 @@ JSON over WebSocket. Every frame is an `Envelope` (`src/plural/protocol/envelope
 ## Hub control plane v1
 
 The Hub contract is HTTPS JSON under `/v1`; organization events will use resumable SSE at
-`/v1/events` (ADR 0024). The first implemented slice is:
+`/v1/events` (ADR 0024). Implemented so far:
 
 - `GET|POST /v1/orgs` — list or create organizations;
+- `PATCH /v1/orgs/{organization}` — rename (owner);
+- `GET /v1/orgs/{organization}/members` and `PATCH|DELETE /v1/orgs/{organization}/members/{account}` —
+  list, change a role or billing role, remove or leave;
 - `GET|POST /v1/orgs/{organization}/channels` — list or create channels;
-- `POST /v1/orgs/{organization}/invites` and `POST /v1/invites/{code}/accept` — membership;
+- `DELETE /v1/orgs/{organization}/channels/{channel}` — archive a channel (owner or admin);
+- `GET|POST /v1/orgs/{organization}/invites` and `DELETE /v1/orgs/{organization}/invites/{invite}` —
+  list (without codes), create and revoke invites (owner or admin);
+- `POST /v1/invites/{code}/accept` — join;
 - `GET /v1/channels/{channel}/rooms` — list shared-room records;
 - `PUT /v1/channels/{channel}/rooms/{room}` — idempotently publish or update a shared room.
 
-Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`. There is no
+Organization rules:
+
+- There is exactly one `owner`. Making another member `owner` transfers ownership and leaves the
+  former owner an admin; the owner cannot leave or be demoted otherwise (`owner_required`).
+- Only the owner changes roles and creates admin invites. An admin invites and removes plain members
+  and sets billing roles of plain members and of themselves. Anyone else may only leave.
+- An invite has a use limit (`max_uses`, default 1) and a lifetime (`expires_in_days`, default 7).
+  A member accepting one again changes nothing. The member records the `invite_id` they came by.
+- Removing a member archives their shared rooms and revokes the invites they created. A demotion
+  revokes the invites the new role could not create. There is no ban list: someone who still holds
+  another valid invite can join again.
+- Only the first organization an account creates has the 14-day trial; it starts when a second member
+  joins or the first shared room is published. Entitlements are computed on every read.
+- A contributor seat is `inactive` until its holder publishes a shared room.
+- Over a limit (for example after the trial), everything stays readable and rooms can be archived, but
+  publishing is refused with `over_limit`. Archived channels and rooms are read-only; archiving a
+  channel archives its rooms. A contributor who became a guest can still archive their own rooms.
+
+Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`; pass `limit`
+(1–100, default 100) and `cursor` to page. There is no
 Hub write model for a private room: write models reject unknown fields, so `visibility: "private"`
 is an error rather than an accidental publication.
 

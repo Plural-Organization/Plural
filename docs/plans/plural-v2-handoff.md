@@ -568,6 +568,12 @@ web заменяет раскладка панелей desktop. Три чист�
 - [x] `client/src/hub/`: transport-independent API для org/channel/invite/shared-room и browser fetch transport.
 - [x] `src/plural/fake_hub/`: in-memory fake с membership/roles/seat/limits/trial/idempotency;
   контрактный тест двух аккаунтов доказывает видимость shared-room и запрет публикации private.
+- [x] Управление организацией в контракте, fake и TS-клиенте: участники, роли, передача владения,
+  выход и удаление, лимит использований/срок/отзыв инвайтов, trial только первой организации с
+  окончанием, режим over-limit, архив канала, пагинация. Правила — в `docs/protocol.md`.
+- [ ] Не решено и не сделано: удаление организации (срок хранения), audit/billing events, ban list,
+  переименование канала, снятие комнаты с хаба (`shared → private`), смена владельца комнаты при
+  handover, SSE, настоящая аутентификация и CORS.
 - [ ] Локальный room contract отдельно выражает
   `private` и публикацию в channel (не путать с режимами промптов `open/review`, ADR 0004). Генерация
   фикстур и связка daemon/host с Hub остаются следующим слайсом.
