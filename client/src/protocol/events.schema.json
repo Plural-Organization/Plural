@@ -1671,6 +1671,7 @@
               "proposal.rejected": "#/$defs/ProposalRejected",
               "question.answered": "#/$defs/QuestionAnswered",
               "question.asked": "#/$defs/QuestionAsked",
+              "relay.status": "#/$defs/RelayStatus",
               "run.ended": "#/$defs/RunEnded",
               "run.started": "#/$defs/RunStarted",
               "session.chat_mode_changed": "#/$defs/ChatModeChanged",
@@ -1793,6 +1794,9 @@
             },
             {
               "$ref": "#/$defs/ParticipantTyping"
+            },
+            {
+              "$ref": "#/$defs/RelayStatus"
             },
             {
               "$ref": "#/$defs/ParticipantSelected"
@@ -3805,6 +3809,48 @@
       ],
       "type": "object"
     },
+    "RelayStatus": {
+      "description": "Whether the relay is holding this host's room. `reason` says why not, for the person.",
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "retry_in_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "relay.status",
+          "default": "relay.status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "connected",
+        "reason",
+        "retry_in_s"
+      ],
+      "type": "object"
+    },
     "Role": {
       "enum": [
         "host",
@@ -5076,6 +5122,7 @@
           "proposal.rejected": "#/$defs/ProposalRejected",
           "question.answered": "#/$defs/QuestionAnswered",
           "question.asked": "#/$defs/QuestionAsked",
+          "relay.status": "#/$defs/RelayStatus",
           "run.ended": "#/$defs/RunEnded",
           "run.started": "#/$defs/RunStarted",
           "session.chat_mode_changed": "#/$defs/ChatModeChanged",
@@ -5198,6 +5245,9 @@
         },
         {
           "$ref": "#/$defs/ParticipantTyping"
+        },
+        {
+          "$ref": "#/$defs/RelayStatus"
         },
         {
           "$ref": "#/$defs/ParticipantSelected"

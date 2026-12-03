@@ -59,6 +59,15 @@ class HostDisplaced:
 
 
 @dataclass(frozen=True, slots=True)
+class RelayStateChanged:
+    """The relay shut this host out or took it back in: the room is told why."""
+
+    connected: bool
+    reason: str | None = None
+    retry_in_s: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class JoinExpired:
     request_id: str
 
@@ -245,6 +254,7 @@ InboxMessage = (
     | ApprovalExpired
     | HandoverLapsed
     | HostDisplaced
+    | RelayStateChanged
     | TypingExpired
     | JoinExpired
     | Reconfigure
