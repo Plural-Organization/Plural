@@ -7,8 +7,11 @@ import { FROM_PAGE, modelFamily, providerKey, validate } from "../../app/src/lib
 test("a listed event with its properties passes", () => {
   assert.deepEqual(validate("prompt_sent", { role: "host", people: 3 }), { name: "prompt_sent", properties: { role: "host", people: 3 } });
   assert.deepEqual(validate("agent_replied", {}), { name: "agent_replied", properties: {} });
-  assert.deepEqual(validate("app_first_run", { version: "0.2.30", os: "darwin", arch: "arm64" })?.properties, { version: "0.2.30", os: "darwin", arch: "arm64" });
-  assert.equal(validate("app_first_run", { version: "0.2.30", os: "darwin", arch: "arm64", heard_from: "hacker_news" })?.properties["heard_from"], "hacker_news");
+  assert.deepEqual(validate("app_first_run", { version: "0.2.30", platform: "desktop", os: "darwin", arch: "arm64" })?.properties, { version: "0.2.30", platform: "desktop", os: "darwin", arch: "arm64" });
+  assert.equal(validate("app_first_run", { version: "0.2.30", platform: "browser", heard_from: "hacker_news" })?.properties["heard_from"], "hacker_news");
+  assert.deepEqual(validate("room_joined", { role: "participant", via: "link" })?.properties, { role: "participant", via: "link" });
+  assert.deepEqual(validate("computer_linked", { approved: true })?.properties, { approved: true });
+  assert.deepEqual(validate("sign_in_started", {})?.properties, {});
 });
 
 test("unknown events and extra properties are dropped", () => {
@@ -27,7 +30,7 @@ test("values outside what a property allows are dropped", () => {
   assert.equal(validate("session_started", { share: "relay", resumed: "yes" }), null);
   assert.equal(validate("settings_changed", { setting: "/Users/me/secret" }), null);
   assert.equal(validate("settings_changed", { setting: "dark mode on" }), null);
-  assert.equal(validate("app_first_run", { version: "0.2.30", os: "darwin", arch: "arm64", heard_from: "my blog" }), null);
+  assert.equal(validate("app_first_run", { version: "0.2.30", platform: "desktop", os: "darwin", arch: "arm64", heard_from: "my blog" }), null);
   assert.equal(validate("voice_used", { engine: "macos" }), null);
 });
 

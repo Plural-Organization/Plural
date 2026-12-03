@@ -109,7 +109,7 @@ export class Analytics {
   private sendFirstRun(): void {
     if (this.saved.firstRunSent) return;
     const { os, arch } = this.platform;
-    this.track("app_first_run", { version: this.version, os, arch, ...(this.saved.heardFrom ? { heard_from: this.saved.heardFrom } : {}) });
+    this.track("app_first_run", { version: this.version, platform: "desktop", os, arch, ...(this.saved.heardFrom ? { heard_from: this.saved.heardFrom } : {}) });
     this.saved.firstRunSent = true;
     this.save();
   }

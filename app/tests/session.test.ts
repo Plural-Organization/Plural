@@ -3,6 +3,7 @@
 import { CommandRejected, parseLink, SessionClient, type Event, type Role } from "@plural/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { alertNotice } from "../src/lib/alert.ts";
+import { track } from "../src/lib/analytics.ts";
 import { forgetParked, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
 
 vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn() }));
@@ -64,6 +65,13 @@ test("a guest joining alerts the host, while the host's own join does not", asyn
   ]);
   close();
   expect(alertNotice).toHaveBeenCalledExactlyOnceWith("Alia joined");
+});
+
+test("a participant welcome counts one successful room join", async () => {
+  const welcome: Event = { type: "session.welcome", room: "r_1", token: "pass", participant: { id: "p_me", name: "Me", role: "participant", connected: true }, base_policy: [], agent: "demo" };
+  const { close } = await deliver("participant", [welcome, welcome]);
+  close();
+  expect(track).toHaveBeenCalledExactlyOnceWith("room_joined", { role: "participant", via: "link" });
 });
 
 test("the person the host's seat is offered to hears it, and no one else does", async () => {

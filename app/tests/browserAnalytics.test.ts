@@ -1,0 +1,82 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { BrowserAnalytics, browserAnalyticsAllowed, browserEntry } from "../src/shell/browserAnalytics.ts";
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    value: (key: string) => values.get(key),
+  };
+}
+
+function analytics(options: { hostname?: string; search?: string; account?: string | null } = {}) {
+  const search = options.search ?? "";
+  const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
+  const storage = memoryStorage();
+  const tracker = new BrowserAnalytics({
+    location: { hostname: options.hostname ?? "plrl.host", href: `https://${options.hostname ?? "plrl.host"}/${search}`, search },
+    navigator: { doNotTrack: "0" },
+    storage,
+    account: async () => (options.account ? { id: options.account, email: "person@example.com", name: "Person", machines: [] } : null),
+    fetcher,
+    uuid: () => "install-1",
+    now: () => new Date("2026-12-03T12:00:00Z"),
+    endpoint: "https://events.example",
+    version: "0.2.30",
+  });
+  return { tracker, fetcher, storage };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+test("the address is reduced to a fixed entry kind", () => {
+  expect(browserEntry({ href: "https://plrl.host/", search: "" })).toBe("direct");
+  expect(browserEntry({ href: "https://plrl.host/?join=secret", search: "?join=secret" })).toBe("room_link");
+  expect(browserEntry({ href: "https://plrl.host/?team=secret", search: "?team=secret" })).toBe("team_invite");
+  expect(browserEntry({ href: "https://plrl.host/?device=secret", search: "?device=secret" })).toBe("device_link");
+});
+
+test("only the production site without a privacy signal may send", () => {
+  expect(browserAnalyticsAllowed("plrl.host", { doNotTrack: "0" })).toBe(true);
+  expect(browserAnalyticsAllowed("localhost", { doNotTrack: "0" })).toBe(false);
+  expect(browserAnalyticsAllowed("plrl.host", { doNotTrack: "1" })).toBe(false);
+  expect(browserAnalyticsAllowed("plrl.host", { doNotTrack: "0", globalPrivacyControl: true })).toBe(false);
+});
+
+test("events wait for consent, use the account id, and pass only the allowlist", async () => {
+  const { tracker, fetcher } = analytics({ search: "?join=secret", account: "account-1" });
+  tracker.track("sign_in_started");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(tracker.track("prompt_sent", { role: "host", people: 2, text: "secret" })).toBe(false);
+
+  tracker.setConsent(true);
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  const bodies = fetcher.mock.calls.map((call) => JSON.parse(String((call[1] as RequestInit).body)) as { batch: Array<{ event: string; distinct_id: string; properties: Record<string, unknown> }> });
+  expect(bodies.map((body) => body.batch[0]!.event)).toEqual(["app_opened", "sign_in_started"]);
+  expect(bodies[0]!.batch[0]).toMatchObject({ distinct_id: "account-1", properties: { entry: "room_link", platform: "browser" } });
+  expect(JSON.stringify(bodies)).not.toContain("secret");
+});
+
+test("denial persists and an inactive build never sends", async () => {
+  const { tracker, fetcher, storage } = analytics({ hostname: "localhost" });
+  tracker.setConsent(false);
+  tracker.track("sign_in_started");
+  await Promise.resolve();
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(JSON.parse(storage.value("plural.analytics")!).consent).toBe("denied");
+  expect(tracker.status()).toEqual({ consent: "denied", active: false, heardFrom: null });
+});
+
+describe("first run", () => {
+  test("is sent once with the optional acquisition answer", async () => {
+    const { tracker, fetcher } = analytics();
+    tracker.setHeardFrom("github");
+    tracker.setConsent(true);
+    tracker.firstRun();
+    tracker.firstRun();
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    const last = JSON.parse(String((fetcher.mock.calls[1]![1] as RequestInit).body)) as { batch: Array<{ event: string; properties: Record<string, unknown> }> };
+    expect(last.batch[0]).toMatchObject({ event: "app_first_run", properties: { platform: "browser", heard_from: "github" } });
+  });
+});

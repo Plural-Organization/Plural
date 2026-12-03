@@ -6,6 +6,7 @@ import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
+import { BrowserAnalytics } from "./browserAnalytics";
 
 const DAEMON_URL = ((import.meta.env.VITE_DAEMON_URL as string | undefined) ?? `http://127.0.0.1:${DAEMON_PORT}`).replace(/\/+$/, "");
 // Set when the build is for a Plural that has accounts; without it a call carries no ticket and the engine
@@ -16,6 +17,11 @@ const REMOTE = ACCOUNTS_URL !== "" && (import.meta.env.VITE_REMOTE as string | u
 const NOT_HERE = "That needs the Plural app on your computer.";
 
 const accounts = accountsClient(ACCOUNTS_URL);
+let currentAnalytics: BrowserAnalytics | null = null;
+
+function browserAnalytics(): BrowserAnalytics {
+  return (currentAnalytics ??= new BrowserAnalytics({ location: window.location, navigator, storage: localStorage, account: () => (ACCOUNTS_URL === "" ? Promise.resolve(null) : accounts.me()) }));
+}
 
 /** A ticket for one call: the engine accepts each once. A page that is not signed in says so, instead of sending the engine a call it must refuse. */
 async function ticketHeaders(): Promise<Record<string, string>> {
@@ -130,6 +136,7 @@ const bridge: PluralDesktop = {
   installEngine: async () => ({ opened: false, command: INSTALL }),
   async login() {
     if (ACCOUNTS_URL === "") throw new Error(t("This build has no Plural sign-in."));
+    browserAnalytics().track("sign_in_started");
     // Leaves for Google, which sends the person back to this page.
     window.location.assign(signInUrl(ACCOUNTS_URL, takeLoginError(window.location.href).clean));
   },
@@ -152,11 +159,11 @@ const bridge: PluralDesktop = {
   },
   voice: async () => ({ ready: false, via: null }),
   transcribe: async () => ({ ok: false, problem: "setup", message: NOT_HERE }),
-  analytics: async () => null,
-  setAnalytics: async () => null,
-  analyticsHeard: async () => undefined,
-  analyticsFirstRun: async () => undefined,
-  track: () => undefined,
+  analytics: async () => browserAnalytics().status(),
+  setAnalytics: async (on) => browserAnalytics().setConsent(on),
+  analyticsHeard: async (answer) => browserAnalytics().setHeardFrom(answer),
+  analyticsFirstRun: async () => browserAnalytics().firstRun(),
+  track: (name, properties) => void browserAnalytics().track(name, properties),
 };
 
 export function browserShell(): Shell {
@@ -173,6 +180,9 @@ export function browserShell(): Shell {
     createClaim: () => accounts.createClaim(),
     remoteTicket: () => accounts.ticket("remote"),
     linkRequest: (code) => accounts.linkRequest(code),
-    answerLinkRequest: (code, approve) => accounts.answerLinkRequest(code, approve),
+    answerLinkRequest: async (code, approve) => {
+      await accounts.answerLinkRequest(code, approve);
+      browserAnalytics().track("computer_linked", { approved: approve });
+    },
   };
 }

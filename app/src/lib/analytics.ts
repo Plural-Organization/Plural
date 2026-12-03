@@ -1,7 +1,7 @@
-// The page's side of usage data. The page never talks to PostHog: it names an event with a few
-// fixed values, and the main process checks it against analytics-schema.ts, adds who is
-// sending, and sends it, or drops it when the person turned usage data off. Never pass message
-// text, file names, paths, commands, room ids or links here; the types only allow what is listed.
+// The page names an event with a few fixed values and delegates it to its shell. Desktop checks
+// and sends from the trusted main process; the browser checks and sends from browserAnalytics.
+// Never pass message text, file names, paths, commands, room ids or links here; the types only
+// allow what is listed.
 import type { Command, Projection } from "@plural/client";
 import { useSyncExternalStore } from "react";
 import type { HeardFrom } from "./analytics-schema";
@@ -17,6 +17,7 @@ export type Events = {
   agent_replied: Record<string, never>;
   invite_created: { role: Role };
   guest_joined: { people: number };
+  room_joined: { role: Role; via: "link" | "team" };
   mission_control_opened: Record<string, never>;
   quick_prompt_used: Record<string, never>;
   settings_changed: { setting: string };

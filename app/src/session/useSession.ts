@@ -121,6 +121,7 @@ export class SessionStore {
   private view: SessionView = { projection: new Projection(), feed: emptyFeed(), connection: "connecting", invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
   private readonly asked = new Set<string>();
   private replied = false;
+  private joined = false;
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
   private token: string | null;
@@ -183,6 +184,10 @@ export class SessionStore {
           if (event.type === "session.welcome") {
             this.token = event.token;
             rememberRoom(this.link, event.token, this.name);
+            if (!this.joined && event.participant.role !== "host") {
+              this.joined = true;
+              track("room_joined", { role: event.participant.role, via: "link" });
+            }
           }
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
