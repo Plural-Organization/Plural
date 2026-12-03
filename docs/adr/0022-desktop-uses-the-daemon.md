@@ -214,3 +214,33 @@ Slice 3 (one client for the daemon, two ways to reach it):
 - Run against the real daemon (an empty data directory): status, catalog (47 providers), bridges and the
   lists come back through the forwarder; `registerFolder`, `pickFolder` and remote access are refused to
   the page with `not_allowed`; the main process's own `registerFolder` works.
+
+Slice 4 (the desktop app moves onto it, one group at a time), first part:
+
+- `engine/src/daemon-start.ts`: `ensureDaemon` starts the daemon, detached, from the engine the app uses
+  (log in the data directory) when nothing answers on the socket, and says what went wrong when it cannot.
+  When the usual port is held by an older daemon, which has no socket, it asks for another port, so the web
+  client keeps the one it knows; a daemon it did not start is never stopped. `forwardStarting` is `forward`
+  that does this on the first call that finds nobody, once for calls that arrive together; a call the page may
+  not make starts nothing. Tests run it against a stand-in daemon process.
+- The agent setup (the providers, a key, the choice, the test, the install of an agent or its SDK, the
+  sign-in) is on the shared client now: `state/agent.ts` gives the screens the `{ ok, message }` they showed
+  before, and `Catalog`, `Preset` and the rest in `platform.ts` are the client's types, which gained the
+  `tools` list the desktop screens use. Seven handlers, the preload entries and the main process's copy of
+  the catalog are gone. Counting that an agent was set up (opt-in usage data) is one small message the
+  page sends and the main process turns into the event, as it did.
+- Run end to end with no daemon running and an older one on the usual port (this computer's own): the first
+  call started a daemon on another port in about a second, and the catalog (47 providers, 10 tools), the
+  test of the demo agent, a saved key and a changed choice all went through the forwarder.
+
+Still on the old path, and why:
+
+- **Starting, stopping and listing rooms, switching a room's agent, "touch".** The app still starts hosts
+  itself because they can be shared by a tunnel or on the local network, which the daemon does not do and
+  v2 drops. Moving them means removing those modes first (or running two kinds of room side by side). The
+  rule that the app stops the rooms it started when it quits applies from then on; today they end with the
+  app, as before.
+- **Saved sessions: the list and the delete.** Independent of the share modes and next.
+- **Telegram.** The app has its own connection; the daemon's chat bridges are a different mechanism. Whether
+  they cover what the app does has to be checked before it moves.
+- **Sign-in, account, teams.** They go through the command line and stay until the hub replaces them.
