@@ -5,57 +5,98 @@ import json
 import os
 import sqlite3
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar
 
-import structlog
 import typer
-from rich.console import Console
-from rich.markup import escape
-from rich.panel import Panel
-from rich.table import Table
 
 from plural import __version__
-from plural.cli.account import login, logout, whoami
-from plural.cli.agent import agent_app
-from plural.cli.bridge import bridge_app
 from plural.cli.copies import copies_of
 from plural.cli.format import ago
-from plural.cli.remote import remote_app
-from plural.cli.stop import stop
-from plural.cli.team import ls, team_app
+from plural.cli.lazy import LazyCommand, LazyGroup
 from plural.host.config import (
     DEFAULT_ACCOUNTS_URL,
     DEFAULT_MCP_URL,
     DEFAULT_RELAY_URL,
     HostSettings,
 )
-from plural.host.team import TeamStore
 from plural.protocol.envelope import PROTOCOL_VERSION
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
-from plural.relay.directory import TeamLimits
-from plural.relay.limits import RelayLimits
-from plural.storage.jsonl_export import export_jsonl
+from plural.relay.limits import RelayLimits, TeamLimits
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
-from plural.storage.sqlite_store import SqliteEventStore
 
 if TYPE_CHECKING:
     from plural.host.bootstrap import Host
 
-app = typer.Typer(name="plural-host", no_args_is_help=True, add_completion=False)
-app.add_typer(team_app, name="team")
-app.add_typer(agent_app, name="agent")
-app.add_typer(remote_app, name="remote")
-app.add_typer(bridge_app, name="bridge")
-app.command(name="ls")(ls)
-app.command(name="login")(login)
-app.command(name="stop")(stop)
-app.command(name="logout")(logout)
-app.command(name="whoami")(whoami)
-console = Console()
+
+class _Group(LazyGroup):
+    """These commands pull in accounts, teams, agent setup and the bridge: loaded when run."""
+
+    lazy: ClassVar[Mapping[str, LazyCommand]] = {
+        "ls": LazyCommand("plural.cli.team", "ls"),
+        "login": LazyCommand(
+            "plural.cli.account",
+            "login",
+            "Link this computer to your Plural account, and start the daemon the web page "
+            "talks to.",
+        ),
+        "stop": LazyCommand(
+            "plural.cli.stop",
+            "stop",
+            "Stop every Plural process on this computer: the daemon, rooms, relays, agents "
+            "and tools.",
+        ),
+        "logout": LazyCommand(
+            "plural.cli.account",
+            "logout",
+            "Forget the account on this computer. Remove it on the web to end its access.",
+        ),
+        "whoami": LazyCommand(
+            "plural.cli.account", "whoami", "Show the account this computer is linked to."
+        ),
+        "team": LazyCommand("plural.cli.team", "team_app"),
+        "agent": LazyCommand("plural.cli.agent", "agent_app"),
+        "remote": LazyCommand("plural.cli.remote", "remote_app"),
+        "bridge": LazyCommand(
+            "plural.cli.bridge", "bridge_app", "Talk to your sessions from a chat app."
+        ),
+    }
+
+
+app = typer.Typer(name="plural-host", no_args_is_help=True, add_completion=False, cls=_Group)
+
+
+class _LazyConsole:
+    """The rich console, built when something is first printed: importing rich costs startup."""
+
+    _real: Any = None
+
+    def __getattr__(self, name: str) -> Any:
+        if _LazyConsole._real is None:
+            from rich.console import Console
+
+            _LazyConsole._real = Console()
+        return getattr(_LazyConsole._real, name)
+
+
+console: Any = _LazyConsole()
+
+
+def _error_console() -> Any:
+    from rich.console import Console
+
+    return Console(stderr=True)
+
+
+def escape(text: str) -> str:
+    from rich.markup import escape as rich_escape
+
+    return rich_escape(text)
+
+
 DEFAULT_LIMITS = RelayLimits()
 DEFAULT_TEAM_LIMITS = TeamLimits()
 
@@ -190,14 +231,14 @@ def host(
             console.print("This room has another host now. You are a participant in it.")
     except TakeoverError as error:
         # On stderr, where the daemon and the terminal client read why a host stopped at start.
-        Console(stderr=True).print(f"[red]{error}[/red]", highlight=False)
+        _error_console().print(f"[red]{error}[/red]", highlight=False)
         raise typer.Exit(1) from error
     except (ConfigError, PresenceUnavailable) as error:
         console.print(f"[red]{error}[/red]")
         raise typer.Exit(1) from error
     except AccountRequired as error:
         # On stderr, where the web client's daemon reads why a host stopped at start.
-        Console(stderr=True).print(f"[red]{error}[/red]", highlight=False)
+        _error_console().print(f"[red]{error}[/red]", highlight=False)
         raise typer.Exit(1) from error
 
 
@@ -217,6 +258,8 @@ def _wants_relay(settings: HostSettings) -> bool:
 
 
 def _default_relay(settings: HostSettings) -> str:
+    from plural.host.team import TeamStore
+
     profile = TeamStore(settings.state_dir, settings.team_id).load() if settings.team else None
     return profile.relay if profile is not None else DEFAULT_RELAY_URL
 
@@ -283,6 +326,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     from plural.host.account_gate import AccountRequired, ensure_signed_in
     from plural.host.bootstrap import build_host
     from plural.host.takeover import Takeover
+    from plural.host.team import TeamStore
     from plural.host.team_presence import TeamPresence, ensure_ready
 
     _configure_logging(settings.state_dir / "logs" / "host.log" if machine else None)
@@ -337,6 +381,8 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
             # room: the old host would still answer there, and refuse this host's token.
             plural_host.announce = say_ready
     elif console.is_terminal:
+        from rich.panel import Panel
+
         console.print(
             Panel(
                 f"[bold]Room link[/bold] (the host lets people in)\n{room_link}\n\n"
@@ -718,6 +764,8 @@ def doctor(
         ("data dir", _writable(settings.state_dir), str(settings.state_dir)),
         ("provider", provider_ok, provider_detail),
     ]
+    from rich.table import Table
+
     table = Table("check", "status", "detail")
     for title, ok, detail in checks:
         table.add_row(title, "[green]ok[/green]" if ok else "[red]fail[/red]", detail)
@@ -741,6 +789,9 @@ def export(
     out: Annotated[Path, typer.Option(help="Destination JSONL file.")] = Path("session.jsonl"),
 ) -> None:
     async def run() -> int:
+        from plural.storage.jsonl_export import export_jsonl
+        from plural.storage.sqlite_store import SqliteEventStore
+
         store = await SqliteEventStore.open(HostSettings().state_dir / "sessions" / f"{room}.db")
         try:
             return await export_jsonl(store, out)
@@ -775,7 +826,9 @@ def _writable(path: Path) -> bool:
 
 
 def _configure_logging(path: Path | None) -> None:
-    processors: list[structlog.typing.Processor] = [
+    import structlog
+
+    processors: list[Any] = [
         structlog.contextvars.merge_contextvars,
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso"),

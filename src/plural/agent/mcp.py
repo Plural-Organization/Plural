@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import os
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -29,7 +30,7 @@ from plural.protocol.models import McpServerView, McpStatus, SkillScope, ToolRis
 if TYPE_CHECKING:
     from mcp import Client
     from mcp.types import CallToolResult
-    from mcp.types import Tool as McpToolInfo
+    from mcp.types import Tool as McpTool_
 
 log = structlog.get_logger(__name__)
 
@@ -47,6 +48,19 @@ BUILTINS_OFF: Final = "disabledBuiltins"
 
 class McpError(Exception):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class ToolInfo:
+    """What the agent needs of an MCP tool. Plain data, so a saved list loads without the SDK."""
+
+    name: str
+    description: str | None
+    input_schema: dict[str, Any]
+
+    @classmethod
+    def of(cls, tool: McpTool_) -> ToolInfo:
+        return cls(tool.name, tool.description, dict(tool.input_schema or {}))
 
 
 class ServerSpec(BaseModel):
@@ -74,6 +88,41 @@ class ServerSpec(BaseModel):
 
     def where(self) -> str:
         return self.url or " ".join([self.command or "", *self.args]).strip()
+
+    def digest(self) -> str:
+        """Names this exact configuration: a saved tool list is only good for the same one."""
+        launch = self.model_dump(exclude={"disabled"}, exclude_defaults=True)
+        return hashlib.sha256(json.dumps(launch, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def read_tool_cache(path: Path) -> dict[str, list[ToolInfo]]:
+    raw = _raw(path)
+    found: dict[str, list[ToolInfo]] = {}
+    for key, entries in raw.items():
+        if not isinstance(entries, list):
+            continue
+        try:
+            found[key] = [
+                ToolInfo(str(e["name"]), e.get("description"), dict(e.get("input_schema") or {}))
+                for e in cast("list[dict[str, Any]]", entries)
+            ]
+        except (KeyError, TypeError, ValueError):
+            continue
+    return found
+
+
+def write_tool_cache(path: Path, tools: Mapping[str, list[ToolInfo]]) -> None:
+    data = {
+        key: [
+            {"name": t.name, "description": t.description, "input_schema": t.input_schema}
+            for t in infos
+        ]
+        for key, infos in tools.items()
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temp.write_text(json.dumps(data), encoding="utf-8")
+    temp.replace(path)
 
 
 class _ServersFile(BaseModel):
@@ -189,10 +238,14 @@ class _Server:
     scope: SkillScope
     status: McpStatus = McpStatus.OFF
     error: str | None = None
-    tools: dict[str, McpToolInfo] = field(default_factory=lambda: {})
+    tools: dict[str, ToolInfo] = field(default_factory=lambda: {})
+    # Its tools came from the saved list and nothing was started: the first call starts it.
+    parked: bool = False
     client: Client | None = None
     task: asyncio.Task[None] | None = None
     stop: asyncio.Event = field(default_factory=asyncio.Event)
+    up: asyncio.Event = field(default_factory=asyncio.Event)
+    wake: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def view(self) -> McpServerView:
         return McpServerView(
@@ -208,7 +261,7 @@ class _Server:
 class McpTool:
     """An MCP tool as the agent sees it. Every call is an exec: the host is asked first."""
 
-    def __init__(self, hub: McpHub, server: str, info: McpToolInfo) -> None:
+    def __init__(self, hub: McpHub, server: str, info: ToolInfo) -> None:
         self._hub = hub
         self._server = server
         self._info = info
@@ -245,7 +298,11 @@ class McpHub:
         logs: Path,
         on_change: Callable[[], None] = lambda: None,
         builtin: Mapping[str, ServerSpec] | None = None,
+        cache: Path | None = None,
     ) -> None:
+        # Where the tool lists of servers that started once are kept, so the next host can offer
+        # the tools at once and start a server only when one of them is called.
+        self._cache = cache
         self._workspace = workspace
         self._builtin = dict(builtin or {})
         self._home = home
@@ -292,10 +349,17 @@ class McpHub:
                 for name, spec in read_config(self.project_file).items()
             },
         }
+        saved = read_tool_cache(self._cache) if self._cache is not None else {}
         for name, (spec, scope) in configured.items():
             server = _Server(name=name, spec=spec, scope=scope)
             self._servers[name] = server
-            if not spec.disabled:
+            if spec.disabled:
+                continue
+            known = saved.get(spec.digest())
+            if known is not None:
+                server.tools = {info.name: info for info in known}
+                server.parked, server.status = True, McpStatus.READY
+            else:
                 self._launch(server)
 
     async def close(self) -> None:
@@ -407,6 +471,8 @@ class McpHub:
 
     async def call(self, server_name: str, tool: str, args: dict[str, Any]) -> ToolResult:
         server = self._servers.get(server_name)
+        if server is not None and server.parked:
+            await self._wake(server)
         if server is None or server.client is None or server.status is not McpStatus.READY:
             raise ToolError(f"the {server_name} MCP server is not connected")
         try:
@@ -419,6 +485,14 @@ class McpHub:
             raise ToolError(f"{server_name}/{tool} failed: {error}") from None
         return _result(result)
 
+    async def _wake(self, server: _Server) -> None:
+        """Start a server whose tools were offered from the saved list, for its first call."""
+        async with server.wake:
+            if not server.parked:
+                return
+            self._launch(server, keep_tools=True)
+            await server.up.wait()
+
     def _get(self, name: str) -> _Server:
         server = self._servers.get(name)
         if server is None:
@@ -427,9 +501,13 @@ class McpHub:
             )
         return server
 
-    def _launch(self, server: _Server) -> None:
+    def _launch(self, server: _Server, *, keep_tools: bool = False) -> None:
         server.stop = asyncio.Event()
-        server.status, server.error, server.tools = McpStatus.CONNECTING, None, {}
+        server.up = asyncio.Event()
+        server.parked = False
+        server.error = None
+        if not keep_tools:
+            server.status, server.tools = McpStatus.CONNECTING, {}
         server.task = asyncio.create_task(self._run(server), name=f"mcp:{server.name}")
 
     async def _halt(self, server: _Server) -> None:
@@ -462,18 +540,22 @@ class McpHub:
             client_class = await asyncio.to_thread(_client_class)
             client = client_class(self._transport(server))
             await asyncio.wait_for(client.__aenter__(), timeout=CONNECT_TIMEOUT_S)
-            tools: dict[str, McpToolInfo] = {}
+            tools: dict[str, ToolInfo] = {}
             cursor: str | None = None
             while True:
                 listing = await asyncio.wait_for(
                     client.list_tools(cursor=cursor), timeout=CONNECT_TIMEOUT_S
                 )
-                tools |= {tool.name: tool for tool in listing.tools}
+                tools |= {tool.name: ToolInfo.of(tool) for tool in listing.tools}
                 cursor = listing.next_cursor
                 if not cursor:
                     break
+            changed = server.tools != tools
             server.client, server.tools, server.status = client, tools, McpStatus.READY
-            self._on_change()
+            await self._remember(server.spec, tools)
+            server.up.set()
+            if changed or not server.parked:
+                self._on_change()
             await server.stop.wait()
         except asyncio.CancelledError:
             raise
@@ -483,6 +565,7 @@ class McpHub:
             log.warning("mcp.server_failed", server=server.name, error=server.error)
             self._on_change()
         finally:
+            server.up.set()
             server.client = None
             if client is not None:
                 with contextlib.suppress(BaseException):
@@ -490,6 +573,23 @@ class McpHub:
             if server.status is McpStatus.READY:
                 server.status = McpStatus.OFF
                 server.tools = {}
+
+    async def _remember(self, spec: ServerSpec, tools: dict[str, ToolInfo]) -> None:
+        """Refresh the saved list after a real start; entries of configurations in use stay."""
+        if self._cache is None:
+            return
+        cache = self._cache
+        keep = {server.spec.digest() for server in self._servers.values()}
+
+        def save() -> None:
+            current = {k: v for k, v in read_tool_cache(cache).items() if k in keep}
+            current[spec.digest()] = list(tools.values())
+            write_tool_cache(cache, current)
+
+        try:
+            await asyncio.to_thread(save)
+        except OSError as error:
+            log.warning("mcp.cache_unwritable", path=str(cache), error=str(error))
 
 
 def _describe(failure: BaseException) -> str:
