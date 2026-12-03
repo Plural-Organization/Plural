@@ -1,5 +1,5 @@
-// The shared board's drawing, shared with the web client (web/src/lib/board.ts): the same marks in the same places.
-import type { BoardShape } from "@plural/client";
+// The shared board's drawing, once for every client: the same marks in the same places.
+import type { BoardShape } from "./protocol";
 
 // Points are measured in board widths on both axes; one width is what a side panel shows across at
 // 100%. The board is an endless canvas within REACH widths of its origin in every direction.
@@ -320,15 +320,4 @@ export function picks(line: Line, x: number, y: number, reach: number): boolean 
 // The points of a mark moved by (dx, dy).
 export function shifted(points: number[], dx: number, dy: number): number[] {
   return points.map((value, index) => Math.min(REACH, Math.max(-REACH, value + (index % 2 === 0 ? dx : dy))));
-}
-
-// Each person's color on the board and the preview, as in the web client.
-const PALETTE = ["#b9b4ff", "#9fd8ff", "#ffc48a", "#a6e3b4", "#ff9fc4", "#e3d27a", "#c7b5ff", "#8fe0d6"];
-
-export function colorFor(id: string): string {
-  let hash = 0;
-  for (const char of id) {
-    hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  }
-  return PALETTE[hash % PALETTE.length]!;
 }

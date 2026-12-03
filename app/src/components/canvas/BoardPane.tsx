@@ -1,7 +1,6 @@
 // The shared board in the desktop app, ported from the web client (web/src/components/Board.tsx):
 // the same drawing, camera and sync logic, styled with the app's own tokens.
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type PointerEvent } from "react";
-import type { BoardCursor, BoardStroke, Command } from "@plural/client";
 import {
   boardImage,
   bounds,
@@ -24,8 +23,11 @@ import {
   inkOn,
   PAPER,
   type Paper,
-  colorFor,
-} from "~/lib/board";
+  type BoardCursor,
+  type BoardStroke,
+  type Command,
+} from "@plural/client";
+import { colorFor } from "~/lib/colors";
 import { Popover } from "@base-ui/react/popover";
 import { BrushCleaningIcon, ChevronDownIcon, MinusIcon, PlusIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { t } from "~/i18n";

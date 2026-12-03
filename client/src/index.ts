@@ -1,6 +1,7 @@
 export * from "./activity";
 export * from "./ask";
 export * from "./attach";
+export * from "./board";
 export * from "./chat";
 export * from "./commands";
 export * from "./context-text";

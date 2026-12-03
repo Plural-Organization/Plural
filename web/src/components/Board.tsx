@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type PointerEvent } from "react";
-import type { BoardCursor, BoardStroke, Command } from "@plural/client";
 import {
   boardImage,
   bounds,
@@ -19,7 +18,10 @@ import {
   type Line,
   type Pictures,
   type Tool,
-} from "../lib/board";
+  type BoardCursor,
+  type BoardStroke,
+  type Command,
+} from "@plural/client";
 import { colorFor } from "../lib/colors";
 import { cx } from "../lib/cx";
 import styles from "./Board.module.css";

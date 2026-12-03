@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { MAX_POINTS, sameLine, thin } from "./board";
+import { MAX_POINTS, sameLine, thin } from "../src/board";
 
 test("a long line is thinned under the limit and keeps its ends", () => {
   const points = Array.from({ length: 9001 * 2 }, (_, index) => index / (9001 * 2));
@@ -21,7 +21,7 @@ test("the same line is recognised when it comes back from the host", () => {
 });
 
 test("the eraser touches a line, a box edge, a circle and a text, and misses empty space", async () => {
-  const { touches } = await import("./board");
+  const { touches } = await import("../src/board");
   const pen = { kind: "pen" as const, color: "#fff", width: 4, points: [0.1, 0.1, 0.3, 0.1] };
   expect(touches(pen, 0.2, 0.105, 0.01)).toBe(true);
   expect(touches(pen, 0.2, 0.2, 0.01)).toBe(false);
@@ -33,4 +33,16 @@ test("the eraser touches a line, a box edge, a circle and a text, and misses emp
   const note = { kind: "text" as const, color: "#fff", width: 4, points: [0.1, 0.1], text: "hello" };
   expect(touches(note, 0.11, 0.11, 0.005)).toBe(true);
   expect(touches(note, 0.6, 0.6, 0.005)).toBe(false);
+});
+
+test("on dark paper a mark keeps its color, on light paper it is drawn in a deeper ink", async () => {
+  const { inkOn, PAPER, COLORS } = await import("../src/board");
+  for (const color of COLORS) expect(inkOn(color, "dark")).toBe(color);
+  expect(inkOn("#ecebe7", "light")).toBe("#26262b");
+  expect(inkOn("#B9B4FF", "light")).toBe("#5a4fd6");
+  // A color from elsewhere: a pale one is darkened, a dark one and a non-hex one are left alone.
+  expect(inkOn("#ffff00", "light")).toBe("#808000");
+  expect(inkOn("#102030", "light")).toBe("#102030");
+  expect(inkOn("hsl(10 60% 70%)", "light")).toBe("hsl(10 60% 70%)");
+  expect(PAPER.dark.background).not.toBe(PAPER.light.background);
 });
