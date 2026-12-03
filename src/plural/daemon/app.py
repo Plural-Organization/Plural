@@ -58,6 +58,9 @@ class StartRoom(BaseModel):
     relay: str | None = None
     # One of this computer's teams to show the room to; the room then uses that team's relay.
     team: str | None = None
+    # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
+    # on this computer (a helper's private worker), never for a page.
+    local: bool = False
 
 
 class BridgeSave(BaseModel):
@@ -232,6 +235,10 @@ class Daemon:
     async def start_room(self, request: Request) -> Response:
         name = self.person(request)
         body = await _body(request, StartRoom)
+        if body.local:
+            _require_local(request)
+            if body.team is not None or body.relay is not None:
+                raise Problem(400, "bad_request", "a room that stays here has no team and no relay")
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
@@ -248,6 +255,7 @@ class Daemon:
             choice=choice,
             team=team,
             relay=relay,
+            local=body.local,
         )
         return JSONResponse(room, 201)
 

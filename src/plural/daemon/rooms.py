@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import shutil
+import socket
 import sys
 from collections.abc import Sequence
 from contextlib import suppress
@@ -28,6 +29,13 @@ class RoomError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+def free_port() -> int:
+    """A loopback port nobody uses now, for a room that listens on this computer."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
 
 
 def host_command() -> list[str]:
@@ -151,14 +159,18 @@ class Rooms:
         team: str | None = None,
         resume: str | None = None,
         takeover: str | None = None,
+        local: bool = False,
     ) -> Room:
         """A new room in `folder`, or with `resume` the saved session of that id, continued, or
-        with `takeover` a room whose host was offered to this person, taken over (ADR 0019)."""
+        with `takeover` a room whose host was offered to this person, taken over (ADR 0019).
+        With `local` the room stays on this computer: no relay, and a link only it reaches."""
         if len(self._rooms) + self._starting >= self._limit:
             raise RoomError("too_many_rooms", f"at most {self._limit} rooms at once")
         self._starting += 1
         try:
-            return await self._launch(folder, title, name, agent, relay, team, resume, takeover)
+            return await self._launch(
+                folder, title, name, agent, relay, team, resume, takeover, local
+            )
         finally:
             self._starting -= 1
 
@@ -172,8 +184,12 @@ class Rooms:
         team: str | None = None,
         resume: str | None = None,
         takeover: str | None = None,
+        local: bool = False,
     ) -> Room:
         arguments = [*self._command, "host", "--json", "--workspace", str(folder)]
+        if local:
+            # Its own port: the host's usual one is taken by the first such room.
+            arguments += ["--local", "--port", str(free_port())]
         if resume:
             arguments += ["--room", resume]
         if takeover:
@@ -182,9 +198,9 @@ class Rooms:
             arguments += ["--title", title]
         if name:
             arguments += ["--name", name]
-        if relay:
+        if relay and not local:
             arguments += ["--relay", relay]
-        if team:
+        if team and not local:
             arguments += ["--team-id", team]
         try:
             process = await asyncio.create_subprocess_exec(

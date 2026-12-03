@@ -151,8 +151,10 @@ class Operations:
         choice: Choice,
         team: str | None = None,
         relay: str | None = None,
+        local: bool = False,
     ) -> dict[str, object]:
-        """A new room. `relay` is for a room of no team; a team room goes through the team's."""
+        """A new room. `relay` is for a room of no team; a team room goes through the team's. A
+        `local` room stays on this computer and has neither."""
         config = self.agent_config(choice)
         team = self.known_team(team)
         try:
@@ -163,6 +165,7 @@ class Operations:
                 agent=config,
                 relay=None if team is not None else relay,
                 team=team,
+                local=local,
             )
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error

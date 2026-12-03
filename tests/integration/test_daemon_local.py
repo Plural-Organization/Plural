@@ -199,3 +199,42 @@ async def test_a_running_room_names_its_folder_to_the_app_alone(tmp_path: Path) 
         assert "path" not in web["rooms"][0]["project"]
         assert str(tmp_path) not in json.dumps(web)
         await daemon.local("DELETE", f"/v1/rooms/{started['room']}")
+
+
+async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        daemon.picker.answer = project
+        _, picked = await daemon.local("POST", "/v1/folders/pick")
+        # A page never asks for one, not even with a good ticket.
+        status, body, _ = await daemon.call(
+            "POST",
+            "/v1/rooms",
+            ticket=daemon.ticket(),
+            body={"folder": picked["folder"], "local": True},
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+        assert daemon.host_arguments() == []
+        # It has no team and no relay to name.
+        for extra in ({"relay": "wss://r.example"}, {"team": "t_1"}):
+            status, body = await daemon.local(
+                "POST", "/v1/rooms", {"folder": picked["folder"], "local": True, **extra}
+            )
+            assert (status, body["error"]["code"]) == (400, "bad_request")
+        status, room = await daemon.local(
+            "POST", "/v1/rooms", {"folder": picked["folder"], "local": True}
+        )
+        assert status == 201, room
+        async with asyncio.timeout(10):
+            while not daemon.host_arguments():
+                await asyncio.sleep(0.02)
+        (arguments,) = daemon.host_arguments()
+        assert "--local" in arguments
+        # Each such room listens on a port of its own.
+        assert int(arguments[arguments.index("--port") + 1]) > 0
+        assert "--relay" not in arguments
+        assert "--team-id" not in arguments
+        await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
