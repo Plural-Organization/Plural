@@ -23,6 +23,7 @@ npm run typecheck --workspace client && npm test --workspace client
 npm run typecheck --workspace engine && npm test --workspace engine
 npm run typecheck --workspace tui && npm test --workspace tui
 npm run typecheck --workspace web && npm test --workspace web && npm run build --workspace web
+npm run typecheck --workspace app && npm test --workspace app && npm run build --workspace app
 npm run typecheck --workspace desktop && npm test --workspace desktop && npm run build --workspace desktop
 ```
 
@@ -77,7 +78,8 @@ src/plural/
 └── cli/        plural-host entry point
 client/         @plural/client, the TypeScript protocol client. `client/src/commands.ts` lists every slash command once, for both clients: add a command there, and for a `local` one TypeScript then asks each client that has it for a handler
 engine/         @plural/engine, what a client on a computer needs to start and talk to plural-host: the host process, the agent and provider catalog, credentials, saved sessions, settings, the tunnel and team hosting. Imported as `@plural/engine/<module>` by the terminal client and the desktop app
-desktop/        the desktop app (Electron, React): `npm run dev --workspace desktop`; it starts the repository's `.venv/bin/plural-host` while developing
+app/            the shared UI (React): `npm run dev --workspace app` runs it in a browser; the desktop app runs the same pages
+desktop/        the desktop app's Electron shell: `npm run dev --workspace desktop`; it starts the repository's `.venv/bin/plural-host` while developing
 tui/            the terminal client
 web/            the browser client: screens, components, hooks and lib in web/src
 ```

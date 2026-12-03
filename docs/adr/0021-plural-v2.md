@@ -116,7 +116,8 @@ asks again. A channel can only tighten a tool's rules (`ask`, `deny`), never gra
 
 macOS desktop; Windows and Linux through the web. A phone signs in with Google, sees the person's
 organizations and can read and answer in colleagues' rooms, but not create an organization. Notifications:
-desktop and the existing Telegram and Discord bridges. Migration is a cutover with no support period for
+the desktop app; mobile push later. Chat bridges (Telegram, Discord) are not part of it: people work in
+Plural itself, with its own messaging. Migration is a cutover with no support period for
 v1: a last v1 release announces the date, old clients get a clear error afterwards, key-only teams are not
 carried over, and saved sessions are imported as rooms.
 
