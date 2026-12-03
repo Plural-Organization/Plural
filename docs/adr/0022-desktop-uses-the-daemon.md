@@ -262,8 +262,8 @@ desktop, which is the v2 line; v1 desktop releases still come from the `plural-c
 
 Still on the old path, and why:
 
-- **Telegram.** The app has its own connection; the daemon's chat bridges are a different mechanism. Whether
-  they cover what the app does has to be checked before it moves.
+- **Telegram** is no longer one of them: chat bridges are not part of Plural Workspaces (ADR 0021), so the
+  app's connection was removed instead of moved.
 - **Sign-in, account, teams.** They go through the command line and stay until the hub replaces them.
 - **Engine install.** With no engine there is no daemon, so it stays native.
 
