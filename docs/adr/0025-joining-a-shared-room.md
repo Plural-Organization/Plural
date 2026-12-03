@@ -162,4 +162,9 @@ briefing request waits for the host even with sharing set to `team`.
 
 Slice 1: `protocol/hub.py` (`url` on shared rooms, the pass and access shapes, `RoomPassClaims`),
 `EntitlementVerifier.room_pass`, the two routes and `/.well-known/entitlement-key` on the fake hub,
-`roomPass` and `url` in `client/src/hub`. The host does not publish `url` or accept a pass yet.
+`roomPass` and `url` in `client/src/hub`.
+
+Slice 2: in the backend, the `url` column and its migration, the pass and access routes, the list of
+relays a room may be on, and a limit on `/v1` of 600 requests a minute per address.
+
+The host does not publish `url` or accept a pass yet.
