@@ -230,7 +230,8 @@ class Daemon:
         if not await asyncio.to_thread(path.is_dir):
             raise Problem(400, "bad_folder", "that is not a folder on this computer")
         folder_id, resolved = self._folders.remember(path)
-        return JSONResponse({"folder": folder_id, "name": resolved.name})
+        # The path as the daemon names it, symlinks resolved: the one the app's lists use.
+        return JSONResponse({"folder": folder_id, "name": resolved.name, "path": str(resolved)})
 
     async def start_room(self, request: Request) -> Response:
         name = self.person(request)

@@ -30,6 +30,8 @@ export interface StartedRoom {
 export interface PickedFolder {
   folder: string;
   name: string;
+  /** Only on the app's own socket: the whole path, symlinks resolved. */
+  path?: string;
 }
 
 // A saved session this computer keeps after its host stopped, which the person can pick up again.

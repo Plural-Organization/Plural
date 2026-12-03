@@ -104,6 +104,7 @@ async def test_the_app_names_a_folder_it_chose_itself_and_gets_an_id(tmp_path: P
     async with running_daemon(tmp_path, local_socket=True) as daemon:
         status, first = await daemon.local("POST", "/v1/folders", {"path": str(project)})
         assert (status, first["name"]) == (200, "project")
+        assert first["path"] == str(project.resolve())
         # The same folder is the same id, as when it is picked in the daemon's dialog.
         assert await daemon.local("POST", "/v1/folders", {"path": str(project)}) == (200, first)
         status, room = await daemon.local("POST", "/v1/rooms", {"folder": first["folder"]})
@@ -238,3 +239,20 @@ async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
         assert "--relay" not in arguments
         assert "--team-id" not in arguments
         await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
+
+
+async def test_a_folder_named_through_a_symlink_has_one_path_everywhere(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=link, title="Through a link")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        _, here = await daemon.local("GET", "/v1/sessions")
+        (row,) = here["sessions"]
+        _, picked = await daemon.local("POST", "/v1/folders", {"path": str(link)})
+        # The session says where it was recorded; the project and a named folder give the real path.
+        assert row["workspace"] == str(link)
+        assert row["project"]["path"] == picked["path"] == str(real.resolve())
+        assert row["project"]["id"] == picked["folder"]
