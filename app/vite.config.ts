@@ -1,9 +1,14 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
+// One version for what the page tells a host: the desktop app's, which is the one that ships it.
+const version = (JSON.parse(readFileSync(new URL("../desktop/package.json", import.meta.url), "utf8")) as { version: string }).version;
+
 export default defineConfig({
+  define: { __PLURAL_APP_VERSION__: JSON.stringify(version) },
   // The app's folder, wherever it is built from: the desktop build runs this from its own folder.
   root: fileURLToPath(new URL(".", import.meta.url)),
   base: "./",

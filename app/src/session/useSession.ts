@@ -18,11 +18,10 @@ import {
   type Tone,
 } from "@plural/client";
 import { alertMention, alertNotice } from "../lib/alert";
+import { clientInfo } from "../platform";
 import { forgetRoom, rememberRoom } from "../lib/saved";
 import { attachLive } from "../state/mission";
 import { peopleIn, track, trackCommand } from "../lib/analytics";
-
-const CLIENT = { kind: "desktop", version: "0.2.30" };
 
 // What a closed session view knew, kept for the room so that opening it again (after the host was
 // stopped to make room for another, or the view was remounted) resumes from the last event
@@ -152,7 +151,7 @@ export class SessionStore {
     const link = { ...this.link, token: this.token, invite: this.token === null ? this.link.invite : null };
     const before = parked.get(this.link.room);
     parked.delete(this.link.room);
-    const client = new SessionClient(link, { name: this.name, client: CLIENT, ...(before ? { projection: before.projection } : {}) });
+    const client = new SessionClient(link, { name: this.name, client: clientInfo(), ...(before ? { projection: before.projection } : {}) });
     this.client = client;
     if (before) this.replied = before.replied;
     this.update({

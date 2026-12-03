@@ -1,5 +1,5 @@
 // What the desktop app's main process offers the page (see electron/preload.ts).
-import { createDaemon, DaemonError, daemonMessage, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type Daemon, type DaemonRequest, type ForwardedReply, type ReadinessState } from "@plural/client";
+import { createDaemon, DaemonError, daemonMessage, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type ClientInfo, type Daemon, type DaemonRequest, type ForwardedReply, type ReadinessState } from "@plural/client";
 
 // What the daemon reports about the AI on this computer: the same types the web page uses.
 export type Catalog = AgentCatalog;
@@ -7,6 +7,7 @@ export type Preset = AgentProvider;
 export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
+import { clientFor } from "~/lib/client-info";
 import { browserShell } from "~/shell/browser";
 
 export interface SavedSession {
@@ -204,6 +205,11 @@ let current: Shell | null = null;
 export function shell(): Shell {
   current ??= window.plural ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true } } : browserShell();
   return current;
+}
+
+/** What a session client tells a host about this page: the shell it runs in and the app's version. */
+export function clientInfo(): ClientInfo {
+  return clientFor(shell().kind, __PLURAL_APP_VERSION__);
 }
 
 /** The daemon's calls, the same everywhere: through the main process in the app, over loopback in a browser. */

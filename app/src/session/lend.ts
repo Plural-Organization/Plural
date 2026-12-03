@@ -3,8 +3,8 @@
 // go back to the room as live lines and its last answer as the report.
 import { SessionClient, type JoinLink } from "@plural/client";
 import { useSyncExternalStore } from "react";
+import { clientInfo } from "~/platform";
 
-const CLIENT = { kind: "desktop", version: "0.2.31" };
 const KEY = "plural.desktop.lending";
 
 export interface Lending {
@@ -57,7 +57,7 @@ export function taskPrompt(task: string, from: string): string {
  * the agent wrote. `onLine` gets each step as it starts. Stopping `signal` stops the run.
  */
 export async function runTask(link: JoinLink, name: string, prompt: string, onLine: (line: string) => void, signal: AbortSignal): Promise<string> {
-  const client = new SessionClient(link, { name, client: CLIENT });
+  const client = new SessionClient(link, { name, client: clientInfo() });
   let asked = false;
   let promptId: string | null = null;
   let runId: string | null = null;

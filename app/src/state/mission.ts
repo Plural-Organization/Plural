@@ -4,6 +4,7 @@
 // session either way, closed when the session goes away.
 import { useSyncExternalStore } from "react";
 import { trackCommand } from "~/lib/analytics";
+import { clientInfo } from "~/platform";
 import {
   displayName,
   kindOf,
@@ -22,8 +23,6 @@ import {
   type QuestionView,
   type ToolCallView,
 } from "@plural/client";
-
-const CLIENT = { kind: "desktop", version: "0.2.30" };
 
 /** A session to keep an eye on, as the app knows it. */
 export interface Target {
@@ -153,7 +152,7 @@ const RETRY_MAX_MS = 5 * 60_000;
 function ensureWatcher(target: Target): void {
   if (live.has(target.room) || watchers.has(target.room) || target.link === null) return;
   const link = target.link;
-  const connect = () => new SessionClient(link, { name: target.name, client: CLIENT });
+  const connect = () => new SessionClient(link, { name: target.name, client: clientInfo() });
   const watcher: Watcher = { client: connect(), tool: null, status: "connecting", stop: () => undefined };
   let alive = true;
   let off: () => void = () => undefined;
