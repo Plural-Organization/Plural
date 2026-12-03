@@ -5,7 +5,8 @@ import { DownloadIcon, LogInIcon, PlayIcon } from "lucide-react";
 import { t } from "~/i18n";
 import { useMemo, useState } from "react";
 import { cn } from "~/lib/utils";
-import { desktop, type Catalog, type Preset } from "~/platform";
+import type { Catalog, Preset } from "~/platform";
+import { agent } from "~/state/agent";
 import { ProviderLogo } from "../ProviderLogo";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -149,13 +150,13 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
   const modelChanged = model !== (preset.saved?.model || preset.models[0] || "");
   const useIt = async () => {
     if (preset.needsKey && key.trim() !== "") {
-      const saved = await act("key", () => desktop().agentKey(preset.id, key), false);
+      const saved = await act("key", () => agent.key(preset.id, key), false);
       if (!saved) return;
       setKey("");
     }
-    const tested = await act("use", () => desktop().agentTest(preset.id, model || null), false);
+    const tested = await act("use", () => agent.test(catalog, preset, model || null), false);
     if (!tested) return;
-    const used = await act("use", () => desktop().agentUse(preset.id, model || null));
+    const used = await act("use", () => agent.use(catalog, preset, model || null));
     if (used) setResult({ ok: true, message: current ? t("Saved. New sessions use {model}.", { model: model || preset.label }) : t("{name} answers. It is now the agent for new sessions.", { name: preset.label }) });
   };
   const primaryBusy = busy === "use" || busy === "key";
@@ -220,22 +221,22 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {tool !== null && !tool.installed ? (
-          <Button size="sm" variant="outline" disabled={busy !== null || !tool.canInstall} aria-busy={busy === "install"} onClick={() => void act("install", () => desktop().agentInstall(tool.id))}>
+          <Button size="sm" variant="outline" disabled={busy !== null || !tool.canInstall} aria-busy={busy === "install"} onClick={() => void act("install", () => agent.install(tool.id))}>
             {busy === "install" ? <Spinner size="xs" /> : <DownloadIcon />} {t("Install {name}", { name: tool.label })}
           </Button>
         ) : null}
         {tool !== null && tool.installed ? (
-          <Button size="sm" variant="ghost-muted" disabled={busy !== null} aria-busy={busy === "sign"} onClick={() => void act("sign", () => desktop().agentSignIn(tool.id), false)}>
+          <Button size="sm" variant="ghost-muted" disabled={busy !== null} aria-busy={busy === "sign"} onClick={() => void act("sign", () => agent.signIn(tool.id), false)}>
             {busy === "sign" ? <Spinner size="xs" /> : <LogInIcon />} {t("Sign in again")}
           </Button>
         ) : null}
         {state === "needs_sdk" && preset.extra ? (
-          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "install"} onClick={() => void act("install", () => desktop().agentInstall(preset.extra!))}>
+          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "install"} onClick={() => void act("install", () => agent.install(preset.extra!))}>
             {busy === "install" ? <Spinner size="xs" /> : <DownloadIcon />} {t("Install the {name} SDK", { name: preset.extra })}
           </Button>
         ) : null}
         <span className="ms-auto flex flex-wrap items-center justify-end gap-2">
-          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "test"} onClick={() => void act("test", () => desktop().agentTest(preset.id, model || null), false)}>
+          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "test"} onClick={() => void act("test", () => agent.test(catalog, preset, model || null), false)}>
             {busy === "test" ? <Spinner size="xs" /> : <PlayIcon />} {t("Test")}
           </Button>
           <Button

@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from "electron";
 // list the saved ones, and the clipboard.
 contextBridge.exposeInMainWorld("plural", {
   daemon: (request: unknown) => ipcRenderer.invoke("plural:daemon", request),
+  agentConfigured: (provider: string, model: string | null) => ipcRenderer.send("plural:agent-configured", provider, model),
   whoami: () => ipcRenderer.invoke("plural:whoami"),
   pickFolder: () => ipcRenderer.invoke("plural:pick-folder"),
   sessions: () => ipcRenderer.invoke("plural:sessions"),
@@ -61,13 +62,6 @@ contextBridge.exposeInMainWorld("plural", {
     ipcRenderer.on("plural:login-event", handler);
     return () => ipcRenderer.removeListener("plural:login-event", handler);
   },
-  catalog: () => ipcRenderer.invoke("plural:catalog"),
-  agentKey: (provider: string, key: string) => ipcRenderer.invoke("plural:agent-key", provider, key),
-  agentForgetKey: (provider: string) => ipcRenderer.invoke("plural:agent-forget-key", provider),
-  agentUse: (provider: string, model: string | null) => ipcRenderer.invoke("plural:agent-use", provider, model),
-  agentTest: (provider: string, model: string | null) => ipcRenderer.invoke("plural:agent-test", provider, model),
-  agentInstall: (part: string) => ipcRenderer.invoke("plural:agent-install", part),
-  agentSignIn: (tool: string) => ipcRenderer.invoke("plural:agent-sign-in", tool),
   voice: () => ipcRenderer.invoke("plural:voice"),
   transcribe: (audio: Uint8Array, lang: string) => ipcRenderer.invoke("plural:transcribe", audio, lang),
   saveImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-save", name, data),

@@ -6,9 +6,9 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join, isAbsolute } from "node:path";
 import { Hosts, type Share } from "./hosts";
 import { tunnelTools } from "./tunnels";
-import { forward } from "@plural/engine/daemon-forward";
+import { forwardStarting } from "@plural/engine/daemon-start";
 import { isTunnelKind } from "@plural/engine/tunnel";
-import { agent, catalog, engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
+import { engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
 import { hostedTeam, hostTeam, stopHosting } from "./team-hosting";
 import { TelegramBridge } from "./telegram";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
@@ -169,7 +169,7 @@ ipcMain.handle("plural:pick-folder", async () => {
 // only for what `daemon-routes` lists; the main process adds nothing the page chose, no header, no address.
 ipcMain.handle("plural:daemon", (event, request: unknown) =>
   main !== null && event.senderFrame === main.webContents.mainFrame && own(event.senderFrame?.url ?? "")
-    ? forward(request)
+    ? forwardStarting(request)
     : { status: 0, body: { error: { code: "not_allowed", message: "Only the app's own page may ask the engine." } } },
 );
 ipcMain.handle("plural:sessions", () => hosts.sessions());
@@ -314,17 +314,6 @@ ipcMain.handle("plural:logout", async () => {
   await logout();
   analytics?.setAccount({ linked: false, email: null });
 });
-ipcMain.handle("plural:catalog", () => catalog());
-ipcMain.handle("plural:agent-key", (_event, provider: string, key: string) => agent.key(provider, key));
-ipcMain.handle("plural:agent-forget-key", (_event, provider: string) => agent.forgetKey(provider));
-ipcMain.handle("plural:agent-use", async (_event, provider: string, model: string | null) => {
-  const used = await agent.use(provider, model);
-  if (used.ok) analytics?.track("agent_configured", { provider: providerKey(String(provider)), model_family: modelFamily(model) });
-  return used;
-});
-ipcMain.handle("plural:agent-test", (_event, provider: string, model: string | null) => agent.test(provider, model));
-ipcMain.handle("plural:agent-install", (_event, part: string) => agent.install(part));
-ipcMain.handle("plural:agent-sign-in", (_event, tool: string) => agent.signIn(tool));
 ipcMain.handle("plural:voice", () => voiceStatus());
 ipcMain.handle("plural:transcribe", async (_event, audio: Uint8Array, lang: string) => {
   const heard = await transcribe(audio, String(lang));
@@ -342,6 +331,11 @@ ipcMain.handle("plural:analytics", () => analytics?.status() ?? null);
 ipcMain.handle("plural:analytics-consent", (_event, on: unknown) => analytics?.setConsent(on === true) ?? null);
 ipcMain.handle("plural:analytics-heard", (_event, answer: unknown) => analytics?.setHeardFrom(answer));
 ipcMain.handle("plural:analytics-first-run", () => analytics?.firstRun());
+// An agent was set up: what is counted is a key for the provider and a family for the model, worked out here
+// from what the page says, never the words themselves (ADR on usage data).
+ipcMain.on("plural:agent-configured", (_event, provider: unknown, model: unknown) => {
+  analytics?.track("agent_configured", { provider: providerKey(String(provider)), model_family: modelFamily(typeof model === "string" ? model : null) });
+});
 ipcMain.on("plural:track", (_event, name: unknown, properties: unknown) => {
   if (isEventName(name) && FROM_PAGE.has(name)) analytics?.track(name, properties);
 });

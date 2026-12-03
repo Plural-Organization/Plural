@@ -1,6 +1,7 @@
 // What this computer has: the engine, the account, the AI providers. Read once, refreshed on ask.
 import { useCallback, useEffect, useState } from "react";
-import { desktop, type Account, type Catalog, type Engine } from "~/platform";
+import { DaemonError, daemonMessage } from "@plural/client";
+import { daemon, desktop, type Account, type Catalog, type Engine } from "~/platform";
 
 export interface Setup {
   loading: boolean;
@@ -40,10 +41,10 @@ export function useSetup(): Setup {
 
   const refreshCatalog = useCallback(async () => {
     try {
-      setCatalog(await desktop().catalog());
+      setCatalog(await daemon().agentCatalog());
       setCatalogError(null);
     } catch (error) {
-      setCatalogError(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(error));
+      setCatalogError(error instanceof DaemonError ? daemonMessage(error) : error instanceof Error ? error.message : String(error));
     }
   }, []);
 

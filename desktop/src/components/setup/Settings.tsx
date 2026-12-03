@@ -11,6 +11,7 @@ import { readDefaultBudget, writeDefaultBudget } from "~/lib/pricing";
 import { MyAvatar } from "../MyAvatar";
 import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
+import { agent } from "~/state/agent";
 import type { Setup } from "~/state/setup";
 import { desktop, type TelegramStatus } from "~/platform";
 import { AppearanceSettings } from "./AppearanceSettings";
@@ -543,7 +544,7 @@ function AgentApps({ setup }: { setup: Setup }) {
                     variant={signedIn ? "ghost-muted" : "outline"}
                     disabled={busy !== null}
                     aria-busy={busy === tool.id}
-                    onClick={() => void run(tool.id, () => desktop().agentSignIn(tool.id), false)}
+                    onClick={() => void run(tool.id, () => agent.signIn(tool.id), false)}
                   >
                     {busy === tool.id ? <Spinner size="xs" /> : <LogInIcon />} {signedIn ? t("Sign in again") : t("Sign in")}
                   </Button>
@@ -553,7 +554,7 @@ function AgentApps({ setup }: { setup: Setup }) {
                     disabled={busy !== null || !tool.canInstall}
                     aria-busy={busy === tool.id}
                     title={tool.canInstall ? undefined : t("Install it from a terminal with the command shown.")}
-                    onClick={() => void run(tool.id, () => desktop().agentInstall(tool.id), true)}
+                    onClick={() => void run(tool.id, () => agent.install(tool.id), true)}
                   >
                     {busy === tool.id ? <Spinner size="xs" /> : <DownloadIcon />} {t("Install")}
                   </Button>

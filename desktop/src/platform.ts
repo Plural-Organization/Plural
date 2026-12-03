@@ -1,5 +1,11 @@
 // What the desktop app's main process offers the page (see electron/preload.ts).
-import { createDaemon, forwardTransport, type Daemon, type DaemonRequest, type ForwardedReply } from "@plural/client";
+import { createDaemon, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type Daemon, type DaemonRequest, type ForwardedReply, type ReadinessState } from "@plural/client";
+
+// What the daemon reports about the AI on this computer: the same types the web page uses.
+export type Catalog = AgentCatalog;
+export type Preset = AgentProvider;
+export type AgentTool = AgentToolInfo;
+export type Readiness = ReadinessState;
 import { t } from "~/i18n";
 
 export interface SavedSession {
@@ -69,46 +75,6 @@ export interface LoginEvent {
   code?: string;
   email?: string;
   error?: string;
-}
-
-export interface Readiness {
-  state: string;
-  detail: string;
-  command: string | null;
-}
-
-export interface Preset {
-  id: string;
-  label: string;
-  provider: string;
-  baseUrl: string;
-  needsKey: boolean;
-  editableUrl: boolean;
-  models: string[];
-  hint: string;
-  connection: string;
-  keyEnv: string[];
-  extra: string | null;
-  tool: string | null;
-  readiness: Readiness;
-  key: { set: boolean; source: string | null; last4: string | null };
-  saved: { preset: string; model: string } | null;
-}
-
-export interface AgentTool {
-  id: string;
-  label: string;
-  installed: boolean;
-  command: string;
-  canInstall: boolean;
-  login: string;
-}
-
-export interface Catalog {
-  presets: Preset[];
-  current: { preset: string; model: string };
-  local: { name: string; preset: string; baseUrl: string; models: string[] }[];
-  tools: AgentTool[];
 }
 
 export interface StepResult {
@@ -195,6 +161,8 @@ export type TrayAction = { action: "allow" | "allow-read" | "reject" | "open"; r
 export interface PluralDesktop {
   /** A call to the engine's daemon, sent by the main process over its socket (ADR 0022). */
   daemon(request: DaemonRequest): Promise<ForwardedReply>;
+  /** Counts that an agent was set up (opt-in usage data); the main process names the provider and the model's family. */
+  agentConfigured(provider: string, model: string | null): void;
   whoami(): Promise<{ name: string; platform: string }>;
   pickFolder(): Promise<{ folder: string; name: string } | null>;
   sessions(): Promise<SavedSession[]>;
@@ -249,13 +217,6 @@ export interface PluralDesktop {
   loginCancel(): Promise<void>;
   logout(): Promise<void>;
   onLogin(listener: (event: LoginEvent) => void): () => void;
-  catalog(): Promise<Catalog>;
-  agentKey(provider: string, key: string): Promise<StepResult>;
-  agentForgetKey(provider: string): Promise<StepResult>;
-  agentUse(provider: string, model: string | null): Promise<StepResult>;
-  agentTest(provider: string, model: string | null): Promise<StepResult>;
-  agentInstall(part: string): Promise<StepResult>;
-  agentSignIn(tool: string): Promise<StepResult>;
   /** Whether the mic can turn speech into text here, and through what. */
   voice(): Promise<{ ready: boolean; via: "openai" | "groq" | "macos" | null }>;
   transcribe(audio: Uint8Array, lang: string): Promise<{ ok: true; text: string; engine: "apple" | "whisper" } | { ok: false; problem: "setup" | "permission" | "language" | "failed"; message: string }>;

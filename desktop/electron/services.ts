@@ -13,7 +13,7 @@ export interface RunResult {
 /** One plural-host command to the end, with text for its stdin if given. */
 export function run(args: string[], input: string | null = null, timeoutMs = 120_000): Promise<RunResult> {
   // Anything but a plain read may change what the cached answers say.
-  const reads = (args[0] === "whoami" && args.length <= 2) || (args[0] === "agent" && args[1] === "list") || (args[0] === "team" && args[1] === "list");
+  const reads = (args[0] === "whoami" && args.length <= 2) || (args[0] === "team" && args[1] === "list");
   if (!reads) forgetAnswers();
   return engineSlots(() => spawnRun(args, input, timeoutMs));
 }
@@ -125,30 +125,6 @@ export class Login {
 export async function logout(): Promise<void> {
   await run(["logout"], null, 30_000);
 }
-
-/** The provider catalog `plural agent list --json` prints, untouched. */
-export const catalog = cached(catalogNow, 5000);
-
-async function catalogNow(): Promise<unknown> {
-  const result = await run(["agent", "list", "--json"], null, 60_000);
-  if (result.code !== 0) throw new Error(lastLine(result) || "could not read the providers");
-  return JSON.parse(result.out);
-}
-
-async function step(args: string[], input: string | null = null, timeoutMs?: number): Promise<{ ok: boolean; message: string }> {
-  const result = await run(args, input, timeoutMs);
-  return { ok: result.code === 0, message: lastLine(result) };
-}
-
-export const agent = {
-  key: (provider: string, key: string) => step(["agent", "key", provider], `${key.trim()}\n`),
-  forgetKey: (provider: string) => step(["agent", "key", provider, "--clear"]),
-  use: (provider: string, model: string | null) => step(["agent", "use", provider, ...(model ? ["--model", model] : [])]),
-  test: (provider: string, model: string | null) => step(["agent", "test", provider, ...(model ? ["--model", model] : [])], null, 120_000),
-  install: (part: string) => step(["agent", "install", part], null, 600_000),
-  signIn: (tool: string) => step(["agent", "sign-in", tool]),
-};
-
 
 export interface TeamInfo {
   id: string;
