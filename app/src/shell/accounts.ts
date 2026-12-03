@@ -52,6 +52,12 @@ export function deviceCode(search: string): string | null {
   return code === null || code.trim() === "" ? null : code.trim();
 }
 
+/** A code that links one computer: `plural login --code <code>` uses it once. */
+export interface Claim {
+  code: string;
+  expires_at: string;
+}
+
 /** A computer asking, from `plural login` in its terminal, to use this person's account. */
 export interface LinkRequest {
   name: string;
@@ -111,6 +117,9 @@ export function accountsClient(base: string, fetcher: typeof fetch = (...args) =
     },
     async answerLinkRequest(code: string, approve: boolean): Promise<void> {
       await call(`/device/${encodeURIComponent(code)}/${approve ? "approve" : "deny"}`, { method: "POST" });
+    },
+    async createClaim(): Promise<Claim> {
+      return (await (await call("/claims", { method: "POST" })).json()) as Claim;
     },
     async revokeMachine(id: string): Promise<void> {
       await call(`/machines/${encodeURIComponent(id)}`, { method: "DELETE" });

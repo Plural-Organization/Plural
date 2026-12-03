@@ -557,7 +557,7 @@ ContextDoc channel|org, kind (pinned|note), path, body, version, updated_by, acc
       со старым `web/`; Telegram убран из desktop.
 - [x] A0 из [`plural-v2-handoff.md`](plural-v2-handoff.md): представление клиента хосту и `upload` по частям.
 - [x] A1 «Общая логика»: пакет закрыт, см. [`plural-v2-handoff.md`](plural-v2-handoff.md).
-- [ ] Перенос web-only функций (A2, порядок в матрице).
+- [ ] Перенос web-only функций (A2, порядок в матрице). Сделано пунктов 1–3 из 10 (вход, подтверждение `plural login`, первый запуск в браузере).
 - [ ] `web/` пересобирается из общего кода.
 
 Найдено по пути:

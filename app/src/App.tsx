@@ -352,7 +352,8 @@ export function App() {
   const showingJoined = !newOne && isJoined(active) && active !== null && mounted.includes(active);
 
   // Without the engine nothing runs, so its step shows until it is there, tour or not.
-  const needsEngine = !setup.loading && setup.engine !== null && !setup.engine.installed;
+  // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
+  const needsEngine = !setup.loading && setup.engine !== null && (!setup.engine.installed || (shell().kind === "browser" && setup.engine.problem !== null));
   if (touring || needsEngine) {
     return (
       <div className="h-full bg-background">

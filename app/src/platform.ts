@@ -8,7 +8,7 @@ export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
 import { clientFor } from "~/lib/client-info";
-import type { LinkRequest, Machine } from "~/shell/accounts";
+import type { Claim, LinkRequest, Machine } from "~/shell/accounts";
 import { browserShell } from "~/shell/browser";
 
 export interface SavedSession {
@@ -207,6 +207,8 @@ export interface Shell extends PluralDesktop {
   revokeMachine(id: string): Promise<void>;
   /** Whether the person is signed in to Plural, and as whom. The browser asks the accounts service alone, not the program on this computer. */
   signedIn(): Promise<{ signedIn: boolean; email: string | null }>;
+  /** A one-time code to link a computer from its terminal with `plural login --code`. */
+  createClaim(): Promise<Claim>;
   linkRequest(code: string): Promise<LinkRequest>;
   answerLinkRequest(code: string, approve: boolean): Promise<void>;
 }
@@ -221,7 +223,7 @@ export function shell(): Shell {
     ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false, device: false }, machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account.linked, email: account.email };
-        }, revokeMachine: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly }
+        }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly }
     : browserShell();
   return current;
 }

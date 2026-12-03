@@ -4,13 +4,13 @@
 import { createDaemon, DaemonError, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
+import { DAEMON_PORT, INSTALL } from "~/lib/install";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
 
-const DAEMON_URL = ((import.meta.env.VITE_DAEMON_URL as string | undefined) ?? "http://127.0.0.1:47831").replace(/\/+$/, "");
+const DAEMON_URL = ((import.meta.env.VITE_DAEMON_URL as string | undefined) ?? `http://127.0.0.1:${DAEMON_PORT}`).replace(/\/+$/, "");
 // Set when the build is for a Plural that has accounts; without it a call carries no ticket and the engine
 // asks the person to sign in.
 const ACCOUNTS_URL = ((import.meta.env.VITE_ACCOUNTS_URL as string | undefined) ?? "").replace(/\/+$/, "");
-const INSTALL = "curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/install.sh | sh";
 const NOT_HERE = "That needs the Plural app on your computer.";
 
 const accounts = accountsClient(ACCOUNTS_URL);
@@ -168,6 +168,7 @@ export function browserShell(): Shell {
       const me = ACCOUNTS_URL === "" ? null : await accounts.me();
       return { signedIn: me !== null, email: me?.email ?? null };
     },
+    createClaim: () => accounts.createClaim(),
     linkRequest: (code) => accounts.linkRequest(code),
     answerLinkRequest: (code, approve) => accounts.answerLinkRequest(code, approve),
   };

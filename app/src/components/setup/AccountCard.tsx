@@ -3,13 +3,15 @@
 import { CheckCircle2Icon, ExternalLinkIcon, LogOutIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { reason, shell, type Account, type LoginEvent } from "~/platform";
-import type { Machine } from "~/shell/accounts";
+import type { Claim, Machine } from "~/shell/accounts";
 import { t } from "~/i18n";
 import { MyAvatar } from "../MyAvatar";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Skeleton, useLoadingVisible } from "../ui/skeleton";
+import { agentPrompt, linkCommand } from "~/lib/install";
+import { CopyBox } from "./CopyBox";
 import { Outcome, Row, Section } from "./SettingsKit";
 
 function GoogleMark() {
@@ -262,6 +264,7 @@ export function ComputersSection() {
   if (machines === null && problem === null) return null;
   return (
     <Section title="Your computers" note="The computers linked to this account. Removing one signs it out of Plural.">
+      <LinkComputer known={machines?.length ?? 0} onLinked={load} />
       {machines?.length === 0 ? <Row title="No computer is linked yet." note="Run `plural login` on a computer to link it." /> : null}
       {machines?.map((machine) => (
         <Row key={machine.id} title={<span className="font-mono text-xs break-all">{machine.id}</span>} note={seen(machine.last_seen_at)}>
@@ -293,4 +296,80 @@ export function ComputersSection() {
 
 function seen(stamp: string | null): string {
   return stamp === null ? t("never connected") : t("last seen {date}", { date: new Date(stamp).toLocaleDateString(undefined, { month: "short", day: "numeric" }) });
+}
+
+const CLAIM_POLL_MS = 3000;
+
+/** Link another computer from its terminal with a code that works once; the page notices when the computer appears. */
+function LinkComputer({ known, onLinked }: { known: number; onLinked: () => Promise<void> }) {
+  const [claim, setClaim] = useState<Claim | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [linked, setLinked] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const [before] = useState(known);
+
+  const open = () => {
+    setProblem(null);
+    setLinked(false);
+    shell()
+      .createClaim()
+      .then(setClaim, (error: unknown) => setProblem(reason(error)));
+  };
+
+  useEffect(() => {
+    if (claim === null || linked) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    const poll = setInterval(() => {
+      void shell()
+        .machines()
+        .then((list) => {
+          if (list.length > before) {
+            setLinked(true);
+            void onLinked();
+          }
+        }, () => undefined);
+    }, CLAIM_POLL_MS);
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+    };
+  }, [claim, linked, before, onLinked]);
+
+  if (claim === null) {
+    return (
+      <Row title="Link another computer" note="Run one command in its terminal, or hand it to an agent that works there.">
+        <Button size="sm" variant="outline" onClick={open}>
+          {t("Link a computer")}
+        </Button>
+        {problem !== null ? <Outcome tone="danger">{problem}</Outcome> : null}
+      </Row>
+    );
+  }
+  const left = Math.max(0, Math.ceil((Date.parse(claim.expires_at) - now) / 1000));
+  return (
+    <div className="flex flex-col gap-2.5 px-4 py-3.5">
+      {linked ? (
+        <Outcome tone="success">{t("This computer is linked to your account.")}</Outcome>
+      ) : (
+        <>
+          <CopyBox text={linkCommand(claim.code)} label="Copy the link command" />
+          <CopyBox text={agentPrompt(claim.code)} label="Copy the prompt for an agent" multiline />
+          <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+            <span className="flex items-center gap-2">
+              {left === 0 ? (
+                t("The code expired.")
+              ) : (
+                <>
+                  <Spinner size="sm" tone="muted" /> {t("Waiting for the computer · {time}", { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}
+                </>
+              )}
+            </span>
+            <Button size="sm" variant="ghost-muted" onClick={open}>
+              {t("New code")}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }

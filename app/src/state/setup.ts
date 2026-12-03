@@ -1,5 +1,5 @@
 // What this computer has: the engine, the account, the AI providers. Read once, refreshed on ask.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DaemonError, daemonMessage } from "@plural/client";
 import { daemon, shell, type Account, type Catalog, type Engine } from "~/platform";
 
@@ -9,11 +9,22 @@ export interface Setup {
   account: Account | null;
   catalog: Catalog | null;
   catalogError: string | null;
+  /** The browser has held the question about this computer for a while: most likely it asks whether this page may reach the local network. */
+  stuck: boolean;
   refresh: () => Promise<void>;
   refreshCatalog: () => Promise<void>;
 }
 
 const ONBOARDED = "plural.desktop.onboarded";
+// A page in a browser does not hear when Plural is installed or signed in on the computer, so it asks again until it is ready.
+const POLL_MS = 2500;
+// A computer that is there answers at once; no answer after this long means the browser is holding the request.
+const STUCK_MS = 3000;
+
+/** Whether this computer still needs something from the person before it can run rooms. */
+export function notReady(engine: Engine | null): boolean {
+  return engine === null || !engine.installed || engine.problem !== null;
+}
 
 export function onboarded(): boolean {
   try {
@@ -48,14 +59,35 @@ export function useSetup(): Setup {
     }
   }, []);
 
+  const [stuck, setStuck] = useState(false);
+  const asking = useRef(false);
+
   const refresh = useCallback(async () => {
-    const found = await shell().engine();
-    setEngine(found.engine);
-    // A check that failed says nothing about the account: keep what was known.
-    if (found.engine.problem === null) setAccount(found.account);
-    if (found.engine.installed) await refreshCatalog();
-    setLoading(false);
+    // One question at a time: a held request is not asked again every few seconds.
+    if (asking.current) return;
+    asking.current = true;
+    const slow = setTimeout(() => setStuck(true), STUCK_MS);
+    try {
+      const found = await shell().engine();
+      setEngine(found.engine);
+      // A check that failed says nothing about the account: keep what was known.
+      if (found.engine.problem === null) setAccount(found.account);
+      if (found.engine.installed) await refreshCatalog();
+    } finally {
+      clearTimeout(slow);
+      asking.current = false;
+      setStuck(false);
+      setLoading(false);
+    }
   }, [refreshCatalog]);
+
+  // Only a browser has to wait for the person to finish a step in a terminal; the desktop app installs and links itself.
+  const waiting = shell().kind === "browser" && notReady(engine);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void refresh(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, refresh]);
 
   useEffect(() => {
     void refresh();
@@ -65,5 +97,5 @@ export function useSetup(): Setup {
     return () => window.removeEventListener("focus", again);
   }, [refresh]);
 
-  return { loading, engine, account, catalog, catalogError, refresh, refreshCatalog };
+  return { loading, engine, account, catalog, catalogError, stuck, refresh, refreshCatalog };
 }
