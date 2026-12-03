@@ -8,7 +8,7 @@ Plural Code puts other people, an AI agent and web pages next to your files. Thi
 | --- | --- | --- |
 | The agent and its tools | The host's computer, inside `plural-host`, in the session's project folder | What the engine's sandbox and the session's permission mode allow, and what the host approves |
 | `plural-host` processes | The host's computer, started by the app's main process | The project folder, `~/.plural` (settings, keys, sessions) |
-| The app's main process | Your computer | Starts engine processes, runs git in hosted folders, reads the clipboard on ask, holds the Telegram token and voice keys |
+| The app's main process | Your computer | Starts engine processes, runs git in hosted folders, reads the clipboard on ask, holds the voice keys |
 | The app's page (renderer) | Your computer, sandboxed | Only the methods `window.plural` exposes |
 | Guests | Their own computers | Their prompts reach the host's agent. They never touch the host's files directly |
 | A lent agent | The guest's computer, in the folder the guest picked | That folder only. Only the report goes back to the room |
@@ -74,7 +74,6 @@ The Changes tab runs git in a hosted session's folder (`electron/git.ts`):
 
 - **AI provider keys** are saved by `plural-host agent key` in `~/.plural/credentials.json`, shared with the terminal client. The page sends a key once to save it and never reads it back.
 - **Whisper keys** for voice are read by the main process when it transcribes; the page only gets the text.
-- **The Telegram bot token** is encrypted with Electron `safeStorage` (the macOS keychain) in a file with mode `600` in the app's data folder. It is passed to the bridge process in its environment and never sent to the page.
 - **The Plural account** sign-in runs in `plural-host login`; the app gets the email, not the credentials.
 - **Join passes** that rejoin a room as the same person are stored in the window's storage, like the web client's.
 

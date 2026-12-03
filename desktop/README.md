@@ -6,7 +6,7 @@ The desktop app for [Plural](https://plrl.host), the shared coding-agent room.
 
 Plural lets a team work with one coding agent together. The host runs a session on their computer, in a project folder. Teammates join with a link. Everyone prompts the same agent (Claude Code, Codex, or a model behind an API key) and sees the same work as it happens, and the host approves what the agent may change. Plural Code is the desktop client for this: it hosts sessions on your Mac, joins sessions other people host, and keeps an eye on all of them at once.
 
-It is an Electron app with React 19, Tailwind CSS v4 and HeroUI v3. Its layout and UI primitives are adapted from [T3 Code](https://github.com/pingdotgg/t3code) (MIT License, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). The sessions themselves run in Plural's engine, `plural-host`.
+It is an Electron app with React 19, Tailwind CSS v4 and HeroUI v3. Its layout and UI primitives are adapted from [T3 Code](https://github.com/pingdotgg/t3code) (MIT License, see [../app/THIRD_PARTY_NOTICES.md](../app/THIRD_PARTY_NOTICES.md)). The sessions themselves run in Plural's engine, `plural-host`.
 
 ## Contents
 
@@ -42,7 +42,7 @@ xattr -dr com.apple.quarantine /Applications/Plural.app
 
 ### Start or join a session
 
-Open a project folder to host a session there, or paste a link a teammate sent. The panel on the right shows what this computer is set up with: the AI, the Plural account, Telegram, and whether invites work over the internet or on this computer only.
+Open a project folder to host a session there, or paste a link a teammate sent. The panel on the right shows what this computer is set up with: the AI and the Plural account.
 
 ![The welcome screen with "Open a project folder" and "Join with a link"](docs/images/welcome.png)
 
@@ -154,7 +154,7 @@ The packaged app is signed ad hoc and not notarized yet, so macOS asks for confi
 
 ## How the app finds the engine
 
-Every session and every account, team, agent and Telegram action goes through `plural-host`. The app looks for it in this order:
+Every session and every account, team, agent action goes through `plural-host`. The app looks for it in this order:
 
 1. `PLURAL_HOST_CMD`, if set: the command to run, split on spaces, so it can carry arguments (`uv run plural-host`).
 2. The engine of the repository this app is in, at `.venv/bin/plural-host` (the app is the repository's `desktop/` folder), or of the checkout `PLURAL_REPO` names. Use this while developing, since the checkout has the newest protocol.
@@ -194,7 +194,7 @@ On Windows and Linux, `⌘` is `Ctrl`.
 
 ## Documentation
 
-- [docs/features.md](docs/features.md): every feature in depth, including the Telegram bridge setup.
+- [docs/features.md](docs/features.md): every feature in depth.
 - [docs/architecture.md](docs/architecture.md): processes, how sessions run, state, mission control, i18n, and the client and engine packages it shares with the rest of the repository.
 - [docs/development.md](docs/development.md): setup, the dev loop, checking the UI with screenshots, packaging, adding a language, conventions.
 - [docs/security.md](docs/security.md): what runs where, approvals, the preview frame, git path checks, permissions and secrets.

@@ -40,15 +40,6 @@ contextBridge.exposeInMainWorld("plural", {
   transcribe: (audio: Uint8Array, lang: string) => ipcRenderer.invoke("plural:transcribe", audio, lang),
   saveImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-save", name, data),
   openImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-open", name, data),
-  telegram: () => ipcRenderer.invoke("plural:telegram"),
-  telegramConnect: (token: string | null) => ipcRenderer.invoke("plural:telegram-connect", token),
-  telegramDisconnect: () => ipcRenderer.invoke("plural:telegram-disconnect"),
-  telegramForget: () => ipcRenderer.invoke("plural:telegram-forget"),
-  onTelegram: (listener: (status: unknown) => void) => {
-    const handler = (_event: unknown, status: unknown) => listener(status);
-    ipcRenderer.on("plural:telegram-status", handler);
-    return () => ipcRenderer.removeListener("plural:telegram-status", handler);
-  },
   setTray: (payload: unknown) => ipcRenderer.send("plural:tray", payload),
   analytics: () => ipcRenderer.invoke("plural:analytics"),
   setAnalytics: (on: boolean) => ipcRenderer.invoke("plural:analytics-consent", on),

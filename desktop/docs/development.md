@@ -116,7 +116,7 @@ To try the build without releasing, run the Release workflow by hand (Actions, R
 
 ## Adding a language
 
-1. Copy `src/i18n/ru.ts` to a new file, for example `src/i18n/de.ts`, export `de`, and translate the values. Keys are the English strings exactly as the code writes them; keep `{name}` placeholders as they are.
+1. Copy `app/src/i18n/ru.ts` to a new file, for example `src/i18n/de.ts`, export `de`, and translate the values. Keys are the English strings exactly as the code writes them; keep `{name}` placeholders as they are.
 
    ```ts
    export const de: Record<string, string> = {
@@ -125,7 +125,7 @@ To try the build without releasing, run the Release workflow by hand (Actions, R
    };
    ```
 
-2. In `src/i18n/index.ts`, add the code to `Lang`, an entry to `LANGUAGES` (English name and native name), the dictionary to `DICTS`, and the code to the checks in `initial()` so the system language is picked up.
+2. In `app/src/i18n/index.ts`, add the code to `Lang`, an entry to `LANGUAGES` (English name and native name), the dictionary to `DICTS`, and the code to the checks in `initial()` so the system language is picked up.
 3. If voice should work in it, add a locale to `LOCALES` in `electron/voice.ts`.
 4. Run the app in the new language and look for English left on screen.
 
@@ -144,7 +144,7 @@ A string without a translation shows in English, so a partly translated language
 
 - **Copy**: plain and specific, sentence case, no em dashes. Say what happens ("Deleting ends the session for everyone in it"), not what a feature is called.
 - **Comments**: a file starts with a comment that says what it is for; comments explain why, not what.
-- **Code adapted from T3 Code** carries a header comment that says so, and the license is in `THIRD_PARTY_NOTICES.md`.
+- **Code adapted from T3 Code** carries a header comment that says so, and the license is in `app/THIRD_PARTY_NOTICES.md`.
 - **The page has no Node access.** Anything that touches the computer goes through a new method in `electron/preload.ts`, a handler in `electron/main.ts` that checks its arguments, and the type in `src/platform.ts`.
 - **Engine commands** run through `run()` in `electron/services.ts` with an argument list, never a shell string.
 - **The client and the engine are workspaces** (`client/` and `engine/` at the repository root, imported as `@plural/client` and `@plural/engine/<module>`). Change them there; the terminal client and the web client use them too.

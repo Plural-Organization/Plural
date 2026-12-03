@@ -8,13 +8,12 @@ import { forwardStarting, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
-import { TelegramBridge } from "./telegram";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile } from "node:child_process";
 import * as git from "./git";
 import { Analytics, analyticsAllowed } from "./analytics";
-import { FROM_PAGE, isEventName, modelFamily, providerKey } from "./analytics-schema";
+import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 
 const DEV_URL = process.env["PLURAL_GUI_DEV_URL"];
 // Whether a page is the app's own: its built page from disk, or the dev server.
@@ -31,7 +30,6 @@ if (!process.env["PLURAL_HOST_CMD"] && existsSync(repoHost)) process.env["PLURAL
 // The rooms this app started on the daemon: they end with the app (ADR 0022).
 const started = new StartedHere();
 let main: BrowserWindow | null = null;
-let telegram: TelegramBridge | null = null;
 let tray: PluralTray | null = null;
 let analytics: Analytics | null = null;
 // The quick prompt's global shortcut; PLURAL_QUICK_SHORTCUT picks another, "off" turns it off.
@@ -298,12 +296,6 @@ ipcMain.handle("plural:transcribe", async (_event, audio: Uint8Array, lang: stri
   if (heard.ok) analytics?.track("voice_used", { engine: heard.engine });
   return heard;
 });
-ipcMain.handle("plural:telegram", () => telegram?.current());
-ipcMain.handle("plural:telegram-connect", async (_event, token: string | null) => {
-  const status = await telegram?.connect(token);
-  if (status?.state === "on") analytics?.track("telegram_connected");
-  return status;
-});
 // Usage data: what the page may ask for is checked against the schema here, then sent from this process.
 ipcMain.handle("plural:analytics", () => analytics?.status() ?? null);
 ipcMain.handle("plural:analytics-consent", (_event, on: unknown) => analytics?.setConsent(on === true) ?? null);
@@ -317,8 +309,6 @@ ipcMain.on("plural:agent-configured", (_event, provider: unknown, model: unknown
 ipcMain.on("plural:track", (_event, name: unknown, properties: unknown) => {
   if (isEventName(name) && FROM_PAGE.has(name)) analytics?.track(name, properties);
 });
-ipcMain.handle("plural:telegram-disconnect", () => telegram?.disconnect());
-ipcMain.handle("plural:telegram-forget", () => telegram?.forget());
 
 nativeTheme.on("updated", () => main?.setBackgroundColor(backgroundColor()));
 
@@ -329,7 +319,6 @@ app.whenReady().then(() => {
   analytics = new Analytics(join(app.getPath("userData"), "analytics.json"), app.getVersion(), analyticsAllowed(app.isPackaged), { os: process.platform, arch: process.arch });
   menu();
   main = createWindow();
-  telegram = new TelegramBridge(join(app.getPath("userData"), "telegram-token.bin"), (status) => main?.webContents.send("plural:telegram-status", status));
   tray = new PluralTray(
     (action: TrayAction) => {
       if (action.action === "mission") toPage("mission");
@@ -344,8 +333,6 @@ app.whenReady().then(() => {
     QUICK,
   );
   if (QUICK && !globalShortcut.register(QUICK, () => toPage("quick-prompt"))) console.warn(`could not register ${QUICK} for the quick prompt`);
-  // A bot connected before comes back with the app.
-  if (telegram.current().hasToken) void telegram.connect(null);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) main = createWindow();
   });
@@ -368,8 +355,8 @@ app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
   quitting = true;
-  // Ending the rooms this app started and the chat bridge gets a few seconds; a part that hangs must not
+  // Ending the rooms this app started gets a few seconds; a part that hangs must not
   // keep the app from quitting.
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, 5000));
-  void Promise.race([Promise.allSettled([started.stopAll((asked) => sendTrusted(asked)), telegram?.disconnect(), analytics?.flush()]), deadline]).finally(() => app.exit(0));
+  void Promise.race([Promise.allSettled([started.stopAll((asked) => sendTrusted(asked)), analytics?.flush()]), deadline]).finally(() => app.exit(0));
 });

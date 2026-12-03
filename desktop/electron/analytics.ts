@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { HEARD_FROM, validate, type EventName, type HeardFrom } from "./analytics-schema";
+import { HEARD_FROM, validate, type EventName, type HeardFrom } from "../../app/src/lib/analytics-schema";
 
 // A PostHog project key is public by design: it can only send events. The web client uses the same one.
 const KEY = "phc_nVCUUk3yBXYqwPnZDFCYxu69hrnnoqqyw42UMxXmdFXC";

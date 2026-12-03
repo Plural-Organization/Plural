@@ -7,7 +7,7 @@ Plural Code is a thin desktop shell around Plural's engine. The engine (`plural-
 ```mermaid
 flowchart LR
   subgraph App["Plural Code (Electron)"]
-    R["Renderer<br/>React page (src/)"]
+    R["Renderer<br/>React page (app/)"]
     P["Preload<br/>window.plural bridge"]
     M["Main process<br/>electron/*.ts"]
     R -- "ipcRenderer.invoke" --> P --> M
@@ -16,7 +16,6 @@ flowchart LR
   D -- "spawns one per room" --> H1["plural-host host<br/>project folder A"]
   D -- "spawns" --> H2["plural-host host<br/>project folder B"]
   M -- "spawns commands" --> C["plural-host whoami / login / team"]
-  M -- "spawns" --> T["plural-host bridge telegram"]
   M -- "speech helper" --> S["plural-speech (Swift)"]
   R -- "WebSocket, @plural/client" --> H1
   R -- "WebSocket, @plural/client" --> H2
@@ -35,27 +34,28 @@ flowchart LR
 | `git.ts` | Git for the Changes tab, limited to a hosted session's folder |
 | `voice.ts` | Speech to text: the macOS helper first, Whisper (OpenAI or Groq) as a fallback |
 | `tray.ts` | The menu bar icon: a count of what waits, with approvals answerable from its menu |
-| `telegram.ts` | Runs `plural-host bridge telegram --json` and keeps its bot token encrypted |
 | `preload.ts` | The `window.plural` bridge, the only way the page reaches the computer |
 
 The main process and the preload are bundled by esbuild into `dist-electron/main.cjs` and `dist-electron/preload.cjs` (`scripts/build-electron.mjs`). On a Mac with `swiftc`, the same script compiles `native/speech.swift` into `dist-electron/plural-speech`, which the packaged app carries as an extra resource.
 
 ### Preload (`electron/preload.ts`)
 
-The window runs with `contextIsolation`, `sandbox` and no Node integration. The preload exposes one object, `window.plural`, whose methods each map to one IPC channel (`plural:start`, `plural:git-diff`, `plural:telegram-connect` and so on). The page's typed view of it is `src/platform.ts`.
+The window runs with `contextIsolation`, `sandbox` and no Node integration. The preload exposes one object, `window.plural`, whose methods each map to one IPC channel (`plural:daemon`, `plural:git-diff` and so on). The page's typed view of it is `app/src/platform.ts`.
 
-### Renderer (`src/`)
+### The page (`app/`)
 
-A React 19 page built by Vite, styled with Tailwind CSS v4 and HeroUI v3, with UI primitives in `src/components/ui` adapted from T3 Code.
+The page is the repository's `app/` workspace, shared with the browser: the same screens run in the desktop app and in a browser (`npm run dev --workspace app`). What a screen needs from its surroundings is `shell()` (`app/src/platform.ts`): in the app it is the preload's `window.plural`, in a browser `app/src/shell/browser.ts`, which does what a page can and says what needs the app. `shell().can` says what only one of them offers.
+
+A React 19 page built by Vite, styled with Tailwind CSS v4 and HeroUI v3, with UI primitives in `app/src/components/ui` adapted from T3 Code.
 
 | Folder | What is there |
 | --- | --- |
-| `src/App.tsx` | The shell: sidebar, welcome screen, the mounted sessions, mission control, settings, dialogs |
-| `src/components/` | Views. `SessionView` is one session; `details/` is the side panel (people, changes, skills, plugins, MCP, crew, rules, usage, trace); `canvas/` is the preview and the board; `chat/` is the timeline and composer; `setup/` is onboarding and settings |
-| `src/session/` | Hooks for one session: the connection (`useSession`), sending prompts (`useSubmit`), attachments, voice, lending an agent |
-| `src/state/` | App-wide stores (below) |
-| `src/lib/` | Pure helpers: branches, board drawing, pricing, join links, connectors, commands |
-| `src/i18n/` | Languages |
+| `app/src/App.tsx` | The shell: sidebar, welcome screen, the mounted sessions, mission control, settings, dialogs |
+| `app/src/components/` | Views. `SessionView` is one session; `details/` is the side panel (people, changes, skills, plugins, MCP, crew, rules, usage, trace); `canvas/` is the preview and the board; `chat/` is the timeline and composer; `setup/` is onboarding and settings |
+| `app/src/session/` | Hooks for one session: the connection (`useSession`), sending prompts (`useSubmit`), attachments, voice, lending an agent |
+| `app/src/state/` | App-wide stores (below) |
+| `app/src/lib/` | Pure helpers: branches, board drawing, pricing, join links, connectors, commands |
+| `app/src/i18n/` | Languages |
 
 ## How sessions run
 
@@ -77,7 +77,7 @@ The page then connects to the host link with `SessionClient` from `@plural/clien
 
 ### Joined sessions
 
-A link someone else sent (a `wss://` room address, a `plrl.host/?join=` link, or a `plural join …` line, all parsed by `src/lib/joinLink.ts`) is opened directly from the page. No local process runs; the WebSocket goes to the relay, which forwards to the host's computer. `src/state/joined.ts` remembers joined rooms, and `src/lib/saved.ts` keeps the pass the host hands back on welcome so a rejoin is the same person again.
+A link someone else sent (a `wss://` room address, a `plrl.host/?join=` link, or a `plural join …` line, all parsed by `app/src/lib/joinLink.ts`) is opened directly from the page. No local process runs; the WebSocket goes to the relay, which forwards to the host's computer. `src/state/joined.ts` remembers joined rooms, and `src/lib/saved.ts` keeps the pass the host hands back on welcome so a rejoin is the same person again.
 
 ### Lending an agent
 
@@ -117,18 +117,18 @@ Per-session state (the projection, the feed, the connection) lives in the `useSe
 
 ## Mission control watchers
 
-`src/state/mission.ts` keeps a card for every session the app hosts or joined: its status (approval, question, running, idle, offline), what the agent does now, who is there, how full the context is, and what waits for this person.
+`app/src/state/mission.ts` keeps a card for every session the app hosts or joined: its status (approval, question, running, idle, offline), what the agent does now, who is there, how full the context is, and what waits for this person.
 
 - A session open in the window already has a connection, so mission control borrows its store.
 - Any other session gets one light watcher: a `SessionClient` and a `Projection`, nothing else.
-- `src/state/missionBridge.ts` tells the store which sessions exist; watchers start and stop to match. A refused watcher retries with a doubling delay.
+- `app/src/state/missionBridge.ts` tells the store which sessions exist; watchers start and stop to match. A refused watcher retries with a doubling delay.
 - A joined room is watched only when this computer holds a pass from an earlier welcome, because an invite may work only once.
 
 The same cards feed three places: mission control, the quick prompt, and the menu bar icon. The page sends the tray its waiting items already translated (`plural:tray`), and tray actions come back through the page, which knows the session.
 
 ## i18n
 
-`src/i18n/index.ts` keeps the current language and a `t(text, values)` function. English text is the key; `ru.ts`, `kk.ts` and `zh.ts` map it to a translation, and a missing entry shows the English. `{name}` marks a value. The app root calls `useLang()`, so the whole tree re-renders when the language changes. Main-process strings that reach the person (the tray menu) are translated in the page and sent over. See [development.md](development.md#adding-a-language).
+`app/src/i18n/index.ts` keeps the current language and a `t(text, values)` function. English text is the key; `ru.ts`, `kk.ts` and `zh.ts` map it to a translation, and a missing entry shows the English. `{name}` marks a value. The app root calls `useLang()`, so the whole tree re-renders when the language changes. Main-process strings that reach the person (the tray menu) are translated in the page and sent over. See [development.md](development.md#adding-a-language).
 
 ## The client and the engine are shared
 

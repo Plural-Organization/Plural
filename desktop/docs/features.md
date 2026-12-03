@@ -21,18 +21,16 @@ What each part of Plural Code does, and how to use it. For how it works inside, 
 - [Voice](#voice)
 - [Usage and budget](#usage-and-budget)
 - [Session details](#session-details)
-- [Telegram bridge](#telegram-bridge)
 - [Settings](#settings)
 
 ## First run
 
-The first time it opens, the app walks through five steps. Each can be done later from Settings, except the first, since nothing runs without it.
+The first time it opens, the app walks through four steps. Each can be done later from Settings, except the first, since nothing runs without it.
 
 1. **The Plural engine.** The app drives `plural-host`, which runs sessions and the agent. If it is missing, the app opens Terminal with the install command so you can watch it run.
 2. **Your Plural account.** Sign in to share sessions through the Plural relay and to join a team. The app shows a code, the browser opens Plural's sign-in, you confirm the code there, and the app hears back on its own.
 3. **The AI.** An agent app you already pay for and are signed in to (Claude Code, Codex), an API key, or a model on this computer. Switch any time in Settings, AI provider, or per session from the model menu under the message box.
-4. **Chat apps.** Optionally connect Telegram (see [Telegram bridge](#telegram-bridge)).
-5. **A project.** Open a folder and start the first session.
+4. **A project.** Open a folder and start the first session.
 
 ![The welcome screen](images/welcome.png)
 
@@ -233,26 +231,6 @@ When the context reaches 80% and again at 95%, a notice offers the host a one-cl
 | Usage | What the session spent |
 | Trace | A tree of every run's steps and timings |
 
-## Telegram bridge
-
-Connect a Telegram bot to talk to the sessions on this computer from Telegram: prompt the agent, and answer its approvals with a tap.
-
-### Set it up
-
-1. **Create a bot.** In Telegram, open @BotFather, send `/newbot` and copy the token it gives you.
-2. **Connect.** In the app, open Settings, Connectors, Telegram (or the paper plane in the sidebar footer), paste the token and press Connect. The app starts `plural-host bridge telegram` in the background. The token is kept encrypted with the macOS keychain, and the bridge starts again with the app.
-3. **Pair.** The dialog shows a pairing code. Send `/pair <code>` to the bot in a private chat (the dialog copies the whole line). Whoever pairs becomes the bot's owner.
-4. **Link a session.** In a private chat or a group with the bot, send `/link` and pick a session that is running in the app. A chat follows one session; a session can be followed from many chats.
-
-### Use it
-
-- In a private chat with the bot, write to the agent directly.
-- In a group, start a message with "plural", mention the bot, reply to it, or use `/ask <text>`. By default Telegram shows a bot only commands and mentions in groups. To let the bot also see messages that start with "plural", turn off its privacy mode in @BotFather (`/setprivacy`, Disable), then remove the bot from the group and add it again.
-- `/status` says which session the chat follows, `/unlink` stops following it, `/stop` stops the agent's current run.
-- Only owners link chats, answer approvals and stop runs. Anyone else in a linked chat writes to the session as a guest.
-
-"Forget the token" in the dialog disconnects the bot and removes the saved token.
-
 ## Settings
 
 Settings opens over the app (the sliders icon in the sidebar footer). `/` searches; `Esc` closes.
@@ -266,7 +244,7 @@ Settings opens over the app (the sliders icon in the sidebar footer). `/` search
 | Chat | Who the agent answers in new sessions, the send key, the crew strip, hold `⌥` to talk, showing agent steps |
 | AI provider | The provider and model new sessions use, API keys, testing a provider |
 | Agent apps | Installing and signing in to command line agents Plural can drive |
-| Connectors | Telegram; other chat apps are on the way |
+| Connectors | Tools the agent can use (MCP) |
 | Account | Your Plural account, sign in and out |
 | About | The engine command, running the setup again, credits |
 

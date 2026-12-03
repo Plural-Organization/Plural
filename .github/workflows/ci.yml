@@ -61,6 +61,9 @@ jobs:
       - run: npm run typecheck --workspace web
       - run: npm test --workspace web
       - run: npm run build --workspace web
+      - run: npm run typecheck --workspace app
+      - run: npm test --workspace app
+      - run: npm run build --workspace app
       - run: npm run typecheck --workspace desktop
       - run: npm test --workspace desktop
       - run: npm run build --workspace desktop

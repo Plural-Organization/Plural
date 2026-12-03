@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { createServer } from "vite";
 
-const server = await createServer({ configFile: "vite.config.ts" });
+const server = await createServer({ configFile: "../app/vite.config.ts" });
 await server.listen();
 const url = server.resolvedUrls?.local[0] ?? "http://localhost:5733/";
 await import("./build-electron.mjs");

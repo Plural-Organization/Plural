@@ -2,7 +2,7 @@
 // Run with `npm test` (Node runs the TypeScript directly).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FROM_PAGE, modelFamily, providerKey, validate } from "../electron/analytics-schema.ts";
+import { FROM_PAGE, modelFamily, providerKey, validate } from "../../app/src/lib/analytics-schema.ts";
 
 test("a listed event with its properties passes", () => {
   assert.deepEqual(validate("prompt_sent", { role: "host", people: 3 }), { name: "prompt_sent", properties: { role: "host", people: 3 } });
@@ -32,7 +32,7 @@ test("values outside what a property allows are dropped", () => {
 });
 
 test("the page cannot send what only the main process sees", () => {
-  for (const name of ["app_first_run", "app_opened", "session_started", "agent_configured", "team_created", "team_joined", "voice_used", "telegram_connected"] as const) {
+  for (const name of ["app_first_run", "app_opened", "session_started", "agent_configured", "team_created", "team_joined", "voice_used"] as const) {
     assert.equal(FROM_PAGE.has(name), false, name);
   }
 });

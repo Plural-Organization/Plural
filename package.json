@@ -1,6 +1,6 @@
 {
   "name": "plural-monorepo",
   "private": true,
-  "workspaces": ["client", "desktop", "engine", "tui", "web"],
+  "workspaces": ["app", "client", "desktop", "engine", "tui", "web"],
   "engines": { "node": ">=22" }
 }
