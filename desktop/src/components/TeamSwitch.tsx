@@ -8,8 +8,7 @@ import { desktop, type TeamInfo } from "~/platform";
 import { TeamDialog, TeamMark } from "./TeamDialog";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 
-// `onSetUp` (the Sharing settings) is kept for callers; the team window covers the setup now.
-export function TeamSwitch(_props: { onSetUp?: () => void }) {
+export function TeamSwitch() {
   const [list, setList] = useState<TeamInfo[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [open, setOpen] = useState(false);

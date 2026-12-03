@@ -1,12 +1,12 @@
 // Teams in one place: start one or join one with a code when this computer is in none, and when it
 // is in one, see who is in it, make an invite code, switch to another team or leave. When the relay
 // has dropped this computer from its team, the window says so first and offers the way out.
-import { Alert, Chip, CloseButton, Description, FieldError, InputGroup, Label, Radio, RadioGroup, Switch, Tabs, TextField, type Key } from "@heroui/react";
-import { ArrowRightIcon, CheckIcon, CircleStopIcon, ServerIcon, ClipboardIcon, CopyIcon, GlobeIcon, LogOutIcon, PlusIcon, RefreshCwIcon, TicketIcon, Trash2Icon, UsersRoundIcon, XIcon } from "lucide-react";
+import { Alert, Chip, CloseButton, Description, FieldError, InputGroup, Label, Switch, Tabs, TextField, type Key } from "@heroui/react";
+import { ArrowRightIcon, CheckIcon, ClipboardIcon, CopyIcon, GlobeIcon, LogOutIcon, PlusIcon, RefreshCwIcon, TicketIcon, Trash2Icon, UsersRoundIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { desktop, reason, type HostedTeam, type TeamFailure, type TeamInfo, type TeamMember, type TunnelKind, type TunnelTool } from "~/platform";
+import { desktop, reason, type TeamFailure, type TeamInfo, type TeamMember } from "~/platform";
 import { Avatar, orbFor } from "./chat/Timeline";
 import { AccountCard } from "./setup/AccountCard";
 import { Button } from "./ui/button";
@@ -137,80 +137,11 @@ function BusyIcon({ busy, icon }: { busy: boolean; icon: React.ReactNode }) {
   return busy ? <Spinner size="sm" /> : <>{icon}</>;
 }
 
-/** What the engine says while a hosted team starts, in the person's words. */
-function hostStep(step: string): string {
-  if (/relay/.test(step)) return t("Starting the team's relay…");
-  if (/opening/.test(step)) return t("Opening the tunnel…");
-  if (/waiting/.test(step)) return t("Waiting for the tunnel to answer…");
-  if (/creating/.test(step)) return t("Creating the team…");
-  return step;
-}
-
-const TUNNEL_INSTALL = "brew install cloudflared";
-
-/** "No server?": the team's relay on this computer, reachable through a tunnel. */
-function HostHere({ on, onToggle, kind, onKind, tools, disabled }: { on: boolean; onToggle: (on: boolean) => void; kind: TunnelKind; onKind: (kind: TunnelKind) => void; tools: TunnelTool[] | null; disabled: boolean }) {
-  const none = tools !== null && tools.every((tool) => tool.path === null);
-  const note = (tool: TunnelTool): string => (tool.path === null ? t("Not installed") : !tool.ready ? t("Needs “ngrok config add-authtoken” once") : tool.kind === "cloudflared" ? t("Installed · no account needed") : t("Installed"));
-  return (
-    <div className="flex flex-col gap-3">
-      <Switch className="flex-row items-start gap-3" isSelected={on} onChange={onToggle} isDisabled={disabled}>
-        <Switch.Content className="flex items-start gap-3">
-          <Switch.Control className="mt-0.5 shrink-0">
-            <Switch.Thumb />
-          </Switch.Control>
-          <Label className="text-pretty">{t("No server? Host the team on this computer through a tunnel")}</Label>
-        </Switch.Content>
-      </Switch>
-      {on ? (
-        <div className="join-preview flex flex-col gap-3 rounded-xl bg-foreground/[0.03] p-3 ring-1 ring-border">
-          {tools === null ? (
-            <div className="flex items-center gap-2 text-2xs text-muted-foreground" role="status">
-              <Spinner size="xs" /> {t("Looking for cloudflared and ngrok…")}
-            </div>
-          ) : none ? (
-            <div className="flex flex-col gap-2" role="status">
-              <p className="text-xs text-foreground">{t("This computer has no tunnel program yet. Install cloudflared, it needs no account:")}</p>
-              <div className="flex min-w-0 items-center gap-2 rounded-lg bg-background px-2 py-1 ring-1 ring-border">
-                <code className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{TUNNEL_INSTALL}</code>
-                <CopyButton text={TUNNEL_INSTALL} label={t("Copy the install command")} />
-              </div>
-              <p className="text-2xs text-muted-foreground">{t("Run it in a terminal, then turn this on again.")}</p>
-            </div>
-          ) : (
-            <RadioGroup value={kind} onChange={(value: string) => onKind(value as TunnelKind)} isDisabled={disabled} className="flex flex-col gap-1">
-              <Label className="text-xs font-medium text-foreground">{t("Tunnel")}</Label>
-              {tools.map((tool) => (
-                <Radio key={tool.kind} value={tool.kind} isDisabled={!tool.ready} className="w-full data-[disabled=true]:opacity-100">
-                  <Radio.Content className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-foreground/[0.04] data-[selected=true]:bg-foreground/[0.05]">
-                    {/* HeroUI fills an empty radio with the field colour, near black on this card in dark mode. */}
-                    <Radio.Control className={cn("shrink-0 [.radio:not([data-selected])_&]:border-muted-foreground/60 [.radio:not([data-selected])_&]:bg-transparent", !tool.ready && "opacity-50")}>
-                      <Radio.Indicator />
-                    </Radio.Control>
-                    <span className="flex min-w-0 flex-col">
-                      <span className={cn("font-mono text-xs", tool.ready ? "text-foreground" : "text-muted-foreground")}>{tool.kind}</span>
-                      <span className="text-2xs text-muted-foreground">{note(tool)}</span>
-                    </span>
-                  </Radio.Content>
-                </Radio>
-              ))}
-            </RadioGroup>
-          )}
-          <ul className="flex list-disc flex-col gap-1 ps-4 text-2xs leading-relaxed text-muted-foreground marker:text-muted-foreground">
-            <li>{t("The team lives while Plural stays open here. Quitting Plural, or stopping the team, disbands it for everyone.")}</li>
-            <li>{t("A free tunnel gets a new address each time, so after a restart everyone joins again with a new code.")}</li>
-            <li>{t("While it is down, nobody can join the team or see its sessions.")}</li>
-          </ul>
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 type Done = { kind: "created"; team: string; code: string; relay: string } | { kind: "joined"; team: string } | { kind: "left"; team: string; how: Gone };
 type Mode = "join" | "create";
-/** How a team went: left, forgotten here after the relay dropped it, or disbanded by stopping its host. */
-type Gone = "left" | "removed" | "ended";
+/** How a team went: left, or forgotten here after the relay dropped it. */
+type Gone = "left" | "removed";
 
 /** No team yet (or another one): join with a code, or start a team. */
 function Start({ open, teams, done, onDone, onCancel, adding }: { open: boolean; teams: TeamInfo[]; done: Done | null; onDone: (done: Done) => void; onCancel: () => void; adding: boolean }) {
@@ -222,32 +153,12 @@ function Start({ open, teams, done, onDone, onCancel, adding }: { open: boolean;
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<TeamFailure | null>(null);
-  const [host, setHost] = useState(false);
-  const [kind, setKind] = useState<TunnelKind>("cloudflared");
-  const [tools, setTools] = useState<TunnelTool[] | null>(null);
-  const [step, setStep] = useState<string | null>(null);
   const codeField = useRef<HTMLInputElement>(null);
   const problemRef = useRef<HTMLDivElement>(null);
   // An answer below the fold is brought into view, so a small window still shows what went wrong.
   useEffect(() => {
     if (failure !== null) problemRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [failure]);
-
-  useEffect(() => desktop().onTeamHost((event) => event.step && setStep(hostStep(event.step))), []);
-  const toggleHost = (next: boolean) => {
-    setHost(next);
-    setFailure(null);
-    if (!next) return;
-    setTools(null);
-    void desktop()
-      .tunnelTools()
-      .then((found) => {
-        setTools(found);
-        const usable = found.find((tool) => tool.ready);
-        if (usable && !found.find((tool) => tool.kind === kind)?.ready) setKind(usable.kind);
-      })
-      .catch(() => setTools([]));
-  };
 
   useEffect(() => {
     if (!open) return;
@@ -277,8 +188,7 @@ function Start({ open, teams, done, onDone, onCancel, adding }: { open: boolean;
   const codeError = read === null ? t("Paste the invite code a teammate sent.") : "error" in read ? read.error : null;
   const whoError = nameProblem(who);
   const teamError = teamName.trim() === "" ? t("Give the team a name.") : teamName.trim().length > 60 ? t("Keep it to 60 characters.") : null;
-  const hostReady = !host || (tools?.some((tool) => tool.kind === kind && tool.ready) ?? false);
-  const ready = mode === "join" ? codeError === null && whoError === null : teamError === null && whoError === null && hostReady;
+  const ready = mode === "join" ? codeError === null && whoError === null : teamError === null && whoError === null;
 
   const submit = async () => {
     setTouched({ code: true, team: true, who: true });
@@ -291,11 +201,6 @@ function Start({ open, teams, done, onDone, onCancel, adding }: { open: boolean;
         if (!result.ok) return setFailure(result);
         const name = /joined (.+?) as /.exec(result.message)?.[1] ?? "";
         onDone({ kind: "joined", team: name });
-      } else if (host) {
-        setStep(null);
-        const result = await desktop().hostTeam(teamName.trim(), who, kind);
-        if (!result.ok) return setFailure({ ok: false, problem: "other", message: result.message });
-        onDone({ kind: "created", team: result.team, code: result.code, relay: result.relay });
       } else {
         const result = await desktop().teamCreate(teamName.trim(), who);
         if (!result.ok) return setFailure(result);
@@ -305,7 +210,6 @@ function Start({ open, teams, done, onDone, onCancel, adding }: { open: boolean;
       setFailure({ ok: false, problem: "other", message: reason(error) });
     } finally {
       setBusy(false);
-      setStep(null);
     }
   };
 
@@ -335,7 +239,7 @@ function Start({ open, teams, done, onDone, onCancel, adding }: { open: boolean;
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-4">
         {done?.kind === "left" && failure === null && !busy && Object.keys(touched).length === 0 ? (
-          <Notice status="success">{done.how === "removed" ? t("{team} is removed from this computer.", { team: done.team }) : done.how === "ended" ? t("{team} is disbanded and its tunnel is closed.", { team: done.team }) : t("You left {team}.", { team: done.team })}</Notice>
+          <Notice status="success">{done.how === "removed" ? t("{team} is removed from this computer.", { team: done.team }) : t("You left {team}.", { team: done.team })}</Notice>
         ) : null}
         <form
           className="hero flex flex-col gap-4"
@@ -446,17 +350,11 @@ function Start({ open, teams, done, onDone, onCancel, adding }: { open: boolean;
                 {touched.team && teamError ? <FieldError>{teamError}</FieldError> : <Description>{t("Everyone in the team sees this name.")}</Description>}
               </TextField>
               {nameField}
-              <HostHere on={host} onToggle={toggleHost} kind={kind} onKind={setKind} tools={tools} disabled={busy} />
             </Tabs.Panel>
           </Tabs>
           <button type="submit" hidden aria-hidden tabIndex={-1} />
         </form>
 
-        {busy && mode === "create" && host ? (
-          <p role="status" className="join-chip flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner size="xs" /> {step ?? t("Starting the team's relay…")}
-          </p>
-        ) : null}
         {formFailure !== null ? (
           <div ref={problemRef}>
             <Problem failure={formFailure} onSignedIn={() => setFailure(null)} />
@@ -615,13 +513,6 @@ function InTeam({ team, teams, done, onChanged, onLeft, onAdd, onClose }: { team
   const [leaving, setLeaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeFailure, setRemoveFailure] = useState<TeamFailure | null>(null);
-  const [hosted, setHosted] = useState<HostedTeam | null>(null);
-  const [stopping, setStopping] = useState(false);
-  useEffect(() => {
-    const read = () => void desktop().hostedTeam().then(setHosted).catch(() => setHosted(null));
-    read();
-    return desktop().onTeamHost((event) => event.changed && read());
-  }, []);
 
   const loadMembers = useCallback(() => {
     setMembers(null);
@@ -659,10 +550,9 @@ function InTeam({ team, teams, done, onChanged, onLeft, onAdd, onClose }: { team
   };
 
   const failure = members !== null && !Array.isArray(members) ? members : null;
-  const here = hosted !== null && hosted.relay === team.relay ? hosted : null;
   // A quick tunnel's name leaves DNS when it closes, so a closed one often just does not answer.
-  const silent = failure?.problem === "unreachable" && onTunnel(team.relay) && here === null;
-  const closed = (failure?.problem === "tunnel-closed" || silent) && here === null;
+  const silent = failure?.problem === "unreachable" && onTunnel(team.relay);
+  const closed = failure?.problem === "tunnel-closed" || silent;
   const lost = failure?.problem === "not-member" || failure?.problem === "no-team" || closed;
   const expired = failure?.problem === "expired";
   const owner = team.role === "owner";
@@ -741,22 +631,6 @@ function InTeam({ team, teams, done, onChanged, onLeft, onAdd, onClose }: { team
           </Notice>
         ) : (
           <>
-            {here !== null ? (
-              <section className="flex flex-col gap-2" aria-labelledby="team-hosted-title">
-                <SectionTitle icon={ServerIcon}>
-                  <span id="team-hosted-title">{t("Hosted on this computer")}</span>
-                </SectionTitle>
-                {here.lost !== null ? (
-                  <Notice status="danger" live="assertive" title={t("The {tunnel} tunnel stopped", { tunnel: here.tunnel })}>
-                    {t("Teammates cannot reach the team now. Stop hosting to end it, then create it again.")}
-                  </Notice>
-                ) : (
-                  <p className="text-2xs leading-relaxed text-muted-foreground">
-                    {t("Through {tunnel} at {host}. The team ends when Plural quits on this computer.", { tunnel: here.tunnel, host: relayHost(here.relay) })}
-                  </p>
-                )}
-              </section>
-            ) : null}
             <section className="flex flex-col gap-1.5" aria-labelledby="team-members-title">
               <SectionTitle icon={UsersRoundIcon} count={Array.isArray(members) ? members.length : undefined}>
                 <span id="team-members-title">{t("Members")}</span>
@@ -821,11 +695,7 @@ function InTeam({ team, teams, done, onChanged, onLeft, onAdd, onClose }: { team
         )}
       </DialogPanel>
       <DialogFooter className="flex-row flex-wrap items-center justify-between gap-2 sm:justify-between">
-        {here !== null ? (
-          <Button variant="ghost-destructive" className="min-w-0" onClick={() => setStopping(true)}>
-            <CircleStopIcon /> <span className="truncate">{t("Stop hosting")}</span>
-          </Button>
-        ) : owner || lost ? null : (
+        {owner || lost ? null : (
           <Button variant="ghost-destructive" className="min-w-0" onClick={() => setLeaving(true)}>
             <LogOutIcon /> <span className="truncate">{t("Leave team")}</span>
           </Button>
@@ -837,44 +707,7 @@ function InTeam({ team, teams, done, onChanged, onLeft, onAdd, onClose }: { team
         </DialogAction>
       </DialogFooter>
       <LeaveDialog open={leaving} team={team} owner={owner} onOpenChange={setLeaving} onLeft={onLeft} />
-      <StopHostingDialog open={stopping} team={team} onOpenChange={setStopping} onStopped={() => onLeft("ended")} />
     </>
-  );
-}
-
-function StopHostingDialog({ open, team, onOpenChange, onStopped }: { open: boolean; team: TeamInfo; onOpenChange: (open: boolean) => void; onStopped: () => void }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogPopup className="max-w-sm" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>{t("Stop hosting {team}?", { team: team.name })}</DialogTitle>
-          <DialogDescription>{t("This disbands the team for everyone and closes its tunnel. Teammates are told it is closed. To work together again, create a new team and send the new code.")}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogAction variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
-            {t("Keep hosting")}
-          </DialogAction>
-          <Button
-            variant="destructive"
-            aria-busy={busy || undefined}
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await desktop().stopHostingTeam();
-                onOpenChange(false);
-                onStopped();
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <BusyIcon busy={busy} icon={<CircleStopIcon />} /> {t("Stop and disband")}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
   );
 }
 

@@ -15,9 +15,6 @@ import { agent } from "~/state/agent";
 import type { Setup } from "~/state/setup";
 import { desktop, type TelegramStatus } from "~/platform";
 import { AppearanceSettings } from "./AppearanceSettings";
-import { useShareDefault } from "~/state/share";
-import { useTunnelKind, useTunnelTools } from "~/state/tunnel";
-import { TunnelChoice, TunnelWarnings } from "../TunnelShare";
 import { ProviderLogo } from "../ProviderLogo";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -31,7 +28,7 @@ import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
 
-export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "sharing" | "account" | "privacy" | "about";
+export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "account" | "privacy" | "about";
 
 interface Entry {
   id: Section;
@@ -62,7 +59,6 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     title: "Connections",
     items: [
       { id: "connectors", label: "Connectors", icon: CableIcon, words: "telegram slack discord bridge mcp servers tools" },
-      { id: "sharing", label: "Sharing", icon: ShieldCheckIcon, words: "relay invite links access local internet share tunnel cloudflared ngrok" },
     ],
   },
   {
@@ -207,7 +203,6 @@ export function Settings({ setup, telegram, initial = "general", onClose, onRunS
               {section === "apps" ? <AgentApps setup={setup} /> : null}
               {section === "usage" ? <Usage /> : null}
               {section === "connectors" ? <Connectors telegram={telegram} /> : null}
-              {section === "sharing" ? <Sharing /> : null}
               {section === "appearance" ? (
                 <Page title="Appearance" note="Light or dark, an accent colour, and a wallpaper behind new sessions." action={<ResetButton onReset={() => setAppearance(DEFAULT_APPEARANCE)} />}>
                   <AppearanceSettings />
@@ -607,39 +602,6 @@ function Usage() {
       </Section>
       <p className="px-1 text-xs leading-relaxed text-pretty text-muted-foreground">{t("Costs are estimates from public prices. Agent apps on a subscription bill through that subscription.")}</p>
     </Page>
-  );
-}
-
-function Sharing() {
-  const [share, setShare] = useShareDefault();
-  return (
-    <Page title="Sharing" note="Who can join the sessions you host, and from where.">
-      <Section title="Invite links" note="Applies to sessions you start from now on.">
-        <Choice
-          label="Invite links"
-          value={share}
-          onChange={setShare}
-          options={[
-            { value: "relay", label: "Anywhere, through the Plural relay", note: "The relay forwards the session. Your code and keys stay on this computer." },
-            { value: "tunnel", label: "Anywhere, through your own tunnel", note: "cloudflared or ngrok gives this computer a public address. The Plural relay is not used." },
-            { value: "local", label: "This computer only", note: "Nothing leaves the machine. Invites work only here." },
-          ]}
-        />
-      </Section>
-      {share === "tunnel" ? <SharingTunnel /> : null}
-    </Page>
-  );
-}
-
-/** The tunnel program for new sessions; self-contained so the Sharing page only gains one block. */
-function SharingTunnel() {
-  const [kind, setKind] = useTunnelKind();
-  const { tools, refresh } = useTunnelTools();
-  return (
-    <Section title="Tunnel program" note="Remembered for the next sessions you start through a tunnel." bare>
-      <TunnelChoice value={kind} onChange={setKind} tools={tools} onRefresh={refresh} />
-      <TunnelWarnings className="px-1" />
-    </Section>
   );
 }
 

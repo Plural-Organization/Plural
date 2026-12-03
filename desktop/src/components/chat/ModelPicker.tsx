@@ -5,8 +5,9 @@ import { useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { Tip } from "../ui/tip";
-import { desktop, type Preset } from "~/platform";
+import type { Preset } from "~/platform";
 import { useSetupContext } from "~/state/context";
+import { setRoomAgent } from "~/state/rooms";
 import { ProviderLogo } from "../ProviderLogo";
 import { Spinner } from "../ui/spinner";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from "../ui/menu";
@@ -33,7 +34,9 @@ export function ModelPicker({ room, agent, disabled, onDone, onSetUp }: { room: 
   const pick = async (preset: Preset, model: string | null) => {
     setBusy(true);
     try {
-      const result = await desktop().configure(room, preset.id, model);
+      // The catalog is what the choice is made from; without it nothing can be picked here.
+      const catalog = setup?.catalog;
+      const result = catalog ? await setRoomAgent(room, catalog, preset, model) : { ok: false, error: t("unknown error") };
       onDone(result.ok ? t("Now {model}", { model: `${preset.label}${model ? ` · ${model}` : ""}` }) : t("Could not switch: {error}", { error: result.error ?? t("unknown error") }));
     } finally {
       setBusy(false);

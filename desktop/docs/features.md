@@ -46,7 +46,7 @@ A session is one conversation with an agent in one project folder. Open a folder
 - **The timeline.** Your prompts on the right, the agent's answers as prose, and tool calls as compact rows (`read`, `edit`, `bash`). An edit opens as a diff with line numbers. Long runs fold their older steps behind one toggle so the answer stays in view.
 - **Stopping.** The host can stop a run with the stop button in the message box.
 - **Header.** The title, the folder (click to show it in Finder), who else is here, Invite, and toggles for the preview (`⌘⇧P`), the board (`⌘⇧B`) and session details (`⌘I`). The more menu has room and sharing options, the trace, skills, plugins, MCP servers and forking.
-- **Invites.** Invite copies a link. A session that runs on this computer only can be moved to the relay with "Share over the internet", which restarts its host with relay sharing.
+- **Invites.** Invite copies a link. Every session goes through the Plural relay, so invites work from anywhere.
 - **Stopping and deleting.** Stopping ends the host process; the session stays in the sidebar and resumes when opened. Deleting ends it for everyone and removes its history from this computer, after a confirmation (turn the confirmation off in Settings, General).
 - **Limits.** The relay allows five rooms per computer. The app keeps at most four running and stops the one you looked at least recently to make room.
 
@@ -267,7 +267,6 @@ Settings opens over the app (the sliders icon in the sidebar footer). `/` search
 | AI provider | The provider and model new sessions use, API keys, testing a provider |
 | Agent apps | Installing and signing in to command line agents Plural can drive |
 | Connectors | Telegram; other chat apps are on the way |
-| Sharing | Whether new sessions' invites work over the internet (relay) or on this computer only |
 | Account | Your Plural account, sign in and out |
 | About | The engine command, running the setup again, credits |
 

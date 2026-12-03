@@ -28,15 +28,14 @@ import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, onboarded, useSetup } from "./state/setup";
-import { shareDefault, type Share } from "./state/share";
-import { tunnelKind, useStartingTunnel, useTunnelStatus } from "./state/tunnel";
+import { deleteSession, listHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
 import { Spinner } from "./components/ui/spinner";
 import { familyOf, forgetBranch, parentOf, useBranchNotes, type Lineage } from "./lib/branches";
 import type { VersionSession } from "./lib/versions";
-import { agoPhrase, desktop, folderName, reason, type Hosted, type SavedSession, type TunnelKind, type TelegramStatus, type TrayAction } from "./platform";
+import { agoPhrase, desktop, folderName, reason, type Hosted, type SavedSession, type TelegramStatus, type TrayAction } from "./platform";
 
 const FOLDERS_KEY = "plural.desktop.folders";
 
@@ -67,9 +66,6 @@ export function App() {
   const [active, setActive] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const [starting, setStarting] = useState<{ folder: string; room: string | null } | null>(null);
-  const openingNew = useStartingTunnel(starting?.room === null ? starting.folder : null);
-  const openingSaved = useTunnelStatus(starting?.room ?? null);
-  const opening = openingNew ?? openingSaved;
   const [problem, setProblem] = useState<string | null>(null);
   const setup = useSetup();
   const [sidebarWidth, setSidebarWidth] = useStoredWidth("plural.desktop.sidebar", 256, 200, 420);
@@ -123,8 +119,7 @@ export function App() {
   };
 
   const refresh = useCallback(async () => {
-    const api = desktop();
-    const [list, running] = await Promise.all([api.sessions().catch(() => [] as SavedSession[]), api.hosted()]);
+    const [list, running] = await Promise.all([listSessions().catch(() => [] as SavedSession[]), listHosted().catch(() => [] as Hosted[])]);
     setSessions(list);
     setHosted(running);
     setListed(true);
@@ -213,9 +208,9 @@ export function App() {
     return [...byFolder.values()].sort((a, b) => latest(b).localeCompare(latest(a)));
   }, [folders, sessions, hosted, starting, joinedList, parents, branchNotes]);
 
-  // The app is for working together, so its sessions go through the relay unless told otherwise.
-  // `quiet` leaves the error to the caller (the tunnel dialog shows it in place); answers it either way.
-  const start = async (folder: string, resume: string | null, share: Share = shareDefault(), kind: TunnelKind = tunnelKind(), quiet = false): Promise<string | null> => {
+  // The app is for working together, so its sessions go through the relay.
+  // `quiet` leaves the error to the caller; it is answered either way.
+  const start = async (folder: string, resume: string | null, quiet = false): Promise<string | null> => {
     if (!quiet) {
       setSettings(null);
       setMission(false);
@@ -223,19 +218,19 @@ export function App() {
     }
     setStarting({ folder, room: resume });
     try {
-      const entry = await desktop().start(folder, resume, share, share === "tunnel" ? kind : null);
-      // Starting one may have closed the oldest to stay within the relay's limit.
-      setHosted(await desktop().hosted());
+      // The relay lets a computer open five rooms at once: the one looked at longest ago makes room.
+      for (const old of toMakeRoom(hosted, resume)) await stopRoom(old);
+      const entry = await startRoom(folder, resume);
+      setHosted(await listHosted());
       setActive(entry.room);
       rememberFolder(folder);
       setFolders(savedFolders());
       void refresh();
-      // The session started, but its tunnel did not reach the internet: say why.
-      return entry.tunnel?.state === "closed" ? (entry.tunnel.error ?? "the tunnel closed") : null;
+      return null;
     } catch (error) {
       if (!quiet) setProblem(reason(error));
       // A failed start may still have stopped what ran before.
-      setHosted(await desktop().hosted());
+      setHosted(await listHosted().catch(() => hosted));
       return reason(error);
     } finally {
       setStarting(null);
@@ -245,9 +240,11 @@ export function App() {
   const openFolder = async () => {
     const picked = await desktop().pickFolder();
     if (picked === null) return;
-    rememberFolder(picked.folder);
+    // The engine named the folder with an id; the path is for showing and remembering.
+    rememberFolderId(picked.path, picked.folder);
+    rememberFolder(picked.path);
     setFolders(savedFolders());
-    await start(picked.folder, null);
+    await start(picked.path, null);
   };
 
   const open = async (folder: string, room: string): Promise<void> => {
@@ -262,7 +259,8 @@ export function App() {
   };
 
   const stop = async (room: string) => {
-    await desktop().stop(room);
+    const entry = hosted.find((item) => item.room === room);
+    if (entry !== undefined) await stopRoom(entry);
     setHosted((current) => current.filter((item) => item.room !== room));
     if (active === room) setActive(null);
     void refresh();
@@ -273,7 +271,7 @@ export function App() {
   const remove = async (room: string) => {
     setDeleteBusy(true);
     try {
-      await desktop().deleteSession(room);
+      await deleteSession(room);
       setHosted((current) => current.filter((item) => item.room !== room));
       setMounted((current) => current.filter((item) => item !== room));
       if (active === room) setActive(null);
@@ -294,7 +292,7 @@ export function App() {
   // Sessions opened in this window stay connected, so moving between them is instant.
   const [mounted, setMounted] = useState<string[]>([]);
   useEffect(() => {
-    if (active !== null && hosted.some((entry) => entry.room === active)) void desktop().touch(active);
+    if (active !== null && hosted.some((entry) => entry.room === active)) touch(active);
   }, [active]);
   // One pass, so a session list that lands late (a branch just started) cannot drop the open one.
   useEffect(() => {
@@ -459,8 +457,6 @@ export function App() {
                     title={guest.host ? `${guest.host}'s session` : "Joined session"}
                     name={guest.name || me?.name || "guest"}
                     onStop={() => leave(room)}
-                    onShare={() => undefined}
-                    onTunnel={async () => null}
                     onRestart={async () => undefined}
                     onDelete={() => leave(room)}
                     onLeave={() => leave(room)}
@@ -486,11 +482,9 @@ export function App() {
                   title={titleOf(room)}
                   name={me?.name ?? "host"}
                   onStop={() => void stop(room)}
-                  onShare={() => void start(entry.folder, room, "relay")}
-                  onTunnel={(kind) => start(entry.folder, room, "tunnel", kind, true)}
                   onRestart={async () => {
-                    await desktop().stop(room);
-                    await start(entry.folder, room, entry.share, entry.tunnel?.kind);
+                    await stopRoom(entry);
+                    await start(entry.folder, room);
                   }}
                   onDelete={() => askDelete(room)}
                   onOpenSettings={() => setSettings("ai")}
@@ -500,7 +494,7 @@ export function App() {
                   }}
                   family={familyOf(room, lineage, branchNotes)}
                   onOpenSession={(other) => open(sessions.find((item) => item.room === other)?.workspace ?? entry.folder, other)}
-                  onBranched={(made) => start(entry.folder, made, entry.share, entry.tunnel?.kind, true)}
+                  onBranched={(made) => start(entry.folder, made, true)}
                   versions={versions}
                   active={shown}
                 />
@@ -509,7 +503,7 @@ export function App() {
           );
         })}
         {showingJoined || (!newOne && current !== null && mounted.includes(current.room)) ? null : starting !== null && (current === null || newOne) ? (
-          <StartingView room={starting.room} folderName={folderName(starting.folder)} note={opening?.state === "starting" ? t("Opening a {tool} tunnel…", { tool: opening.kind }) : null} />
+          <StartingView room={starting.room} folderName={folderName(starting.folder)} note={null} />
         ) : (
           <Welcome
             agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
@@ -587,9 +581,8 @@ function Welcome({
   onOpenFolder: () => void;
   onJoin: () => void;
   onOpen: (folder: string, room: string) => void;
-  onSettings: (section: "ai" | "connectors" | "account" | "sharing") => void;
+  onSettings: (section: "ai" | "connectors" | "account") => void;
 }) {
-  const share = shareDefault();
   const { wallpaper } = useAppearance();
   return (
     <div className="@container relative h-full min-h-0 overflow-y-auto">
@@ -661,13 +654,6 @@ function Welcome({
               note={telegram?.state === "on" ? `@${telegram.bot}` : "Prompt sessions from chat"}
               tone={telegram?.state === "on" ? "ok" : "off"}
               onClick={() => onSettings("connectors")}
-            />
-            <StatusRow
-              icon={<span className="flex size-7 items-center justify-center rounded-full bg-accent text-foreground"><UsersIcon className="size-4" /></span>}
-              title={share === "relay" ? "Relay sharing" : share === "tunnel" ? "Tunnel sharing" : "This computer only"}
-              note={share === "relay" ? "Invites work anywhere" : share === "tunnel" ? t("Through {tool}", { tool: tunnelKind() }) : "Invites work here only"}
-              tone="ok"
-              onClick={() => onSettings("sharing")}
             />
           </div>
         </aside>

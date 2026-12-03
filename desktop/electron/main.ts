@@ -2,14 +2,12 @@
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, shell } from "electron";
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, join, isAbsolute } from "node:path";
-import { Hosts, type Share } from "./hosts";
-import { tunnelTools } from "./tunnels";
-import { forwardStarting } from "@plural/engine/daemon-start";
-import { isTunnelKind } from "@plural/engine/tunnel";
+import { forwardStarting, sendStarting } from "@plural/engine/daemon-start";
+import { sendTrusted } from "@plural/engine/daemon-forward";
+import { StartedHere } from "./rooms";
 import { engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
-import { hostedTeam, hostTeam, stopHosting } from "./team-hosting";
 import { TelegramBridge } from "./telegram";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
@@ -30,10 +28,8 @@ process.env["PATH"] = [...(process.env["PATH"] ?? "").split(":").filter(Boolean)
 // installed, it uses plural-host from PATH.
 const repoHost = join(process.env["PLURAL_REPO"] ?? join(__dirname, "..", ".."), ".venv", "bin", "plural-host");
 if (!process.env["PLURAL_HOST_CMD"] && existsSync(repoHost)) process.env["PLURAL_HOST_CMD"] = repoHost;
-// A tunnel's state reaches every window, so the Invite menu can say when it opens or closes.
-const hosts = new Hosts((status) => {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send("plural:tunnel", status);
-});
+// The rooms this app started on the daemon: they end with the app (ADR 0022).
+const started = new StartedHere();
 let main: BrowserWindow | null = null;
 let telegram: TelegramBridge | null = null;
 let tray: PluralTray | null = null;
@@ -158,32 +154,30 @@ ipcMain.on("plural:tray", (_event, payload: unknown) => {
   const valid = typeof payload === "object" && payload !== null && Array.isArray((payload as TrayPayload).items) && typeof (payload as TrayPayload).strings === "object";
   if (valid) tray?.update(payload as TrayPayload);
 });
-ipcMain.handle("plural:whoami", () => ({ name: hosts.name, platform: process.platform }));
+ipcMain.handle("plural:whoami", () => ({ name: userInfo().username, platform: process.platform }));
+// The person chooses in the app's own dialog, and the main process tells the daemon which folder it was: the
+// page only ever holds the id it gets back, never a path it could name itself (ADR 0022).
 ipcMain.handle("plural:pick-folder", async () => {
   const options: Electron.OpenDialogOptions = { title: "Open a project folder", properties: ["openDirectory", "createDirectory"] };
   const picked = main ? await dialog.showOpenDialog(main, options) : await dialog.showOpenDialog(options);
-  const folder = picked.canceled ? undefined : picked.filePaths[0];
-  return folder === undefined ? null : { folder, name: basename(folder) };
+  const path = picked.canceled ? undefined : picked.filePaths[0];
+  if (path === undefined) return null;
+  const reply = await sendStarting({ method: "POST", path: "/v1/folders", body: { path } });
+  const found = reply.body as { folder?: unknown; name?: unknown; error?: { message?: unknown } } | undefined;
+  if (reply.status !== 200 || typeof found?.folder !== "string") throw new Error(typeof found?.error?.message === "string" ? found.error.message : "Plural's engine did not take that folder.");
+  return { folder: found.folder, name: typeof found.name === "string" ? found.name : basename(path), path };
 });
 // The page's calls to the engine's daemon, sent over its socket (ADR 0022). Only the app's own page may ask, and
 // only for what `daemon-routes` lists; the main process adds nothing the page chose, no header, no address.
-ipcMain.handle("plural:daemon", (event, request: unknown) =>
-  main !== null && event.senderFrame === main.webContents.mainFrame && own(event.senderFrame?.url ?? "")
-    ? forwardStarting(request)
-    : { status: 0, body: { error: { code: "not_allowed", message: "Only the app's own page may ask the engine." } } },
-);
-ipcMain.handle("plural:sessions", () => hosts.sessions());
-ipcMain.handle("plural:hosted", () => hosts.list());
-ipcMain.handle("plural:start", async (_event, folder: string, resume: string | null, share: Share | null, tunnel: unknown) => {
-  const mode = share === "relay" || share === "local" || share === "tunnel" ? share : null;
-  const running = resume !== null && hosts.list().some((item) => item.room === resume);
-  const entry = await hosts.start(folder, resume, mode, isTunnelKind(tunnel) ? tunnel : null);
-  // Opening a session that already runs here starts nothing; a restart to share it differently does.
-  if (!running || mode !== null) analytics?.track("session_started", { share: entry.share, resumed: resume !== null });
-  return entry;
+ipcMain.handle("plural:daemon", async (event, request: unknown) => {
+  if (main === null || event.senderFrame !== main.webContents.mainFrame || !own(event.senderFrame?.url ?? "")) {
+    return { status: 0, body: { error: { code: "not_allowed", message: "Only the app's own page may ask the engine." } } };
+  }
+  const reply = await forwardStarting(request);
+  const begun = started.observe(request as Record<string, unknown>, reply);
+  if (begun !== null) analytics?.track("session_started", { share: begun.local ? "local" : "relay", resumed: begun.resumed });
+  return reply;
 });
-ipcMain.handle("plural:stop", (_event, room: string) => hosts.stop(room));
-ipcMain.handle("plural:configure", (_event, room: string, preset: string, model: string | null) => hosts.configure(room, preset, model));
 // The official MCP registry, read here so the page needs no cross-origin access.
 ipcMain.handle("plural:mcp-registry", async (_event, query: string, cursor: string | null) => {
   const params = new URLSearchParams({ limit: "30", version: "latest" });
@@ -193,28 +187,23 @@ ipcMain.handle("plural:mcp-registry", async (_event, query: string, cursor: stri
   if (!response.ok) throw new Error(`the MCP registry answered ${response.status}`);
   return response.json();
 });
-ipcMain.handle("plural:touch", (_event, room: string) => hosts.touch(room));
-// Ends the session for everyone in it, then removes its history from this computer.
-ipcMain.handle("plural:delete", async (_event, room: string) => {
-  if (!/^r_[0-9A-Z]{26}$/.test(room)) throw new Error("that is not a session id");
-  await hosts.stop(room);
-  const removed = await run(["rm", room, "--yes"], null, 30_000);
-  // A session that never got a prompt may have no history on disk: there is nothing left to delete.
-  if (removed.code !== 0 && !/There is no session/.test(removed.out + removed.err)) throw new Error((removed.err.trim() || removed.out.trim()).split("\n").at(-1) || "could not delete the session");
-});
-// Git for the Changes panel: only in the folder of a session this app hosts, named by its room.
-function sessionFolder(room: string): string {
-  const entry = hosts.list().find((item) => item.room === room);
-  if (!entry) throw new Error("this app does not host that session");
-  return entry.folder;
+// Git for the Changes panel: only in the folder of a session this app started, named by its room. The daemon says
+// where a room works.
+async function sessionFolder(room: string): Promise<string> {
+  if (!started.has(room)) throw new Error("this app does not host that session");
+  const reply = await sendStarting({ method: "GET", path: "/v1/rooms" });
+  const rooms = (reply.body as { rooms?: { room?: unknown; project?: { path?: unknown } }[] } | undefined)?.rooms ?? [];
+  const path = rooms.find((item) => item.room === room)?.project?.path;
+  if (typeof path !== "string") throw new Error("the engine does not know where that session works");
+  return path;
 }
-ipcMain.handle("plural:git-status", (_event, room: string) => git.status(sessionFolder(room)));
-ipcMain.handle("plural:git-diff", (_event, room: string, path: string) => git.diff(sessionFolder(room), String(path)));
-ipcMain.handle("plural:git-discard-file", (_event, room: string, path: string) => git.discardFile(sessionFolder(room), String(path)));
-ipcMain.handle("plural:git-discard-hunk", (_event, room: string, path: string, hunk: string) => git.discardHunk(sessionFolder(room), String(path), String(hunk)));
-ipcMain.handle("plural:git-stage", (_event, room: string, paths: string[]) => git.stage(sessionFolder(room), Array.isArray(paths) ? paths.map(String) : []));
-ipcMain.handle("plural:git-unstage", (_event, room: string, paths: string[]) => git.unstage(sessionFolder(room), Array.isArray(paths) ? paths.map(String) : []));
-ipcMain.handle("plural:git-commit", (_event, room: string, message: string, all: boolean) => git.commit(sessionFolder(room), String(message), all === true));
+ipcMain.handle("plural:git-status", async (_event, room: string) => git.status(await sessionFolder(room)));
+ipcMain.handle("plural:git-diff", async (_event, room: string, path: string) => git.diff(await sessionFolder(room), String(path)));
+ipcMain.handle("plural:git-discard-file", async (_event, room: string, path: string) => git.discardFile(await sessionFolder(room), String(path)));
+ipcMain.handle("plural:git-discard-hunk", async (_event, room: string, path: string, hunk: string) => git.discardHunk(await sessionFolder(room), String(path), String(hunk)));
+ipcMain.handle("plural:git-stage", async (_event, room: string, paths: string[]) => git.stage(await sessionFolder(room), Array.isArray(paths) ? paths.map(String) : []));
+ipcMain.handle("plural:git-unstage", async (_event, room: string, paths: string[]) => git.unstage(await sessionFolder(room), Array.isArray(paths) ? paths.map(String) : []));
+ipcMain.handle("plural:git-commit", async (_event, room: string, message: string, all: boolean) => git.commit(await sessionFolder(room), String(message), all === true));
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));
@@ -283,18 +272,6 @@ ipcMain.handle("plural:team-join", async (_event, code: string, member: string, 
 ipcMain.handle("plural:team-invite", () => teamInvite());
 ipcMain.handle("plural:team-members", () => teamMembers());
 ipcMain.handle("plural:team-leave", () => teamLeave());
-ipcMain.handle("plural:tunnel-tools", () => tunnelTools());
-ipcMain.handle("plural:team-hosted", () => hostedTeam());
-ipcMain.handle("plural:team-host", (event, name: string, member: string, kind: string) =>
-  hostTeam(
-    String(name),
-    String(member),
-    kind === "ngrok" ? "ngrok" : "cloudflared",
-    (text) => event.sender.isDestroyed() || event.sender.send("plural:team-host-step", text),
-    () => main?.isDestroyed() || main?.webContents.send("plural:team-hosted-changed"),
-  ),
-);
-ipcMain.handle("plural:team-host-stop", () => stopHosting());
 ipcMain.handle("plural:install-engine", () => {
   // The installer runs where the person sees it, in their own terminal, never hidden in the app.
   if (process.platform === "darwin") {
@@ -390,8 +367,8 @@ app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
   quitting = true;
-  // Stopping hosts, the chat bridge and a hosted team gets a few seconds; a part that hangs must not
+  // Ending the rooms this app started and the chat bridge gets a few seconds; a part that hangs must not
   // keep the app from quitting.
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, 5000));
-  void Promise.race([Promise.allSettled([hosts.stopAll(), telegram?.disconnect(), stopHosting(), analytics?.flush()]), deadline]).finally(() => app.exit(0));
+  void Promise.race([Promise.allSettled([started.stopAll((asked) => sendTrusted(asked)), telegram?.disconnect(), analytics?.flush()]), deadline]).finally(() => app.exit(0));
 });

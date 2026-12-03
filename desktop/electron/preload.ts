@@ -7,19 +7,7 @@ contextBridge.exposeInMainWorld("plural", {
   agentConfigured: (provider: string, model: string | null) => ipcRenderer.send("plural:agent-configured", provider, model),
   whoami: () => ipcRenderer.invoke("plural:whoami"),
   pickFolder: () => ipcRenderer.invoke("plural:pick-folder"),
-  sessions: () => ipcRenderer.invoke("plural:sessions"),
-  hosted: () => ipcRenderer.invoke("plural:hosted"),
-  start: (folder: string, resume: string | null, share: "relay" | "local" | "tunnel" | null = null, tunnel: string | null = null) => ipcRenderer.invoke("plural:start", folder, resume, share, tunnel),
-  onTunnel: (listener: (status: unknown) => void) => {
-    const handler = (_event: unknown, status: unknown) => listener(status);
-    ipcRenderer.on("plural:tunnel", handler);
-    return () => ipcRenderer.removeListener("plural:tunnel", handler);
-  },
-  stop: (room: string) => ipcRenderer.invoke("plural:stop", room),
-  configure: (room: string, preset: string, model: string | null) => ipcRenderer.invoke("plural:configure", room, preset, model),
   mcpRegistry: (query: string, cursor: string | null) => ipcRenderer.invoke("plural:mcp-registry", query, cursor),
-  touch: (room: string) => ipcRenderer.invoke("plural:touch", room),
-  deleteSession: (room: string) => ipcRenderer.invoke("plural:delete", room),
   gitStatus: (room: string) => ipcRenderer.invoke("plural:git-status", room),
   gitDiff: (room: string, path: string) => ipcRenderer.invoke("plural:git-diff", room, path),
   gitDiscardFile: (room: string, path: string) => ipcRenderer.invoke("plural:git-discard-file", room, path),
@@ -39,20 +27,6 @@ contextBridge.exposeInMainWorld("plural", {
   teamInvite: () => ipcRenderer.invoke("plural:team-invite"),
   teamMembers: () => ipcRenderer.invoke("plural:team-members"),
   teamLeave: () => ipcRenderer.invoke("plural:team-leave"),
-  tunnelTools: () => ipcRenderer.invoke("plural:tunnel-tools"),
-  hostedTeam: () => ipcRenderer.invoke("plural:team-hosted"),
-  hostTeam: (name: string, member: string, kind: string) => ipcRenderer.invoke("plural:team-host", name, member, kind),
-  stopHostingTeam: () => ipcRenderer.invoke("plural:team-host-stop"),
-  onTeamHost: (listener: (event: { step?: string; changed?: boolean }) => void) => {
-    const step = (_event: unknown, text: string) => listener({ step: text });
-    const changed = () => listener({ changed: true });
-    ipcRenderer.on("plural:team-host-step", step);
-    ipcRenderer.on("plural:team-hosted-changed", changed);
-    return () => {
-      ipcRenderer.removeListener("plural:team-host-step", step);
-      ipcRenderer.removeListener("plural:team-hosted-changed", changed);
-    };
-  },
   installEngine: () => ipcRenderer.invoke("plural:install-engine"),
   login: () => ipcRenderer.invoke("plural:login"),
   loginCancel: () => ipcRenderer.invoke("plural:login-cancel"),

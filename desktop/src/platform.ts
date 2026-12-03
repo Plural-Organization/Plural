@@ -1,5 +1,5 @@
 // What the desktop app's main process offers the page (see electron/preload.ts).
-import { createDaemon, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type Daemon, type DaemonRequest, type ForwardedReply, type ReadinessState } from "@plural/client";
+import { createDaemon, DaemonError, daemonMessage, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type Daemon, type DaemonRequest, type ForwardedReply, type ReadinessState } from "@plural/client";
 
 // What the daemon reports about the AI on this computer: the same types the web page uses.
 export type Catalog = AgentCatalog;
@@ -21,32 +21,22 @@ export interface SavedSession {
   forked_from?: string | null;
   /** The prompt of that session it was cut before; an older engine does not say. */
   forked_before?: string | null;
+  /** The folder it works in, as the engine names it: an id to start another session in it, and its path. Gone folders have none. */
+  project?: { id: string; name: string; path?: string };
+  /** Hosted by a program on this computer right now. */
+  running?: boolean;
 }
 
 export interface Hosted {
   room: string;
+  /** The whole path of the folder it works in. */
   folder: string;
   hostLink: string;
   guestLink: string;
   note: string | null;
-  shared: boolean;
-  share: ShareMode;
-  tunnel: TunnelStatus | null;
+  /** Hosted by a program on this computer that is not the engine's daemon (a terminal): the app can open it, not end it. */
+  external: boolean;
 }
-
-export type ShareMode = "relay" | "local" | "tunnel";
-
-/** A session's own tunnel (see electron/hosts.ts). */
-export interface TunnelStatus {
-  kind: TunnelKind;
-  state: "starting" | "live" | "closed";
-  url: string | null;
-  previous: string | null;
-  error: string | null;
-  room: string | null;
-  folder: string;
-}
-
 
 export interface TelegramStatus {
   state: "off" | "starting" | "on" | "error";
@@ -97,29 +87,6 @@ export type TeamProblem = "signin" | "bad-code" | "name-taken" | "owner" | "full
 
 export type TeamFailure = { ok: false; problem: TeamProblem; message: string };
 
-export type TunnelKind = "cloudflared" | "ngrok";
-
-/** A tunnel program on this computer (see electron/tunnels.ts). */
-export interface TunnelTool {
-  kind: TunnelKind;
-  path: string | null;
-  ready: boolean;
-  version: string | null;
-  /** What stops it now: not installed, or ngrok without its account token. */
-  problem: "missing" | "no-token" | null;
-  install: string;
-  setup: string | null;
-}
-
-export interface HostedTeam {
-  team: string;
-  relay: string;
-  code: string;
-  joinCommand: string;
-  tunnel: TunnelKind;
-  lost: string | null;
-}
-
 export interface TeamMember {
   name: string;
   role: "owner" | "member";
@@ -164,16 +131,9 @@ export interface PluralDesktop {
   /** Counts that an agent was set up (opt-in usage data); the main process names the provider and the model's family. */
   agentConfigured(provider: string, model: string | null): void;
   whoami(): Promise<{ name: string; platform: string }>;
-  pickFolder(): Promise<{ folder: string; name: string } | null>;
-  sessions(): Promise<SavedSession[]>;
-  hosted(): Promise<Hosted[]>;
-  start(folder: string, resume: string | null, share?: ShareMode | null, tunnel?: TunnelKind | null): Promise<Hosted>;
-  onTunnel(listener: (status: TunnelStatus) => void): () => void;
-  stop(room: string): Promise<void>;
-  touch(room: string): Promise<void>;
+  /** The person chooses in the app's dialog; the engine names the folder with an id, and the path is for showing. */
+  pickFolder(): Promise<{ folder: string; name: string; path: string } | null>;
   mcpRegistry(query: string, cursor: string | null): Promise<{ servers: unknown[]; metadata?: { nextCursor?: string } }>;
-  configure(room: string, preset: string, model: string | null): Promise<{ ok: boolean; error?: string }>;
-  deleteSession(room: string): Promise<void>;
   gitStatus(room: string): Promise<GitStatus>;
   gitDiff(room: string, path: string): Promise<string>;
   gitDiscardFile(room: string, path: string): Promise<void>;
@@ -204,14 +164,9 @@ export interface PluralDesktop {
   /** `local`: the relay had already dropped this computer, so the team was only forgotten here. */
   teamLeave(): Promise<{ ok: true; message: string; local: boolean } | TeamFailure>;
   /** cloudflared and ngrok: whether each is installed, and ready (ngrok needs its token once). */
-  tunnelTools(): Promise<TunnelTool[]>;
   /** The team this app hosts through a tunnel, while it runs. */
-  hostedTeam(): Promise<HostedTeam | null>;
-  hostTeam(name: string, member: string, kind: TunnelKind): Promise<({ ok: true } & HostedTeam) | { ok: false; message: string }>;
   /** Disbands the hosted team and stops its tunnel and relay. */
-  stopHostingTeam(): Promise<void>;
   /** Steps while a hosted team starts, and a change when its tunnel or relay stops. */
-  onTeamHost(listener: (event: { step?: string; changed?: boolean }) => void): () => void;
   installEngine(): Promise<{ opened: boolean; command: string }>;
   login(): Promise<void>;
   loginCancel(): Promise<void>;
@@ -259,6 +214,7 @@ export function daemon(): Daemon {
 
 /** Electron rejects with "Error invoking remote method 'x': Error: message"; keep the message. */
 export function reason(error: unknown): string {
+  if (error instanceof DaemonError) return daemonMessage(error);
   const text = error instanceof Error ? error.message : String(error);
   return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 }

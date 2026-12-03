@@ -1,0 +1,100 @@
+// The rooms this computer hosts and the sessions it keeps, as the screens know them, asked of the daemon through
+// the shared client (ADR 0022). The screens name a folder by its path; the engine names it by an id that the
+// person's own dialog or the engine's lists gave, which is kept here.
+import { DaemonError, type SavedSession as Row, type StartedRoom } from "@plural/client";
+import { daemon, type Hosted, type SavedSession } from "~/platform";
+import type { Catalog, Preset } from "~/platform";
+import { choiceFor } from "@plural/client";
+
+/** The relay lets a computer open five rooms at once; one is left for the terminal. */
+export const MAX_HOSTED = 4;
+
+// The folder ids the engine gave, by path. They last while the engine's daemon runs.
+const ids = new Map<string, string>();
+const used = new Map<string, number>();
+
+export function rememberFolderId(path: string, id: string): void {
+  ids.set(path, id);
+}
+
+export function toHosted(room: StartedRoom, fallbackFolder = ""): Hosted {
+  const path = room.project?.path;
+  if (path !== undefined) ids.set(path, room.project?.id ?? "");
+  return {
+    room: room.room,
+    folder: path ?? (fallbackFolder === "" ? room.folder : fallbackFolder),
+    hostLink: room.host_link,
+    guestLink: room.guest_link,
+    note: room.notes && room.notes.length > 0 ? room.notes.join(" ") : null,
+    external: room.external === true,
+  };
+}
+
+export async function listHosted(): Promise<Hosted[]> {
+  return ((await daemon().rooms()) ?? []).map((room) => toHosted(room));
+}
+
+function toSession(row: Row): SavedSession {
+  if (row.project?.path !== undefined) ids.set(row.project.path, row.project.id);
+  return {
+    room: row.room,
+    title: row.title,
+    workspace: row.workspace ?? null,
+    host_name: row.host_name ?? null,
+    created_at: row.created_at ?? row.updated_at,
+    updated_at: row.updated_at,
+    prompts: row.prompts,
+    people: row.people,
+    forked_from: row.forked_from ?? null,
+    forked_before: row.forked_before ?? null,
+    ...(row.project === undefined ? {} : { project: row.project }),
+    running: row.running,
+  };
+}
+
+export async function listSessions(): Promise<SavedSession[]> {
+  return ((await daemon().sessions()) ?? []).map(toSession);
+}
+
+/**
+ * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this
+ * computer, which a helper's private work needs. The folder must be one the engine named.
+ */
+export async function startRoom(folder: string, resume: string | null, local = false): Promise<Hosted> {
+  if (resume !== null) return toHosted(await daemon().resumeSession(resume), folder);
+  const id = ids.get(folder);
+  if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
+  return toHosted(await daemon().startRoom(id, "", local ? { local: true } : {}), folder);
+}
+
+/** A room this app can end: not one a terminal hosts. */
+export async function stopRoom(room: Hosted): Promise<void> {
+  if (!room.external) await daemon().stopRoom(room.room);
+}
+
+export function touch(room: string): void {
+  used.set(room, Date.now());
+}
+
+/** The rooms to end so one more fits, the ones looked at longest ago first; never `keep`, never a terminal's. */
+export function toMakeRoom(hosted: readonly Hosted[], keep: string | null, limit = MAX_HOSTED): Hosted[] {
+  const mine = hosted.filter((room) => !room.external && room.room !== keep);
+  const surplus = hosted.length - limit + 1;
+  if (surplus <= 0) return [];
+  return [...mine].sort((a, b) => (used.get(a.room) ?? 0) - (used.get(b.room) ?? 0)).slice(0, surplus);
+}
+
+export function deleteSession(room: string): Promise<void> {
+  return daemon().deleteSession(room);
+}
+
+/** Switches the agent of a running room, as the model picker does. */
+export async function setRoomAgent(room: string, catalog: Catalog, preset: Preset, model: string | null): Promise<{ ok: boolean; error?: string }> {
+  const base = choiceFor(preset, catalog.current);
+  try {
+    await daemon().setRoomAgent(room, model === null || model === "" ? base : { ...base, model });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof DaemonError ? error.message : String(error) };
+  }
+}

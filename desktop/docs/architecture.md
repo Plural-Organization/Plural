@@ -12,9 +12,10 @@ flowchart LR
     M["Main process<br/>electron/*.ts"]
     R -- "ipcRenderer.invoke" --> P --> M
   end
-  M -- "spawns one per hosted session" --> H1["plural-host host<br/>project folder A"]
-  M -- "spawns" --> H2["plural-host host<br/>project folder B"]
-  M -- "spawns commands" --> C["plural-host whoami / login /<br/>agent / team / rm"]
+  M -- "socket, started when nobody answers" --> D["plural daemon<br/>rooms, sessions, agent setup"]
+  D -- "spawns one per room" --> H1["plural-host host<br/>project folder A"]
+  D -- "spawns" --> H2["plural-host host<br/>project folder B"]
+  M -- "spawns commands" --> C["plural-host whoami / login / team"]
   M -- "spawns" --> T["plural-host bridge telegram"]
   M -- "speech helper" --> S["plural-speech (Swift)"]
   R -- "WebSocket, @plural/client" --> H1
@@ -29,8 +30,8 @@ flowchart LR
 | File | Job |
 | --- | --- |
 | `main.ts` | The window, the app menu, IPC handlers, the global quick-prompt shortcut, permission and navigation rules, startup and shutdown |
-| `hosts.ts` | The sessions this app hosts: starts `plural-host host` in a folder, configures its agent, stops it |
-| `services.ts` | One-shot engine commands: `whoami`, `login`, `logout`, `agent …`, `team …` |
+| `rooms.ts` | The rooms this app started on the daemon, so it ends them when it quits |
+| `services.ts` | One-shot engine commands: `whoami`, `login`, `logout`, `team …` |
 | `git.ts` | Git for the Changes tab, limited to a hosted session's folder |
 | `voice.ts` | Speech to text: the macOS helper first, Whisper (OpenAI or Groq) as a fallback |
 | `tray.ts` | The menu bar icon: a count of what waits, with approvals answerable from its menu |
@@ -60,13 +61,17 @@ A React 19 page built by Vite, styled with Tailwind CSS v4 and HeroUI v3, with U
 
 ### Hosted sessions
 
-Opening a folder calls `window.plural.start(folder, resume, share)`. In the main process, `Hosts.start`:
+The rooms are the daemon's (ADR 0022). The page asks the daemon through `window.plural.daemon`, one call that the main process checks against a list of what a page may ask and sends over the daemon's socket in the data directory (`daemon.sock`, the user's alone). The first call that finds no daemon starts one, from the engine this app uses.
 
-1. Picks a free port and builds the launch arguments the terminal client uses (`--workspace`, `--name`, `--room` to resume, and relay or `--local` sharing from `share.ts`).
-2. Starts `plural-host host` and waits for its host link and guest link.
-3. Reads the provider catalog and configures the agent from the same settings and keys the terminal client saved in `~/.plural` (`tui.json`, `credentials.json`), so both clients use the same model.
+Opening a folder:
 
-Each hosted session is its own `plural-host` process. The relay lets one computer open five rooms at once, so the app keeps at most four (`MAX_HOSTED`) and leaves one for the terminal client. Starting a fifth stops the one looked at least recently (`touch` records what is on screen). Quitting the app, or a `SIGINT`/`SIGTERM` to it, stops every host it started.
+1. The main process shows the folder dialog and tells the daemon the path, which the daemon answers with an id (`POST /v1/folders`). The page holds the id and the path for showing; a page cannot name a path to the daemon, which is why the dialog is the main process's.
+2. The page starts the room (`POST /v1/rooms` with the id, or `POST /v1/sessions/{room}/resume` to continue a saved session). The daemon starts `plural-host host` and answers with its host link and guest link.
+3. The daemon configures the agent from the same settings and keys the terminal client saved in `~/.plural`, so every client uses the same model.
+
+Each room is its own `plural-host` process, started by the daemon. Every room goes through the Plural relay; there is no other way to invite people. The relay lets one computer open five rooms at once, so the app keeps at most four (`MAX_HOSTED`) and leaves one for the terminal client. Starting a fifth ends the one looked at least recently (`touch` in `state/rooms.ts` records what is on screen). A room that stays on this computer, with no relay, exists only for a helper's private work when the agent is lent (`local` on the start call).
+
+The daemon outlives the app, so the main process remembers the rooms the app started (`electron/rooms.ts`) and ends them when the app quits, or when it gets a `SIGINT` or `SIGTERM`. A room started anywhere else (the web, a terminal) is not the app's to end; the sidebar shows it, and a room a terminal hosts can be opened but not ended here.
 
 The page then connects to the host link with `SessionClient` from `@plural/client`, the same client the web and terminal apps use. Sessions opened in the window stay mounted and connected, so switching between them is instant.
 
@@ -102,7 +107,8 @@ Small external stores read with `useSyncExternalStore`, each kept in the window'
 | `state/appearance.ts` | Light or dark, accent, wallpaper, dim and halftone |
 | `state/joined.ts` | Sessions joined on other computers |
 | `state/profile.ts` | The person's orb or photo |
-| `state/share.ts` | Whether new sessions go through the relay or stay on this computer |
+| `state/rooms.ts` | The rooms and saved sessions as the daemon lists them, the folder ids it gave, and which room to end to make room |
+| `state/agent.ts` | The AI set up through the daemon, with the results the screens show |
 | `state/mission.ts` | Live cards for every session (below) |
 | `lib/branches.ts` | Which session was branched from which, and a prompt to resend in a retry branch |
 | `lib/pricing.ts` | Each room's budget |
