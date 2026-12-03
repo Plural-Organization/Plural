@@ -426,6 +426,20 @@ web заменяет раскладка панелей desktop. Три чист�
   `plural-host` и комната), `/v1/rooms/takeover` в настоящем движке, выбор папки в desktop. Кнопки у хоста,
   которые предлагают место, это пункт 6.
 
+- **Пункт 6, кнопки approver и передачи хоста.** В «Людях» (`details/DetailsPanel.tsx`) у каждого не-хоста теперь меню
+  вместо двух кнопок: «Передать роль хоста» (подтверждение в `SessionView`, затем `host.handover_offer`), «Пусть
+  одобряет за меня» и обратно (`approver.set`), «Смотреть/писать», «Убрать». Условия в одном месте, `client/src/people.ts`
+  (`canHandOver`, `canBeApprover`, с тестами; web берёт `canHandOver` оттуда). Пока предложение стоит, хост видит
+  `chat/HandoverBanner.tsx` над полем ввода (кто ответит, «Отозвать предложение», после согласия без кнопки).
+  Сторона approver, которой в app не было вовсе: `SessionView` считает `isApprover`, `Requests` показывает
+  чужие вызовы инструментов (не свои и не папки вне сессии) с ответами только «Allow once» и «Reject»
+  (`approvalChoices(…, approver)`), и пометкой «вы одобряете за хоста». Тесты `app/tests/approver.test.tsx`,
+  `client/src/people.test.ts`. **Не проверено:** вживую (нужна комната с двумя людьми, меню в строке людей глазами не
+  смотрел), и что хост-сервер действительно присылает approver события `approval.requested`; горячие клавиши
+  ответа (`y`/`n`) в app нет, это пункт «useHotkeys» из матрицы. Роли комнаты (host, participant, viewer, approver)
+  не путать с биллинговыми `guest`/`contributor` из раздела «Plans, entitlements and billing» в `plural-v2.md`: те
+  живут на хабе и в комнату ещё не пришли.
+
 Ещё одна функция, которой нет в матрице: **отдать брифинг своему агенту** (`briefing.request`,
 `briefing.import`). Сегодня это умеет только TUI (`tui/src/App.tsx`, `Shell.tsx`). До удаления TUI она должна
 появиться в `app/` — естественно как часть pull (C4).

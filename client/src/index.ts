@@ -12,6 +12,7 @@ export * from "./feed";
 export * from "./history";
 export * from "./inbox";
 export * from "./link";
+export * from "./people";
 export * from "./presenter";
 export * from "./preview";
 export * from "./projection";

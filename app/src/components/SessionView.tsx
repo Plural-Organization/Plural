@@ -7,6 +7,7 @@ import {
   AGENT_MENTION,
   contextMeter,
   inMentionMode,
+  isApprover,
   label,
   mentionable,
   parseLink,
@@ -15,6 +16,7 @@ import {
   PERMISSION_MODES,
   routeOf,
   type JoinLink,
+  type Participant,
   type StartedRoom,
 } from "@plural/client";
 import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
@@ -43,6 +45,7 @@ import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
 import { Requests } from "./chat/Requests";
+import { HandoverBanner } from "./chat/HandoverBanner";
 import { Avatar, Timeline, type Branching, type Editing, type MessageExtras } from "./chat/Timeline";
 import { Lightbox, type LightboxState } from "./chat/Lightbox";
 import { looksLikePicture, type FileRef } from "./chat/MessageFiles";
@@ -150,6 +153,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const state = projection.state;
   const me = projection.me;
   const isHost = me?.role === "host";
+  // Named by the host to answer other people's tool calls, without being the host.
+  const approver = !isHost && isApprover(state, projection.meId);
   useDefaultChatMode(room, state, isHost, connection === "online", send);
   const hostPerson = Object.values(state.participants).find((person) => person.role === "host") ?? null;
   // The person's own name: label() adds a role tag when two share a name, which reads oddly in a title.
@@ -474,6 +479,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     else setCanvas(tab);
   };
   const [revoking, setRevoking] = useState(false);
+  const [handing, setHanding] = useState<Participant | null>(null);
   // Matches the header's @xl/chat breakpoint (36rem), for the portaled more menu that container queries cannot reach.
   const headerRef = useRef<HTMLElement>(null);
   const [narrow, setNarrow] = useState(false);
@@ -564,7 +570,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           onOpenSettings={onOpenSettings}
           onStop={() => send({ type: "run.abort" })}
           onTyping={() => undefined}
-          banner={<Requests state={state} isHost={isHost} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} extra={<>{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
+          banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} extra={<>{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />
@@ -913,8 +919,32 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           width={detailsWidth}
           onWidth={setDetailsWidth}
           hostedRoom={hosted?.room ?? null}
+          onHandover={setHanding}
         />
       ) : null}
+      <Dialog open={isHost && handing !== null} onOpenChange={(open) => !open && setHanding(null)}>
+        <DialogPopup className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("Hand the host to {name}?", { name: handing?.name ?? "" })}</DialogTitle>
+            <DialogDescription>
+              {t("The whole session moves to {name}'s computer: the conversation, the files and the room link stay as they are. Their agent works there with their own model key, and what it runs, it runs on their computer. You stay in the room as a participant. They have to say yes first, and you can take the offer back until they do.", { name: handing?.name ?? "" })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setHanding(null)}>
+              {t("Cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                if (handing !== null) send({ type: "host.handover_offer", participant_id: handing.id });
+                setHanding(null);
+              }}
+            >
+              {t("Hand over the host")}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
       <Dialog open={revoking} onOpenChange={setRevoking}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>

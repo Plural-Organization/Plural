@@ -2,14 +2,17 @@
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
 import { shell } from "~/platform";
-import { label, ruleLine, shortTokens, type FeedItem, type Command, type Projection, type SessionState, type SkillHit, type Span, type TraceFound } from "@plural/client";
+import { canBeApprover, canHandOver, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span, type TraceFound } from "@plural/client";
 import {
   ActivityIcon,
+  ArrowLeftRightIcon,
   BlocksIcon,
   BotIcon,
   ChevronRightIcon,
   CircleDotIcon,
   CoinsIcon,
+  EllipsisIcon,
+  EyeIcon,
   GitCompareArrowsIcon,
   PlugIcon,
   PlusIcon,
@@ -28,6 +31,7 @@ import { cn } from "~/lib/utils";
 import { Avatar } from "../chat/Timeline";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tip } from "../ui/tip";
 import { Spinner } from "../ui/spinner";
 import { ResizeHandle } from "../ResizeHandle";
@@ -67,6 +71,8 @@ interface DetailsProps {
   onWidth: (width: number) => void;
   /** The room of a session this app hosts; the Changes tab reads git in its folder. */
   hostedRoom?: string | null;
+  /** The host chose to hand its seat to this person: the session confirms before it offers. */
+  onHandover?: (person: Participant) => void;
 }
 
 export function DetailsPanel(props: DetailsProps) {
@@ -139,7 +145,7 @@ function Row({ icon, title, detail, badge, actions }: { icon?: ReactNode; title:
         </p>
         {detail ? <p className="line-clamp-2 text-2xs text-muted-foreground">{detail}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">{actions}</div> : null}
+      {actions ? <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100">{actions}</div> : null}
     </div>
   );
 }
@@ -152,37 +158,56 @@ function Field({ value, onChange, placeholder, mono = false }: { value: string; 
   return <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className={cn("h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring", mono && "font-mono")} />;
 }
 
-function People({ projection, isHost, send }: DetailsProps) {
+function People({ projection, isHost, send, onHandover }: DetailsProps) {
   const state = projection.state;
   const people = Object.values(state.participants).sort((a, b) => Number(b.connected) - Number(a.connected));
   return (
     <>
       <Heading title={t("{count} in this session", { count: people.length })} />
-      {people.map((person) => (
-        <Row
-          key={person.id}
-          icon={<Avatar name={label(state, person)} className={cn(!person.connected && "opacity-40")} />}
-          title={
-            <>
-              {label(state, person)}
-              {person.id === projection.meId ? <span className="text-muted-foreground"> {t("(you)")}</span> : null}
-            </>
-          }
-          detail={[t(person.role), person.connected ? null : t("offline"), state.helpers?.[person.id] ? t("lends their {agent}", { agent: state.helpers[person.id]!.agent }) : null].filter(Boolean).join(" · ")}
-          actions={
-            isHost && person.role !== "host" ? (
+      {people.map((person) => {
+        const approver = state.approvers.includes(person.id);
+        return (
+          <Row
+            key={person.id}
+            icon={<Avatar name={label(state, person)} className={cn(!person.connected && "opacity-40")} />}
+            title={
               <>
-                <Button size="xs" variant="ghost-muted" onClick={() => send({ type: "participant.set_role", participant_id: person.id, role: person.role === "viewer" ? "participant" : "viewer" })}>
-                  {person.role === "viewer" ? t("Let write") : t("Watch only")}
-                </Button>
-                <Button size="icon-xs" variant="ghost-destructive" title={t("Remove")} onClick={() => send({ type: "participant.revoke", participant_id: person.id })}>
-                  <Trash2Icon />
-                </Button>
+                {label(state, person)}
+                {person.id === projection.meId ? <span className="text-muted-foreground"> {t("(you)")}</span> : null}
               </>
-            ) : undefined
-          }
-        />
-      ))}
+            }
+            detail={[t(person.role), approver && person.role === "participant" ? t("approves for the host") : null, person.connected ? null : t("offline"), state.helpers?.[person.id] ? t("lends their {agent}", { agent: state.helpers[person.id]!.agent }) : null].filter(Boolean).join(" · ")}
+            actions={
+              isHost && person.role !== "host" ? (
+                <Menu>
+                  <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" />} aria-label={t("Manage {name}", { name: person.name })}>
+                    <EllipsisIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end">
+                    {onHandover && canHandOver(state, person, isHost) ? (
+                      <MenuItem onClick={() => onHandover(person)}>
+                        <ArrowLeftRightIcon /> {t("Hand over the host")}
+                      </MenuItem>
+                    ) : null}
+                    {canBeApprover(person) ? (
+                      <MenuItem onClick={() => send({ type: "approver.set", participant_id: person.id, enabled: !approver })}>
+                        <ShieldCheckIcon /> {approver ? t("Stop approving for me") : t("Let them approve for me")}
+                      </MenuItem>
+                    ) : null}
+                    <MenuItem onClick={() => send({ type: "participant.set_role", participant_id: person.id, role: person.role === "viewer" ? "participant" : "viewer" })}>
+                      <EyeIcon /> {person.role === "viewer" ? t("Let write") : t("Watch only")}
+                    </MenuItem>
+                    <MenuSeparator />
+                    <MenuItem variant="destructive" onClick={() => send({ type: "participant.revoke", participant_id: person.id })}>
+                      <Trash2Icon /> {t("Remove")}
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : undefined
+            }
+          />
+        );
+      })}
     </>
   );
 }

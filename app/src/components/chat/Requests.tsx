@@ -2,7 +2,7 @@
 // (https://github.com/pingdotgg/t3code, MIT License): the agent's tool calls and folder requests,
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t } from "~/i18n";
-import { approvalChoices, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type SessionState } from "@plural/client";
+import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type SessionState } from "@plural/client";
 import { DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
@@ -35,13 +35,13 @@ function Card({ icon, title, detail, actions, children }: { icon: ReactNode; tit
   );
 }
 
-function Approval({ approval, state, now, send }: { approval: ApprovalView; state: SessionState; now: number; send: (command: Command) => void }) {
+function Approval({ approval, state, now, approver, send }: { approval: ApprovalView; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
   const call = approval.call;
   const folder = approval.folder;
   const who = participantName(state, approval.provenance.initiator_id);
   const guest = approval.provenance.initiator_role !== "host";
   const labels = folder ? FOLDER_LABEL : CALL_LABEL;
-  const actions = approvalChoices(approval).map((choice) => {
+  const actions = approvalChoices(approval, approver).map((choice) => {
     const primary = folder ? choice.decision === "reject" : choice.decision === "once";
     const danger = choice.decision === "block" || choice.decision === "write";
     return (
@@ -81,7 +81,7 @@ function Approval({ approval, state, now, send }: { approval: ApprovalView; stat
           The agent wants to run <b>{call.name}</b>
         </>
       }
-      detail={`${guest ? `${who}'s prompt started this run` : `${call.risk} actions ask the host`} · ${timeLeft(approval.timeout_at, now)}`}
+      detail={`${guest ? `${who}'s prompt started this run` : `${call.risk} actions ask the host`}${approver ? ` · ${t("you approve for the host")}` : ""} · ${timeLeft(approval.timeout_at, now)}`}
       actions={actions}
     >
       <pre className="max-h-40 overflow-auto rounded-lg bg-code px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{call.subject || JSON.stringify(call.args, null, 2)}</pre>
@@ -94,10 +94,10 @@ function Approval({ approval, state, now, send }: { approval: ApprovalView; stat
   );
 }
 
-function Request({ request, state, now, send }: { request: InboxRequest; state: SessionState; now: number; send: (command: Command) => void }) {
+function Request({ request, state, now, approver, send }: { request: InboxRequest; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
   switch (request.kind) {
     case "approval":
-      return <Approval approval={request.approval} state={state} now={now} send={send} />;
+      return <Approval approval={request.approval} state={state} now={now} approver={approver} send={send} />;
     case "join":
       return (
         <Card
@@ -229,8 +229,8 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
   );
 }
 
-export function Requests({ state, isHost, meId = null, asks, send, answer, extra = null }: { state: SessionState; isHost: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; extra?: ReactNode }) {
-  const requests = isHost ? inboxRequests(state) : [];
+export function Requests({ state, isHost, approver = false, meId = null, asks, send, answer, extra = null }: { state: SessionState; isHost: boolean; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; extra?: ReactNode }) {
+  const requests = isHost ? inboxRequests(state) : approver ? approverRequests(state, meId) : [];
   const questions = questionsFor(state, meId);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -249,7 +249,7 @@ export function Requests({ state, isHost, meId = null, asks, send, answer, extra
         <Ask key={ask.ask_id} ask={ask} answer={answer} />
       ))}
       {requests.map((request) => (
-        <Request key={`${request.kind}:${request.id}`} request={request} state={state} now={now} send={send} />
+        <Request key={`${request.kind}:${request.id}`} request={request} state={state} now={now} approver={approver} send={send} />
       ))}
     </>
   );
