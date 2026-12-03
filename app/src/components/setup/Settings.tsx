@@ -1,8 +1,9 @@
 // Settings as T3 Code lays them out: a sheet over the app with search and grouped pages on the
 // left, and on the right one page at a time, built from the parts in SettingsKit.
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
+import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BotIcon, CableIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BotIcon, CableIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
@@ -20,6 +21,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { AccountSection, ComputersSection } from "./AccountCard";
+import { Computers } from "./Computers";
 import { AvatarPicker } from "./AvatarPicker";
 import { AgentPicker } from "./AgentPicker";
 import { Skeleton } from "../ui/skeleton";
@@ -28,7 +30,7 @@ import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
 
-export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "account" | "privacy" | "about";
+export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "computers" | "account" | "privacy" | "about";
 
 interface Entry {
   id: Section;
@@ -59,6 +61,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     title: "Connections",
     items: [
       { id: "connectors", label: "Connectors", icon: CableIcon, words: "mcp servers tools" },
+      { id: "computers", label: "Computers", icon: MonitorIcon, words: "remote pair pairing phone device control another computer browser" },
     ],
   },
   {
@@ -70,16 +73,18 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     ],
   },
 ];
+/** Remote control is a browser build with `VITE_REMOTE=true`; elsewhere the page does not exist. */
+const available = (item: Entry) => item.id !== "computers" || shell().can.remote;
 const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
-export function Settings({ setup, initial = "general", onClose, onRunSetup }: { setup: Setup; initial?: Section; onClose: () => void; onRunSetup: () => void }) {
+export function Settings({ setup, initial = "general", onClose, onRunSetup, onOpenRoom }: { setup: Setup; initial?: Section; onClose: () => void; onRunSetup: () => void; onOpenRoom: (link: JoinLink) => void }) {
   const [section, setSection] = useState<Section>(initial);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const needle = query.trim().toLowerCase();
-  const matches = (item: Entry) => needle === "" || `${item.label} ${t(item.label)} ${item.words}`.toLowerCase().includes(needle);
+  const matches = (item: Entry) => available(item) && (needle === "" || `${item.label} ${t(item.label)} ${item.words}`.toLowerCase().includes(needle));
 
   // Focus moves into the sheet when it opens and back where it was when it closes.
   useEffect(() => {
@@ -200,6 +205,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup }: { 
                   <AvatarPicker seed={setup.account?.email ?? "you"} />
                 </Page>
               ) : null}
+              {section === "computers" && shell().can.remote ? <Computers setup={setup} onOpen={onOpenRoom} /> : null}
               {section === "ai" ? <AiProvider setup={setup} /> : null}
               {section === "apps" ? <AgentApps setup={setup} /> : null}
               {section === "usage" ? <Usage /> : null}

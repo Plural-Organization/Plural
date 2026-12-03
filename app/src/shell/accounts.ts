@@ -108,9 +108,13 @@ export function accountsClient(base: string, fetcher: typeof fetch = (...args) =
     async signOut(): Promise<void> {
       await call("/auth/logout", { method: "POST" });
     },
-    /** A ticket for one call to the program on this computer; it accepts each once. */
-    async ticket(): Promise<string> {
-      return ((await (await call("/tickets", { method: "POST" })).json()) as { ticket: string }).ticket;
+    /**
+     * A ticket for one call, accepted once. It names its receiver: the program on this computer (no body, as before
+     * audiences existed) or the relay joining this device to a computer of the account ("remote", ADR 0020).
+     */
+    async ticket(aud: "daemon" | "remote" = "daemon"): Promise<string> {
+      const init: RequestInit = aud === "daemon" ? { method: "POST" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ aud }) };
+      return ((await (await call("/tickets", init)).json()) as { ticket: string }).ticket;
     },
     async linkRequest(code: string): Promise<LinkRequest> {
       return (await (await call(`/device/${encodeURIComponent(code)}`)).json()) as LinkRequest;

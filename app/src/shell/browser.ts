@@ -11,6 +11,8 @@ const DAEMON_URL = ((import.meta.env.VITE_DAEMON_URL as string | undefined) ?? `
 // Set when the build is for a Plural that has accounts; without it a call carries no ticket and the engine
 // asks the person to sign in.
 const ACCOUNTS_URL = ((import.meta.env.VITE_ACCOUNTS_URL as string | undefined) ?? "").replace(/\/+$/, "");
+// Off until the accounts service, the relay and the host that serve remote control are out (ADR 0020, rollout).
+const REMOTE = ACCOUNTS_URL !== "" && (import.meta.env.VITE_REMOTE as string | undefined) === "true";
 const NOT_HERE = "That needs the Plural app on your computer.";
 
 const accounts = accountsClient(ACCOUNTS_URL);
@@ -161,7 +163,7 @@ export function browserShell(): Shell {
   return {
     ...bridge,
     kind: "browser",
-    can: { git: false, teams: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "" },
+    can: { git: false, teams: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE },
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),
     signedIn: async () => {
@@ -169,6 +171,7 @@ export function browserShell(): Shell {
       return { signedIn: me !== null, email: me?.email ?? null };
     },
     createClaim: () => accounts.createClaim(),
+    remoteTicket: () => accounts.ticket("remote"),
     linkRequest: (code) => accounts.linkRequest(code),
     answerLinkRequest: (code, approve) => accounts.answerLinkRequest(code, approve),
   };

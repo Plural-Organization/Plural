@@ -196,6 +196,11 @@ export interface Capabilities {
   computers: boolean;
   /** Answer a computer's request to link itself to the account (`plural login`), which the browser's page does with the accounts service. */
   device: boolean;
+  /**
+   * Control a paired computer from this page, and set remote access up on the computer it runs on (ADR 0020). Browser
+   * only, and only in a build made with VITE_REMOTE=true: the desktop app's daemon routes carry nothing of it.
+   */
+  remote: boolean;
 }
 
 /** The shell around the page: the desktop app's main process, or the browser (ADR 0022). */
@@ -211,6 +216,8 @@ export interface Shell extends PluralDesktop {
   createClaim(): Promise<Claim>;
   linkRequest(code: string): Promise<LinkRequest>;
   answerLinkRequest(code: string, approve: boolean): Promise<void>;
+  /** A single-use ticket for the relay that joins this device to a computer of the account (`can.remote`). */
+  remoteTicket(): Promise<string>;
 }
 
 let current: Shell | null = null;
@@ -220,10 +227,10 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false, device: false }, machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false, device: false, remote: false }, machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account.linked, email: account.email };
-        }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly }
+        }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }
     : browserShell();
   return current;
 }

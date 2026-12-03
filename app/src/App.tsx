@@ -16,6 +16,7 @@ import { SessionView } from "./components/SessionView";
 import { StartingView } from "./components/StartingView";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
+import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
 import type { StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
@@ -105,7 +106,8 @@ export function App() {
   const [touring, setTouring] = useState(() => !onboarded());
   const [intro, setIntro] = useState(() => !introSeen());
   const endIntro = useCallback(() => setIntro(false), []);
-  const [settings, setSettings] = useState<null | SettingsSection>(null);
+  // A pairing link in the address (kept by `takePairing`) lands on the page that finishes it.
+  const [settings, setSettings] = useState<null | SettingsSection>(() => (shell().can.remote && pendingPairing() !== null ? "computers" : null));
   const joinedList = useJoined();
   const [joining, setJoining] = useState(shared !== "");
   const clearShared = () => {
@@ -471,6 +473,10 @@ export function App() {
             setup={setup}
             initial={settings}
             onClose={() => setSettings(null)}
+            onOpenRoom={(link) => {
+              addJoined(link, me?.name || savedName());
+              openJoined(link.room);
+            }}
             onRunSetup={() => {
               markOnboarded(false);
               setSettings(null);
