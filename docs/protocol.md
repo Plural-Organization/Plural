@@ -6,7 +6,28 @@ JSON over WebSocket. Every frame is an `Envelope` (`src/plural/protocol/envelope
 - Commands: `src/plural/protocol/commands.py` (discriminated by `type`).
 - Events: `src/plural/protocol/events.py`; durable events carry `seq`, transient ones do not.
 - Unknown fields are ignored, unknown `type` is rejected with `invalid`.
-- JSON Schema for clients: `uv run python scripts/gen_schema.py` → `web/src/protocol/schema.json`.
+- JSON Schema for clients: `uv run python scripts/gen_schema.py` → `client/src/protocol/*.schema.json`;
+  `npm run gen --workspace client` generates the TypeScript types beside them.
+
+## Hub control plane v1
+
+The Hub contract is HTTPS JSON under `/v1`; organization events will use resumable SSE at
+`/v1/events` (ADR 0024). The first implemented slice is:
+
+- `GET|POST /v1/orgs` — list or create organizations;
+- `GET|POST /v1/orgs/{organization}/channels` — list or create channels;
+- `POST /v1/orgs/{organization}/invites` and `POST /v1/invites/{code}/accept` — membership;
+- `GET /v1/channels/{channel}/rooms` — list shared-room records;
+- `PUT /v1/channels/{channel}/rooms/{room}` — idempotently publish or update a shared room.
+
+Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`. There is no
+Hub write model for a private room: write models reject unknown fields, so `visibility: "private"`
+is an error rather than an accidental publication.
+
+Python models are in `protocol/hub.py`; `hub.schema.json` and generated `hub.ts` are the public wire
+types. `client/src/hub` is the transport-independent TypeScript client. `fake_hub` is the public
+in-memory contract implementation; it authenticates only through the conspicuous
+`X-Plural-Fake-Account` test header and must never be used as production auth.
 
 Relay framing (`src/plural/protocol/relay.py`): host opens `/host/{room}` with `relay.open` (public key + signature over room id, and optionally `entitlement`, a certificate from an accounts service; a relay run with `--accounts-url` checks it against the service's public key, logs the result and still opens the room unless it is also run with `--require-account`, which closes the socket with 4402, 4403 or 4503 and a human reason instead, and any other relay ignores it; see ADR 0013 and 0017); guests connect to `/{room}`; relay wraps guest frames into `relay.frame{conn,data}` and reports `relay.closed`. HTTP to `/p/{room}/…` (any method, body up to 1 MB) goes to the room's host as `relay.http{id,method,path,headers,body}` and comes back as `relay.http.reply` parts (status and headers in the first, base64 `body`, `end` on the last); a request for a top-level page (`Sec-Fetch-Dest: document`) is refused, and a request elsewhere whose `Referer` is under `/p/{room}/{secret}/` is redirected there with 307.
 

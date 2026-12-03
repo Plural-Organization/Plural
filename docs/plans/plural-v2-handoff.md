@@ -545,7 +545,9 @@ web заменяет раскладка панелей desktop. Три чист�
 - [x] **ADR 0023** фиксирует ownership и backend boundary: `accounts` становится модульным
   control-plane backend, identity и hub имеют разных владельцев внутри него, relay не хранит control-plane
   state; `Organization -> Channel -> Room` относится только к `shared` room record, `private` не покидает хост.
-- [ ] Следующий ADR/слайс фиксирует открытый версионированный wire-контракт между клиентами/хостом и хабом.
+- [x] **ADR 0024** фиксирует открытый wire-контракт: HTTPS JSON `/v1`, resumable SSE для событий,
+  browser session и подписанная machine identity, opaque ids/cursors, idempotency, N-1, PostgreSQL и
+  доступ сторонних клиентов без compatibility/SLA обещаний.
 
 Что в нём решить (в плане не решено, не придумывать молча):
 
@@ -561,12 +563,15 @@ web заменяет раскладка панелей desktop. Три чист�
 
 ### B1. Модели и fake-сервер (M)
 
-- `src/plural/protocol/`: `Org`, `Channel`, `SharedRoom`; локальный room contract отдельно выражает
+- [x] `src/plural/protocol/hub.py`: `Organization`, `OrgMember`, entitlements, `Channel`, invite и
+  `SharedRoom`; строгие write-модели не позволяют отправить `private`. JSON Schema и TS-типы генерируются.
+- [x] `client/src/hub/`: transport-independent API для org/channel/invite/shared-room и browser fetch transport.
+- [x] `src/plural/fake_hub/`: in-memory fake с membership/roles/seat/limits/trial/idempotency;
+  контрактный тест двух аккаунтов доказывает видимость shared-room и запрет публикации private.
+- [ ] Локальный room contract отдельно выражает
   `private` и публикацию в channel (не путать с режимами промптов `open/review`, ADR 0004). Генерация
-  схем и TS-типов, фикстуры, `docs/protocol.md`.
-- **Fake-сервер по контракту** в открытом репозитории: без него клиенты и контрибьюторы не смогут гонять тесты,
-  когда relay уйдёт в закрытый репозиторий.
-- Team → Org: слово team встречается примерно в 120 файлах. Механическое переименование — отдельными
+  фикстур и связка daemon/host с Hub остаются следующим слайсом.
+- [ ] Team → Org: слово team встречается примерно в 120 файлах. Механическое переименование — отдельными
   коммитами без изменения поведения.
 
 Готово, когда: клиентский тест против fake-сервера создаёт организацию, канал и `shared` комнату, а тест
@@ -575,7 +580,8 @@ web заменяет раскладка панелей desktop. Три чист�
 ### B2. Хаб и реестр комнат (L, закрытый репозиторий)
 
 - Использовать приватный репозиторий `accounts`; отдельный `plural-server` в фазе 1 не создавать
-  (ADR 0023). Перед реализацией разделить identity и hub modules и выбрать production storage в B0.
+  (ADR 0023). Перед Hub-таблицами разделить identity и hub modules, ввести migrations и перенести
+  production storage с SQLite на PostgreSQL (ADR 0024).
 - Перенос директории из `relay/directory.py` (таблицы `teams`, `members`, `member_keys`, `invites`) и
   `relay/team_routes.py` в бэкенд; миграция: у каждой team канал `general`, key-only участники не переносятся.
 - Реестр хранит и офлайн-комнаты. Relay остаётся без состояния.

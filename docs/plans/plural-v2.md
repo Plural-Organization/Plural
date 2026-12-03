@@ -532,10 +532,12 @@ org-level `entitlements` и лимиты; у `OrgMember` — `billing_role` (`gu
 
 ### Фаза 1. Хаб: организации, каналы, реестр комнат
 
-Статус (2026-12-03): начата B0. ADR 0023 фиксирует owner-layer: приватный репозиторий `accounts`
-становится модульным control-plane backend с отдельными identity и hub domains; Organization владеет
-Channel, Channel — только реестровой записью `shared` Room. `private` Room остаётся локальной и в хаб
-не регистрируется. Wire-контракт, production storage и правила совместимости — следующий B0-слайс.
+Статус (2026-12-03): B0 закрыт ADR 0023/0024. `accounts` становится модульным control-plane backend
+с identity и hub domains; production storage — PostgreSQL. Публичный контракт использует HTTPS JSON
+`/v1` и resumable SSE, browser session или подписанную machine identity, opaque ids/cursors,
+idempotency и N-1. В B1 готовы Python-модели, JSON Schema/TS-типы, TS-клиент и in-memory fake Hub:
+org → invite/member → channel → `shared` room; `private` write отвергается. Дальше — локальный
+room contract/daemon publication, затем production implementation в `accounts`.
 
 Что: Team → Org (переименование), сущность Channel, реестр `shared` Room хранит и офлайн-комнаты.
 `private` Room остаётся на хосте. Директория переезжает с relay в бэкенд аккаунтов; relay остаётся без состояния.

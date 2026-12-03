@@ -1,0 +1,700 @@
+{
+  "$defs": {
+    "BillingRole": {
+      "enum": [
+        "guest",
+        "contributor"
+      ],
+      "type": "string"
+    },
+    "Channel": {
+      "properties": {
+        "archived_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "name",
+        "description",
+        "created_by",
+        "created_at",
+        "archived_at"
+      ],
+      "type": "object"
+    },
+    "ChannelCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "ChannelPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Channel"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "HubProblem": {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/HubProblemDetail"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "HubProblemDetail": {
+      "properties": {
+        "code": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "InviteAccept": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "InviteCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "billing_role": {
+          "$ref": "#/$defs/BillingRole",
+          "default": "guest"
+        },
+        "role": {
+          "$ref": "#/$defs/InviteRole",
+          "default": "member"
+        }
+      },
+      "type": "object"
+    },
+    "InviteRole": {
+      "enum": [
+        "admin",
+        "member"
+      ],
+      "type": "string"
+    },
+    "OrgEntitlements": {
+      "properties": {
+        "active_shared_room_limit": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "channel_limit": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "contributor_limit": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "full_storage": {
+          "default": false,
+          "type": "boolean"
+        },
+        "history_days": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "contributor_limit",
+        "channel_limit",
+        "active_shared_room_limit",
+        "history_days",
+        "full_storage"
+      ],
+      "type": "object"
+    },
+    "OrgMember": {
+      "properties": {
+        "account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "billing_role": {
+          "$ref": "#/$defs/BillingRole"
+        },
+        "joined_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/OrgRole"
+        },
+        "seat_status": {
+          "$ref": "#/$defs/SeatStatus"
+        }
+      },
+      "required": [
+        "organization_id",
+        "account_id",
+        "name",
+        "role",
+        "billing_role",
+        "seat_status",
+        "joined_at"
+      ],
+      "type": "object"
+    },
+    "OrgPlan": {
+      "enum": [
+        "team_free",
+        "team_pro",
+        "enterprise"
+      ],
+      "type": "string"
+    },
+    "OrgRole": {
+      "enum": [
+        "owner",
+        "admin",
+        "member"
+      ],
+      "type": "string"
+    },
+    "Organization": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "entitlements": {
+          "$ref": "#/$defs/OrgEntitlements"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "plan": {
+          "$ref": "#/$defs/OrgPlan"
+        },
+        "trial_ends_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trial_started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "plan",
+        "trial_started_at",
+        "trial_ends_at",
+        "entitlements",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "OrganizationCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "OrganizationInvite": {
+      "properties": {
+        "billing_role": {
+          "$ref": "#/$defs/BillingRole"
+        },
+        "code": {
+          "maxLength": 128,
+          "minLength": 16,
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/InviteRole"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "code",
+        "role",
+        "billing_role",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "OrganizationPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OrganizationView"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "OrganizationView": {
+      "properties": {
+        "me": {
+          "$ref": "#/$defs/OrgMember"
+        },
+        "organization": {
+          "$ref": "#/$defs/Organization"
+        }
+      },
+      "required": [
+        "organization",
+        "me"
+      ],
+      "type": "object"
+    },
+    "RoomStatus": {
+      "enum": [
+        "idle",
+        "running",
+        "waiting",
+        "offline",
+        "archived"
+      ],
+      "type": "string"
+    },
+    "SeatStatus": {
+      "enum": [
+        "none",
+        "inactive",
+        "active"
+      ],
+      "type": "string"
+    },
+    "SharedRoom": {
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "host_machine": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "owner_account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/RoomStatus"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "channel_id",
+        "owner_account_id",
+        "host_machine",
+        "title",
+        "repo",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "SharedRoomPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SharedRoom"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "SharedRoomPublish": {
+      "additionalProperties": false,
+      "properties": {
+        "host_machine": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/RoomStatus"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "host_machine",
+        "status"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "Schema root that keeps every initial Hub type reachable by the TS generator.",
+  "properties": {
+    "channel": {
+      "$ref": "#/$defs/Channel"
+    },
+    "channel_create": {
+      "$ref": "#/$defs/ChannelCreate"
+    },
+    "channel_page": {
+      "$ref": "#/$defs/ChannelPage"
+    },
+    "invite": {
+      "$ref": "#/$defs/OrganizationInvite"
+    },
+    "invite_accept": {
+      "$ref": "#/$defs/InviteAccept"
+    },
+    "invite_create": {
+      "$ref": "#/$defs/InviteCreate"
+    },
+    "organization": {
+      "$ref": "#/$defs/Organization"
+    },
+    "organization_create": {
+      "$ref": "#/$defs/OrganizationCreate"
+    },
+    "organization_page": {
+      "$ref": "#/$defs/OrganizationPage"
+    },
+    "problem": {
+      "$ref": "#/$defs/HubProblem"
+    },
+    "shared_room": {
+      "$ref": "#/$defs/SharedRoom"
+    },
+    "shared_room_page": {
+      "$ref": "#/$defs/SharedRoomPage"
+    },
+    "shared_room_publish": {
+      "$ref": "#/$defs/SharedRoomPublish"
+    }
+  },
+  "required": [
+    "organization",
+    "organization_create",
+    "organization_page",
+    "channel",
+    "channel_create",
+    "channel_page",
+    "invite",
+    "invite_create",
+    "invite_accept",
+    "shared_room",
+    "shared_room_publish",
+    "shared_room_page",
+    "problem"
+  ],
+  "type": "object"
+}

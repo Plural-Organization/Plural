@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from plural.protocol.commands import Command
 from plural.protocol.envelope import Envelope
 from plural.protocol.events import Event, EventRecord
+from plural.protocol.hub import HubContract
 
 OUTPUT = Path(__file__).resolve().parents[1] / "client" / "src" / "protocol"
 
@@ -43,6 +44,7 @@ def render() -> dict[str, str]:
     return {
         "events.schema.json": _dump(Outbound.model_json_schema(mode="serialization")),
         "commands.schema.json": _dump(Inbound.model_json_schema(mode="validation")),
+        "hub.schema.json": _dump(HubContract.model_json_schema(mode="serialization")),
     }
 
 
