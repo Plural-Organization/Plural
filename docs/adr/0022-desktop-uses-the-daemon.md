@@ -109,9 +109,18 @@ The handler's own work dominates: listing 58 saved sessions takes 45 to 50 ms (1
 app does it today, by starting `plural-host`, takes 0.34 to 0.42 s.** So the move makes that call about
 seven times faster, and the transport costs 0.2 to 0.3 ms of it.
 
-Not measured: Electron's IPC, and a unix socket against TCP (the socket is not built yet). Electron's
-binary was not downloaded for this. The two hops (renderer to main, main to the daemon) are expected to
-stay well under a millisecond; the first slice of work builds the socket and measures it.
+The socket, measured the same way on the real `plural daemon` (an empty data directory, no account), one
+keep-alive connection each, the two transports interleaved (p50 / p99):
+
+| call | TCP loopback | unix socket |
+|---|---|---|
+| `GET /v1/status` | 0.11 to 0.13 ms / 0.14 to 0.27 ms | 0.08 ms / 0.11 to 0.13 ms |
+| `GET /v1/rooms` | needs a ticket | 0.14 ms / 0.17 ms |
+| `GET /v1/sessions` (empty) | needs a ticket | 0.18 ms / 0.22 ms |
+
+The socket is about a third faster than TCP and takes no ticket to check. Still not measured: Electron's
+IPC (the renderer to main hop). Electron's binary was not downloaded for this; one hop through the main
+process is expected to add well under a millisecond, and the slice that builds the forwarder measures it.
 
 ## Consequences
 
@@ -143,3 +152,25 @@ stay well under a millisecond; the first slice of work builds the socket and mea
    and the desktop one (the forwarder).
 4. Desktop: move the handlers group by group (sessions and rooms, agent setup, Telegram), deleting each
    when its calls moved; the quit behaviour.
+
+## Built
+
+Slice 1 (the daemon):
+
+- `daemon/channel.py`: a wrapper per listener marks every request `web` or `local` in the ASGI scope; an
+  unmarked request is the web's. `LoopbackGuard` lets a local request through, and `Daemon.authorize` takes
+  no ticket and no account from it (`person()` names who started a room: the linked account, or the
+  computer's user).
+- `daemon/local.py`: the socket. It refuses a directory that is not the user's or is open to others,
+  replaces a socket a dead daemon left, never takes one that still answers, never removes a file that is
+  not a socket, and refuses a path too long for `sun_path`. The socket is made with umask 0177 and mode
+  0600 from the first moment (uvicorn would make it 0666, so it is bound here and handed over).
+- `daemon/serve.py`: `DaemonServer` runs both listeners over one app. The app starts and stops with the
+  port's server; the socket's server starts after it and stops before it. A socket that cannot be offered
+  does not stop the daemon: it runs without it and says why.
+- `plural daemon` starts on a computer that is not linked (the ticket routes answer `not_linked`) and takes
+  `--socket` (`PLURAL_DAEMON_SOCKET`).
+- Tests: a local request needs no ticket; the web port is not turned local by a header; the socket is
+  0600 in a private directory and goes when the daemon stops; an unlinked computer serves its own apps; a
+  room started on the socket carries the person's name; the socket's own cases (stale, live, not a socket,
+  open directory, long path, umask left as it was).
