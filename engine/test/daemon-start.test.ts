@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { daemonAnswers, ensureDaemon, forwardStarting } from "../src/daemon-start";
+import { daemonAnswers, ensureDaemon, forwardStarting, sendStarting } from "../src/daemon-start";
 
 // A stand-in for `plural-host daemon`: it answers /v1/status on the socket it is told, and writes down
 // how it was called. A socket path is short (104 bytes on a Mac), so the folder is right under the temporary one.
@@ -132,6 +132,12 @@ describe("a call that arrives when no daemon is there", () => {
   test("calls that arrive together start it once", async () => {
     const replies = await Promise.all([1, 2, 3, 4].map(() => forwardStarting({ method: "GET", path: "/v1/status" }, options())));
     expect(replies.map((reply) => reply.status)).toEqual([200, 200, 200, 200]);
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("the main process's own call starts it too, and may name any route of the daemon", async () => {
+    const reply = await sendStarting({ method: "GET", path: "/v1/status" }, options());
+    expect(reply.status).toBe(200);
     expect(calls()).toHaveLength(1);
   });
 

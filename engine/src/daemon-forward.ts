@@ -47,12 +47,25 @@ export interface ForwardOptions {
   timeoutMs?: number;
 }
 
+/** The routes the page may use are checked here; the main process's own calls go through `send`. */
 export async function forward(asked: unknown, options: ForwardOptions = {}): Promise<ForwardReply> {
+  const parsed = parse(asked);
+  if ("status" in parsed) return parsed;
+  const route = routeOf(parsed.method, parsed.path);
+  if (route === null) return refused("not_allowed", "The app may not ask the engine for that.");
+  return send(parsed, { ...options, timeoutMs: Math.min(route.timeoutMs, options.timeoutMs ?? route.timeoutMs) }, route.timeoutMs);
+}
+
+interface Parsed {
+  method: string;
+  path: string;
+  payload: string | null;
+}
+
+function parse(asked: unknown): Parsed | ForwardReply {
   if (typeof asked !== "object" || asked === null) return refused("bad_request", "That is not a request.");
   const { method, path, body } = asked as { method?: unknown; path?: unknown; body?: unknown };
   if (typeof method !== "string" || typeof path !== "string") return refused("bad_request", "That is not a request.");
-  const route = routeOf(method, path);
-  if (route === null) return refused("not_allowed", "The app may not ask the engine for that.");
   let payload: string | null = null;
   if (body !== undefined) {
     try {
@@ -62,6 +75,22 @@ export async function forward(asked: unknown, options: ForwardOptions = {}): Pro
     }
     if (payload !== null && Buffer.byteLength(payload) > MAX_REQUEST_BYTES) return refused("too_large", "That request is too large.");
   }
+  return { method, path, payload };
+}
+
+/**
+ * A call of the main process itself, which is not limited to the routes a page may use (it registers
+ * the folder the person chose, for one). It still must name a daemon route and carries no header.
+ */
+export async function sendTrusted(asked: unknown, options: ForwardOptions = {}): Promise<ForwardReply> {
+  const parsed = parse(asked);
+  if ("status" in parsed) return parsed;
+  if (!/^\/v1\/[A-Za-z0-9_./%-]*$/.test(parsed.path)) return refused("bad_request", "That is not an engine route.");
+  return send(parsed, options, 3 * 60_000);
+}
+
+async function send(parsed: Parsed, options: ForwardOptions, defaultTimeoutMs: number): Promise<ForwardReply> {
+  const { method, path, payload } = parsed;
   const socket = options.socket ?? daemonSocketPath();
   const problem = socketProblem(socket, options.uid);
   if (problem !== null) return refused("unreachable", problem);
@@ -80,7 +109,7 @@ export async function forward(asked: unknown, options: ForwardOptions = {}): Pro
         method,
         // The host name means nothing on a socket; the daemon's checks for the web do not apply here.
         headers: { host: "localhost", ...(payload === null ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }) },
-        timeout: Math.min(route.timeoutMs, options.timeoutMs ?? route.timeoutMs),
+        timeout: Math.min(defaultTimeoutMs, options.timeoutMs ?? defaultTimeoutMs),
       },
       (response) => {
         const chunks: Buffer[] = [];

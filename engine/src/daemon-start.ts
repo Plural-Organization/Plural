@@ -2,7 +2,7 @@ import { spawn as spawnProcess, type ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, join } from "node:path";
-import { daemonSocketPath, forward, socketProblem, type ForwardOptions, type ForwardReply } from "./daemon-forward";
+import { daemonSocketPath, forward, sendTrusted, socketProblem, type ForwardOptions, type ForwardReply } from "./daemon-forward";
 import { freePort, hostCommand } from "./host-process";
 import { dataDir } from "./paths";
 
@@ -107,14 +107,24 @@ function ensureOnce(options: StartOptions): Promise<string | null> {
   return started;
 }
 
+/** Makes `call`; when nobody answers, starts the daemon and makes it again. */
+async function startingAround(call: () => Promise<ForwardReply>, options: StartOptions): Promise<ForwardReply> {
+  const first = await call();
+  if (first.status !== 0 || (first.body as { error?: { code?: string } }).error?.code !== "unreachable") return first;
+  const problem = await ensureOnce(options);
+  if (problem !== null) return { status: 0, body: { error: { code: "unreachable", message: problem } } };
+  return call();
+}
+
 /**
  * `forward`, with the daemon started when nobody answers: the first call of a session starts it and
  * waits for it, and goes through once it is there.
  */
-export async function forwardStarting(asked: unknown, options: StartOptions & ForwardOptions = {}): Promise<ForwardReply> {
-  const first = await forward(asked, options);
-  if (first.status !== 0 || (first.body as { error?: { code?: string } }).error?.code !== "unreachable") return first;
-  const problem = await ensureOnce(options);
-  if (problem !== null) return { status: 0, body: { error: { code: "unreachable", message: problem } } };
-  return forward(asked, options);
+export function forwardStarting(asked: unknown, options: StartOptions & ForwardOptions = {}): Promise<ForwardReply> {
+  return startingAround(() => forward(asked, options), options);
+}
+
+/** The same for the main process's own calls, which are not limited to what a page may ask. */
+export function sendStarting(asked: unknown, options: StartOptions & ForwardOptions = {}): Promise<ForwardReply> {
+  return startingAround(() => sendTrusted(asked, options), options);
 }

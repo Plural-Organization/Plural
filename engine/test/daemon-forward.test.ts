@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { daemonSocketPath, forward, MAX_REPLY_BYTES, MAX_REQUEST_BYTES, socketProblem } from "../src/daemon-forward";
+import { daemonSocketPath, forward, MAX_REPLY_BYTES, MAX_REQUEST_BYTES, sendTrusted, socketProblem } from "../src/daemon-forward";
 
 // A socket path is short (104 bytes on a Mac), so the folder is made right under the temporary one.
 let folder = "";
@@ -172,5 +172,34 @@ describe("a socket that is not the user's own", () => {
   test("a file that is not a socket is not used", () => {
     writeFileSync(socket, "x", { mode: 0o600 });
     expect(socketProblem(socket)).toContain("not a socket");
+  });
+});
+
+describe("the main process's own calls", () => {
+  test("may name a route a page may not, and carry no header", async () => {
+    await daemon();
+    handler = (_request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.end('{"folder":"f_1","name":"app"}');
+    };
+    const reply = await sendTrusted({ method: "POST", path: "/v1/folders", body: { path: "/Users/a/app" }, headers: { authorization: "x" } }, { socket });
+    expect(reply).toEqual({ status: 200, body: { folder: "f_1", name: "app" } });
+    expect(seen[0]).toMatchObject({ method: "POST", url: "/v1/folders", body: '{"path":"/Users/a/app"}' });
+    expect(seen[0]!.headers["authorization"]).toBeUndefined();
+  });
+
+  test("still names a route of the daemon and nothing else, and has the same limits", async () => {
+    await daemon();
+    for (const path of ["/etc/passwd", "v1/rooms", "http://127.0.0.1/v1/rooms", "/v1/rooms?x=1", "/v1/ro oms", "/"]) {
+      expect(error(await sendTrusted({ method: "GET", path }, { socket }))).toBe("bad_request");
+    }
+    expect(error(await sendTrusted({ method: "POST", path: "/v1/folders", body: { path: "p".repeat(MAX_REQUEST_BYTES) } }, { socket }))).toBe("too_large");
+    expect(seen).toHaveLength(0);
+  });
+
+  test("a socket that is not the user's own is not used", async () => {
+    await daemon(0o666);
+    expect((await sendTrusted({ method: "GET", path: "/v1/rooms" }, { socket })).status).toBe(0);
+    expect(seen).toHaveLength(0);
   });
 });
