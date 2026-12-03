@@ -65,7 +65,8 @@ process.** No token is invented.
 | sessions, hosted, stop, configure (room agent), catalog, agent key / forget / use / test / install / sign-in, teams list | exist in the daemon: the page calls them |
 | Telegram connect / disconnect / forget | the daemon's bridges (`/v1/bridges`); `electron/telegram.ts` goes once they cover what it does (checked in slice 4) |
 | start (with a saved session), whoami, login / logout | the daemon's `POST /v1/rooms`, `POST /v1/sessions/{room}/resume`, `/v1/account`; sign-in stays in a browser |
-| delete a saved session, touch | new routes: `DELETE /v1/sessions/{room}`, a touch on open |
+| delete a saved session | a new route, `DELETE /v1/sessions/{room}`, for the app only |
+| touch (which room was looked at last, so the least recent is stopped when a fifth starts) | stays in the app, which stops its own rooms; the daemon only refuses past its limit |
 | tunnel, LAN address, team hosting (`team-host*`, `tunnel-tools`, share modes) | **not migrated: they go away with v2** (ADR 0021 drops direct connections and key-only teams) |
 | clipboard, tray, voice, reveal, images, links, analytics, git, folder dialog, engine install, MCP registry | stay native |
 
@@ -174,3 +175,17 @@ Slice 1 (the daemon):
   0600 in a private directory and goes when the daemon stops; an unlinked computer serves its own apps; a
   room started on the socket carries the person's name; the socket's own cases (stale, live, not a socket,
   open directory, long path, umask left as it was).
+
+Slice 2 (the routes the app needs):
+
+- `POST /v1/folders { path }` (local only): the app chose a folder in its own dialog and names it by path;
+  it must be absolute and an existing folder, and gets an id like a folder picked in the daemon's dialog.
+  A page gets `403 local_only`, even with a good ticket.
+- `DELETE /v1/sessions/{room}` (local only): ends the room first when this daemon hosts it, then removes the
+  history. A session some other host still serves answers `409 session_busy`; one with no history left is
+  already gone, which is not a failure.
+- On the socket, `GET /v1/sessions` also says where a session worked (`workspace`), when it began, its host
+  name and what it was forked from, and a project carries its `path`; `GET /v1/rooms` does the same for
+  `project`. A page and a paired device get none of it, as before (a test holds the line).
+- The start fields the app uses are the existing ones (`folder` by id, `agent`, `title`); the share modes
+  are not carried over (see the table).
