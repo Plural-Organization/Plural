@@ -19,7 +19,7 @@ import { ProviderLogo } from "../ProviderLogo";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
-import { AccountSection } from "./AccountCard";
+import { AccountSection, ComputersSection } from "./AccountCard";
 import { AvatarPicker } from "./AvatarPicker";
 import { AgentPicker } from "./AgentPicker";
 import { Skeleton } from "../ui/skeleton";
@@ -196,6 +196,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup }: { 
               {section === "account" ? (
                 <Page title="Account" note="Your Plural account links this computer to you, so your team and the relay know who is hosting.">
                   <AccountSection account={setup.account} onChanged={setup.refresh} loading={setup.loading} />
+                  {shell().can.computers && setup.account?.linked ? <ComputersSection key={setup.account.email ?? "you"} /> : null}
                   <AvatarPicker seed={setup.account?.email ?? "you"} />
                 </Page>
               ) : null}

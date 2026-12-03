@@ -15,6 +15,8 @@ const REASONS: Record<string, string> = {
   folder_missing: "The folder this session worked in is gone, so it cannot be continued here.",
   unknown_team: "This computer is not in the team this session belongs to.",
   no_ticket: "Sign in again, then retry.",
+  signin: "Sign in to Plural to use this computer.",
+  accounts_unreachable: "Plural accounts cannot be reached right now.",
   ticket_used: "Try again.",
   not_linked: "Plural on this computer is not signed in. Run plural login.",
   no_folder_dialog: "This computer cannot show a folder dialog. Start the room from the terminal instead.",

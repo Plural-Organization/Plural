@@ -8,6 +8,7 @@ export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
 import { clientFor } from "~/lib/client-info";
+import type { Machine } from "~/shell/accounts";
 import { browserShell } from "~/shell/browser";
 
 export interface SavedSession {
@@ -191,19 +192,26 @@ export interface Capabilities {
   teams: boolean;
   /** Show a folder in the file manager. */
   reveal: boolean;
+  /** List and remove the computers linked to the Plural account, which the browser does with the accounts service. */
+  computers: boolean;
 }
 
 /** The shell around the page: the desktop app's main process, or the browser (ADR 0022). */
 export interface Shell extends PluralDesktop {
   kind: "desktop" | "browser";
   can: Capabilities;
+  /** The computers linked to the signed-in account; empty where `can.computers` is false. */
+  machines(): Promise<Machine[]>;
+  revokeMachine(id: string): Promise<void>;
 }
 
 let current: Shell | null = null;
 
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
-  current ??= window.plural ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true } } : browserShell();
+  current ??= window.plural
+    ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false }, machines: async () => [], revokeMachine: () => Promise.reject(new Error("Computers are managed from the browser.")) }
+    : browserShell();
   return current;
 }
 

@@ -3,6 +3,8 @@
 // loopback port with a ticket from the accounts service, as the web client does.
 import { createDaemon, DaemonError, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
+import { t } from "~/i18n";
+import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
 
 const DAEMON_URL = ((import.meta.env.VITE_DAEMON_URL as string | undefined) ?? "http://127.0.0.1:47831").replace(/\/+$/, "");
 // Set when the build is for a Plural that has accounts; without it a call carries no ticket and the engine
@@ -11,16 +13,16 @@ const ACCOUNTS_URL = ((import.meta.env.VITE_ACCOUNTS_URL as string | undefined) 
 const INSTALL = "curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/install.sh | sh";
 const NOT_HERE = "That needs the Plural app on your computer.";
 
-/** A ticket for one call: the engine accepts each once. */
+const accounts = accountsClient(ACCOUNTS_URL);
+
+/** A ticket for one call: the engine accepts each once. A page that is not signed in says so, instead of sending the engine a call it must refuse. */
 async function ticketHeaders(): Promise<Record<string, string>> {
   if (ACCOUNTS_URL === "") return {};
   try {
-    const answer = await fetch(`${ACCOUNTS_URL}/tickets`, { method: "POST", credentials: "include" });
-    if (!answer.ok) return {};
-    const { ticket } = (await answer.json()) as { ticket?: string };
-    return ticket ? { authorization: `Bearer ${ticket}` } : {};
-  } catch {
-    return {};
+    return { authorization: `Bearer ${await accounts.ticket()}` };
+  } catch (error) {
+    if (error instanceof AccountError && error.status === 401) throw new DaemonError(401, "signin", t("Sign in to Plural to use this computer."));
+    throw new DaemonError(0, "accounts_unreachable", t("Plural accounts cannot be reached right now."));
   }
 }
 
@@ -34,8 +36,22 @@ async function forwarded(request: DaemonRequest): Promise<ForwardedReply> {
     return await engineCalls.send(request);
   } catch (error) {
     const code = error instanceof DaemonError ? error.code : "unreachable";
-    return { status: 0, body: { error: { code, message: "Plural on this computer cannot be reached." } } };
+    const message = error instanceof DaemonError && error.code !== "unreachable" ? error.message : "Plural on this computer cannot be reached.";
+    return { status: error instanceof DaemonError ? error.status : 0, body: { error: { code, message } } };
   }
+}
+
+// The sign-in error the accounts service sent the person back with, held until the account card is on screen to show it.
+let pendingLoginError: string | null = null;
+const loginListeners = new Set<(event: { error: string }) => void>();
+
+/** Reads and removes `?login_error=` from the address, once per page. */
+function readLoginError(): void {
+  if (ACCOUNTS_URL === "" || typeof window === "undefined") return;
+  const { clean, code } = takeLoginError(window.location.href);
+  if (code === null) return;
+  window.history.replaceState(null, "", clean);
+  pendingLoginError = t(loginErrorMessage(code));
 }
 
 const refused = (): Promise<never> => Promise.reject(new Error(NOT_HERE));
@@ -89,10 +105,17 @@ const bridge: PluralDesktop = {
     if (/^https:\/\//.test(url)) window.open(url, "_blank", "noopener,noreferrer");
   },
   async engine() {
-    const status = await engineStatus.status();
+    const [status, me] = await Promise.all([engineStatus.status(), ACCOUNTS_URL === "" ? Promise.resolve(null) : accounts.me().catch(() => null)]);
+    const problem =
+      status === null
+        ? t("Plural on this computer cannot be reached. Run `plural login` on it.")
+        : me !== null && !status.linked
+          ? t("Plural on this computer is not signed in. Run `plural login` on it, then approve it on the page it opens.")
+          : null;
+    // With accounts, signed in means this page is; without them, the computer's own link is all there is to know.
     return {
-      engine: { installed: status !== null, command: "plural daemon", problem: status === null ? "Plural on this computer cannot be reached. Run `plural login` on it." : null },
-      account: { linked: status?.linked ?? false, email: null, expiresAt: null },
+      engine: { installed: status !== null, command: "plural daemon", problem },
+      account: ACCOUNTS_URL === "" ? { linked: status?.linked ?? false, email: null, expiresAt: null } : { linked: me !== null, email: me?.email ?? null, expiresAt: null },
     };
   },
   teams: async () => [],
@@ -103,10 +126,28 @@ const bridge: PluralDesktop = {
   teamMembers: noTeams,
   teamLeave: noTeams,
   installEngine: async () => ({ opened: false, command: INSTALL }),
-  login: refused,
+  async login() {
+    if (ACCOUNTS_URL === "") throw new Error(t("This build has no Plural sign-in."));
+    // Leaves for Google, which sends the person back to this page.
+    window.location.assign(signInUrl(ACCOUNTS_URL, takeLoginError(window.location.href).clean));
+  },
   loginCancel: async () => undefined,
-  logout: async () => undefined,
-  onLogin: nothing,
+  async logout() {
+    if (ACCOUNTS_URL !== "") await accounts.signOut();
+  },
+  onLogin(listener) {
+    readLoginError();
+    loginListeners.add(listener);
+    // Delivered once the listener is settled in, so a remount does not lose it.
+    setTimeout(() => {
+      if (pendingLoginError !== null && loginListeners.has(listener)) {
+        const error = pendingLoginError;
+        pendingLoginError = null;
+        listener({ error });
+      }
+    }, 0);
+    return () => void loginListeners.delete(listener);
+  },
   voice: async () => ({ ready: false, via: null }),
   transcribe: async () => ({ ok: false, problem: "setup", message: NOT_HERE }),
   analytics: async () => null,
@@ -117,5 +158,11 @@ const bridge: PluralDesktop = {
 };
 
 export function browserShell(): Shell {
-  return { ...bridge, kind: "browser", can: { git: false, teams: false, reveal: false } };
+  return {
+    ...bridge,
+    kind: "browser",
+    can: { git: false, teams: false, reveal: false, computers: ACCOUNTS_URL !== "" },
+    machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
+    revokeMachine: (id) => accounts.revokeMachine(id),
+  };
 }

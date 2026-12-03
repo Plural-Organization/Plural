@@ -2,7 +2,8 @@
 // (Google), the person checks the code there, and the app hears back on its own.
 import { CheckCircle2Icon, ExternalLinkIcon, LogOutIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { shell, type Account, type LoginEvent } from "~/platform";
+import { reason, shell, type Account, type LoginEvent } from "~/platform";
+import type { Machine } from "~/shell/accounts";
 import { t } from "~/i18n";
 import { MyAvatar } from "../MyAvatar";
 import { Badge } from "../ui/badge";
@@ -41,11 +42,22 @@ function useLogin(onChanged: () => Promise<void>) {
       }),
     [onChanged],
   );
-  return { waiting, setWaiting, error, setError };
+  /** Starts the sign-in; a shell that cannot (a build without accounts) says why instead of waiting forever. */
+  const start = () => {
+    setError(null);
+    setWaiting({});
+    shell()
+      .login()
+      .catch((problem: unknown) => {
+        setWaiting(null);
+        setError(reason(problem));
+      });
+  };
+  return { waiting, setWaiting, error, setError, start };
 }
 
 export function AccountCard({ account, onChanged }: { account: Account | null; onChanged: () => Promise<void> }) {
-  const { waiting, setWaiting, error, setError } = useLogin(onChanged);
+  const { waiting, setWaiting, error, setError, start } = useLogin(onChanged);
 
   if (account?.linked) {
     return (
@@ -107,11 +119,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
         size="lg"
         variant="outline"
         className="h-11 w-full justify-center gap-2.5 rounded-xl text-sm"
-        onClick={() => {
-          setError(null);
-          setWaiting({});
-          void shell().login();
-        }}
+        onClick={start}
       >
         <GoogleMark /> Continue with Google
       </Button>
@@ -123,7 +131,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
 
 /** The account as Settings shows it: one row in a card, with every state of the sign-in. */
 export function AccountSection({ account, onChanged, loading = false }: { account: Account | null; onChanged: () => Promise<void>; loading?: boolean }) {
-  const { waiting, setWaiting, error, setError } = useLogin(onChanged);
+  const { waiting, setWaiting, error, setError, start } = useLogin(onChanged);
   const [leaving, setLeaving] = useState(false);
   const slow = useLoadingVisible(loading && account === null);
 
@@ -229,15 +237,60 @@ export function AccountSection({ account, onChanged, loading = false }: { accoun
         <Button
           size="sm"
           variant="outline"
-          onClick={() => {
-            setError(null);
-            setWaiting({});
-            void shell().login();
-          }}
+          onClick={start}
         >
           <GoogleMark /> {t("Continue with Google")}
         </Button>
       </Row>
     </Section>
   );
+}
+
+/** The computers linked to the account, with the way to remove one. Only where the shell can: the browser, with the accounts service. */
+export function ComputersSection() {
+  const [machines, setMachines] = useState<Machine[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const load = () =>
+    shell()
+      .machines()
+      .then(setMachines, (error: unknown) => setProblem(reason(error)));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  if (machines === null && problem === null) return null;
+  return (
+    <Section title="Your computers" note="The computers linked to this account. Removing one signs it out of Plural.">
+      {machines?.length === 0 ? <Row title="No computer is linked yet." note="Run `plural login` on a computer to link it." /> : null}
+      {machines?.map((machine) => (
+        <Row key={machine.id} title={<span className="font-mono text-xs break-all">{machine.id}</span>} note={seen(machine.last_seen_at)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={removing === machine.id}
+            onClick={async () => {
+              setRemoving(machine.id);
+              setProblem(null);
+              try {
+                await shell().revokeMachine(machine.id);
+                await load();
+              } catch (error) {
+                setProblem(reason(error));
+              } finally {
+                setRemoving(null);
+              }
+            }}
+          >
+            {t("Remove")}
+          </Button>
+        </Row>
+      ))}
+      {problem !== null ? <div className="px-4 py-3"><Outcome tone="danger">{problem}</Outcome></div> : null}
+    </Section>
+  );
+}
+
+function seen(stamp: string | null): string {
+  return stamp === null ? t("never connected") : t("last seen {date}", { date: new Date(stamp).toLocaleDateString(undefined, { month: "short", day: "numeric" }) });
 }
