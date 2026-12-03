@@ -2,6 +2,7 @@ export * from "./ask";
 export * from "./attach";
 export * from "./chat";
 export * from "./commands";
+export * from "./daemon";
 export * from "./decode";
 export * from "./diff";
 export * from "./feed";

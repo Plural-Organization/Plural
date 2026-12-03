@@ -1,0 +1,191 @@
+export interface DaemonStatus {
+  version: string;
+  linked: boolean;
+}
+
+// A folder this computer works in, as the daemon names it: an id to start a room in it again, and its name. A page
+// never gets its path; the app on this computer does.
+export interface DaemonProject {
+  id: string;
+  name: string;
+  /** Only on the app's own socket (ADR 0022). */
+  path?: string;
+}
+
+export interface StartedRoom {
+  room: string;
+  guest_link: string;
+  host_link: string;
+  folder: string;
+  title: string | null;
+  agent: string;
+  /** The folder it works in; an older daemon leaves it out. */
+  project?: DaemonProject;
+  /** Set when the room was taken over: how this computer's folder differs from the old host's. */
+  notes?: string[];
+}
+
+export interface PickedFolder {
+  folder: string;
+  name: string;
+}
+
+// A saved session this computer keeps after its host stopped, which the person can pick up again.
+export interface SavedSession {
+  room: string;
+  title: string;
+  /** The folder's name only; the whole path is in `workspace` for the app on this computer. */
+  folder: string | null;
+  /** False when the folder it worked in is gone, so it cannot be continued here. */
+  available: boolean;
+  prompts: number;
+  people: number;
+  team: string | null;
+  updated_at: string;
+  /** Already running on this computer; continuing it opens it again. */
+  running: boolean;
+  /** The folder it works in, when that folder is still there; an older daemon leaves it out. */
+  project?: DaemonProject;
+  /** Only on the app's own socket: where it worked, who hosted it, when it began and what it was cut from. */
+  workspace?: string | null;
+  host_name?: string | null;
+  created_at?: string;
+  forked_from?: string | null;
+  forked_before?: string | null;
+}
+
+export interface RoomOptions {
+  /** The provider and model the person chose; the key is never sent, the daemon holds it. */
+  agent?: AgentChoice;
+  /** The relay to go through: empty for the Plural relay. Left out: the one this computer uses. */
+  relay?: string;
+  /** One of this computer's teams to show the room to; it then runs on that team's relay. */
+  team?: string;
+}
+
+export interface ComputerTeam {
+  id: string;
+  name: string;
+  role: "owner" | "member";
+  relay: string;
+}
+
+export interface RemoteStatus {
+  enabled: boolean;
+  /** Whether the computer is on the relay right now. */
+  connected: boolean;
+  computer: string;
+  devices: { key: string; name: string; added_at: string }[];
+  projects: { id: string; name: string; path: string }[];
+}
+
+// The agent a computer runs, as the daemon reports it (`GET /v1/agent`). A client keeps no list of providers.
+
+export interface AgentChoice {
+  preset: string;
+  model: string;
+  baseUrl: string;
+  contextWindow: string;
+  fastModel: string;
+}
+
+export type ReadinessState = "ready" | "needs_key" | "needs_install" | "needs_sdk" | "needs_sign_in" | "needs_server";
+
+export interface Readiness {
+  state: ReadinessState;
+  detail: string;
+  /** What to run in a terminal to fix it. */
+  command: string | null;
+}
+
+export interface KeyFacts {
+  set: boolean;
+  source: "saved" | "environment" | null;
+  /** Only for a saved key long enough to show its end safely. */
+  last4: string | null;
+}
+
+export interface AgentProvider {
+  id: string;
+  label: string;
+  provider: string;
+  baseUrl: string;
+  needsKey: boolean;
+  editableUrl: boolean;
+  contextWindow: boolean;
+  models: string[];
+  hint: string;
+  connection: "api_key" | "oauth" | "local";
+  keyEnv: string[];
+  extra: string | null;
+  tool: "claude" | "codex" | null;
+  readiness: Readiness;
+  key: KeyFacts;
+  saved: AgentChoice | null;
+}
+
+export interface LocalServer {
+  name: string;
+  preset: string;
+  baseUrl: string;
+  models: string[];
+}
+
+export interface AgentCatalog {
+  presets: AgentProvider[];
+  current: AgentChoice;
+  local: LocalServer[];
+}
+
+export type AgentTool = "claude" | "codex";
+
+// The chat apps this computer can connect (`GET /v1/bridges`). A client keeps no list of services or of the fields
+// each needs: this is the list.
+
+export type BridgeState = "off" | "starting" | "running" | "failed" | "idle";
+
+export interface BridgeField {
+  id: string;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  help: string;
+  placeholder: string;
+}
+
+export interface BridgeOwner {
+  id: string;
+  name: string;
+}
+
+export interface BridgeLinks {
+  /** Opens a private chat with the bot. With `autopair` it carries the pairing code: one tap makes the person its owner. */
+  open: string;
+  /** Adds the bot to a group or a server. */
+  invite: string;
+  autopair: boolean;
+}
+
+export interface BridgeProvider {
+  id: string;
+  label: string;
+  summary: string;
+  /** What to do in the service itself before the token exists. */
+  steps: string[];
+  fields: BridgeField[];
+  configured: boolean;
+  enabled: boolean;
+  state: BridgeState;
+  /** How people find the bot, once it is connected. */
+  identity: string;
+  error: string;
+  /** Saved values, except secrets, which are never sent back. */
+  values: Record<string, string>;
+  /** The fields that have a value, secrets included. */
+  set: string[];
+  owners: BridgeOwner[];
+  /** The code that makes a person the owner; null once someone is. */
+  pairing: string | null;
+  chats: number;
+  links: BridgeLinks;
+}
