@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 // The only doors from the page to this computer: pick a folder, start or stop a hosted session,
 // list the saved ones, and the clipboard.
 contextBridge.exposeInMainWorld("plural", {
+  daemon: (request: unknown) => ipcRenderer.invoke("plural:daemon", request),
   whoami: () => ipcRenderer.invoke("plural:whoami"),
   pickFolder: () => ipcRenderer.invoke("plural:pick-folder"),
   sessions: () => ipcRenderer.invoke("plural:sessions"),

@@ -1,4 +1,5 @@
 // What the desktop app's main process offers the page (see electron/preload.ts).
+import { createDaemon, forwardTransport, type Daemon, type DaemonRequest, type ForwardedReply } from "@plural/client";
 import { t } from "~/i18n";
 
 export interface SavedSession {
@@ -192,6 +193,8 @@ export interface TrayPayload {
 export type TrayAction = { action: "allow" | "allow-read" | "reject" | "open"; room: string; id: string } | { action: "mission" | "quick" };
 
 export interface PluralDesktop {
+  /** A call to the engine's daemon, sent by the main process over its socket (ADR 0022). */
+  daemon(request: DaemonRequest): Promise<ForwardedReply>;
   whoami(): Promise<{ name: string; platform: string }>;
   pickFolder(): Promise<{ folder: string; name: string } | null>;
   sessions(): Promise<SavedSession[]>;
@@ -286,6 +289,11 @@ export function desktop(): PluralDesktop {
     throw new Error("Plural's desktop bridge is missing: open this page from the Plural app.");
   }
   return window.plural;
+}
+
+/** The daemon's calls, the same as the web page makes, sent through the main process (ADR 0022). */
+export function daemon(): Daemon {
+  return createDaemon(forwardTransport((request) => desktop().daemon(request)));
 }
 
 /** Electron rejects with "Error invoking remote method 'x': Error: message"; keep the message. */

@@ -6,6 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join, isAbsolute } from "node:path";
 import { Hosts, type Share } from "./hosts";
 import { tunnelTools } from "./tunnels";
+import { forward } from "@plural/engine/daemon-forward";
 import { isTunnelKind } from "@plural/engine/tunnel";
 import { agent, catalog, engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
 import { hostedTeam, hostTeam, stopHosting } from "./team-hosting";
@@ -18,6 +19,8 @@ import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, isEventName, modelFamily, providerKey } from "./analytics-schema";
 
 const DEV_URL = process.env["PLURAL_GUI_DEV_URL"];
+// Whether a page is the app's own: its built page from disk, or the dev server.
+const own = (url: string): boolean => (DEV_URL ? url.startsWith(DEV_URL) : url.startsWith("file://"));
 
 // Opened from the Dock, the app gets launchd's short PATH; the installer puts plural-host here.
 const extra = [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
@@ -93,7 +96,6 @@ function createWindow(): BrowserWindow {
   });
   window.webContents.on("render-process-gone", () => tray?.update({ items: [], strings: undefined } as unknown as TrayPayload));
   // Only the app itself may ask for the microphone (voice); a previewed site gets nothing.
-  const own = (url: string) => (DEV_URL ? url.startsWith(DEV_URL) : url.startsWith("file://"));
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
     const top = details.requestingUrl ?? "";
     callback(permission === "media" && contents === window.webContents && (details.isMainFrame ?? true) && own(top) && !("mediaTypes" in details && (details.mediaTypes ?? []).includes("video")));
@@ -163,6 +165,13 @@ ipcMain.handle("plural:pick-folder", async () => {
   const folder = picked.canceled ? undefined : picked.filePaths[0];
   return folder === undefined ? null : { folder, name: basename(folder) };
 });
+// The page's calls to the engine's daemon, sent over its socket (ADR 0022). Only the app's own page may ask, and
+// only for what `daemon-routes` lists; the main process adds nothing the page chose, no header, no address.
+ipcMain.handle("plural:daemon", (event, request: unknown) =>
+  main !== null && event.senderFrame === main.webContents.mainFrame && own(event.senderFrame?.url ?? "")
+    ? forward(request)
+    : { status: 0, body: { error: { code: "not_allowed", message: "Only the app's own page may ask the engine." } } },
+);
 ipcMain.handle("plural:sessions", () => hosts.sessions());
 ipcMain.handle("plural:hosted", () => hosts.list());
 ipcMain.handle("plural:start", async (_event, folder: string, resume: string | null, share: Share | null, tunnel: unknown) => {
