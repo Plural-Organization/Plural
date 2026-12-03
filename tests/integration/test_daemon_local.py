@@ -2,10 +2,14 @@
 
 import asyncio
 import getpass
+import json
 import stat
 from pathlib import Path
 
-from tests.integration.test_daemon import running_daemon
+from tests.integration.test_daemon import keep_session, running_daemon
+
+from plural.storage.session_lock import SessionLock
+from plural.storage.sessions import session_path
 
 
 async def test_the_person_at_the_computer_needs_no_ticket(tmp_path: Path) -> None:
@@ -92,3 +96,106 @@ async def test_a_room_started_without_an_account_is_named_for_the_computer_user(
         (arguments,) = daemon.host_arguments()
         assert arguments[arguments.index("--name") + 1] == getpass.getuser()[:40]
         await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
+
+
+async def test_the_app_names_a_folder_it_chose_itself_and_gets_an_id(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, first = await daemon.local("POST", "/v1/folders", {"path": str(project)})
+        assert (status, first["name"]) == (200, "project")
+        # The same folder is the same id, as when it is picked in the daemon's dialog.
+        assert await daemon.local("POST", "/v1/folders", {"path": str(project)}) == (200, first)
+        status, room = await daemon.local("POST", "/v1/rooms", {"folder": first["folder"]})
+        assert status == 201, room
+        await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
+
+
+async def test_a_path_that_is_not_a_folder_here_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("x")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        for path in ("project", "~/project", str(tmp_path / "file"), str(tmp_path / "missing")):
+            status, body = await daemon.local("POST", "/v1/folders", {"path": path})
+            assert (status, body["error"]["code"]) == (400, "bad_folder"), path
+        status, body = await daemon.local("POST", "/v1/folders", {})
+        assert (status, body["error"]["code"]) == (400, "bad_request")
+
+
+async def test_a_page_never_names_a_folder_by_its_path(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        # Not even with a good ticket: the path of a folder is for the apps on this computer.
+        status, body, _ = await daemon.call(
+            "POST", "/v1/folders", ticket=daemon.ticket(), body={"path": str(project)}
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+
+
+async def test_the_app_deletes_a_saved_session_and_the_page_cannot(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=None)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, body, _ = await daemon.call(
+            "DELETE", "/v1/sessions/r_kept1", ticket=daemon.ticket(nonce="a")
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+        assert session_path(state, "r_kept1").exists()
+
+        assert await daemon.local("DELETE", "/v1/sessions/r_kept1") == (204, {})
+        assert not session_path(state, "r_kept1").exists()
+        _, listing = await daemon.local("GET", "/v1/sessions")
+        assert listing == {"sessions": []}
+        # Deleting what is already gone is not a failure: a session with no prompt has no history.
+        assert await daemon.local("DELETE", "/v1/sessions/r_kept1") == (204, {})
+        status, body = await daemon.local("DELETE", "/v1/sessions/not-a-session")
+        assert (status, body["error"]["code"]) == (400, "bad_session")
+
+
+async def test_a_session_a_host_still_serves_is_not_deleted(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=None)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        # A host in a terminal holds the session's lock.
+        lock = SessionLock.take(session_path(state, "r_kept1"))
+        try:
+            status, body = await daemon.local("DELETE", "/v1/sessions/r_kept1")
+            assert (status, body["error"]["code"]) == (409, "session_busy")
+            assert session_path(state, "r_kept1").exists()
+        finally:
+            lock.release()
+
+
+async def test_the_app_sees_where_a_session_worked_and_a_page_does_not(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=project, title="Login loop")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        _, here = await daemon.local("GET", "/v1/sessions")
+        (row,) = here["sessions"]
+        assert row["workspace"] == str(project)
+        assert row["project"]["path"] == str(project.resolve())
+        assert {"host_name", "created_at", "forked_from", "forked_before"} <= row.keys()
+
+        _, web, _ = await daemon.call("GET", "/v1/sessions", ticket=daemon.ticket(nonce="a"))
+        (shown,) = web["sessions"]
+        assert not {"workspace", "host_name", "created_at", "forked_from"} & shown.keys()
+        assert "path" not in shown["project"]
+        assert str(tmp_path) not in json.dumps(web)
+
+
+async def test_a_running_room_names_its_folder_to_the_app_alone(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        daemon.picker.answer = project
+        _, picked = await daemon.local("POST", "/v1/folders/pick")
+        status, started = await daemon.local("POST", "/v1/rooms", {"folder": picked["folder"]})
+        assert status == 201, started
+        _, here = await daemon.local("GET", "/v1/rooms")
+        assert here["rooms"][0]["project"]["path"] == str(project.resolve())
+        _, web, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="a"))
+        assert "path" not in web["rooms"][0]["project"]
+        assert str(tmp_path) not in json.dumps(web)
+        await daemon.local("DELETE", f"/v1/rooms/{started['room']}")

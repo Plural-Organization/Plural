@@ -75,6 +75,10 @@ class TakeOver(BaseModel):
     link: str = Field(min_length=20, max_length=2000)
 
 
+class RegisterFolder(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
 class SetAgent(BaseModel):
     agent: Choice
 
@@ -211,6 +215,19 @@ class Daemon:
             return JSONResponse({"folder": None})
         folder_id, path = picked
         return JSONResponse({"folder": folder_id, "name": path.name})
+
+    async def register_folder(self, request: Request) -> Response:
+        """A folder the app chose itself, in its own dialog, named by its path: it gets an id like
+        one picked here. Only the apps on this computer may name a path (ADR 0022); a page never."""
+        _require_local(request)
+        body = await _body(request, RegisterFolder)
+        path = Path(body.path)
+        if not path.is_absolute():
+            raise Problem(400, "bad_folder", "a folder is named by its whole path")
+        if not await asyncio.to_thread(path.is_dir):
+            raise Problem(400, "bad_folder", "that is not a folder on this computer")
+        folder_id, resolved = self._folders.remember(path)
+        return JSONResponse({"folder": folder_id, "name": resolved.name})
 
     async def start_room(self, request: Request) -> Response:
         name = self.person(request)
@@ -417,15 +434,24 @@ class Daemon:
             raise Problem(404, "no_bridge", str(error)) from error
         return Response(status_code=204)
 
-    def _project(self, folder: Path) -> dict[str, str]:
-        """A folder as the page knows it: an id to start a room in it again, and its name."""
-        folder_id, path = self._folders.remember(folder)
-        return {"id": folder_id, "name": path.name}
+    def _project_for(self, request: Request) -> Callable[[Path], dict[str, str]]:
+        """A folder as the asker knows it: an id to start a room in it again, and its name. The
+        person at this computer also gets the whole path; a page never does."""
+        local = is_local(request.scope)
+
+        def project(folder: Path) -> dict[str, str]:
+            folder_id, path = self._folders.remember(folder)
+            named = {"id": folder_id, "name": path.name}
+            return {**named, "path": str(path)} if local else named
+
+        return project
 
     async def list_sessions(self, request: Request) -> Response:
         """The sessions this computer keeps, newest first, to offer to continue."""
         self.authorize(request)
-        sessions = await self._operations.sessions(project=self._project)
+        sessions = await self._operations.sessions(
+            project=self._project_for(request), detail=is_local(request.scope)
+        )
         return JSONResponse({"sessions": sessions})
 
     async def resume_session(self, request: Request) -> Response:
@@ -436,12 +462,24 @@ class Daemon:
 
     async def list_rooms(self, request: Request) -> Response:
         self.authorize(request)
-        return JSONResponse({"rooms": await self._operations.running(project=self._project)})
+        rooms = await self._operations.running(project=self._project_for(request))
+        return JSONResponse({"rooms": rooms})
+
+    async def delete_session(self, request: Request) -> Response:
+        """Removes a saved session and its history from this computer."""
+        _require_local(request)
+        await self._operations.delete_session(str(request.path_params["room"]))
+        return Response(status_code=204)
 
     async def stop_room(self, request: Request) -> Response:
         self.authorize(request)
         await self._operations.stop(str(request.path_params["room"]))
         return Response(status_code=204)
+
+
+def _require_local(request: Request) -> None:
+    if not is_local(request.scope):
+        raise Problem(403, "local_only", "only the apps on this computer may do this")
 
 
 def _computer_user() -> str:
@@ -561,7 +599,9 @@ def create_app(
             Route("/v1/status", _guarded(daemon.status)),
             Route("/v1/account", _guarded(daemon.account)),
             Route("/v1/folders/pick", _guarded(daemon.pick_folder), methods=["POST"]),
+            Route("/v1/folders", _guarded(daemon.register_folder), methods=["POST"]),
             Route("/v1/sessions", _guarded(daemon.list_sessions)),
+            Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),
             Route("/v1/rooms", _guarded(daemon.start_room), methods=["POST"]),
