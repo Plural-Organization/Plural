@@ -1,7 +1,6 @@
 // A prompt's versions: the session it was sent in and the forks cut before it.
-// Run with `npm test` (Node runs the TypeScript directly).
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import { anchorOf, idTime, versionsOf, type VersionSession } from "../src/lib/versions.ts";
 
 // A ULID for a given time, as the engine makes them (the time in its first ten characters).
