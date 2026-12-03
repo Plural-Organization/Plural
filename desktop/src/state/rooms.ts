@@ -12,6 +12,13 @@ export const MAX_HOSTED = 4;
 // The folder ids the engine gave, by path. They last while the engine's daemon runs.
 const ids = new Map<string, string>();
 const used = new Map<string, number>();
+// A folder as a session recorded it, to the same folder as the engine names it: they differ through a symlink.
+const aliases = new Map<string, string>();
+
+/** The engine's name for a folder the app remembered by another path, such as one through a symlink. */
+export function canonicalFolder(path: string): string {
+  return aliases.get(path) ?? path;
+}
 
 export function rememberFolderId(path: string, id: string): void {
   ids.set(path, id);
@@ -35,11 +42,15 @@ export async function listHosted(): Promise<Hosted[]> {
 }
 
 function toSession(row: Row): SavedSession {
-  if (row.project?.path !== undefined) ids.set(row.project.path, row.project.id);
+  if (row.project?.path !== undefined) {
+    ids.set(row.project.path, row.project.id);
+    if (row.workspace != null && row.workspace !== row.project.path) aliases.set(row.workspace, row.project.path);
+  }
   return {
     room: row.room,
     title: row.title,
-    workspace: row.workspace ?? null,
+    // The daemon's own name for the folder (symlinks resolved) when it is there, so a session and a room in it agree.
+    workspace: row.project?.path ?? row.workspace ?? null,
     host_name: row.host_name ?? null,
     created_at: row.created_at ?? row.updated_at,
     updated_at: row.updated_at,

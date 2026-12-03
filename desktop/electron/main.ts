@@ -163,9 +163,10 @@ ipcMain.handle("plural:pick-folder", async () => {
   const path = picked.canceled ? undefined : picked.filePaths[0];
   if (path === undefined) return null;
   const reply = await sendStarting({ method: "POST", path: "/v1/folders", body: { path } });
-  const found = reply.body as { folder?: unknown; name?: unknown; error?: { message?: unknown } } | undefined;
+  const found = reply.body as { folder?: unknown; name?: unknown; path?: unknown; error?: { message?: unknown } } | undefined;
   if (reply.status !== 200 || typeof found?.folder !== "string") throw new Error(typeof found?.error?.message === "string" ? found.error.message : "Plural's engine did not take that folder.");
-  return { folder: found.folder, name: typeof found.name === "string" ? found.name : basename(path), path };
+  // The path the daemon names (symlinks resolved) is the one the lists of sessions and rooms use too.
+  return { folder: found.folder, name: typeof found.name === "string" ? found.name : basename(path), path: typeof found.path === "string" ? found.path : path };
 });
 // The page's calls to the engine's daemon, sent over its socket (ADR 0022). Only the app's own page may ask, and
 // only for what `daemon-routes` lists; the main process adds nothing the page chose, no header, no address.

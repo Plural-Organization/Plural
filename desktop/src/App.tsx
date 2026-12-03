@@ -28,7 +28,7 @@ import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, onboarded, useSetup } from "./state/setup";
-import { deleteSession, listHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, listHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -183,7 +183,7 @@ export function App() {
       }
       return found;
     };
-    folders.forEach(project);
+    folders.forEach((folder) => project(canonicalFolder(folder)));
     const running = new Set(hosted.map((entry) => entry.room));
     const joinedRooms = new Set(joinedList.map((item) => item.room));
     for (const session of sessions) {
