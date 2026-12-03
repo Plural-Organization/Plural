@@ -233,14 +233,36 @@ Slice 4 (the desktop app moves onto it, one group at a time), first part:
   call started a daemon on another port in about a second, and the catalog (47 providers, 10 tools), the
   test of the demo agent, a saved key and a changed choice all went through the forwarder.
 
+Slice 4, second part: the rooms (decided with the owner: the sharing modes go now, in this repository's
+desktop, which is the v2 line; v1 desktop releases still come from the `plural-code` repository).
+
+- **Sharing on the local network, through a tunnel, and hosting a team through a tunnel are removed** from the
+  desktop app: the tunnel dialog and menu, the "Sharing" settings page, the Welcome row, the team window's "No
+  server? Host the team here" and "Hosted on this computer", and `Hosts`, `tunnels.ts` and `team-hosting.ts` in
+  the main process. Every room goes through the relay, which is what the hub in ADR 0021 needs. The engine's
+  `tunnel`, `team-host` and `share` modules stay for the terminal client until it goes.
+- **Rooms, saved sessions and the model picker go through the daemon.** `state/rooms.ts` gives the screens the
+  lists as before, from the shared client; the folder ids the engine gave are kept by path there. The main
+  process's `plural:pick-folder` now shows the dialog **and** registers the path with the daemon
+  (`POST /v1/folders`, which only it may call), so the page holds ids it cannot invent. Starting a new session
+  in a folder the engine has not named since the daemon started (a remembered folder with no session in it)
+  answers "Choose the folder again."; picking it again fixes it.
+- **The daemon gained `local` on `POST /v1/rooms`** (the socket only; a page gets `403 local_only`): a room
+  with no relay and no team, on a port of its own, for what lending the agent needs, which was an unshared
+  local session before. A room a terminal hosts is listed (`external`) and can be opened, not ended, from the
+  app; deleting its session answers `session_busy`.
+- **Rooms the app started end when it quits.** The main process notes the rooms its page started through the
+  daemon (a start, a resume answered 201, a take-over) and ends them on quit or on `SIGINT`/`SIGTERM`, as the
+  app always did. A resume the daemon answered 200 found the room running already and is not the app's.
+  The Changes panel's git actions are limited to rooms the app started, as before; the daemon says where one
+  works.
+- Run end to end with a real daemon and a real host, offline: the main process registers a folder; the page
+  starts a room that stays here by its id; the list gives its path; "quitting" ends it; two such rooms ran at
+  once on two ports.
+
 Still on the old path, and why:
 
-- **Starting, stopping and listing rooms, switching a room's agent, "touch".** The app still starts hosts
-  itself because they can be shared by a tunnel or on the local network, which the daemon does not do and
-  v2 drops. Moving them means removing those modes first (or running two kinds of room side by side). The
-  rule that the app stops the rooms it started when it quits applies from then on; today they end with the
-  app, as before.
-- **Saved sessions: the list and the delete.** Independent of the share modes and next.
 - **Telegram.** The app has its own connection; the daemon's chat bridges are a different mechanism. Whether
   they cover what the app does has to be checked before it moves.
 - **Sign-in, account, teams.** They go through the command line and stay until the hub replaces them.
+- **Engine install.** With no engine there is no daemon, so it stays native.
