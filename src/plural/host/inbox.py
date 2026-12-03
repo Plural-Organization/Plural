@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from plural.agent.loop.events import AgentEvent
 from plural.agent.providers.base import LLMProvider
+from plural.host.hub_admission import HubAnswer
 from plural.host.transport.base import Connection
 from plural.protocol.commands import BoardDraw, BoardErase, BoardMove, BoardOpen, BriefingImport
 from plural.protocol.envelope import Envelope
@@ -92,6 +93,17 @@ class SkillsUpdated:
 @dataclass(frozen=True, slots=True)
 class TeamSweep:
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class HubSweep:
+    """Time to ask the hub again about the people it let in."""
+
+
+@dataclass(frozen=True, slots=True)
+class HubAnswered:
+    asked: frozenset[str]
+    answer: HubAnswer
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +253,8 @@ InboxMessage = (
     | BriefingReady
     | ChatAccepted
     | TeamSweep
+    | HubSweep
+    | HubAnswered
     | SkillsReply
     | BoardRequest
     | PreviewRequest

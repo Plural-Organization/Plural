@@ -67,6 +67,8 @@ from plural.host.briefing import BriefingService
 from plural.host.conflicts import ConflictBoard
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
+from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, account_of
+from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
     AgentOutput,
     ApprovalExpired,
@@ -79,6 +81,8 @@ from plural.host.inbox import (
     Disconnected,
     HandoverLapsed,
     HostDisplaced,
+    HubAnswered,
+    HubSweep,
     Inbox,
     InboxMessage,
     Incoming,
@@ -351,6 +355,8 @@ AFTER_PACK = (
     HostHandoverCancel,
 )
 HANDING_OVER = "the host is being handed over; this waits for the new host"
+NOT_SHARED = "this session is no longer shared on the hub"
+CANNOT_ASK = "cannot check with the hub right now, try again"
 
 PLAN_NOTE = prompt("plan")
 MAX_REPLY_CHARS = 8000
@@ -377,6 +383,18 @@ class Knock:
     connection: Connection
     name: str
     timer: asyncio.TimerHandle
+
+
+@dataclass(frozen=True, slots=True)
+class HubArrival:
+    """Someone from the hub whose hello is answered once the hub has been asked about them."""
+
+    connection: Connection
+    envelope_id: str
+    hello: SessionHello
+    account: str
+    # Who the pass names; None for someone back with their token.
+    member: HubMember | None
 
 
 class SessionActor:
@@ -417,6 +435,7 @@ class SessionActor:
         max_pending_joins: int = 5,
         max_participants: int = 20,
         team: TeamAdmission | None = None,
+        hub: HubAdmission | None = None,
         conflicts: ConflictBoard | None = None,
         briefing: BriefingService | None = None,
         ledger: ChangeLedger | None = None,
@@ -454,6 +473,11 @@ class SessionActor:
         self._people: InboxPeople | None = None
         self._briefing_at: dict[str, datetime] = {}
         self._team = team
+        # None while the room is private.
+        self._hub = hub
+        # By connection id, and whether a question to the hub is on its way.
+        self._arrivals: dict[str, HubArrival] = {}
+        self._asking_hub = False
         self._conflicts = conflicts
         self._access_denied: dict[str, datetime] = {}
         self._inbox = inbox
@@ -579,6 +603,8 @@ class SessionActor:
         for participant in self._state.participants.values():
             if participant.connected:
                 await self._emit(ParticipantLeft(participant_id=participant.id))
+        if self._hub is None:
+            await self._remove_hub_people()
         if self._host.id not in self._state.participants:
             await self._emit(ParticipantJoined(participant=self._host), actor_id=self._host.id)
         if self._agent_label and (
@@ -612,7 +638,12 @@ class SessionActor:
             await self._load_plugins(self._plugins)
 
     async def run(self) -> None:
-        sweeper = asyncio.create_task(self._sweep_team_loop()) if self._team else None
+        sweepers: list[asyncio.Task[None]] = []
+        if self._team is not None:
+            sweepers.append(asyncio.create_task(self._sweep_team_loop()))
+        if self._hub is not None:
+            self._hub.start()
+            sweepers.append(asyncio.create_task(self._sweep_hub_loop(self._hub.sweep_s)))
         try:
             while True:
                 message = await self._inbox.get()
@@ -621,8 +652,10 @@ class SessionActor:
                 except Exception:
                     log.exception("actor.message_failed", message=type(message).__name__)
         finally:
-            if sweeper is not None:
+            for sweeper in sweepers:
                 sweeper.cancel()
+            if self._hub is not None:
+                await self._hub.stop()
 
     async def _sweep_team_loop(self) -> None:
         while True:
@@ -640,6 +673,107 @@ class SessionActor:
                 continue
             await self._emit(ParticipantRevoked(participant_id=person.id))
             self._publisher.disconnect(person.id, "you are no longer in the team")
+
+    async def _sweep_hub_loop(self, every_s: float) -> None:
+        while True:
+            await asyncio.sleep(every_s)
+            self._inbox.put(HubSweep())
+
+    def _ask_hub(self) -> None:
+        """Asks about everyone from the hub who is here or waiting, one question at a time and
+        off this loop, so a slow hub does not stall the room."""
+        if self._hub is None or self._asking_hub:
+            return
+        asked = {arrival.account for arrival in self._arrivals.values()}
+        for person in self._state.participants.values():
+            account = account_of(person.id)
+            if account is not None and person.connected:
+                asked.add(account)
+        if not asked:
+            return
+        self._asking_hub = True
+        self._background(self._question_hub(self._hub, frozenset(asked)))
+
+    async def _question_hub(self, hub: HubAdmission, asked: frozenset[str]) -> None:
+        self._inbox.put(HubAnswered(asked, await hub.ask(asked)))
+
+    async def _hub_answered(self, asked: frozenset[str], answer: HubAnswer) -> None:
+        self._asking_hub = False
+        waiting = [arrival for arrival in self._arrivals.values() if arrival.account in asked]
+        for arrival in waiting:
+            del self._arrivals[arrival.connection.id]
+        refusal: DomainError | None = None
+        if answer.gone:
+            await self._remove_hub_people()
+            refusal = Unauthorized(NOT_SHARED)
+        elif answer.allowed is None and not answer.patient:
+            # Not a removal: their tokens stay for when the hub answers again.
+            await self._part_hub_people()
+            refusal = Conflict(CANNOT_ASK)
+        elif answer.allowed is not None:
+            for person in list(self._state.participants.values()):
+                account = account_of(person.id)
+                if account in asked and account not in answer.allowed:
+                    await self._remove(person.id, "you are no longer in this organization")
+        for arrival in waiting:
+            left_out = answer.allowed is not None and arrival.account not in answer.allowed
+            await self._answer_arrival(
+                arrival, Unauthorized("access revoked") if left_out else refusal
+            )
+        if self._arrivals:
+            self._ask_hub()
+
+    async def _answer_arrival(self, arrival: HubArrival, refusal: DomainError | None) -> None:
+        try:
+            if refusal is not None:
+                raise refusal
+            since = arrival.hello.since
+            if arrival.hello.handovers != self._state.handovers:
+                since = None
+            await self._welcome(arrival.connection, self._arrival_admission(arrival), since=since)
+        except DomainError as error:
+            self._publisher.ack(arrival.connection, arrival.envelope_id, error.info())
+        else:
+            self._publisher.ack(arrival.connection, arrival.envelope_id)
+
+    def _arrival_admission(self, arrival: HubArrival) -> Admission:
+        """Decided only now: the host may have removed them while the hub was being asked."""
+        if arrival.member is None:
+            admission = self._gateway.admit(arrival.hello, self._state)
+            assert isinstance(admission, Admission)
+            return admission
+        if self._hub is None or self._hub.is_banned(arrival.account):
+            raise Forbidden("the host removed you from this session")
+        participant_id = hub_participant_id(arrival.account)
+        if (
+            self._desk is not None
+            and self._desk.packed
+            and participant_id not in self._state.participants
+        ):
+            raise Conflict(HANDING_OVER)
+        # A viewer without waiting: sharing the room was the host's consent. Someone already here
+        # keeps the role they have.
+        participant = Participant(id=participant_id, name=arrival.member.name, role=Role.VIEWER)
+        return Admission(participant, self._gateway.issue(participant))
+
+    async def _remove(self, participant_id: str, reason: str) -> None:
+        await self._emit(ParticipantRevoked(participant_id=participant_id))
+        self._publisher.disconnect(participant_id, reason)
+
+    async def _remove_hub_people(self) -> None:
+        """The room is not shared on the hub: nobody who came through it stays, whatever role the
+        host gave them since."""
+        for participant_id in list(self._state.participants):
+            if account_of(participant_id) is not None:
+                await self._remove(participant_id, NOT_SHARED)
+
+    async def _part_hub_people(self) -> None:
+        for participant_id in list(self._state.participants):
+            if account_of(participant_id) is None:
+                continue
+            for connection in self._publisher.connections_of(participant_id):
+                await self._on_disconnect(connection)
+                connection.close(CANNOT_ASK)
 
     async def _handle(self, message: InboxMessage) -> None:
         match message:
@@ -664,6 +798,10 @@ class SessionActor:
                 )
             case TeamSweep():
                 await self._sweep_team()
+            case HubSweep():
+                self._ask_hub()
+            case HubAnswered(asked=asked, answer=answer):
+                await self._hub_answered(asked, answer)
             case ChatAccepted(command=command):
                 with suppress(Conflict):
                     await self._import_briefing(self._host, command)
@@ -765,7 +903,11 @@ class SessionActor:
     async def _on_envelope(self, connection: Connection, envelope: Envelope) -> None:
         try:
             command = decode_command(envelope)
-            await self._dispatch(connection, envelope.token, command)
+            if isinstance(command, SessionHello):
+                if await self._hello(connection, command, envelope.id):
+                    return
+            else:
+                await self._dispatch(connection, envelope.token, command)
         except ValidationError as error:
             info = ErrorInfo(code=ErrorCode.INVALID, message=str(error.errors(include_url=False)))
             self._publisher.ack(connection, envelope.id, info)
@@ -775,9 +917,7 @@ class SessionActor:
             self._publisher.ack(connection, envelope.id)
 
     async def _dispatch(self, connection: Connection, token: str | None, command: Command) -> None:
-        if isinstance(command, SessionHello):
-            await self._hello(connection, command)
-            return
+        assert not isinstance(command, SessionHello), "a hello authenticates nobody yet"
         participant = self._authenticate(connection, token)
         authorize(participant.role, command)
         if self._desk is not None and (
@@ -989,6 +1129,13 @@ class SessionActor:
                 preview = self._state.preview
                 if preview is None or preview.id != command.preview_id:
                     raise NotFound("this preview is no longer shared")
+                # A link to the host's computer is not part of what sharing a room shows.
+                if (
+                    preview.url is None
+                    and participant.role is Role.VIEWER
+                    and account_of(participant.id) is not None
+                ):
+                    raise Forbidden("the host's preview opens to you once you can write")
                 # A site is the same address for everyone, loaded by each browser; only the host's
                 # own server goes through the relay, on a link of the participant's own.
                 path = (
@@ -1092,7 +1239,12 @@ class SessionActor:
                     last_at=self._briefing_at,
                 )
                 await self._emit(asked, actor_id=participant.id)
-                if self._state.briefing_sharing is BriefingSharing.TEAM:
+                # A briefing runs on the host's model and money: someone from the hub, whatever
+                # their role, waits for the host each time.
+                if (
+                    self._state.briefing_sharing is BriefingSharing.TEAM
+                    and account_of(participant.id) is None
+                ):
                     await self._grant_briefing(asked.request, decided_by=None)
             case BriefingDecide():
                 allow = command.decision == "allow"
@@ -1151,28 +1303,45 @@ class SessionActor:
                     ParticipantRevoked(participant_id=command.participant_id),
                     actor_id=participant.id,
                 )
-                await self._ban_team_member(command.participant_id)
+                await self._ban(command.participant_id)
                 self._publisher.disconnect(command.participant_id, "access revoked")
             case FileAttach():
                 await self._attach(participant, command)
 
-    async def _hello(self, connection: Connection, hello: SessionHello) -> None:
+    async def _hello(self, connection: Connection, hello: SessionHello, envelope_id: str) -> bool:
+        """True when the hello is answered later, once the hub has been asked."""
         if hello.token is None and self._desk is not None and self._desk.packed:
             # Someone new now would be unknown to the successor. Refused before an invite is spent.
             raise Conflict(HANDING_OVER)
+        if hello.hub is not None:
+            if self._hub is None:
+                raise Forbidden("this session is not shared on the hub")
+            if connection.id in self._arrivals:
+                raise Conflict("this connection is already joining")
+            member = self._hub.admit(hello.hub)
+            self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
+            return True
         if hello.team is not None:
             admission = await self._admit_team(hello.team)
         else:
             admission = self._gateway.admit(hello, self._state)
             if isinstance(admission, Admission):
+                if (account := account_of(admission.participant.id)) is not None:
+                    self._hold(HubArrival(connection, envelope_id, hello, account, None))
+                    return True
                 await self._recheck_team(admission.participant)
         if isinstance(admission, NeedsApproval):
             await self._knock(connection, admission)
-            return
+            return False
         # After a handover the old host may have written events this log has other ones for, so a
         # client that has not seen the move cannot be caught up from its `since`.
         since = hello.since if hello.handovers == self._state.handovers else None
         await self._welcome(connection, admission, since=since)
+        return False
+
+    def _hold(self, arrival: HubArrival) -> None:
+        self._arrivals[arrival.connection.id] = arrival
+        self._ask_hub()
 
     async def _admit_team(self, proof: TeamProof) -> Admission:
         if self._team is None:
@@ -2288,6 +2457,7 @@ class SessionActor:
             self._agent.follow_up(turn)
 
     async def _on_disconnect(self, connection: Connection) -> None:
+        self._arrivals.pop(connection.id, None)
         knock = self._knocking.pop(connection.id, None)
         if knock is not None:
             knock.timer.cancel()
@@ -2613,12 +2783,16 @@ class SessionActor:
         )
         await self._emit(BriefingImported(item=item, text=text), actor_id=host.id)
 
-    async def _ban_team_member(self, participant_id: str) -> None:
+    async def _ban(self, participant_id: str) -> None:
+        """Whoever came by proving who they are is also refused for the rest of the session."""
         member = member_id_of(participant_id)
-        if member is None or self._team is None:
-            return
-        self._team.ban(member)
-        await self._store.set_meta("team_banned", json.dumps(self._team.banned))
+        if member is not None and self._team is not None:
+            self._team.ban(member)
+            await self._store.set_meta("team_banned", json.dumps(self._team.banned))
+        account = account_of(participant_id)
+        if account is not None and self._hub is not None:
+            self._hub.ban(account)
+            await self._store.set_meta("hub_banned", json.dumps(self._hub.banned))
 
     def _require_guest(self, participant_id: str) -> None:
         target = self._state.participants.get(participant_id)
@@ -2641,6 +2815,15 @@ class SessionActor:
             event, event_id=self._ids.new("e_"), ts=self._clock.now(), actor_id=actor_id
         )
         self._state = reduce(self._state, record)
+        # Someone from the hub keeps no way to the host's computer once removed or made a viewer.
+        match event:
+            case (
+                ParticipantRevoked(participant_id=shut_out)
+                | ParticipantRoleChanged(participant_id=shut_out, role=Role.VIEWER)
+            ) if account_of(shut_out) is not None:
+                self._preview.revoke(shut_out)
+            case _:
+                pass
         if self._conflicts is not None:
             self._conflicts.observe(event, record.ts)
         if self._ledger is not None:

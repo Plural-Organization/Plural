@@ -162,6 +162,7 @@ export interface CommandsSchema {
 export interface SessionHello {
   client: ClientInfo;
   handovers?: number;
+  hub?: HubProof | null;
   invite?: string | null;
   join?: string | null;
   name?: string | null;
@@ -177,6 +178,20 @@ export interface SessionHello {
 export interface ClientInfo {
   kind: string;
   version: string;
+}
+/**
+ * How a member of an organization joins a shared room (ADR 0025): the hub's pass and a
+ * signature by the key it names.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HubProof".
+ */
+export interface HubProof {
+  nonce: string;
+  proof: string;
+  room_pass: string;
+  ts: number;
+  url: string;
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

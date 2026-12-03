@@ -3,26 +3,37 @@
 A room is shared only when someone names a channel for it. A private room makes no hub request
 at all. The host remembers the channel in the session, and a resumed session only reports what is
 already there: `PATCH` never creates a record, so a room made private elsewhere stays private.
+
+The record carries the room's address when others can reach it through a relay the hub knows
+(ADR 0025); a loopback or LAN address never leaves the computer.
 """
 
 import asyncio
+import ipaddress
 import secrets
 import time
 from collections.abc import Callable
 from http.client import HTTPException
 from typing import Protocol
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 from urllib.request import Request
 
 import structlog
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from plural.host.account import AccountError, AccountStore
 from plural.host.config import HostSettings
 from plural.host.relay_http import urlopen
 from plural.host.repo import RepoFacts, repo_facts
 from plural.host.team_presence import status_of
-from plural.protocol.hub import HubProblem, RoomStatus, SharedRoomPublish, SharedRoomUpdate
+from plural.protocol.hub import (
+    HubProblem,
+    RoomStatus,
+    RoomUrl,
+    SharedRoomPublish,
+    SharedRoomUpdate,
+)
 from plural.protocol.models import SessionState
 from plural.protocol.relay import USER_AGENT
 from plural.security.identity import authorization
@@ -41,7 +52,7 @@ RETRY_MAX_S = 60.0
 # sign-in among them, is tried again.
 GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
 
-Card = dict[str, str]
+Card = dict[str, str | None]
 Send = Callable[[str, str, bytes, dict[str, str]], tuple[int, bytes]]
 
 
@@ -64,7 +75,23 @@ class Memory(Protocol):
 class RoomHub(Protocol):
     @property
     def machine(self) -> str: ...
-    async def request(self, method: str, path: str, body: BaseModel) -> None: ...
+    async def request(self, method: str, path: str, body: BaseModel) -> bytes:
+        """The hub's answer. Raises `HubUnreachable` or `HubRefused`."""
+        ...
+
+
+def public_address(url: str) -> str | None:
+    """The room's address if it may be published: not this computer's, not one of its network's."""
+    try:
+        TypeAdapter(RoomUrl).validate_python(url)
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return None
+    try:
+        return url if ipaddress.ip_address(host).is_global else None
+    except ValueError:
+        local = "." not in host or host.endswith((".localhost", ".local", ".internal", ".lan"))
+        return None if local else url
 
 
 def _send(method: str, url: str, body: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
@@ -90,7 +117,7 @@ class HubClient:
     def machine(self) -> str:
         return self._account.identity().member_id
 
-    async def request(self, method: str, path: str, body: BaseModel) -> None:
+    async def request(self, method: str, path: str, body: BaseModel) -> bytes:
         certificate = await self._account.certificate()
         try:
             held = self._account.load()
@@ -117,7 +144,7 @@ class HubClient:
             self._send, method, f"{held.accounts}{path}", data, headers
         )
         if status < 300:
-            return
+            return reply
         try:
             problem = HubProblem.model_validate_json(reply).error
         except ValidationError:
@@ -151,6 +178,15 @@ class HubPresence:
         self._sent: Card | None = None
         self._sent_at = float("-inf")
         self.stopped = False
+        self._gone = False
+        # A direct host's address is its own computer's; only a relay's or a public one is sent.
+        reachable = settings.public_url or settings.relay_url
+        self._url = public_address(settings.room_url(room)) if reachable else None
+
+    @property
+    def channel(self) -> str | None:
+        """The channel the room is shown in; None once the hub no longer shows it."""
+        return None if self._gone else self._channel
 
     async def step(self) -> str | None:
         """Brings the hub up to date. Returns what the person should know when it could not."""
@@ -163,7 +199,10 @@ class HubPresence:
         try:
             if self._share:
                 publication = SharedRoomPublish.model_validate(
-                    {**card, "host_machine": self._client.machine}
+                    {
+                        **{key: value for key, value in card.items() if value is not None},
+                        "host_machine": self._client.machine,
+                    }
                 )
                 await self._client.request("PUT", self._path, publication)
                 await self._memory.set_meta(CHANNEL_KEY, self._channel)
@@ -178,6 +217,11 @@ class HubPresence:
             return f"The hub's record of this room is out of date: {error}"
         except HubRefused as error:
             log.warning("hub.refused", code=error.code, reason=str(error))
+            if error.code == "unknown_relay" and self._url is not None:
+                # The room is still worth showing; only joining it from the hub is lost.
+                self._url = None
+                note = f"Colleagues see this room but cannot join it from the hub: {error}"
+                return await self.step() or note
             return await self._refused(error)
         self._sent, self._sent_at = card, self._clock()
         return None
@@ -188,7 +232,7 @@ class HubPresence:
             self.stopped = 400 <= error.status < 500 and error.status != 429
             return f"This room was not shared: {error}"
         if error.code in GONE:
-            self.stopped = True
+            self.stopped = self._gone = True
             await self._memory.set_meta(CHANNEL_KEY, "")
             return f"This room is no longer shown on the hub: {error}"
         return f"The hub did not take the latest state of this room: {error}"
@@ -214,7 +258,12 @@ class HubPresence:
         if self._clock() - self._repo_at >= REPO_REFRESH_S:
             self._repo = await repo_facts(self._settings.workspace)
             self._repo_at = self._clock()
-        card = {"status": status_of(self._state()).value, "repo": self._repo.name[:200]}
+        # `url` is always said, so an address the room no longer has is cleared.
+        card: Card = {
+            "status": status_of(self._state()).value,
+            "repo": self._repo.name[:200],
+            "url": self._url,
+        }
         # A resumed session has no title of its own: the one the hub has stays.
         if self._settings.title:
             card["title"] = self._settings.title

@@ -991,6 +991,43 @@
       },
       "type": "object"
     },
+    "HubProof": {
+      "description": "How a member of an organization joins a shared room (ADR 0025): the hub's pass and a\nsignature by the key it names.",
+      "properties": {
+        "nonce": {
+          "maxLength": 64,
+          "minLength": 8,
+          "type": "string"
+        },
+        "proof": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "room_pass": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "ts": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "maxLength": 300,
+          "minLength": 8,
+          "type": "string"
+        }
+      },
+      "required": [
+        "room_pass",
+        "url",
+        "ts",
+        "nonce",
+        "proof"
+      ],
+      "type": "object"
+    },
     "ImportLink": {
       "description": "Ask for the address a chat service sends its chats to.",
       "properties": {
@@ -1761,6 +1798,17 @@
           "default": 0,
           "minimum": 0,
           "type": "integer"
+        },
+        "hub": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HubProof"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "invite": {
           "anyOf": [

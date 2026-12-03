@@ -34,8 +34,8 @@ OWNER = {"x-plural-fake-account": "a_dev", "idempotency-key": "setup-request"}
 class Hub:
     """The fake hub on a real port, with the requests that reached it over the network."""
 
-    def __init__(self) -> None:
-        self.app = create_app()
+    def __init__(self, relays: tuple[str, ...] = ()) -> None:
+        self.app = create_app(relays=relays)
         self.seen: list[tuple[str, str]] = []
         self.url = ""
         self.direct = TestClient(self.app)
@@ -57,8 +57,8 @@ class Hub:
 
 
 @contextmanager
-def serving() -> Generator[Hub]:
-    hub = Hub()
+def serving(relays: tuple[str, ...] = ()) -> Generator[Hub]:
+    hub = Hub(relays)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     hub.url = f"http://127.0.0.1:{listener.getsockname()[1]}"
@@ -157,7 +157,7 @@ def test_a_shared_room_is_shown_goes_offline_and_stays_removed(tmp_path: Path) -
         with hosting(tmp_path, "--room", room):
             [shown] = hub.rooms()
             assert (shown["status"], shown["title"]) == ("idle", "Fix login")
-        assert {method for method, _ in hub.seen} == {"PATCH"}
+        assert {method for method, path in hub.seen if path.startswith("/v1/")} == {"PATCH"}
 
         path = f"/v1/channels/{hub.channel}/rooms/{room}"
         assert hub.direct.delete(path, headers=OWNER).status_code == 204
@@ -216,10 +216,11 @@ class Answers:
         self.error: Exception | None = None
         self.sent: list[str] = []
 
-    async def request(self, method: str, path: str, body: object) -> None:
+    async def request(self, method: str, path: str, body: object) -> bytes:
         self.sent.append(method)
         if self.error is not None:
             raise self.error
+        return b""
 
 
 async def open_presence(

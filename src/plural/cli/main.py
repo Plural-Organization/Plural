@@ -282,7 +282,6 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     from plural.host.account import AccountStore
     from plural.host.account_gate import AccountRequired, ensure_signed_in
     from plural.host.bootstrap import build_host
-    from plural.host.hub import open_hub_presence
     from plural.host.takeover import Takeover
     from plural.host.team_presence import TeamPresence, ensure_ready
 
@@ -311,9 +310,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
             await taking.abort()
         raise
     room_link = plural_host.room_link.link
-    shown = await open_hub_presence(
-        settings, plural_host.room, plural_host.store, lambda: plural_host.actor.state
-    )
+    shown = plural_host.shown
     # Said before the room is announced, so whoever started it learns that it is not shared.
     unshown = await shown.step() if shown is not None else None
     notes = [*(taking.notes if taking is not None else []), *([unshown] if unshown else [])]

@@ -167,4 +167,13 @@ Slice 1: `protocol/hub.py` (`url` on shared rooms, the pass and access shapes, `
 Slice 2: in the backend, the `url` column and its migration, the pass and access routes, the list of
 relays a room may be on, and a limit on `/v1` of 600 requests a minute per address.
 
-The host does not publish `url` or accept a pass yet.
+Slice 3: the host publishes `url`, takes `session.hello.hub` (`host/hub_admission.py`), asks about
+access and removes people. Settled while building it:
+
+- The participant id is `p_hub_<account id>`.
+- The host asks the hub before it lets a pass holder in too, not only a token coming back, so "the
+  room is shared now" does not rest on the last heartbeat. The ack of the hello waits for the answer.
+- A hub is waited out only once it has answered this host since it started.
+- The preview and briefing rules are about people from the hub only; others keep what they had.
+
+Clients do not build the join yet: slices 4 and 5.

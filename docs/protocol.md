@@ -59,7 +59,7 @@ Shared rooms:
 - A seat becomes active when its holder shares a room or reports one `running`. A lone `offline` from
   the hosting machine is accepted without a seat and over the limits.
 
-Joining a shared room (ADR 0025; the host does not accept a pass yet):
+Joining a shared room (ADR 0025; no client builds the join yet):
 
 - A room's `url` is where clients open it, or `null` when it cannot be joined from outside the host's
   computer. The host sends it in `PUT` or `PATCH`. The hub takes only `<relay>/<room id>` for a relay
@@ -85,6 +85,9 @@ How a host shares a room:
   only `PATCH`es. A refusal that waiting cannot fix (removed, archived, handed over, another machine)
   makes the host forget the channel; the room is private from then on.
 - A fork of a shared room is private. A room taken over by another host is not reported by it yet.
+- `url` is sent only when the host has a relay address reachable from outside (no IP that is not
+  global, no single-label or `.local`-like name), so a direct host and a development relay publish
+  none. On `unknown_relay` the room is listed without one and the host says so.
 
 Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`; pass `limit`
 (1–100, default 100) and `cursor` to page. There is no
@@ -137,6 +140,8 @@ Sessions asking sessions: in a team, the agent's `ask_session` tool (asks the ho
 Whose agent answers guests: `session.set_guest_agent` (host only, `host` or `own`) sets `SessionState.guest_agent` and emits `session.guest_agent_changed`. With `own`, a prompt from a guest who lends an agent runs on that agent instead of the host's: the run is a single `teammate` call handed to them as a delegation (no approval, the host chose the mode), and the host's model is not called. A guest who lends nothing, and the host, still get the host's agent.
 
 Team members: `session.hello` may carry `team` (`certificate`, `ts`, `nonce`, `proof`) instead of a token, an invite or the link. See ADR 0007.
+
+Hub members (ADR 0025): `session.hello` may carry `hub` (`room_pass`, `url`, `ts`, `nonce`, `proof`) instead. `proof` is a signature by the pass's `holder` key over `plural-room-join`, `url`, the room, `ts` and `nonce`, joined by newlines. The host checks it, asks the hub whether the account may be in the room and only then sends `session.welcome` and the ack, so the ack of this hello, and of a later one with the token it issued, waits for that answer. `unauthorized` and `forbidden` are final; `conflict` means the host cannot check right now. The participant is `p_hub_<account>` on every device, with the name from the pass, and starts as a viewer without approval. The host asks again every 30 seconds while such people are connected: whoever is left out of the answer is revoked. A hub that has answered before and falls silent is waited out for five minutes, then these people are disconnected with their tokens kept. A room no longer shown on the hub revokes all of them. As viewers they get `forbidden` for `preview.open` of the host's own server (a link they hold ends when they are made viewers), their `briefing.request` waits for the host whatever the sharing mode and role, and one the host revokes is refused for the rest of the session.
 
 Team chat: `chat.send` (host and participants) takes `text` (at most 2000 characters), `to` (a participant id for a private message, otherwise the whole room) and `mentions` (participant ids, at most 20, deduplicated by the host). The host appends the durable `chat.posted` event (`message_id`, `author_id`, `text`, `to`, `mentions`) and keeps the last 200 in `SessionState.chat`. A private message (`to` set) is delivered only to its author and its addressee: the host filters live events, `history.get`, the replay after `session.hello.since` and the chat in `session.snapshot.state` per connection, so sequence numbers seen by a client can have gaps. The recipient must exist, differ from the author and not be a viewer. `chat.posted.agent_sees` is set by the host for a message to the whole room posted in `mention` mode. Those messages, and only those, enter the agent's context: before its next run, as one note (`<chat>` with a `<message author="…">` per message) ahead of the prompt, rebuilt the same way on replay (`host/history.py`). A guest's message in that note makes the run guest-originated. Other chat events never enter the agent's context.
 

@@ -50,6 +50,17 @@ class TeamProof(Model):
     proof: str = Field(min_length=1, max_length=200)
 
 
+class HubProof(Model):
+    """How a member of an organization joins a shared room (ADR 0025): the hub's pass and a
+    signature by the key it names."""
+
+    room_pass: str = Field(min_length=1, max_length=2048)
+    url: str = Field(min_length=8, max_length=300)
+    ts: int = Field(ge=0)
+    nonce: str = Field(min_length=8, max_length=64)
+    proof: str = Field(min_length=1, max_length=200)
+
+
 class SessionHello(Model):
     type: Literal["session.hello"] = "session.hello"
     client: ClientInfo
@@ -57,6 +68,7 @@ class SessionHello(Model):
     invite: str | None = None
     join: str | None = None
     team: TeamProof | None = None
+    hub: HubProof | None = None
     token: str | None = None
     since: int | None = Field(default=None, ge=0)
     # How many times the client saw the host's seat change hands: `since` counts in that host's log.
