@@ -160,16 +160,18 @@ class Rooms:
         resume: str | None = None,
         takeover: str | None = None,
         local: bool = False,
+        channel: str | None = None,
     ) -> Room:
         """A new room in `folder`, or with `resume` the saved session of that id, continued, or
         with `takeover` a room whose host was offered to this person, taken over (ADR 0019).
-        With `local` the room stays on this computer: no relay, and a link only it reaches."""
+        With `local` the room stays on this computer: no relay, and a link only it reaches.
+        `channel` shares the room on the hub; without it the room is private."""
         if len(self._rooms) + self._starting >= self._limit:
             raise RoomError("too_many_rooms", f"at most {self._limit} rooms at once")
         self._starting += 1
         try:
             return await self._launch(
-                folder, title, name, agent, relay, team, resume, takeover, local
+                folder, title, name, agent, relay, team, resume, takeover, local, channel
             )
         finally:
             self._starting -= 1
@@ -185,6 +187,7 @@ class Rooms:
         resume: str | None = None,
         takeover: str | None = None,
         local: bool = False,
+        channel: str | None = None,
     ) -> Room:
         arguments = [*self._command, "host", "--json", "--workspace", str(folder)]
         if local:
@@ -202,6 +205,8 @@ class Rooms:
             arguments += ["--relay", relay]
         if team and not local:
             arguments += ["--team-id", team]
+        if channel and not local:
+            arguments += ["--channel", channel]
         try:
             process = await asyncio.create_subprocess_exec(
                 *arguments,

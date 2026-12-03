@@ -56,6 +56,19 @@ Shared rooms:
   seat. The new owner then names their own computer in `host_machine`.
 - `DELETE` removes the record: the owner making the room private again, or a manager deleting it.
   Sharing it again takes another `PUT`.
+- A seat becomes active when its holder shares a room or reports one `running`. A lone `offline` from
+  the hosting machine is accepted without a seat and over the limits.
+
+How a host shares a room:
+
+- Only `plural-host host --channel <id>` (the daemon's `POST /v1/rooms` with `visibility: "shared"`
+  and `channel`) shares one. The environment cannot, and a private room makes no hub request at all.
+- The hub is the accounts service the computer is signed in to; requests are signed as in ADR 0024.
+- The host `PUT`s once, remembers the channel in the session and then reports status, repository name
+  and title with `PATCH`: on change, every 30 seconds, and `offline` on the way out. A resumed session
+  only `PATCH`es. A refusal that waiting cannot fix (removed, archived, handed over, another machine)
+  makes the host forget the channel; the room is private from then on.
+- A fork of a shared room is private. A room taken over by another host is not reported by it yet.
 
 Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`; pass `limit`
 (1–100, default 100) and `cursor` to page. There is no

@@ -83,8 +83,11 @@ def test_handing_a_room_over_moves_it_to_the_new_owners_computer() -> None:
 
     assert update(hub, "a_dev", channel, "m_dev", status="running").status_code == 403
     assert code(update(hub, "a_new", channel, "m_new", status="running")) == "wrong_machine"
-    moved = update(hub, "a_new", channel, "m_new", host_machine="m_new", status="running")
+    moved = update(hub, "a_new", channel, "m_new", host_machine="m_new", status="idle")
     assert moved.json()["host_machine"] == "m_new"
+    assert hub.members("a_own", org)["a_new"]["seat_status"] == "inactive", "only waiting"
+    assert update(hub, "a_new", channel, "m_new", status="running").status_code == 200
+    assert hub.members("a_own", org)["a_new"]["seat_status"] == "active"
     assert code(update(hub, "a_new", channel, "m_new", host_machine="m_dev")) == "wrong_machine"
 
 
@@ -94,6 +97,8 @@ def test_updates_stop_over_the_limits_like_publications_do() -> None:
         assert hub.channel("a_own", org, name).status_code == 201
     hub.now = hub.now.replace(year=hub.now.year + 1)
     assert code(update(hub, "a_dev", channel, "m_dev", status="running")) == "over_limit"
+    assert update(hub, "a_dev", channel, "m_dev", status="offline").status_code == 200
+    assert code(update(hub, "a_dev", channel, status="offline")) == "wrong_machine"
     assert update(hub, "a_dev", channel, status="archived").status_code == 200
 
 

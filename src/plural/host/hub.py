@@ -1,0 +1,237 @@
+"""Shows a shared room on the hub (ADR 0023, ADR 0024).
+
+A room is shared only when someone names a channel for it. A private room makes no hub request
+at all. The host remembers the channel in the session, and a resumed session only reports what is
+already there: `PATCH` never creates a record, so a room made private elsewhere stays private.
+"""
+
+import asyncio
+import secrets
+import time
+from collections.abc import Callable
+from http.client import HTTPException
+from typing import Protocol
+from urllib.error import HTTPError
+from urllib.request import Request
+
+import structlog
+from pydantic import BaseModel, ValidationError
+
+from plural.host.account import AccountError, AccountStore
+from plural.host.config import HostSettings
+from plural.host.relay_http import urlopen
+from plural.host.repo import RepoFacts, repo_facts
+from plural.host.team_presence import status_of
+from plural.protocol.hub import HubProblem, RoomStatus, SharedRoomPublish, SharedRoomUpdate
+from plural.protocol.models import SessionState
+from plural.protocol.relay import USER_AGENT
+from plural.security.identity import authorization
+
+log = structlog.get_logger(__name__)
+
+CHANNEL_KEY = "hub_channel"
+REQUEST_TIMEOUT_S = 8.0
+# Shorter than the daemon waits for a stopping host before it kills it.
+OFFLINE_TIMEOUT_S = 3.0
+POLL_S = 2.0
+HEARTBEAT_S = 30.0
+REPO_REFRESH_S = 30.0
+RETRY_MAX_S = 60.0
+# Refusals of an update that waiting cannot fix. Anything else, a full plan or an expired
+# sign-in among them, is tried again.
+GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
+
+Card = dict[str, str]
+Send = Callable[[str, str, bytes, dict[str, str]], tuple[int, bytes]]
+
+
+class HubUnreachable(Exception):
+    pass
+
+
+class HubRefused(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+class Memory(Protocol):
+    async def meta(self, key: str) -> str | None: ...
+    async def set_meta(self, key: str, value: str) -> None: ...
+
+
+class RoomHub(Protocol):
+    @property
+    def machine(self) -> str: ...
+    async def request(self, method: str, path: str, body: BaseModel) -> None: ...
+
+
+def _send(method: str, url: str, body: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
+    request = Request(url, data=body, method=method, headers=headers)
+    try:
+        with urlopen(request, timeout=REQUEST_TIMEOUT_S) as response:
+            return response.status, response.read()
+    except HTTPError as error:
+        return error.code, error.read()
+    except (OSError, HTTPException) as error:
+        raise HubUnreachable(f"the hub did not answer: {error}") from error
+
+
+class HubClient:
+    """Requests signed with this computer's account certificate. The hub is part of the accounts
+    service, so its address is the one this computer is signed in to."""
+
+    def __init__(self, account: AccountStore, send: Send = _send) -> None:
+        self._account = account
+        self._send = send
+
+    @property
+    def machine(self) -> str:
+        return self._account.identity().member_id
+
+    async def request(self, method: str, path: str, body: BaseModel) -> None:
+        certificate = await self._account.certificate()
+        try:
+            held = self._account.load()
+        except AccountError as error:
+            raise HubRefused(401, "signed_out", str(error)) from error
+        if certificate is None or held is None:
+            raise HubRefused(401, "signed_out", "sign this computer in with plural login")
+        data = body.model_dump_json(exclude_unset=True).encode()
+        proof = authorization(
+            self._account.identity(),
+            certificate,
+            method,
+            path,
+            data,
+            timestamp=int(time.time()),
+            nonce=secrets.token_hex(8),
+        )
+        headers = {
+            "authorization": proof,
+            "content-type": "application/json",
+            "user-agent": USER_AGENT,
+        }
+        status, reply = await asyncio.to_thread(
+            self._send, method, f"{held.accounts}{path}", data, headers
+        )
+        if status < 300:
+            return
+        try:
+            problem = HubProblem.model_validate_json(reply).error
+        except ValidationError:
+            raise HubRefused(status, "failed", f"the hub answered {status}") from None
+        raise HubRefused(status, problem.code, problem.message)
+
+
+class HubPresence:
+    def __init__(
+        self,
+        client: RoomHub,
+        settings: HostSettings,
+        room: str,
+        memory: Memory,
+        state: Callable[[], SessionState],
+        channel: str,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._client = client
+        self._settings = settings
+        self._memory = memory
+        self._state = state
+        self._channel = channel
+        self._path = f"/v1/channels/{channel}/rooms/{room}"
+        self._clock = clock
+        # Only a channel named now shares the room; one remembered is only reported to.
+        self._share = settings.channel is not None
+        self._repo = RepoFacts(name=settings.workspace.name or "project", branch=None)
+        self._repo_at = float("-inf")
+        self._sent: Card | None = None
+        self._sent_at = float("-inf")
+        self.stopped = False
+
+    async def step(self) -> str | None:
+        """Brings the hub up to date. Returns what the person should know when it could not."""
+        if self.stopped:
+            return None
+        card = await self._card()
+        due = self._clock() - self._sent_at >= HEARTBEAT_S
+        if not self._share and card == self._sent and not due:
+            return None
+        try:
+            if self._share:
+                publication = SharedRoomPublish.model_validate(
+                    {**card, "host_machine": self._client.machine}
+                )
+                await self._client.request("PUT", self._path, publication)
+                await self._memory.set_meta(CHANNEL_KEY, self._channel)
+                self._share = False
+            else:
+                update = SharedRoomUpdate.model_validate(card)
+                await self._client.request("PATCH", self._path, update)
+        except HubUnreachable as error:
+            log.warning("hub.unreachable", reason=str(error))
+            if self._share:
+                return f"This room is not shared yet, trying again: {error}"
+            return f"The hub's record of this room is out of date: {error}"
+        except HubRefused as error:
+            log.warning("hub.refused", code=error.code, reason=str(error))
+            return await self._refused(error)
+        self._sent, self._sent_at = card, self._clock()
+        return None
+
+    async def _refused(self, error: HubRefused) -> str:
+        if self._share:
+            # What was asked for now and refused is not retried later behind the person's back.
+            self.stopped = 400 <= error.status < 500 and error.status != 429
+            return f"This room was not shared: {error}"
+        if error.code in GONE:
+            self.stopped = True
+            await self._memory.set_meta(CHANNEL_KEY, "")
+            return f"This room is no longer shown on the hub: {error}"
+        return f"The hub did not take the latest state of this room: {error}"
+
+    async def run(self) -> None:
+        delay = POLL_S
+        while not self.stopped:
+            await asyncio.sleep(delay)
+            delay = POLL_S if await self.step() is None else min(RETRY_MAX_S, delay * 2)
+
+    async def offline(self) -> None:
+        """Said on the way out; a hub that cannot be told finds out when the heartbeats stop."""
+        if self.stopped or self._share:
+            return
+        try:
+            update = SharedRoomUpdate(status=RoomStatus.OFFLINE)
+            async with asyncio.timeout(OFFLINE_TIMEOUT_S):
+                await self._client.request("PATCH", self._path, update)
+        except (HubUnreachable, HubRefused, TimeoutError) as error:
+            log.warning("hub.offline_not_sent", reason=str(error))
+
+    async def _card(self) -> Card:
+        if self._clock() - self._repo_at >= REPO_REFRESH_S:
+            self._repo = await repo_facts(self._settings.workspace)
+            self._repo_at = self._clock()
+        card = {"status": status_of(self._state()).value, "repo": self._repo.name[:200]}
+        # A resumed session has no title of its own: the one the hub has stays.
+        if self._settings.title:
+            card["title"] = self._settings.title
+        return card
+
+
+async def open_hub_presence(
+    settings: HostSettings,
+    room: str,
+    memory: Memory,
+    state: Callable[[], SessionState],
+    *,
+    client: RoomHub | None = None,
+) -> HubPresence | None:
+    """None for a private room: one with no channel named now and none remembered."""
+    channel = settings.channel or await memory.meta(CHANNEL_KEY)
+    if not channel:
+        return None
+    client = client or HubClient(AccountStore(settings.state_dir))
+    return HubPresence(client, settings, room, memory, state, channel)

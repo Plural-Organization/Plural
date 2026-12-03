@@ -956,6 +956,36 @@ async def test_a_team_room_starts_on_its_team_and_ignores_a_relay(tmp_path: Path
         assert (status, body["error"]["code"]) == (400, "unknown_team")
 
 
+async def test_a_room_is_shared_only_when_both_the_visibility_and_the_channel_say_so(
+    tmp_path: Path,
+) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        folder = await picked(daemon, tmp_path / "project", "a")
+
+        async def start(nonce: str, **extra: Any) -> int:
+            body = {"folder": folder, **extra}
+            ticket = daemon.ticket(nonce=nonce)
+            status, _, _ = await daemon.call("POST", "/v1/rooms", ticket=ticket, body=body)
+            return status
+
+        assert await start("b") == 201
+        assert "--channel" not in daemon.host_arguments()[-1]
+        assert await start("c", visibility="shared", channel="ch_1") == 201
+        arguments = daemon.host_arguments()[-1]
+        assert arguments[arguments.index("--channel") + 1] == "ch_1"
+
+        refused: list[dict[str, Any]] = [
+            {"channel": "ch_1"},
+            {"visibility": "shared"},
+            {"visibility": "private", "channel": "ch_1"},
+            {"visibility": "shared", "channel": "--local"},
+            {"visibility": "shared", "channel": "ch_1", "local": True},
+        ]
+        for index, extra in enumerate(refused):
+            assert await start(f"r{index}", **extra) == 400, extra
+        assert len(daemon.host_arguments()) == 2
+
+
 async def keep_session(
     state: Path, room: str, *, workspace: Path | None, team: str | None = None, title: str = "Fix"
 ) -> None:

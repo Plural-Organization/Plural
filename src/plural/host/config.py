@@ -44,6 +44,8 @@ class HostSettings(BaseSettings):
     team: bool = False
     # Which of this computer's teams a team session shows to; None is the one in team.json.
     team_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    # The hub channel this room is shared in. None: the room is private (ADR 0023).
+    channel: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
     team_roster_ttl_s: float = Field(default=30, gt=0)
     preset: str | None = None
     provider: Adapter | None = None

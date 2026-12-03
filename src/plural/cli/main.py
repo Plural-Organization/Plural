@@ -118,6 +118,13 @@ def host(
             envvar="PLURAL_TEAM_ID",
         ),
     ] = None,
+    channel: Annotated[
+        str | None,
+        typer.Option(
+            "--channel",
+            help="Share this room in a channel of your organization. Without it it is private.",
+        ),
+    ] = None,
     takeover: Annotated[
         str | None,
         typer.Option(
@@ -151,6 +158,10 @@ def host(
         "admission": admission,
     }
     options = {key: value for key, value in given.items() if value is not None}
+    # Always given, None too: sharing a room is never picked up from the environment.
+    options["channel"] = channel
+    if local and channel is not None:
+        raise typer.BadParameter("a room that stays on this computer cannot be shared")
     if room is not None and workspace is None and "PLURAL_WORKSPACE" not in os.environ:
         options["workspace"] = _saved_workspace(room)
     if name is None and "PLURAL_HOST_NAME" not in os.environ:
@@ -268,8 +279,10 @@ def plain_links(room: str, guest_link: str, host_link: str) -> str:
 
 
 async def _host(settings: HostSettings, *, machine: bool) -> None:
-    from plural.host.account_gate import ensure_signed_in
+    from plural.host.account import AccountStore
+    from plural.host.account_gate import AccountRequired, ensure_signed_in
     from plural.host.bootstrap import build_host
+    from plural.host.hub import open_hub_presence
     from plural.host.takeover import Takeover
     from plural.host.team_presence import TeamPresence, ensure_ready
 
@@ -284,6 +297,8 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         if taking is not None:
             settings = await taking.receive()
         await ensure_signed_in(settings)
+        if settings.channel and await AccountStore(settings.state_dir).certificate() is None:
+            raise AccountRequired("sharing a room needs this computer signed in: run plural login")
         if settings.team:
             ensure_ready(settings, TeamStore(settings.state_dir, settings.team_id))
         plural_host = await build_host(settings)
@@ -296,6 +311,14 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
             await taking.abort()
         raise
     room_link = plural_host.room_link.link
+    shown = await open_hub_presence(
+        settings, plural_host.room, plural_host.store, lambda: plural_host.actor.state
+    )
+    # Said before the room is announced, so whoever started it learns that it is not shared.
+    unshown = await shown.step() if shown is not None else None
+    notes = [*(taking.notes if taking is not None else []), *([unshown] if unshown else [])]
+    if unshown and not machine:
+        console.print(f"[yellow]{unshown}[/yellow]", highlight=False)
     if machine:
 
         def say_ready() -> None:
@@ -305,7 +328,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
                     room_link,
                     plural_host.host_link,
                     plural_host.import_url,
-                    taking.notes if taking is not None else None,
+                    notes,
                 ),
                 flush=True,
             )
@@ -337,6 +360,8 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     )
     from plural.storage.running import announce, withdraw
 
+    reporting = asyncio.create_task(shown.run()) if shown is not None else None
+
     announced = announce(
         settings.state_dir,
         room=plural_host.room,
@@ -355,7 +380,14 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
             presence.cancel()
             with suppress(asyncio.CancelledError):
                 await presence
+        if reporting is not None:
+            reporting.cancel()
+            with suppress(asyncio.CancelledError):
+                await reporting
         await plural_host.close()
+        # Last, so a hub that is slow to answer never delays closing the room itself.
+        if shown is not None:
+            await shown.offline()
 
 
 async def _serve_until_stdin_closes(plural_host: "Host", settings: HostSettings) -> None:

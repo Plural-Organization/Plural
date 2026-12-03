@@ -5,9 +5,9 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -61,6 +61,18 @@ class StartRoom(BaseModel):
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
+    # `shared` shows the room in `channel` on the hub. A private room never reaches it, and one
+    # field without the other is refused rather than guessed.
+    visibility: Literal["private", "shared"] = "private"
+    channel: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
+
+    @model_validator(mode="after")
+    def _shared_names_a_channel(self) -> Self:
+        if (self.visibility == "shared") != (self.channel is not None):
+            raise ValueError("a shared room names a channel and a private one does not")
+        if self.local and self.channel is not None:
+            raise ValueError("a room that stays here is not shared")
+        return self
 
 
 class BridgeSave(BaseModel):
@@ -257,6 +269,7 @@ class Daemon:
             team=team,
             relay=relay,
             local=body.local,
+            channel=body.channel,
         )
         return JSONResponse(room, 201)
 

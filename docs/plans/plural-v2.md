@@ -539,8 +539,8 @@ idempotency и N-1. В B1 готовы Python-модели, JSON Schema/TS-ти�
 org → invite/member → channel → `shared` room; `private` write отвергается. Управление организацией
 (участники, роли, владение, инвайты, trial/over-limit), правка и архив канала, изменение, передача и
 снятие `shared` комнаты тоже в контракте — правила в
-`docs/protocol.md`. Дальше — локальный
-room contract/daemon publication, затем production implementation в `accounts`.
+`docs/protocol.md`. Daemon и хост принимают `visibility`/`channel` и ведут `shared` комнату на
+хабе (пока только против fake). Дальше — production implementation в `accounts`.
 
 Что: Team → Org (переименование), сущность Channel, реестр `shared` Room хранит и офлайн-комнаты.
 `private` Room остаётся на хосте. Директория переезжает с relay в бэкенд аккаунтов; relay остаётся без состояния.

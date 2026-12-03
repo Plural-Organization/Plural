@@ -152,6 +152,7 @@ class Operations:
         team: str | None = None,
         relay: str | None = None,
         local: bool = False,
+        channel: str | None = None,
     ) -> dict[str, object]:
         """A new room. `relay` is for a room of no team; a team room goes through the team's. A
         `local` room stays on this computer and has neither."""
@@ -166,6 +167,7 @@ class Operations:
                 relay=None if team is not None else relay,
                 team=team,
                 local=local,
+                channel=channel,
             )
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error

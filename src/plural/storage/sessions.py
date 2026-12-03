@@ -124,8 +124,15 @@ def delete_session(data_dir: Path, room: str) -> bool:
 
 
 # Meta a fork leaves behind: its own link, title, start and origin are its own, so a fork of a
-# fork names the session it came from.
-_NOT_FORKED: Final = ("room_link", "title", "created_at", "forked_from", "forked_before")
+# fork names the session it came from. A fork of a shared room starts private (ADR 0023).
+_NOT_FORKED: Final = (
+    "room_link",
+    "title",
+    "created_at",
+    "forked_from",
+    "forked_before",
+    "hub_channel",
+)
 
 
 def fork_session(

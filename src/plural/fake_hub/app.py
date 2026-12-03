@@ -10,6 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
     BillingRole,
     Channel,
@@ -41,6 +42,14 @@ from plural.protocol.hub import (
     SharedRoomPage,
     SharedRoomPublish,
     SharedRoomUpdate,
+)
+from plural.security.entitlement import b64decode
+from plural.security.identity import (
+    InvalidRequest,
+    member_id,
+    parse_authorization,
+    request_message,
+    verify_signature,
 )
 
 Clock = Callable[[], datetime]
@@ -135,12 +144,34 @@ class FakeHub:
         return self._json(model, status)
 
     @staticmethod
-    def _identity(request: Request) -> tuple[str, str, str | None]:
+    async def _machine(request: Request) -> tuple[str, str, str]:
+        """A host's signed request (ADR 0024). The fake checks that the machine holds the key its
+        certificate names, but not who signed the certificate, which a real hub must."""
+        refused = FakeHubError(
+            401, "signed_out", "sign the request or set X-Plural-Fake-Account on the fake hub"
+        )
+        try:
+            signed = parse_authorization(request.headers.get("authorization"))
+            claims = EntitlementClaims.model_validate_json(
+                b64decode(signed.certificate.split(".")[0])
+            )
+            message = request_message(
+                request.method,
+                request.url.path,
+                await request.body(),
+                signed.timestamp,
+                signed.nonce,
+            )
+            if verify_signature(claims.key, message, signed.signature):
+                return claims.account, claims.account, member_id(claims.key)
+        except (InvalidRequest, ValueError) as error:
+            raise refused from error
+        raise refused
+
+    async def _identity(self, request: Request) -> tuple[str, str, str | None]:
         account = request.headers.get("x-plural-fake-account")
         if account is None:
-            raise FakeHubError(
-                401, "signed_out", "set X-Plural-Fake-Account when using the fake hub"
-            )
+            return await self._machine(request)
         name = request.headers.get("x-plural-fake-name", account)
         machine = request.headers.get("x-plural-fake-machine")
         return account, name, machine
@@ -268,7 +299,7 @@ class FakeHub:
                 del self.invites[code]
 
     async def list_organizations(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         views = [
             (organization_id, self._view(organization_id, account))
             for organization_id in self.organizations
@@ -278,7 +309,7 @@ class FakeHub:
         return self._json(OrganizationPage(items=items, next_cursor=cursor))
 
     async def create_organization(self, request: Request) -> Response:
-        account, name, _ = self._identity(request)
+        account, name, _ = await self._identity(request)
         token, previous = await self._idempotent(request, account)
         if previous is not None:
             return previous
@@ -308,7 +339,7 @@ class FakeHub:
         return self._remember(token, OrganizationView(organization=organization, me=member), 201)
 
     async def update_organization(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         if self._member(organization_id, account).role != OrgRole.OWNER:
             raise FakeHubError(403, "forbidden", "owner role required")
@@ -319,7 +350,7 @@ class FakeHub:
         return self._json(self._view(organization_id, account))
 
     async def list_members(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         self._member(organization_id, account)
         records = [(f"{organization_id}/{m.account_id}", m) for m in self._members(organization_id)]
@@ -327,7 +358,7 @@ class FakeHub:
         return self._json(OrgMemberPage(items=items, next_cursor=cursor))
 
     async def update_member(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         actor = self._member(organization_id, account)
         self._manage(actor)
@@ -362,7 +393,7 @@ class FakeHub:
         return self._json(changed)
 
     async def remove_member(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         actor = self._member(organization_id, account)
         target = self._member(organization_id, str(request.path_params["account"]))
@@ -381,7 +412,7 @@ class FakeHub:
         return Response(status_code=204)
 
     async def list_channels(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         self._member(organization_id, account)
         records = [(c.id, c) for c in self._channels(organization_id)]
@@ -389,7 +420,7 @@ class FakeHub:
         return self._json(ChannelPage(items=items, next_cursor=cursor))
 
     async def create_channel(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         member = self._member(organization_id, account)
         self._manage(member)
@@ -414,7 +445,7 @@ class FakeHub:
         return self._remember(token, channel, 201)
 
     async def update_channel(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         self._manage(self._member(organization_id, account))
         channel = self._own_channel(organization_id, str(request.path_params["channel"]))
@@ -426,7 +457,7 @@ class FakeHub:
         return self._json(changed)
 
     async def archive_channel(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         self._manage(self._member(organization_id, account))
         channel = self._own_channel(organization_id, str(request.path_params["channel"]))
@@ -436,7 +467,7 @@ class FakeHub:
         return Response(status_code=204)
 
     async def create_invite(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         member = self._member(organization_id, account)
         self._manage(member)
@@ -463,7 +494,7 @@ class FakeHub:
         return self._remember(token, invite, 201)
 
     async def list_invites(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         self._manage(self._member(organization_id, account))
         records = [
@@ -475,7 +506,7 @@ class FakeHub:
         return self._json(InvitePage(items=items, next_cursor=cursor))
 
     async def revoke_invite(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
         self._manage(self._member(organization_id, account))
         for code, invite in self.invites.items():
@@ -488,7 +519,7 @@ class FakeHub:
         raise FakeHubError(404, "not_found", "invite not found")
 
     async def accept_invite(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         asked = await self._body(request, InviteAccept)
         code = str(request.path_params["code"])
         invite = self.invites.get(code)
@@ -519,7 +550,7 @@ class FakeHub:
         return self._json(self._view(organization_id, account))
 
     async def list_rooms(self, request: Request) -> Response:
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         self._channel(channel_id, account)
         records = [(r.id, r) for r in self.rooms.values() if r.channel_id == channel_id]
@@ -527,7 +558,7 @@ class FakeHub:
         return self._json(SharedRoomPage(items=items, next_cursor=cursor))
 
     async def publish_room(self, request: Request) -> Response:
-        account, _, machine = self._identity(request)
+        account, _, machine = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         room_id = str(request.path_params["room"])
         channel, member = self._channel(channel_id, account)
@@ -575,7 +606,7 @@ class FakeHub:
         return self._json(room, 200 if existing is not None else 201)
 
     async def update_room(self, request: Request) -> Response:
-        account, _, machine = self._identity(request)
+        account, _, machine = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         channel, member = self._channel(channel_id, account)
         room = self._room(channel_id, str(request.path_params["room"]))
@@ -598,16 +629,22 @@ class FakeHub:
                 raise FakeHubError(403, "contributor_required", "the new owner needs a seat")
             self._check_publication(organization_id, room.id, new=False)
         elif not archiving:
-            if member.billing_role != BillingRole.CONTRIBUTOR:
-                raise FakeHubError(403, "contributor_required", "a contributor seat is required")
             if machine is None or machine != (asked.host_machine or room.host_machine):
                 raise FakeHubError(
                     403, "wrong_machine", "the authenticated machine must host the room"
                 )
-            self._check_publication(organization_id, room.id, new=False)
-            self.members[(organization_id, account)] = member.model_copy(
-                update={"seat_status": SeatStatus.ACTIVE}
-            )
+            # A host saying it stopped publishes nothing, so no seat and no limit stands in the way.
+            if not (asked.status == RoomStatus.OFFLINE and sent == {"status"}):
+                if member.billing_role != BillingRole.CONTRIBUTOR:
+                    raise FakeHubError(
+                        403, "contributor_required", "a contributor seat is required"
+                    )
+                self._check_publication(organization_id, room.id, new=False)
+                # Running an agent is a team action; a heartbeat of a waiting room is not.
+                if asked.status == RoomStatus.RUNNING:
+                    self.members[(organization_id, account)] = member.model_copy(
+                        update={"seat_status": SeatStatus.ACTIVE}
+                    )
         changed = room.model_copy(
             update={**asked.model_dump(include=sent), "updated_at": self.clock()}
         )
@@ -616,7 +653,7 @@ class FakeHub:
 
     async def remove_room(self, request: Request) -> Response:
         """The room leaves the hub: made private by its owner, or deleted by a manager."""
-        account, _, _ = self._identity(request)
+        account, _, _ = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         _, member = self._channel(channel_id, account)
         room = self._room(channel_id, str(request.path_params["room"]))
