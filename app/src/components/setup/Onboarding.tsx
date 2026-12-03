@@ -28,7 +28,7 @@ const STEPS: { id: Step; label: string }[] = [
 
 const SHOWCASE = ["claude_code", "codex_cli", "gemini_cli", "copilot_cli", "cursor_cli", "openrouter", "ollama", "deepseek"];
 
-export function Onboarding({ setup, onFinish, onOpenFolder }: { setup: Setup; onFinish: () => void; onOpenFolder: () => void }) {
+export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: Setup; onFinish: () => void; onOpenFolder: () => void; onJoin?: () => void }) {
   const [step, setStep] = useState<Step>("welcome");
   const index = STEPS.findIndex((item) => item.id === step);
   const go = (offset: number) => {
@@ -84,6 +84,11 @@ export function Onboarding({ setup, onFinish, onOpenFolder }: { setup: Setup; on
               <Button size="lg" className="h-11 rounded-xl px-6" onClick={() => go(1)}>
                 Set up Plural <ArrowRightIcon />
               </Button>
+              {onJoin ? (
+                <button type="button" className="text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline" onClick={onJoin}>
+                  {t("I only have a link to join")}
+                </button>
+              ) : null}
             </div>
           ) : null}
 

@@ -1,7 +1,7 @@
 // Reading what someone pasted to join a session. People share Plural links three ways: the room's
 // own address (wss://…), the web app's address with the room in ?join=, or the command line
 // `plural join <link>`. All three come down to one JoinLink.
-import { parseLink, type JoinLink } from "@plural/client";
+import { parseLink, parseTeamInvite, type JoinLink } from "@plural/client";
 
 export type Access =
   /** A one-off or reusable pass from an invite: lets the person straight in. */
@@ -26,6 +26,8 @@ export function unwrap(raw: string): string {
     .replace(/^plural\s+join\s+/i, "")
     .replace(/^["'<]|["'>]$/g, "")
     .trim();
+  // A link copied from a terminal box arrives wrapped over lines, with the box's border in between.
+  if (/^wss?:\/\//i.test(text)) return text.replace(/[\s│┃|]+/g, "");
   if (!/^https?:\/\//i.test(text)) return text;
   try {
     return new URL(text).searchParams.get("join") ?? text;
@@ -34,9 +36,40 @@ export function unwrap(raw: string): string {
   }
 }
 
-export function readLink(raw: string): ReadLink {
+/** What this page can say about a link before reading it: a browser page over https cannot open a plain ws:// room. */
+export function blockedByMixedContent(link: string, protocol: string): boolean {
+  return protocol === "https:" && link.startsWith("ws://");
+}
+
+/** The link a page was opened with, to offer it in the join form: `?join=`, or a team invite as the address itself. */
+export function sharedOnLoad(location: Pick<Location, "search" | "href">): string {
+  const query = new URLSearchParams(location.search).get("join");
+  if (query !== null) return query;
+  return parseTeamInvite(location.href) === null ? "" : location.href;
+}
+
+/** The same page with nothing shared in its address, so a reload or a copied address does not carry the pass along. */
+export function withoutShared(location: Pick<Location, "pathname" | "search" | "hash">): string {
+  const query = new URLSearchParams(location.search);
+  query.delete("join");
+  const rest = query.toString();
+  return `${location.pathname}${rest === "" ? "" : `?${rest}`}${location.hash}`;
+}
+
+/** The host of a link as a person reads it, or the text itself when it is no link. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url.replace(/^ws/, "http")).host;
+  } catch {
+    return url;
+  }
+}
+
+export function readLink(raw: string, protocol = ""): ReadLink {
   const text = unwrap(raw);
   if (text === "") throw new Error("Paste the link the host sent you.");
+  if (parseTeamInvite(text) !== null) throw new Error("This is a team invite. Join a team from the team menu once Plural runs on this computer.");
+  if (blockedByMixedContent(text, protocol)) throw new Error("This page is served over https, so the browser blocks plain ws:// links. Ask the host to share the room through a relay.");
   if (/^https?:\/\//i.test(text)) throw new Error("This web address does not hold a Plural room. Ask the host for an invite link.");
   let link: JoinLink;
   try {
@@ -56,9 +89,9 @@ export function readLink(raw: string): ReadLink {
 }
 
 /** Whether pasted text looks like it is meant to be a Plural link, for reading the clipboard. */
-export function looksLikeLink(text: string): boolean {
+export function looksLikeLink(text: string, protocol = ""): boolean {
   try {
-    readLink(text);
+    readLink(text, protocol);
     return true;
   } catch {
     return false;

@@ -20,12 +20,15 @@ export function JoinDialog({
   open,
   onOpenChange,
   name,
+  initial = "",
   joinedRooms,
   onJoin,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   name: string;
+  /** A link the page was opened with: shown in the field the first time the dialog opens, in place of the clipboard. */
+  initial?: string;
   joinedRooms: string[];
   onJoin: (read: ReadLink, name: string) => void;
 }) {
@@ -34,19 +37,28 @@ export function JoinDialog({
   const [fromClipboard, setFromClipboard] = useState(false);
   const [touched, setTouched] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const carried = useRef(initial);
 
   // Each time it opens: start clean, and take a Plural link from the clipboard if there is one.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      carried.current = "";
+      return;
+    }
     setText("");
     setTouched(false);
     setFromClipboard(false);
     setWho((current) => current || name);
+    if (carried.current !== "") {
+      // Kept until the dialog closes: a development build runs this effect twice.
+      setText(carried.current);
+      return;
+    }
     void shell()
       .paste()
       .then((clip) => {
         try {
-          readLink(clip);
+          readLink(clip, window.location.protocol);
           setText(clip.trim());
           setFromClipboard(true);
         } catch {
@@ -59,7 +71,7 @@ export function JoinDialog({
   const read = useMemo<{ ok: ReadLink } | { error: string } | null>(() => {
     if (text.trim() === "") return null;
     try {
-      return { ok: readLink(text) };
+      return { ok: readLink(text, window.location.protocol) };
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
@@ -140,7 +152,7 @@ export function JoinDialog({
                 </button>
               ) : null}
             </div>
-            {touched && read !== null && "error" in read ? <p className="text-xs text-destructive-foreground">{read.error}</p> : <p className="text-2xs text-muted-foreground">{t("Works with wss:// links, plrl.host links and “plural join …”.")}</p>}
+            {touched && read !== null && "error" in read ? <p className="text-xs text-destructive-foreground">{t(read.error)}</p> : <p className="text-2xs text-muted-foreground">{t("Works with wss:// links, plrl.host links and “plural join …”.")}</p>}
           </form>
 
           {read !== null && "ok" in read ? <Preview read={read.ok} /> : <EmptyPreview />}

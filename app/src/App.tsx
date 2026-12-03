@@ -16,7 +16,9 @@ import { SessionView } from "./components/SessionView";
 import { StartingView } from "./components/StartingView";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
-import { addJoined, connectLink, leaveJoined, updateJoined, useJoined } from "./state/joined";
+import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
+import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
+import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
 import { Intro, introSeen } from "./components/Intro";
 import { UsageNotice } from "./components/UsageNotice";
@@ -26,7 +28,7 @@ import { Settings, type Section as SettingsSection } from "./components/setup/Se
 import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
-import { markOnboarded, onboarded, useSetup } from "./state/setup";
+import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, listHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
@@ -95,12 +97,19 @@ export function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [toggleSidebar]);
+  const browser = shell().kind === "browser";
+  // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
+  const [shared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
+  const [guest, setGuest] = useState(() => browser && (shared !== "" || joined().length > 0 || savedRooms().length > 0));
   const [touring, setTouring] = useState(() => !onboarded());
   const [intro, setIntro] = useState(() => !introSeen());
   const endIntro = useCallback(() => setIntro(false), []);
   const [settings, setSettings] = useState<null | SettingsSection>(null);
   const joinedList = useJoined();
-  const [joining, setJoining] = useState(false);
+  const [joining, setJoining] = useState(shared !== "");
+  const clearShared = () => {
+    if (shared !== "") window.history.replaceState(null, "", withoutShared(window.location));
+  };
   const isJoined = (room: string | null) => room !== null && joinedList.some((item) => item.room === room);
   const [mission, setMission] = useState(false);
   const [quick, setQuick] = useState(false);
@@ -245,6 +254,12 @@ export function App() {
     await start(picked.path, null);
   };
 
+  // Opening a project needs the engine: a guest without one is taken to set it up.
+  const chooseFolder = () => {
+    if (engineMissing) setGuest(false);
+    else void openFolder();
+  };
+
   const open = async (folder: string, room: string): Promise<void> => {
     setSettings(null);
     setMission(false);
@@ -353,8 +368,10 @@ export function App() {
 
   // Without the engine nothing runs, so its step shows until it is there, tour or not.
   // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
-  const needsEngine = !setup.loading && setup.engine !== null && (!setup.engine.installed || (shell().kind === "browser" && setup.engine.problem !== null));
-  if (touring || needsEngine) {
+  // A guest joins rooms without it, and gets back here when they ask to host.
+  const engineMissing = browser && notReady(setup.engine);
+  const needsEngine = !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
+  if ((touring && !guest) || needsEngine) {
     return (
       <div className="h-full bg-background">
         <Onboarding
@@ -365,6 +382,14 @@ export function App() {
             firstRunDone();
           }}
           onOpenFolder={() => void openFolder()}
+          onJoin={
+            browser
+              ? () => {
+                  setGuest(true);
+                  setJoining(true);
+                }
+              : undefined
+          }
         />
         {intro ? <Intro onDone={endIntro} /> : null}
         <UsageNotice firstRunOver={false} />
@@ -402,7 +427,7 @@ export function App() {
         onJoin={() => setJoining(true)}
         onOpenJoined={openJoined}
         onLeave={leave}
-        onOpenFolder={() => void openFolder()}
+        onOpenFolder={chooseFolder}
         onNewSession={(folder) => void start(folder, null)}
         onOpen={open}
         onStop={(room) => void stop(room)}
@@ -424,7 +449,7 @@ export function App() {
             mac={me?.platform === "darwin"}
             onClose={() => setMission(false)}
             onOpen={openCard}
-            onOpenFolder={() => void openFolder()}
+            onOpenFolder={chooseFolder}
             onJoin={() => setJoining(true)}
             onQuickPrompt={() => setQuick(true)}
           />
@@ -508,7 +533,14 @@ export function App() {
               .filter((entry) => entry.workspace !== null && entry.prompts > 0)
               .slice(0, 3)
               .map((entry) => ({ room: entry.room, folder: entry.workspace!, title: entry.title, updatedAt: entry.updated_at }))}
-            onOpenFolder={() => void openFolder()}
+            engineMissing={engineMissing}
+            rooms={savedRooms().filter((saved) => !joinedList.some((item) => item.room === saved.room))}
+            onReopen={(saved) => {
+              addJoined(linkOf(saved), saved.name);
+              openJoined(saved.room);
+            }}
+            onOpenFolder={chooseFolder}
+            onSetup={() => setGuest(false)}
             onJoin={() => setJoining(true)}
             onOpen={open}
             onSettings={(section) => setSettings(section)}
@@ -519,11 +551,17 @@ export function App() {
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog
         open={joining}
-        onOpenChange={setJoining}
-        name={me?.name ?? ""}
+        onOpenChange={(open) => {
+          setJoining(open);
+          if (!open) clearShared();
+        }}
+        name={me?.name || savedName()}
+        initial={shared}
         joinedRooms={joinedList.map((item) => item.room)}
         onJoin={(read, name) => {
           addJoined(read.link, name);
+          if (browser) rememberName(name);
+          clearShared();
           setJoining(false);
           setProblem(null);
           openJoined(read.link.room);
@@ -563,7 +601,11 @@ function Welcome({
   agent,
   account,
   recent,
+  engineMissing,
+  rooms,
+  onReopen,
   onOpenFolder,
+  onSetup,
   onJoin,
   onOpen,
   onSettings,
@@ -571,7 +613,13 @@ function Welcome({
   agent: { id: string; label: string; ready: boolean } | null;
   account: { linked: boolean; email: string | null } | null;
   recent: Recent[];
+  /** A browser with no Plural on this computer: it can join rooms, not host them. */
+  engineMissing: boolean;
+  /** Rooms this browser was in and has not joined again. */
+  rooms: SavedRoom[];
+  onReopen: (room: SavedRoom) => void;
   onOpenFolder: () => void;
+  onSetup: () => void;
   onJoin: () => void;
   onOpen: (folder: string, room: string) => void;
   onSettings: (section: "ai" | "connectors" | "account") => void;
@@ -591,16 +639,51 @@ function Welcome({
               <br />
               <span className="text-foreground/60">{t("building today?")}</span>
             </h1>
-            <p className="max-w-[44ch] text-sm leading-relaxed text-pretty text-foreground/80">{t("Open a project to host a session, or join one with the link a teammate sent. Everyone prompts the same agent.")}</p>
+            <p className="max-w-[44ch] text-sm leading-relaxed text-pretty text-foreground/80">
+              {engineMissing ? t("Join a session with the link a teammate sent. To host one, set Plural up on this computer.") : t("Open a project to host a session, or join one with the link a teammate sent. Everyone prompts the same agent.")}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="lg" className="no-drag h-10 rounded-xl px-5" onClick={onOpenFolder}>
-              <FolderPlusIcon /> {t("Open a project folder")}
-            </Button>
-            <Button size="lg" variant="outline" className="no-drag h-10 rounded-xl px-4" onClick={onJoin}>
-              <LinkIcon /> {t("Join with a link")}
-            </Button>
+            {engineMissing ? (
+              <>
+                <Button size="lg" className="no-drag h-10 rounded-xl px-5" onClick={onJoin}>
+                  <LinkIcon /> {t("Join with a link")}
+                </Button>
+                <Button size="lg" variant="outline" className="no-drag h-10 rounded-xl px-4" onClick={onSetup}>
+                  {t("Set up Plural on this computer")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="lg" className="no-drag h-10 rounded-xl px-5" onClick={onOpenFolder}>
+                  <FolderPlusIcon /> {t("Open a project folder")}
+                </Button>
+                <Button size="lg" variant="outline" className="no-drag h-10 rounded-xl px-4" onClick={onJoin}>
+                  <LinkIcon /> {t("Join with a link")}
+                </Button>
+              </>
+            )}
           </div>
+          {rooms.length > 0 ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="text-xs font-medium text-foreground/70">{t("Rooms you were in")}</p>
+              {rooms.slice(0, 3).map((saved) => (
+                <button
+                  key={saved.room}
+                  type="button"
+                  onClick={() => onReopen(saved)}
+                  className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Avatar name={saved.room} className="size-7" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-mono text-sm">{saved.room}</span>
+                    <span className="block truncate text-2xs text-foreground/60">{t("as {name} on {where}", { name: saved.name, where: hostOf(saved.url) })}</span>
+                  </span>
+                  <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+                </button>
+              ))}
+            </div>
+          ) : null}
           {recent.length > 0 ? (
             <div className="flex min-w-0 flex-col gap-1">
               <p className="text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
@@ -624,6 +707,7 @@ function Welcome({
             </div>
           ) : null}
         </section>
+        {engineMissing ? null : (
         <aside className="flex min-w-0 flex-col gap-2 self-center">
           <p className="px-1 text-xs font-medium text-foreground/70">{t("This computer")}</p>
           <div className="flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl bg-card/70 ring-1 ring-foreground/10 shadow-[inset_0_1px_1px_rgb(255_255_255/8%),0_20px_50px_-20px_rgb(0_0_0/60%)] backdrop-blur-xl">
@@ -643,6 +727,7 @@ function Welcome({
             />
           </div>
         </aside>
+        )}
       </div>
       </div>
     </div>
