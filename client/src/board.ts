@@ -321,3 +321,44 @@ export function picks(line: Line, x: number, y: number, reach: number): boolean 
 export function shifted(points: number[], dx: number, dy: number): number[] {
   return points.map((value, index) => Math.min(REACH, Math.max(-REACH, value + (index % 2 === 0 ? dx : dy))));
 }
+
+// The handles of a mark: a line's two ends, or a box's four corners clockwise from the top left.
+export function lineHandles(line: Line): number[][] {
+  if (line.kind === "line" || line.kind === "arrow") {
+    return [
+      [line.points[0]!, line.points[1]!],
+      [line.points[2]!, line.points[3]!],
+    ];
+  }
+  const [left, top, right, bottom] = bounds(line);
+  return [
+    [left, top],
+    [right, top],
+    [right, bottom],
+    [left, bottom],
+  ];
+}
+
+// The cursor over a handle: diagonal arrows on a box's corners, a grab on a line's ends.
+export function lineHandleCursor(line: Line, handle: number): string {
+  if (line.kind === "line" || line.kind === "arrow") {
+    return "grab";
+  }
+  return handle === 0 || handle === 2 ? "nwse-resize" : "nesw-resize";
+}
+
+/** The points of a mark with one handle dragged to (x, y). A box keeps its corners in order. */
+export function resizedLine(line: Line, handle: number, x: number, y: number): number[] {
+  if (line.kind === "line" || line.kind === "arrow") {
+    const points = [...line.points];
+    points[handle * 2] = x;
+    points[handle * 2 + 1] = y;
+    return points;
+  }
+  let [left, top, right, bottom] = bounds(line);
+  if (handle === 0 || handle === 3) left = x;
+  if (handle === 1 || handle === 2) right = x;
+  if (handle === 0 || handle === 1) top = y;
+  if (handle === 2 || handle === 3) bottom = y;
+  return [Math.min(left, right), Math.min(top, bottom), Math.max(left, right), Math.max(top, bottom)];
+}

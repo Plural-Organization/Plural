@@ -556,7 +556,8 @@ ContextDoc channel|org, kind (pinned|note), path, body, version, updated_by, acc
 - [x] Каркас: общий UI вынесен в `app/`, интерфейс `Shell` (desktop и браузер), браузерная сборка рядом
       со старым `web/`; Telegram убран из desktop.
 - [x] A0 из [`plural-v2-handoff.md`](plural-v2-handoff.md): представление клиента хосту и `upload` по частям.
-- [ ] Общая логика, затем перенос web-only функций (порядок в матрице).
+- [x] A1 «Общая логика»: пакет закрыт, см. [`plural-v2-handoff.md`](plural-v2-handoff.md).
+- [ ] Перенос web-only функций (A2, порядок в матрице).
 - [ ] `web/` пересобирается из общего кода.
 
 Найдено по пути:

@@ -46,3 +46,23 @@ test("on dark paper a mark keeps its color, on light paper it is drawn in a deep
   expect(inkOn("hsl(10 60% 70%)", "light")).toBe("hsl(10 60% 70%)");
   expect(PAPER.dark.background).not.toBe(PAPER.light.background);
 });
+
+test("a box has four handles clockwise from the top left, a line has its two ends", async () => {
+  const { lineHandles, lineHandleCursor } = await import("../src/board");
+  const box = { kind: "rect" as const, color: "#fff", width: 2, points: [0.5, 0.4, 0.1, 0.2] };
+  expect(lineHandles(box)).toEqual([[0.1, 0.2], [0.5, 0.2], [0.5, 0.4], [0.1, 0.4]]);
+  expect([0, 1, 2, 3].map((handle) => lineHandleCursor(box, handle))).toEqual(["nwse-resize", "nesw-resize", "nwse-resize", "nesw-resize"]);
+  const arrow = { kind: "arrow" as const, color: "#fff", width: 2, points: [0.1, 0.1, 0.4, 0.3] };
+  expect(lineHandles(arrow)).toEqual([[0.1, 0.1], [0.4, 0.3]]);
+  expect(lineHandleCursor(arrow, 1)).toBe("grab");
+});
+
+test("dragging a handle moves one end of a line, or one corner of a box and keeps it upright", async () => {
+  const { resizedLine } = await import("../src/board");
+  const arrow = { kind: "arrow" as const, color: "#fff", width: 2, points: [0.1, 0.1, 0.4, 0.3] };
+  expect(resizedLine(arrow, 1, 0.9, 0.8)).toEqual([0.1, 0.1, 0.9, 0.8]);
+  const box = { kind: "rect" as const, color: "#fff", width: 2, points: [0.1, 0.2, 0.5, 0.4] };
+  expect(resizedLine(box, 2, 0.7, 0.9)).toEqual([0.1, 0.2, 0.7, 0.9]);
+  // Dragged past the opposite corner, the box flips instead of turning inside out.
+  expect(resizedLine(box, 0, 0.8, 0.6)).toEqual([0.5, 0.4, 0.8, 0.6]);
+});
