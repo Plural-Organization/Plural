@@ -34,9 +34,10 @@ client instead of three (terminal, web and the desktop app each carry their own 
 
 ### Three planes
 
-- **Hub** (new, closed): organizations, channels, the registry of rooms (offline ones too), room cards,
+- **Hub** (new, closed): organizations, channels, the registry of shared rooms (offline ones too), room cards,
   each person's inbox, channel context, presence. It is part of one backend with accounts. The relay
-  stays a thin realtime transport and keeps no state.
+  stays a thin realtime transport and keeps no state. ADR 0023 defines the ownership hierarchy and
+  the boundary inside that backend.
 - **Host** (as today, open): the agent runs on the person's computer under their own keys, and the host
   decides what the agent may do and what leaves the computer. No cloud rooms in v2.0.
 - **Clients** (open): one UI for web and desktop.

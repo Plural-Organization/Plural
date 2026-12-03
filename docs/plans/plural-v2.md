@@ -282,7 +282,7 @@ Inbox живёт в хабе: доходит, даже если комната �
         │                           
  ┌──────▼──────────────────────────────┐    ┌────────────────────────────────┐
  │ ХАБ (control plane), новое          │    │ ХОСТ на компьютере человека    │
- │ орги, каналы, реестр комнат,        │◄──►│ daemon + plural-host: агент,   │
+ │ орги, каналы, реестр shared-комнат, │◄──►│ daemon + plural-host: агент,   │
  │ карточки, inbox, контекст канала,   │    │ event log, approvals, креды,   │
  │ presence, push                      │    │ MCP. Как сейчас.               │
  └──────┬──────────────────────────────┘    └──────────────▲─────────────────┘
@@ -290,7 +290,7 @@ Inbox живёт в хабе: доходит, даже если комната �
         └──────────── relay (как сейчас) ───────────────────┘
 ```
 
-- **Хаб** хранит то, что должно жить, когда компьютеры спят: оргструктура, реестр комнат (в т.ч.
+- **Хаб** хранит то, что должно жить, когда компьютеры спят: оргструктура, реестр `shared` комнат (в т.ч.
   офлайн), карточки, inbox, контекст каналов. Содержимое приватных комнат не хранит.
 - **Хост** — как сейчас: агент работает на компьютере человека под его кредами, решения о правах
   у него. Облачных комнат (агент на нашем сервере) в v2.0 нет.
@@ -308,7 +308,7 @@ Inbox живёт в хабе: доходит, даже если комната �
 ```
 Org      id, name, owner, members[account, role]
 Channel  id, org, name, description, repos[] (необязательно), skills[], mcp[]
-Room     id, channel, owner, visibility, title, repo, host_machine, status, card, updated_at
+SharedRoom id, channel, owner, title, repo, host_machine, status, card, updated_at
 Card     room, mechanical(prompts, files, branch, status), summary(sections)?, updated_at, source_seq
 InboxItem id, to(account), from(account, room?), kind, body, attachments[], state, created_at
 ContextDoc channel|org, kind (pinned|note), path, body, version, updated_by, accepted_by
@@ -413,6 +413,10 @@ ContextDoc channel|org, kind (pinned|note), path, body, version, updated_by, acc
 |---|---|---|
 | `plural` | хост (`src/plural` без `relay/`), `client/` (протокол и библиотека), `web/` (весь UI), `desktop/` (Electron-обёртка над `web/`: демон, папки, уведомления, автообновление), публичный fake-сервер для тестов | открыт, GPL-3.0 |
 | `plural-server` | `relay/`, бэкенд (аккаунты + хаб), e2e с настоящим сервером | закрыт |
+
+В фазе 1 хаб развивается в существующем приватном репозитории `accounts` как один modular monolith
+с identity. `plural-server` — целевая упаковка закрытого кода при финальном split, а не второй runtime
+backend рядом с `accounts` (ADR 0023).
 
 - **Почему монорепо:** любое изменение протокола затрагивает хост, `client/` и UI одним PR (схема →
   TS-типы → фикстуры → доки, как в `CONTRIBUTING.md`); desktop при общем UI тонкий; контрибьютору один
@@ -528,14 +532,20 @@ org-level `entitlements` и лимиты; у `OrgMember` — `billing_role` (`gu
 
 ### Фаза 1. Хаб: организации, каналы, реестр комнат
 
-Что: Team → Org (переименование), сущность Channel, Room со `channel` и `visibility`, реестр хранит и
-офлайн-комнаты. Директория переезжает с relay в бэкенд аккаунтов; relay остаётся без состояния.
-- `protocol/team.py` (→ `org`): `Channel`, поля `channel`/`visibility` в `SessionCard`.
+Статус (2026-12-03): начата B0. ADR 0023 фиксирует owner-layer: приватный репозиторий `accounts`
+становится модульным control-plane backend с отдельными identity и hub domains; Organization владеет
+Channel, Channel — только реестровой записью `shared` Room. `private` Room остаётся локальной и в хаб
+не регистрируется. Wire-контракт, production storage и правила совместимости — следующий B0-слайс.
+
+Что: Team → Org (переименование), сущность Channel, реестр `shared` Room хранит и офлайн-комнаты.
+`private` Room остаётся на хосте. Директория переезжает с relay в бэкенд аккаунтов; relay остаётся без состояния.
+- `protocol/team.py` (→ `org`): `Channel`, `SharedRoom`; локальный start-room contract различает
+  `private` и публикацию в конкретный `channel`.
 - Бэкенд (бывший `accounts`): орги, участники-аккаунты, `channels`, `rooms`; миграция из
   `relay/directory.py`: у каждой team канал `general`, текущие живые сессии в него; key-only
   команды выводим по сроку (см. «Открытый код и закрытый сервер»).
 - `daemon` `POST /v1/rooms` принимает `channel`, `visibility`; `host --team-id` → `--org`/`--channel`.
-- Тесты: два аккаунта, приватная комната не видна другому, миграция старой базы.
+- Тесты: два аккаунта, приватная комната не публикуется в хаб, миграция старой базы.
 Готово, когда: из веба создаётся комната в канале, коллега видит её в списке (или не видит, если приватная).
 
 ### Фаза 2. Контекст-инжиниринг (ядро продукта, параллельно с 3)
