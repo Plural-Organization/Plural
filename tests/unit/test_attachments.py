@@ -138,6 +138,13 @@ def test_only_anthropic_itself_is_trusted_with_pdfs() -> None:
     assert not AnthropicProvider(
         api_key="k", base_url="https://api.kimi.com/anthropic"
     ).supports_documents
+    # An address that only mentions anthropic.com is not Anthropic's.
+    for lookalike in (
+        "https://evil.example/anthropic.com",
+        "https://anthropic.com.evil.example",
+        "https://notanthropic.com",
+    ):
+        assert not AnthropicProvider(api_key="k", base_url=lookalike).supports_documents
 
 
 def test_claude_code_is_sent_a_pdf_as_a_document_block() -> None:
