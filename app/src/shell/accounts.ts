@@ -46,6 +46,20 @@ export function takeLoginError(href: string): { clean: string; code: string | nu
   return { clean: url.toString(), code };
 }
 
+/** The code `plural login` put in the address (`?device=`) for the person to confirm; null when there is none. */
+export function deviceCode(search: string): string | null {
+  const code = new URLSearchParams(search).get("device");
+  return code === null || code.trim() === "" ? null : code.trim();
+}
+
+/** A computer asking, from `plural login` in its terminal, to use this person's account. */
+export interface LinkRequest {
+  name: string;
+  machine: string;
+  expires_at: string;
+  decided: boolean;
+}
+
 export function signInUrl(base: string, returnTo: string): string {
   return `${base}/auth/google/start?return=${encodeURIComponent(returnTo)}`;
 }
@@ -91,6 +105,12 @@ export function accountsClient(base: string, fetcher: typeof fetch = (...args) =
     /** A ticket for one call to the program on this computer; it accepts each once. */
     async ticket(): Promise<string> {
       return ((await (await call("/tickets", { method: "POST" })).json()) as { ticket: string }).ticket;
+    },
+    async linkRequest(code: string): Promise<LinkRequest> {
+      return (await (await call(`/device/${encodeURIComponent(code)}`)).json()) as LinkRequest;
+    },
+    async answerLinkRequest(code: string, approve: boolean): Promise<void> {
+      await call(`/device/${encodeURIComponent(code)}/${approve ? "approve" : "deny"}`, { method: "POST" });
     },
     async revokeMachine(id: string): Promise<void> {
       await call(`/machines/${encodeURIComponent(id)}`, { method: "DELETE" });

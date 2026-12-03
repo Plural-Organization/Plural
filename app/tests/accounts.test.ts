@@ -1,7 +1,7 @@
 // The browser's Plural sign-in: the accounts service calls, what the page does with its answers, and what a
 // call to this computer says when the person is not signed in.
 import { afterEach, expect, test, vi } from "vitest";
-import { accountsClient, AccountError, activeMachines, loginErrorMessage, signInUrl, takeLoginError } from "../src/shell/accounts.ts";
+import { accountsClient, AccountError, activeMachines, deviceCode, loginErrorMessage, signInUrl, takeLoginError } from "../src/shell/accounts.ts";
 
 vi.mock("~/i18n", () => ({ t: (text: string) => text }));
 
@@ -75,4 +75,22 @@ test("a build without accounts sends the call with no ticket and reports the com
   expect(seen[0]?.authorization).toBeUndefined();
   expect(shell.can.computers).toBe(false);
   await expect(shell.login()).rejects.toThrow("no Plural sign-in");
+});
+
+test("the code `plural login` opens the page with is read from the address", () => {
+  expect(deviceCode("?device=abc123")).toBe("abc123");
+  expect(deviceCode("?device=%20x1%20&a=1")).toBe("x1");
+  expect(deviceCode("?device=")).toBeNull();
+  expect(deviceCode("?a=1")).toBeNull();
+  expect(deviceCode("")).toBeNull();
+});
+
+test("a link request is read and answered by its encoded code", async () => {
+  const fetcher = vi.fn<typeof fetch>(async (url) => (String(url).endsWith("/device/a%2Fb") ? json({ name: "Work Mac", machine: "m1", expires_at: "x", decided: false }) : new Response(null, { status: 204 })));
+  const client = accountsClient("https://accounts.example", fetcher);
+  expect((await client.linkRequest("a/b")).name).toBe("Work Mac");
+  await client.answerLinkRequest("a/b", true);
+  await client.answerLinkRequest("a/b", false);
+  expect(fetcher).toHaveBeenNthCalledWith(2, "https://accounts.example/device/a%2Fb/approve", { method: "POST", credentials: "include" });
+  expect(fetcher).toHaveBeenNthCalledWith(3, "https://accounts.example/device/a%2Fb/deny", { method: "POST", credentials: "include" });
 });

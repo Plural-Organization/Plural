@@ -8,7 +8,7 @@ export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
 import { clientFor } from "~/lib/client-info";
-import type { Machine } from "~/shell/accounts";
+import type { LinkRequest, Machine } from "~/shell/accounts";
 import { browserShell } from "~/shell/browser";
 
 export interface SavedSession {
@@ -194,6 +194,8 @@ export interface Capabilities {
   reveal: boolean;
   /** List and remove the computers linked to the Plural account, which the browser does with the accounts service. */
   computers: boolean;
+  /** Answer a computer's request to link itself to the account (`plural login`), which the browser's page does with the accounts service. */
+  device: boolean;
 }
 
 /** The shell around the page: the desktop app's main process, or the browser (ADR 0022). */
@@ -203,14 +205,23 @@ export interface Shell extends PluralDesktop {
   /** The computers linked to the signed-in account; empty where `can.computers` is false. */
   machines(): Promise<Machine[]>;
   revokeMachine(id: string): Promise<void>;
+  /** Whether the person is signed in to Plural, and as whom. The browser asks the accounts service alone, not the program on this computer. */
+  signedIn(): Promise<{ signedIn: boolean; email: string | null }>;
+  linkRequest(code: string): Promise<LinkRequest>;
+  answerLinkRequest(code: string, approve: boolean): Promise<void>;
 }
 
 let current: Shell | null = null;
 
+const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done from the Plural page in a browser."));
+
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false }, machines: async () => [], revokeMachine: () => Promise.reject(new Error("Computers are managed from the browser.")) }
+    ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false, device: false }, machines: async () => [], signedIn: async () => {
+          const { account } = await window.plural!.engine();
+          return { signedIn: account.linked, email: account.email };
+        }, revokeMachine: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly }
     : browserShell();
   return current;
 }

@@ -161,8 +161,14 @@ export function browserShell(): Shell {
   return {
     ...bridge,
     kind: "browser",
-    can: { git: false, teams: false, reveal: false, computers: ACCOUNTS_URL !== "" },
+    can: { git: false, teams: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "" },
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),
+    signedIn: async () => {
+      const me = ACCOUNTS_URL === "" ? null : await accounts.me();
+      return { signedIn: me !== null, email: me?.email ?? null };
+    },
+    linkRequest: (code) => accounts.linkRequest(code),
+    answerLinkRequest: (code, approve) => accounts.answerLinkRequest(code, approve),
   };
 }
