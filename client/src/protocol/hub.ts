@@ -43,6 +43,7 @@ export interface HubSchema {
   channel: Channel;
   channel_create: ChannelCreate;
   channel_page: ChannelPage;
+  channel_update: ChannelUpdate;
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
   invite_create: InviteCreate;
@@ -59,6 +60,7 @@ export interface HubSchema {
   shared_room: SharedRoom;
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
+  shared_room_update: SharedRoomUpdate;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -91,6 +93,16 @@ export interface ChannelPage {
    */
   items: Channel[];
   next_cursor: string | null;
+}
+/**
+ * Only the fields sent change; `description: null` clears the description.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelUpdate".
+ */
+export interface ChannelUpdate {
+  description?: string | null;
+  name?: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -294,5 +306,22 @@ export interface SharedRoomPublish {
   host_machine: string;
   repo?: string | null;
   status: RoomStatus;
+  title?: string | null;
+}
+/**
+ * A change to a room that is already shared; it never creates one.
+ *
+ * A host sends its heartbeat this way, so it cannot bring back a room that was made private.
+ * Only the fields sent change; `title: null` and `repo: null` clear them. `owner_account_id`
+ * hands the room over and is sent alone.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "SharedRoomUpdate".
+ */
+export interface SharedRoomUpdate {
+  host_machine?: string | null;
+  owner_account_id?: string | null;
+  repo?: string | null;
+  status?: RoomStatus | null;
   title?: string | null;
 }

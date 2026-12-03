@@ -132,6 +132,21 @@ class ChannelCreate(HubWrite):
     description: str | None = Field(default=None, max_length=500)
 
 
+class ChannelUpdate(HubWrite):
+    """Only the fields sent change; `description: null` clears the description."""
+
+    name: DisplayName | None = None
+    description: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "ChannelUpdate":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("a channel keeps a name")
+        return self
+
+
 class ChannelPage(Model):
     items: tuple[Channel, ...] = Field(max_length=100)
     next_cursor: Cursor | None = None
@@ -190,6 +205,33 @@ class SharedRoomPublish(HubWrite):
     status: RoomStatus
 
 
+class SharedRoomUpdate(HubWrite):
+    """A change to a room that is already shared; it never creates one.
+
+    A host sends its heartbeat this way, so it cannot bring back a room that was made private.
+    Only the fields sent change; `title: null` and `repo: null` clear them. `owner_account_id`
+    hands the room over and is sent alone.
+    """
+
+    status: RoomStatus | None = None
+    title: str | None = Field(default=None, max_length=120)
+    repo: str | None = Field(default=None, max_length=200)
+    host_machine: ResourceId | None = None
+    owner_account_id: ResourceId | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "SharedRoomUpdate":
+        sent = self.model_fields_set
+        if not sent:
+            raise ValueError("name something to change")
+        for field in ("status", "host_machine", "owner_account_id"):
+            if field in sent and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be cleared")
+        if "owner_account_id" in sent and len(sent) > 1:
+            raise ValueError("handing a room over is its own change")
+        return self
+
+
 class SharedRoomPage(Model):
     items: tuple[SharedRoom, ...] = Field(max_length=100)
     next_cursor: Cursor | None = None
@@ -216,6 +258,7 @@ class HubContract(BaseModel):
     member_page: OrgMemberPage
     channel: Channel
     channel_create: ChannelCreate
+    channel_update: ChannelUpdate
     channel_page: ChannelPage
     invite: OrganizationInvite
     invite_create: InviteCreate
@@ -224,5 +267,6 @@ class HubContract(BaseModel):
     invite_page: InvitePage
     shared_room: SharedRoom
     shared_room_publish: SharedRoomPublish
+    shared_room_update: SharedRoomUpdate
     shared_room_page: SharedRoomPage
     problem: HubProblem

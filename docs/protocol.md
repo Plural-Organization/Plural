@@ -19,12 +19,14 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
 - `GET /v1/orgs/{organization}/members` and `PATCH|DELETE /v1/orgs/{organization}/members/{account}` —
   list, change a role or billing role, remove or leave;
 - `GET|POST /v1/orgs/{organization}/channels` — list or create channels;
-- `DELETE /v1/orgs/{organization}/channels/{channel}` — archive a channel (owner or admin);
+- `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, or archive
+  it (owner or admin);
 - `GET|POST /v1/orgs/{organization}/invites` and `DELETE /v1/orgs/{organization}/invites/{invite}` —
   list (without codes), create and revoke invites (owner or admin);
 - `POST /v1/invites/{code}/accept` — join;
 - `GET /v1/channels/{channel}/rooms` — list shared-room records;
-- `PUT /v1/channels/{channel}/rooms/{room}` — idempotently publish or update a shared room.
+- `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
+- `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub.
 
 Organization rules:
 
@@ -43,6 +45,17 @@ Organization rules:
 - Over a limit (for example after the trial), everything stays readable and rooms can be archived, but
   publishing is refused with `over_limit`. Archived channels and rooms are read-only; archiving a
   channel archives its rooms. A contributor who became a guest can still archive their own rooms.
+
+Shared rooms:
+
+- `PUT` is the explicit step that shares a room. A host reports status and card changes with `PATCH`,
+  which never creates one, so a heartbeat cannot bring back a room that was made private.
+- The room's owner changes it; a status or card change comes from the authenticated machine that hosts
+  it. An owner or admin of the organization may archive or delete another member's room, nothing else.
+- `owner_account_id`, sent alone by the current owner, hands the room to a member with a contributor
+  seat. The new owner then names their own computer in `host_machine`.
+- `DELETE` removes the record: the owner making the room private again, or a manager deleting it.
+  Sharing it again takes another `PUT`.
 
 Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`; pass `limit`
 (1–100, default 100) and `cursor` to page. There is no

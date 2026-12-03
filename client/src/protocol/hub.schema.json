@@ -127,6 +127,38 @@
       ],
       "type": "object"
     },
+    "ChannelUpdate": {
+      "additionalProperties": false,
+      "description": "Only the fields sent change; `description: null` clears the description.",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
     "HubProblem": {
       "properties": {
         "error": {
@@ -844,6 +876,76 @@
         "status"
       ],
       "type": "object"
+    },
+    "SharedRoomUpdate": {
+      "additionalProperties": false,
+      "description": "A change to a room that is already shared; it never creates one.\n\nA host sends its heartbeat this way, so it cannot bring back a room that was made private.\nOnly the fields sent change; `title: null` and `repo: null` clear them. `owner_account_id`\nhands the room over and is sent alone.",
+      "properties": {
+        "host_machine": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "owner_account_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoomStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
     }
   },
   "description": "Schema root that keeps every Hub type reachable by the TS generator.",
@@ -856,6 +958,9 @@
     },
     "channel_page": {
       "$ref": "#/$defs/ChannelPage"
+    },
+    "channel_update": {
+      "$ref": "#/$defs/ChannelUpdate"
     },
     "invite": {
       "$ref": "#/$defs/OrganizationInvite"
@@ -904,6 +1009,9 @@
     },
     "shared_room_publish": {
       "$ref": "#/$defs/SharedRoomPublish"
+    },
+    "shared_room_update": {
+      "$ref": "#/$defs/SharedRoomUpdate"
     }
   },
   "required": [
@@ -916,6 +1024,7 @@
     "member_page",
     "channel",
     "channel_create",
+    "channel_update",
     "channel_page",
     "invite",
     "invite_create",
@@ -924,6 +1033,7 @@
     "invite_page",
     "shared_room",
     "shared_room_publish",
+    "shared_room_update",
     "shared_room_page",
     "problem"
   ],

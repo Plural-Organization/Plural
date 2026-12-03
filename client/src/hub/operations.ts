@@ -59,6 +59,24 @@ export interface NewChannel {
   description?: string | null;
 }
 
+/** Only the fields given change; `description: null` clears it. */
+export interface ChannelChange {
+  name?: string;
+  description?: string | null;
+}
+
+/**
+ * A change to a room that is already shared. Only the fields given change. `ownerAccountId`
+ * hands the room over and is given alone.
+ */
+export interface RoomChange {
+  status?: RoomStatus;
+  title?: string | null;
+  repo?: string | null;
+  hostMachine?: string;
+  ownerAccountId?: string;
+}
+
 export interface NewInvite {
   role?: InviteRole;
   billingRole?: BillingRole;
@@ -129,6 +147,17 @@ export function createHub(transport: HubTransport) {
       return all(transport, `/v1/orgs/${part(organization)}/channels`);
     },
 
+    updateChannel(organization: string, channel: string, change: ChannelChange): Promise<Channel> {
+      return answer(transport, {
+        method: "PATCH",
+        path: `/v1/orgs/${part(organization)}/channels/${part(channel)}`,
+        body: {
+          ...(change.name === undefined ? {} : { name: change.name }),
+          ...(change.description === undefined ? {} : { description: change.description }),
+        },
+      });
+    },
+
     archiveChannel(organization: string, channel: string): Promise<void> {
       return answer(transport, {
         method: "DELETE",
@@ -197,6 +226,31 @@ export function createHub(transport: HubTransport) {
       return all(transport, `/v1/channels/${part(channel)}/rooms`);
     },
 
+    updateRoom(channel: string, room: string, change: RoomChange): Promise<SharedRoom> {
+      return answer(transport, {
+        method: "PATCH",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}`,
+        body: {
+          ...(change.status === undefined ? {} : { status: change.status }),
+          ...(change.title === undefined ? {} : { title: change.title }),
+          ...(change.repo === undefined ? {} : { repo: change.repo }),
+          ...(change.hostMachine === undefined ? {} : { host_machine: change.hostMachine }),
+          ...(change.ownerAccountId === undefined
+            ? {}
+            : { owner_account_id: change.ownerAccountId }),
+        },
+      });
+    },
+
+    /** Takes the room off the hub: made private by its owner, or deleted by a manager. */
+    removeRoom(channel: string, room: string): Promise<void> {
+      return answer(transport, {
+        method: "DELETE",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}`,
+      });
+    },
+
+    /** Shares a room: the explicit step that puts it on the hub. Later changes use `updateRoom`. */
     publishRoom(channel: string, room: string, publication: RoomPublication): Promise<SharedRoom> {
       return answer(transport, {
         method: "PUT",

@@ -123,6 +123,25 @@ describe("Hub operations", () => {
     ]);
   });
 
+  it("changes channels and rooms with only the fields given", async () => {
+    const { sent, hub } = recording(() => ({ status: 200, body: {} }));
+
+    await hub.updateChannel("org_1", "ch_1", { description: null });
+    await hub.updateRoom("ch_1", "r_1", { status: "waiting", title: null });
+    await hub.updateRoom("ch_1", "r_1", { ownerAccountId: "a_2" });
+    await hub.updateRoom("ch_1", "r_1", { hostMachine: "m_2", repo: "web" });
+    await hub.removeRoom("ch_1", "r_1");
+
+    const room = "/v1/channels/ch_1/rooms/r_1";
+    expect(sent).toEqual([
+      { method: "PATCH", path: "/v1/orgs/org_1/channels/ch_1", body: { description: null } },
+      { method: "PATCH", path: room, body: { status: "waiting", title: null } },
+      { method: "PATCH", path: room, body: { owner_account_id: "a_2" } },
+      { method: "PATCH", path: room, body: { host_machine: "m_2", repo: "web" } },
+      { method: "DELETE", path: room },
+    ]);
+  });
+
   it("reads every page of a collection", async () => {
     const { sent, hub } = recording((request) => ({
       status: 200,

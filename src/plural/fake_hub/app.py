@@ -15,6 +15,7 @@ from plural.protocol.hub import (
     Channel,
     ChannelCreate,
     ChannelPage,
+    ChannelUpdate,
     HubProblem,
     HubProblemDetail,
     InviteAccept,
@@ -39,6 +40,7 @@ from plural.protocol.hub import (
     SharedRoom,
     SharedRoomPage,
     SharedRoomPublish,
+    SharedRoomUpdate,
 )
 
 Clock = Callable[[], datetime]
@@ -216,6 +218,18 @@ class FakeHub:
             raise FakeHubError(
                 409, "contributor_limit", "the organization has reached its contributor limit"
             )
+
+    def _own_channel(self, organization_id: str, channel_id: str) -> Channel:
+        channel = self.channels.get(channel_id)
+        if channel is None or channel.organization_id != organization_id:
+            raise FakeHubError(404, "not_found", "channel not found")
+        return channel
+
+    def _room(self, channel_id: str, room_id: str) -> SharedRoom:
+        room = self.rooms.get(room_id)
+        if room is None or room.channel_id != channel_id:
+            raise FakeHubError(404, "not_found", "that room is not shared here")
+        return room
 
     def _channels(self, organization_id: str) -> list[Channel]:
         return [c for c in self.channels.values() if c.organization_id == organization_id]
@@ -399,13 +413,23 @@ class FakeHub:
         self.channels[channel.id] = channel
         return self._remember(token, channel, 201)
 
+    async def update_channel(self, request: Request) -> Response:
+        account, _, _ = self._identity(request)
+        organization_id = str(request.path_params["organization"])
+        self._manage(self._member(organization_id, account))
+        channel = self._own_channel(organization_id, str(request.path_params["channel"]))
+        asked = await self._body(request, ChannelUpdate)
+        if channel.archived_at is not None:
+            raise FakeHubError(409, "channel_archived", "an archived channel is read-only")
+        changed = channel.model_copy(update=asked.model_dump(include=asked.model_fields_set))
+        self.channels[channel.id] = changed
+        return self._json(changed)
+
     async def archive_channel(self, request: Request) -> Response:
         account, _, _ = self._identity(request)
         organization_id = str(request.path_params["organization"])
         self._manage(self._member(organization_id, account))
-        channel = self.channels.get(str(request.path_params["channel"]))
-        if channel is None or channel.organization_id != organization_id:
-            raise FakeHubError(404, "not_found", "channel not found")
+        channel = self._own_channel(organization_id, str(request.path_params["channel"]))
         if channel.archived_at is None:
             self.channels[channel.id] = channel.model_copy(update={"archived_at": self.clock()})
             self._archive_rooms(lambda room: room.channel_id == channel.id)
@@ -550,6 +574,57 @@ class FakeHub:
         self.rooms[room.id] = room
         return self._json(room, 200 if existing is not None else 201)
 
+    async def update_room(self, request: Request) -> Response:
+        account, _, machine = self._identity(request)
+        channel_id = str(request.path_params["channel"])
+        channel, member = self._channel(channel_id, account)
+        room = self._room(channel_id, str(request.path_params["room"]))
+        asked = await self._body(request, SharedRoomUpdate)
+        sent = asked.model_fields_set
+        archiving = asked.status == RoomStatus.ARCHIVED and sent == {"status"}
+        if room.owner_account_id != account:
+            if not archiving:
+                raise FakeHubError(403, "forbidden", "only the room's owner may change it")
+            self._manage(member)
+        if room.status == RoomStatus.ARCHIVED:
+            if archiving:
+                return self._json(room)
+            raise FakeHubError(409, "room_archived", "an archived room is read-only")
+
+        organization_id = channel.organization_id
+        if asked.owner_account_id is not None:
+            heir = self._member(organization_id, asked.owner_account_id)
+            if heir.billing_role != BillingRole.CONTRIBUTOR:
+                raise FakeHubError(403, "contributor_required", "the new owner needs a seat")
+            self._check_publication(organization_id, room.id, new=False)
+        elif not archiving:
+            if member.billing_role != BillingRole.CONTRIBUTOR:
+                raise FakeHubError(403, "contributor_required", "a contributor seat is required")
+            if machine is None or machine != (asked.host_machine or room.host_machine):
+                raise FakeHubError(
+                    403, "wrong_machine", "the authenticated machine must host the room"
+                )
+            self._check_publication(organization_id, room.id, new=False)
+            self.members[(organization_id, account)] = member.model_copy(
+                update={"seat_status": SeatStatus.ACTIVE}
+            )
+        changed = room.model_copy(
+            update={**asked.model_dump(include=sent), "updated_at": self.clock()}
+        )
+        self.rooms[room.id] = changed
+        return self._json(changed)
+
+    async def remove_room(self, request: Request) -> Response:
+        """The room leaves the hub: made private by its owner, or deleted by a manager."""
+        account, _, _ = self._identity(request)
+        channel_id = str(request.path_params["channel"])
+        _, member = self._channel(channel_id, account)
+        room = self._room(channel_id, str(request.path_params["room"]))
+        if room.owner_account_id != account:
+            self._manage(member)
+        del self.rooms[room.id]
+        return Response(status_code=204)
+
     def _check_publication(self, organization_id: str, room_id: str, *, new: bool) -> None:
         if new:
             self._start_trial(organization_id)
@@ -587,6 +662,11 @@ class FakeHub:
             Route("/v1/orgs/{organization}/channels", self.create_channel, methods=["POST"]),
             Route(
                 "/v1/orgs/{organization}/channels/{channel}",
+                self.update_channel,
+                methods=["PATCH"],
+            ),
+            Route(
+                "/v1/orgs/{organization}/channels/{channel}",
                 self.archive_channel,
                 methods=["DELETE"],
             ),
@@ -598,6 +678,8 @@ class FakeHub:
             Route("/v1/invites/{code}/accept", self.accept_invite, methods=["POST"]),
             Route("/v1/channels/{channel}/rooms", self.list_rooms, methods=["GET"]),
             Route("/v1/channels/{channel}/rooms/{room}", self.publish_room, methods=["PUT"]),
+            Route("/v1/channels/{channel}/rooms/{room}", self.update_room, methods=["PATCH"]),
+            Route("/v1/channels/{channel}/rooms/{room}", self.remove_room, methods=["DELETE"]),
         ]
 
 

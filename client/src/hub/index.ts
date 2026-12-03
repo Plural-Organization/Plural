@@ -1,8 +1,10 @@
 export {
   createHub,
+  type ChannelChange,
   type MemberChange,
   type NewChannel,
   type NewInvite,
+  type RoomChange,
   type RoomPublication,
 } from "./operations";
 export {
