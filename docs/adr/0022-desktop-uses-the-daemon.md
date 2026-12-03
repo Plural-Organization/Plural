@@ -266,3 +266,20 @@ Still on the old path, and why:
   they cover what the app does has to be checked before it moves.
 - **Sign-in, account, teams.** They go through the command line and stay until the hub replaces them.
 - **Engine install.** With no engine there is no daemon, so it stays native.
+
+Run in the real app (Electron 44, an isolated profile and data directory, driven through its DevTools port):
+
+- First start: the onboarding, the engine check, the account step, the AI step drawn from the daemon's catalog
+  (the daemon was started by the app, on another port, because this computer's own older daemon held 47831),
+  the demo agent's test through the forwarder, a provider that is not running answering with the engine's own
+  sentence, and the main screen without the old Sharing row.
+- Two saved sessions put in the data directory appeared under one project after a refresh; opening one
+  continued it through the daemon (a room on the relay, the chat connected), its Invite menu holds only the
+  relay's links, and quitting the app ended the room while the daemon went on, as decided.
+- It showed a bug the tests had not: a session records its folder as given (`/tmp/x`) and the daemon names the
+  room's folder with symlinks resolved (`/private/tmp/x`), so one project appeared twice. The daemon now says
+  the resolved path when the app names a folder (`path` in the answer of `POST /v1/folders`), the session list
+  uses the project's path when the folder is there, and a remembered folder that a session recorded under
+  another path is folded into the same project. A test holds the contract.
+- Not driven: the native folder dialog (a person's click), starting a room in a folder just chosen, the
+  Telegram connection, and sign-in.
