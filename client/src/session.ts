@@ -17,6 +17,8 @@ export interface SessionOptions {
   onWelcome?: (welcome: { room: string; token: string }) => void;
   // Proves team membership on the first join; a browser signs asynchronously.
   team?: (room: string, url: string) => TeamProof | Promise<TeamProof>;
+  /** What an earlier connection to this room knew: the client continues from its last event instead of replaying the history. */
+  projection?: Projection;
 }
 
 export interface Session {
@@ -31,7 +33,7 @@ export interface Session {
 }
 
 export class SessionClient implements Session {
-  readonly projection = new Projection();
+  readonly projection: Projection;
   private token: string | null;
   private wire: Wire | null = null;
   private closed = false;
@@ -43,6 +45,7 @@ export class SessionClient implements Session {
     private readonly options: SessionOptions,
   ) {
     this.token = link.token;
+    this.projection = options.projection ?? new Projection();
   }
 
   get address(): string | null {

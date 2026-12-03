@@ -1,0 +1,174 @@
+// What the page's session store does with the events a host sends: who it alerts, what it keeps across a
+// closed view, and what it refuses. The connection is faked at the client's event stream.
+import { CommandRejected, parseLink, SessionClient, type Event, type Role } from "@plural/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { alertNotice } from "../src/lib/alert.ts";
+import { forgetParked, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
+
+vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn() }));
+vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn() }));
+vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));
+vi.mock("../src/state/mission", () => ({ attachLive: () => () => undefined }));
+vi.mock("../src/platform", () => ({ clientInfo: () => ({ kind: "desktop", version: "0.0.0" }) }));
+
+beforeEach(() => vi.stubGlobal("window", { location: { origin: "app://plural" } }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const requests: Event[] = [
+  { type: "approval.requested", approval: { id: "ap_1", call: { id: "t1", name: "bash", risk: "exec", subject: "ls", args: {} }, provenance: { initiator_id: "p_guest", initiator_role: "participant", origin: "direct" }, timeout_at: "2026-10-28T23:00:00Z", suggested_patterns: [], warnings: [], folder: null } },
+  { type: "proposal.created", proposal: { id: "pr_1", author_id: "p_guest", text: "Review this", delivery: "now", attachments: [], client_request_id: null } },
+  { type: "join.requested", request: { id: "j_1", name: "Newcomer", client: "web", requested_at: "2026-10-28T22:00:00Z" } },
+];
+
+async function deliver(role: Role, events: Event[], room = "r_1") {
+  let done = false;
+  vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* (this: SessionClient) {
+    this.projection.meId = "p_me";
+    this.projection.state = { ...this.projection.state, participants: { p_me: { id: "p_me", name: "Me", role, connected: true } } };
+    let seq = 0;
+    for (const event of events) {
+      this.projection.apply({ seq: ++seq, id: `e${seq}`, ts: "2026-10-28T22:00:00Z", actor_id: null, event });
+      yield event;
+    }
+    done = true;
+  });
+  const failure = vi.fn();
+  const store = new SessionStore(parseLink(`ws://localhost/${room}?token=test`), "Me", failure);
+  const close = store.start();
+  await vi.waitFor(() => expect(done).toBe(true));
+  expect(failure).not.toHaveBeenCalled();
+  return { store, close };
+}
+
+test("the host hears tool approvals, participant proposals, and join requests", async () => {
+  const { close } = await deliver("host", requests);
+  close();
+  expect(alertNotice).toHaveBeenCalledTimes(3);
+  expect(alertNotice).toHaveBeenCalledWith("A request needs your attention");
+});
+
+test.each(["participant", "viewer"] as const)("%s does not hear approval requests they cannot decide", async (role) => {
+  const { close } = await deliver(role, requests);
+  close();
+  expect(alertNotice).not.toHaveBeenCalled();
+});
+
+test("a guest joining alerts the host, while the host's own join does not", async () => {
+  const { close } = await deliver("host", [
+    { type: "participant.joined", participant: { id: "p_me", name: "Me", role: "host", connected: true } },
+    { type: "participant.joined", participant: { id: "p_guest", name: "Alia", role: "participant", connected: true } },
+  ]);
+  close();
+  expect(alertNotice).toHaveBeenCalledExactlyOnceWith("Alia joined");
+});
+
+test("the person the host's seat is offered to hears it, and no one else does", async () => {
+  const offered = (id: string): Event => ({ type: "host.handover_offered", name: "Alia", participant_id: id });
+  const mine = await deliver("participant", [offered("p_me")]);
+  mine.close();
+  expect(alertNotice).toHaveBeenCalledExactlyOnceWith("The host is offered to you");
+  vi.clearAllMocks();
+  const other = await deliver("participant", [offered("p_other")]);
+  other.close();
+  expect(alertNotice).not.toHaveBeenCalled();
+});
+
+async function refused(code: "unauthorized" | "forbidden"): Promise<string> {
+  vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* () {
+    yield* [] as never[];
+    throw new CommandRejected({ code, message: "x" });
+  });
+  const reasons: string[] = [];
+  new SessionStore(parseLink("wss://relay.example/r_1?join=abc"), "Me", (reason) => reasons.push(reason)).start();
+  await vi.waitFor(() => expect(reasons).toHaveLength(1));
+  return reasons[0]!;
+}
+
+test("a link that no longer works is explained, and a removed person is told so", async () => {
+  expect(await refused("unauthorized")).toContain("Invites are single-use");
+  expect(await refused("forbidden")).toBe("The host removed you from this room.");
+});
+
+function offline() {
+  let status: ((connection: "connecting" | "online" | "offline") => void) | undefined;
+  vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* () { yield* [] as never[]; });
+  vi.spyOn(SessionClient.prototype, "onStatus").mockImplementation((listener) => {
+    status = listener;
+    return () => undefined;
+  });
+  const send = vi.spyOn(SessionClient.prototype, "send").mockResolvedValue(undefined);
+  const store = new SessionStore(parseLink("ws://localhost/r_1?token=test"), "Me", vi.fn());
+  const close = store.start();
+  return { store, close, send, status: (connection: "connecting" | "online" | "offline") => status?.(connection) };
+}
+
+test("an image fetch lost with the connection can be asked again after the reconnect", () => {
+  const { store, close, send, status } = offline();
+  try {
+    status("online");
+    store.fetchPicture("a_1");
+    store.fetchPicture("a_1");
+    expect(send).toHaveBeenCalledTimes(1);
+    status("offline");
+    status("online");
+    store.fetchPicture("a_1");
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally {
+    close();
+  }
+});
+
+test("a picture the app already has is not fetched, before or after a reconnect", () => {
+  vi.stubGlobal("URL", Object.assign(URL, { revokeObjectURL: vi.fn() }));
+  const { store, close, send, status } = offline();
+  try {
+    status("online");
+    store.adoptPicture("a_2", "blob:mine");
+    store.fetchPicture("a_2");
+    status("offline");
+    status("online");
+    store.fetchPicture("a_2");
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    close();
+  }
+});
+
+test("a session opened again resumes from what the closed view knew", async () => {
+  const first = await deliver("host", [{ type: "participant.joined", participant: { id: "p_guest", name: "Alia", role: "participant", connected: true } }], "r_park");
+  const projection = first.store.snapshot().projection;
+  // The projection is ready once the host's snapshot has been applied; the stand-in sets it.
+  projection.ready = true;
+  first.close();
+  expect(peekParked("r_park")?.meId).toBe("p_me");
+  const again = new SessionStore(parseLink("ws://localhost/r_park?token=test"), "Me", vi.fn());
+  again.start();
+  expect(again.snapshot().projection).toBe(projection);
+  expect(peekParked("r_park")).toBeNull();
+  forgetParked("r_park");
+});
+
+test("a closed view that never got going is not kept", async () => {
+  const { close } = await deliver("host", [], "r_cold");
+  close();
+  expect(peekParked("r_cold")).toBeNull();
+});
+
+test("the preview address must be a page on the room's relay", () => {
+  expect(previewUrl("wss://relay.example/r_1", "/p/abc")).toBe("https://relay.example/p/abc");
+  expect(() => previewUrl("wss://relay.example/r_1", "https://evil.example/")).toThrow("outside its relay");
+  expect(() => previewUrl("wss://relay.example/r_1", "javascript:alert(1)")).toThrow();
+});
+
+test("a person's own address is the room's with their token", () => {
+  const { store, close } = offline();
+  try {
+    expect(store.address()).toBe("ws://localhost/r_1?token=test");
+  } finally {
+    close();
+  }
+});
