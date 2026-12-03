@@ -77,7 +77,7 @@ The page then connects to the host link with `SessionClient` from `@plural/clien
 
 ### Joined sessions
 
-A link someone else sent (a `wss://` room address, a `plrl.host/?join=` link, or a `plural join …` line, all parsed by `app/src/lib/joinLink.ts`) is opened directly from the page. No local process runs; the WebSocket goes to the relay, which forwards to the host's computer. `src/state/joined.ts` remembers joined rooms, and `src/lib/saved.ts` keeps the pass the host hands back on welcome so a rejoin is the same person again.
+A link someone else sent (a `wss://` room address, a `plrl.host/?join=` link, or a `plural join …` line, all parsed by `app/src/lib/joinLink.ts`) is opened directly from the page. No local process runs; the WebSocket goes to the relay, which forwards to the host's computer. `app/src/state/joined.ts` remembers joined rooms, and `app/src/lib/saved.ts` keeps the pass the host hands back on welcome so a rejoin is the same person again.
 
 ### Lending an agent
 

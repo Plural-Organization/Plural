@@ -64,12 +64,12 @@ For docs images, start the instance with `PLURAL_DATA_DIR` pointing at a fresh f
 ## Typecheck and build
 
 ```sh
-npm run typecheck   # tsc --noEmit over src, electron and packages
+npm run typecheck   # tsc --noEmit over electron/ (the page: npm run typecheck --workspace app, from the root)
 npm run build       # vite build + scripts/build-electron.mjs
 npm start           # build, then run the built app
 ```
 
-The production page gets a stricter Content Security Policy than development (`script-src 'self'` and `base-uri 'none'` are added by a small plugin in `vite.config.ts`), so check a change in the built app as well as in `npm run dev`, especially anything that loads scripts or frames.
+The production page gets a stricter Content Security Policy than development (`script-src 'self'` and `base-uri 'none'` are added by a small plugin in `app/vite.config.ts`), so check a change in the built app as well as in `npm run dev`, especially anything that loads scripts or frames.
 
 ## Packaging and signing
 
@@ -116,7 +116,7 @@ To try the build without releasing, run the Release workflow by hand (Actions, R
 
 ## Adding a language
 
-1. Copy `app/src/i18n/ru.ts` to a new file, for example `src/i18n/de.ts`, export `de`, and translate the values. Keys are the English strings exactly as the code writes them; keep `{name}` placeholders as they are.
+1. Copy `app/src/i18n/ru.ts` to a new file, for example `app/src/i18n/de.ts`, export `de`, and translate the values. Keys are the English strings exactly as the code writes them; keep `{name}` placeholders as they are.
 
    ```ts
    export const de: Record<string, string> = {
@@ -145,7 +145,7 @@ A string without a translation shows in English, so a partly translated language
 - **Copy**: plain and specific, sentence case, no em dashes. Say what happens ("Deleting ends the session for everyone in it"), not what a feature is called.
 - **Comments**: a file starts with a comment that says what it is for; comments explain why, not what.
 - **Code adapted from T3 Code** carries a header comment that says so, and the license is in `app/THIRD_PARTY_NOTICES.md`.
-- **The page has no Node access.** Anything that touches the computer goes through a new method in `electron/preload.ts`, a handler in `electron/main.ts` that checks its arguments, and the type in `src/platform.ts`.
+- **The page has no Node access.** Anything that touches the computer goes through a new method in `electron/preload.ts`, a handler in `electron/main.ts` that checks its arguments, and the type in `app/src/platform.ts`.
 - **Engine commands** run through `run()` in `electron/services.ts` with an argument list, never a shell string.
 - **The client and the engine are workspaces** (`client/` and `engine/` at the repository root, imported as `@plural/client` and `@plural/engine/<module>`). Change them there; the terminal client and the web client use them too.
 - **Storage**: `localStorage` under `plural.desktop.*` keys, always inside `try`, since storage can fail and the app must still work.

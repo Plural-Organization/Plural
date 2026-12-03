@@ -1,5 +1,5 @@
 // The menu bar icon: how many things wait for the person, each answerable from its menu. The page
-// works out what waits (src/state/mission.ts) and sends it here already in the person's language.
+// works out what waits (app/src/state/mission.ts) and sends it here already in the person's language.
 import { Menu, nativeImage, Tray, type NativeImage } from "electron";
 import { LOGO_ROWS } from "../../app/src/lib/logo-grid";
 
