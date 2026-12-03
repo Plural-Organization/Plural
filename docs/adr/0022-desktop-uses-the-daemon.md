@@ -189,3 +189,28 @@ Slice 2 (the routes the app needs):
   `project`. A page and a paired device get none of it, as before (a test holds the line).
 - The start fields the app uses are the existing ones (`folder` by id, `agent`, `title`); the share modes
   are not carried over (see the table).
+
+Slice 3 (one client for the daemon, two ways to reach it):
+
+- `client/src/daemon/`: `createDaemon(transport)` has every call the web page made, with their types (moved
+  from `web/src/lib/{daemon,agent,bridges}.ts`; `Project`, `Provider` and `Tool` became `DaemonProject`,
+  `AgentProvider` and `AgentTool` there, and the web re-exports the old names), plus `registerFolder` and
+  `deleteSession`. A `DaemonTransport` only sends `{ method, path, body }` and answers `{ status, body }`.
+- `fetchTransport` (a page: the daemon's address and a header function, which the web fills with a fresh
+  ticket per call) and `forwardTransport` (the desktop page: one function that reaches the main process;
+  status 0 means the call was not made). The web's `lib/daemon.ts` keeps its functions, the ticket and
+  the analytics, and its 216 tests pass unchanged.
+- `engine/src/daemon-routes.ts` is the list of what a page may ask (deny by default): listed routes, one
+  path segment per id, no query, no encoded slash or dot, a wait per route (a room start or an agent
+  install waits on programs). Left out on purpose: `POST /v1/folders`, the daemon's own folder dialog,
+  remote access. A test runs every call of the shared client against the list, both ways, so a new call
+  cannot be forgotten.
+- `engine/src/daemon-forward.ts` is what the main process does: check the call, check the socket (a
+  socket, the user's, closed to others), send it with no header of the page's choosing, cap the request
+  (64 KiB) and the answer (8 MiB), time out, and never throw (a call not made is status 0 with an error).
+- The desktop's `plural:daemon` handler answers only the app's own main frame and calls `forward`; the
+  preload and `platform.ts` expose it (`daemon()` is a `createDaemon` over the forwarder). The old
+  handlers are still there: slice 4 moves the screens one group at a time.
+- Run against the real daemon (an empty data directory): status, catalog (47 providers), bridges and the
+  lists come back through the forwarder; `registerFolder`, `pickFolder` and remote access are refused to
+  the page with `not_allowed`; the main process's own `registerFolder` works.
