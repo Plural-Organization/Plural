@@ -40,7 +40,8 @@ interface ComposerProps {
   /** Files riding with the next prompt; without it the box takes text only. */
   attachments?: Attachments;
   onOpenSettings?: () => void;
-  onSubmit: (text: string) => void;
+  /** True when the text was taken and the box can be emptied; a refused message stays for the person to fix. */
+  onSubmit: (text: string) => boolean;
   onStop: () => void;
   onTyping: (text: string) => void;
 }
@@ -120,8 +121,7 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
   const submit = () => {
     const text = value.trim();
     if ((text === "" && (attachments?.ready ?? 0) === 0) || disabled !== null || filesBusy || listening) return;
-    onSubmit(text);
-    setValue("");
+    if (onSubmit(text)) setValue("");
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

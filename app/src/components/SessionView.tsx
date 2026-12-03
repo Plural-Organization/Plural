@@ -238,8 +238,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const attachments = useAttachments(projection, session.request, session.adoptPicture);
   const [budget, setBudget] = useState<number | null>(() => readBudget(room));
   const usageAnchor = useRef<HTMLDivElement>(null);
-  const sendPrompt = (text: string) => {
-    if (submit(text, attachments.ids)) attachments.take();
+  const sendPrompt = (text: string): boolean => {
+    const sent = submit(text, attachments.ids);
+    if (sent.withFiles) attachments.take();
+    return sent.clear;
   };
   const canAttach = connection === "online" && me !== null && me?.role !== "viewer";
   const commands = useMemo(() => [...pluginHints(state.commands), ...skillHints(state.skills)], [state.commands, state.skills]);

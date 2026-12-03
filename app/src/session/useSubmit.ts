@@ -13,6 +13,12 @@ interface Submit {
   onDraw: () => void;
 }
 
+/** What a submit did: whether the box may be emptied, and whether the attached files went with the message. */
+export interface SubmitResult {
+  clear: boolean;
+  withFiles: boolean;
+}
+
 export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }: Submit) {
   const { projection, feed, send, notify } = session;
   const state = projection.state;
@@ -266,37 +272,40 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
     }
   };
 
-  const chat = (text: string): boolean => {
+  // Null when the text is not chat.
+  const chat = (text: string): "sent" | "refused" | null => {
     try {
       const intent = parseChat(text, state, projection.meId);
       if (intent === null) {
-        return false;
+        return null;
       }
       send(intent.command);
     } catch (error) {
       notify("warn", error instanceof SlashError ? error.message : String(error));
+      return "refused";
     }
-    return true;
+    return "sent";
   };
 
-  /** Sends what the box holds; true when the attached files went with it. */
-  return (text: string, files: string[] = []): boolean => {
+  /**
+   * Sends what the box holds. `clear` says the box can be emptied (a refused message stays in it for the
+   * person to fix), `withFiles` that the attached files went with it.
+   */
+  return (text: string, files: string[] = []): SubmitResult => {
     if (routeOf(text || "x", state, projection.meId).label === "watching") {
       notify("warn", "you are only watching. /access asks the host for the right to write");
-      return false;
+      return { clear: false, withFiles: false };
     }
     if (files.length > 0) {
       const prompt = !editing && (text === "" || ((!text.startsWith("/") || isSkillCommand(text)) && parseChatSafe(text) === null));
       if (!prompt) {
         notify("warn", t("Files go with a prompt to the agent. Send them with a plain message."));
-        if (text !== "") void submitText(text);
-        return false;
+        return { clear: text !== "" && submitText(text), withFiles: false };
       }
       send({ type: "prompt.submit", text: text || t("See the attached files."), delivery: "now", attachments: files });
-      return true;
+      return { clear: true, withFiles: true };
     }
-    submitText(text);
-    return false;
+    return { clear: submitText(text), withFiles: false };
   };
 
   function parseChatSafe(text: string) {
@@ -307,17 +316,21 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
     }
   }
 
-  function submitText(text: string): void {
-    if (text === "") return;
+  /** False when the text was refused, so the box keeps it. */
+  function submitText(text: string): boolean {
+    if (text === "") return false;
     if (editing) {
       send({ type: "proposal.decide", proposal_id: editing.id, decision: "approve", edited_text: text });
       onEdited();
-    } else if (chat(text)) {
-      return;
-    } else if (text.startsWith("/") && !isSkillCommand(text)) {
+      return true;
+    }
+    const chatted = chat(text);
+    if (chatted !== null) return chatted === "sent";
+    if (text.startsWith("/") && !isSkillCommand(text)) {
       slash(text);
     } else {
       send({ type: "prompt.submit", text, delivery: "now" });
     }
+    return true;
   }
 }
