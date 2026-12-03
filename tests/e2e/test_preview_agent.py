@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from pydantic import JsonValue
 
 from plural.client.connection import CommandRejected
 from plural.protocol.commands import ApprovalRespond, PreviewOpen, PreviewSet, PromptSubmit
@@ -133,7 +134,9 @@ async def test_a_refused_site_leaves_the_preview_as_it_was(tmp_path: Path) -> No
         {},
     ],
 )
-async def test_the_agent_cannot_open_other_schemes(tmp_path: Path, args: dict[str, object]) -> None:
+async def test_the_agent_cannot_open_other_schemes(
+    tmp_path: Path, args: dict[str, JsonValue]
+) -> None:
     provider = FakeProvider([use_tool("preview", "c1", **args), reply("ok")])
     async with running_session(tmp_path, relayed=False, provider=provider) as session:
         owner = await session.owner()
