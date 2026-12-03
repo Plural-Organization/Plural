@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { daemonSocketPath, forward, MAX_REPLY_BYTES, MAX_REQUEST_BYTES, socketProblem } from "../src/daemon-forward";
+
+// A socket path is short (104 bytes on a Mac), so the folder is made right under the temporary one.
+let folder = "";
+let socket = "";
+let server: Server | null = null;
+let seen: { method: string; url: string; body: string; headers: IncomingMessage["headers"] }[] = [];
+let handler: (request: IncomingMessage, response: ServerResponse) => void = () => undefined;
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "pl-"));
+  socket = join(folder, "daemon.sock");
+  seen = [];
+  handler = (_request, response) => {
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ rooms: [] }));
+  };
+});
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => (server === null ? resolve() : server.close(() => resolve())));
+  server = null;
+  rmSync(folder, { recursive: true, force: true });
+});
+
+async function daemon(mode = 0o600): Promise<void> {
+  server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      seen.push({ method: request.method ?? "", url: request.url ?? "", body: Buffer.concat(chunks).toString(), headers: request.headers });
+      handler(request, response);
+    });
+  });
+  await new Promise<void>((resolve) => server!.listen(socket, resolve));
+  chmodSync(socket, mode);
+}
+
+const error = (reply: { body: unknown }): string => (reply.body as { error: { code: string } }).error.code;
+
+describe("the socket's path", () => {
+  test("it is daemon.sock in the data folder, or where PLURAL_DAEMON_SOCKET says", () => {
+    expect(daemonSocketPath({ PLURAL_DATA_DIR: "/data/plural" })).toBe("/data/plural/daemon.sock");
+    expect(daemonSocketPath({ PLURAL_DATA_DIR: "/data/plural", PLURAL_DAEMON_SOCKET: "/run/p.sock" })).toBe("/run/p.sock");
+  });
+});
+
+describe("a call the page may make", () => {
+  test("goes to the daemon and its answer comes back", async () => {
+    await daemon();
+    const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket });
+    expect(reply).toEqual({ status: 200, body: { rooms: [] } });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ method: "GET", url: "/v1/rooms", body: "" });
+  });
+
+  test("carries a body as JSON and nothing the page chose as a header", async () => {
+    await daemon();
+    handler = (_request, response) => {
+      response.statusCode = 201;
+      response.setHeader("content-type", "application/json");
+      response.end('{"room":"r_1"}');
+    };
+    const reply = await forward({ method: "POST", path: "/v1/rooms", body: { folder: "f_1" }, headers: { authorization: "Bearer x", origin: "https://evil.example" } }, { socket });
+    expect(reply).toEqual({ status: 201, body: { room: "r_1" } });
+    expect(seen[0]!.body).toBe('{"folder":"f_1"}');
+    expect(seen[0]!.headers["content-type"]).toBe("application/json");
+    expect(seen[0]!.headers["authorization"]).toBeUndefined();
+    expect(seen[0]!.headers["origin"]).toBeUndefined();
+  });
+
+  test("an answer with no content, a body that is not JSON and the daemon's refusals", async () => {
+    await daemon();
+    handler = (_request, response) => {
+      response.statusCode = 204;
+      response.end();
+    };
+    expect(await forward({ method: "DELETE", path: "/v1/rooms/r_1" }, { socket })).toEqual({ status: 204, body: undefined });
+    handler = (_request, response) => response.end("<html>not json</html>");
+    expect(await forward({ method: "GET", path: "/v1/rooms" }, { socket })).toEqual({ status: 200, body: undefined });
+    handler = (_request, response) => {
+      response.statusCode = 409;
+      response.setHeader("content-type", "application/json");
+      response.end('{"error":{"code":"session_busy","message":"m"}}');
+    };
+    const refused = await forward({ method: "DELETE", path: "/v1/sessions/r_1" }, { socket });
+    expect(refused.status).toBe(409);
+    expect((refused.body as { error: { code: string } }).error.code).toBe("session_busy");
+  });
+});
+
+describe("a call the page may not make never reaches the daemon", () => {
+  test("a route that is not listed, a path that goes round the list, a body that is not JSON", async () => {
+    await daemon();
+    const refusals = [
+      { method: "POST", path: "/v1/folders", body: { path: "/" } },
+      { method: "GET", path: "/v1/remote" },
+      { method: "DELETE", path: "/v1/rooms/%2e%2e" },
+      { method: "GET", path: "/v1/rooms?x=1" },
+      { method: "GET", path: "http://127.0.0.1/v1/rooms" },
+      { method: 1, path: "/v1/rooms" },
+      { method: "GET", path: 5 },
+      "GET /v1/rooms",
+      null,
+    ];
+    for (const asked of refusals) {
+      const reply = await forward(asked, { socket });
+      expect(reply.status).toBe(0);
+      expect(["not_allowed", "bad_request"]).toContain(error(reply));
+    }
+    const circular: Record<string, unknown> = {};
+    circular["self"] = circular;
+    expect(error(await forward({ method: "POST", path: "/v1/rooms", body: circular }, { socket }))).toBe("bad_request");
+    expect(seen).toHaveLength(0);
+  });
+
+  test("a request that is too large", async () => {
+    await daemon();
+    const reply = await forward({ method: "PUT", path: "/v1/agent/key", body: { preset: "p", key: "k".repeat(MAX_REQUEST_BYTES) } }, { socket });
+    expect([reply.status, error(reply)]).toEqual([0, "too_large"]);
+    expect(seen).toHaveLength(0);
+  });
+});
+
+describe("the daemon's answer", () => {
+  test("one that is too large is dropped", async () => {
+    await daemon();
+    handler = (_request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ blob: "x".repeat(MAX_REPLY_BYTES) }));
+    };
+    const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket });
+    expect([reply.status, error(reply)]).toEqual([0, "too_large"]);
+  });
+
+  test("one that never comes is an error after the wait", async () => {
+    await daemon();
+    handler = () => undefined;
+    const reply = await forward({ method: "GET", path: "/v1/status" }, { socket, timeoutMs: 150 });
+    expect([reply.status, error(reply)]).toEqual([0, "timeout"]);
+  });
+});
+
+describe("a socket that is not the user's own", () => {
+  test("no engine running is said as such", async () => {
+    expect(socketProblem(socket)).toContain("not running");
+    const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket });
+    expect([reply.status, error(reply)]).toEqual([0, "unreachable"]);
+  });
+
+  test("a socket open to others is not used", async () => {
+    await daemon(0o666);
+    expect(socketProblem(socket)).toContain("open to other users");
+    expect((await forward({ method: "GET", path: "/v1/rooms" }, { socket })).status).toBe(0);
+    expect(seen).toHaveLength(0);
+  });
+
+  test("a socket of another user is not used", async () => {
+    await daemon();
+    const mine = process.getuid?.() ?? 0;
+    expect(socketProblem(socket, mine + 1)).toContain("another user");
+    expect(socketProblem(socket, mine)).toBeNull();
+    expect((await forward({ method: "GET", path: "/v1/rooms" }, { socket, uid: mine + 1 })).status).toBe(0);
+    expect(seen).toHaveLength(0);
+  });
+
+  test("a file that is not a socket is not used", () => {
+    writeFileSync(socket, "x", { mode: 0o600 });
+    expect(socketProblem(socket)).toContain("not a socket");
+  });
+});
