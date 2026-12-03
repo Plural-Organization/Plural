@@ -105,6 +105,8 @@ export interface Session extends SessionView {
   adoptPicture: (attachmentId: string, url: string) => void;
   // This participant's own address of the server the host shares, which the host hands out.
   openPreview: (previewId: string) => Promise<string>;
+  /** This person's own link to the room, token included, for starting a host that takes the room over; null before they are in. */
+  address: () => string | null;
   // Presence that may fail quietly: a host from an older release does not know it.
   sendPresence: (command: Command) => boolean;
   notify: (tone: Tone, text: string) => void;
@@ -163,7 +165,12 @@ export class SessionStore {
       ...(before ? { promptFiles: before.promptFiles, attachNotes: before.attachNotes } : {}),
     });
     const off = client.onStatus((connection) => {
-      if (connection !== "online") this.clearPreviewRequests();
+      if (connection !== "online") {
+        this.clearPreviewRequests();
+        // A picture fetch may have been lost with the socket. The feed asks again after the reconnect; that
+        // retry is not a duplicate request.
+        this.asked.clear();
+      }
       this.update({ connection });
     });
     let alive = true;
@@ -180,6 +187,10 @@ export class SessionStore {
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
             alertMention(author ? label(client.projection.state, author) : "someone", event.to !== null);
+          }
+          if (event.type === "host.handover_offered" && event.participant_id === client.projection.meId) {
+            // The host's seat is offered to this person: a notice they cannot miss, in the room and in the tab.
+            alertNotice("The host is offered to you");
           }
           if (client.projection.me?.role === "host") {
             if (event.type === "participant.joined" && event.participant.id !== client.projection.meId) {
@@ -379,6 +390,8 @@ export class SessionStore {
 
   readonly close = (): void => this.client?.close();
 
+  readonly address = (): string | null => this.client?.address ?? null;
+
   private update(changes: Partial<SessionView>): void {
     this.view = { ...this.view, ...changes };
     this.listeners.forEach((listener) => listener());
@@ -420,7 +433,7 @@ export function useSession(link: JoinLink, name: string, onFatal: (reason: strin
       stop();
     };
   }, [store]);
-  return { ...view, send: store.send, request: store.request, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close };
+  return { ...view, send: store.send, request: store.request, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
 }
 
 // The sessions whose first reply was counted, on this computer only, so reopening one counts nothing.
