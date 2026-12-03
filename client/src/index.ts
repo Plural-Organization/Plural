@@ -1,3 +1,4 @@
+export * from "./activity";
 export * from "./ask";
 export * from "./attach";
 export * from "./chat";
@@ -17,10 +18,12 @@ export * from "./protocol";
 export * from "./reduce";
 export * from "./remote";
 export * from "./search";
+export * from "./sha256";
 export * from "./session";
 export * from "./slash";
 export * from "./team";
 export * from "./tools";
 export * from "./trace";
+export * from "./upload";
 export * from "./usage";
 export * from "./wire";

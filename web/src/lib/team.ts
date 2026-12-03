@@ -20,9 +20,9 @@ import {
   type TeamProof,
   type AccountProof,
   type MemberView,
+  sha256,
 } from "@plural/client";
 import { accountsEnabled, createTicket } from "./accounts";
-import { sha256 } from "./sha256";
 
 // A team in the browser works as in the terminal (ADR 0007): this browser has its own ed25519 key, the
 // team's directory on the relay signs it a member certificate, and every request and team join is

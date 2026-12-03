@@ -2,7 +2,7 @@
 // rules, sent with file.attach (in parts when it is big), and ready once the room's
 // attachment.added names its id. Images reach the model as pictures, a big screenshot shrunk to
 // fit; PDFs as documents for a model that reads them; any text file as text.
-import { ATTACH_LIMITS, attachCommands, attachKind, attachProblem, imageType, isSecretName, shrinkImage, type Command, type Projection } from "@plural/client";
+import { ATTACH_LIMITS, attachCommands, sha256, attachKind, attachProblem, imageType, isSecretName, shrinkImage, type Command, type Projection } from "@plural/client";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 
@@ -37,11 +37,6 @@ export function refusal(name: string, data: Uint8Array): string | null {
   if (problem.kind === "image") return t("Too big: images can be up to {limit}", { limit });
   if (problem.kind === "document") return t("Too big: PDFs can be up to {limit}", { limit });
   return t("Too big: text files can be up to {limit}", { limit });
-}
-
-async function sha256(data: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", data as BufferSource);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function megabytes(bytes: number): string {

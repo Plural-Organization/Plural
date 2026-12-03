@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
-import { emptyFeed, Projection, type Feed, type FeedItem, type SessionState } from "@plural/client";
-import { activity } from "./activity";
+import { emptyFeed, type Feed, type FeedItem } from "../src/feed";
+import { Projection } from "../src/projection";
+import type { SessionState } from "../src/protocol";
+import { activity } from "../src/activity";
 
 const call = { id: "c1", name: "bash", subject: "npm test", args: {}, risk: "exec" };
 
@@ -34,4 +36,10 @@ test("a running tool and a streaming reply name what the agent does", () => {
   const reply: FeedItem = { kind: "assistant", id: "m1", text: "Hi", streaming: true };
   expect(activity(projection({ run: running }), feedOf(reply))?.kind).toBe("writing");
   expect(activity(projection({ run: running }), emptyFeed())?.text).toBe("Thinking");
+});
+
+test("waiting for a teammate's agent or a team session is said so", () => {
+  const wait = (name: string, args: Record<string, unknown>): FeedItem => ({ kind: "tool", id: "t2", call: { ...call, name, args } as never, status: "running", output: "", diff: null, live: "" });
+  expect(activity(projection({ run: running }), feedOf(wait("teammate", { person: "Alia" })))?.text).toBe("Waiting for Alia's agent");
+  expect(activity(projection({ run: running }), feedOf(wait("ask_session", { session: "docs" })))?.text).toBe("Waiting for docs");
 });

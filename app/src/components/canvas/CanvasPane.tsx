@@ -1,11 +1,10 @@
 // The wide pane beside the chat: the site the host shares, or the board everyone draws on. It
 // sits where T3 Code puts its side views, with an edge to drag it wider.
-import { label, type Command, type FeedItem, type Projection } from "@plural/client";
+import { label, uploadFile, type Command, type FeedItem, type Projection } from "@plural/client";
 import { EllipsisIcon, GlobeIcon, PenToolIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { upload } from "~/lib/upload";
 import { ResizeHandle } from "../ResizeHandle";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -65,7 +64,7 @@ export function CanvasPane(props: CanvasPaneProps) {
   ];
 
   const toAgent = async (image: Blob) => {
-    const id = await upload(image, `board-${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.png`, projection, send);
+    const id = await uploadFile(image, `board-${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.png`, projection, send);
     if (id === null) {
       props.notify(t("The picture did not reach the host. Try again."));
       return;
@@ -136,7 +135,7 @@ export function CanvasPane(props: CanvasPaneProps) {
           isHost={isHost}
           pictures={props.pictures}
           fetchPicture={props.fetchPicture}
-          uploadPicture={(file, name) => upload(file, name, projection, send)}
+          uploadPicture={(file, name) => uploadFile(file, name, projection, send)}
           send={send}
           sendPresence={props.sendPresence}
           onSendToAgent={(image) => void toAgent(image)}

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { attachCommands, attachKind, attachProblem, fileSize, imageType, isSecretName, shrinkImage, toBase64, type Command, type Projection } from "@plural/client";
-import { sha256 } from "../lib/sha256";
+import { attachCommands, attachKind, sha256, attachProblem, fileSize, imageType, isSecretName, shrinkImage, toBase64, type Command, type Projection } from "@plural/client";
 
 // Images reach the model as pictures (a big one is shrunk to fit), PDFs as documents for a model
 // that reads them, and any text file as text; the limits are the host's (@plural/client).

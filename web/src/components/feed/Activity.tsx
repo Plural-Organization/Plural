@@ -1,5 +1,5 @@
 import { Spinner } from "@heroui/react";
-import type { Activity as Current } from "../../lib/activity";
+import type { Activity as Current } from "@plural/client";
 import { cx } from "../../lib/cx";
 import styles from "./Activity.module.css";
 

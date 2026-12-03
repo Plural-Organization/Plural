@@ -3,6 +3,7 @@
 import { t } from "~/i18n";
 import { notify, usePreferences } from "~/state/preferences";
 import {
+  activity as activityOf,
   AGENT_MENTION,
   contextMeter,
   inMentionMode,
@@ -17,7 +18,6 @@ import {
 } from "@plural/client";
 import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { activity as activityOf } from "~/lib/activity";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { cn, sentenceCase } from "~/lib/utils";
 import { shell, folderName, type Hosted } from "~/platform";

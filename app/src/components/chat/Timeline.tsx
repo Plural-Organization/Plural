@@ -1,7 +1,7 @@
 // The session's feed laid out like T3 Code's timeline (https://github.com/pingdotgg/t3code, MIT
 // License): the host's own turns right-aligned in a bubble, the agent's answers as open prose,
 // tool calls as compact work rows, and the room's people with their names.
-import type { FeedItem } from "@plural/client";
+import type { Activity as Current, FeedItem } from "@plural/client";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -24,7 +24,6 @@ import { Markdown } from "./Markdown";
 import { DiffStats, DiffView, looksLikeDiff, parseDiff } from "./DiffView";
 import { Critter } from "../details/Crew";
 import { Activity } from "./Activity";
-import type { Activity as Current } from "~/lib/activity";
 import { PromptActions, type BranchAction, type VersionStep } from "./PromptActions";
 import { MessageFiles, shownPictures, type FileRef } from "./MessageFiles";
 import { PromptEditor, type EditDraft } from "./PromptEditor";

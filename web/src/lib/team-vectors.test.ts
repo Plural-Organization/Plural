@@ -1,8 +1,7 @@
 import { expect, test } from "vitest";
 import vectors from "../../../client/test/fixtures/team-vectors.json";
-import { authorization, joinMessage, requestMessage, teamProof } from "@plural/client";
+import { authorization, joinMessage, requestMessage, sha256, teamProof } from "@plural/client";
 import { platformOf, type Team } from "./team";
-import { sha256 } from "./sha256";
 
 const bytes = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 

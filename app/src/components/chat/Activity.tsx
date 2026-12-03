@@ -1,7 +1,7 @@
 // What the agent is doing right now, drawn as Plural's web client draws it: HeroUI's spinner,
 // a verb with running dots, and what it works on in a small mono chip.
 import { Spinner } from "@heroui/react";
-import type { Activity as Current } from "~/lib/activity";
+import type { Activity as Current } from "@plural/client";
 import { cn } from "~/lib/utils";
 
 const TONE: Record<Current["kind"], string> = {

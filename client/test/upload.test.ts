@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "vitest";
-import { PART_BYTES, type Command, type Projection } from "@plural/client";
-import { upload } from "../src/lib/upload.ts";
+import { PART_BYTES } from "../src/attach";
+import type { Command } from "../src/protocol";
+import type { Projection } from "../src/projection";
+import { uploadFile } from "../src/upload";
 
 /** A host that has the file once every part of it was sent. */
 function host(bytes: Uint8Array) {
@@ -22,14 +24,14 @@ function host(bytes: Uint8Array) {
 test("a small picture goes in one command", async () => {
   const bytes = new Uint8Array(1000).fill(7);
   const { sent, projection, send } = host(bytes);
-  assert.equal(await upload(new Blob([bytes]), "small.png", projection, send), "a1");
+  assert.equal(await uploadFile(new Blob([bytes]), "small.png", projection, send), "a1");
   assert.equal(sent.length, 1);
 });
 
 test("a picture bigger than one frame goes in parts, in order", async () => {
   const bytes = new Uint8Array(PART_BYTES * 2 + 10).fill(7);
   const { sent, projection, send } = host(bytes);
-  assert.equal(await upload(new Blob([bytes]), "big.png", projection, send), "a1");
+  assert.equal(await uploadFile(new Blob([bytes]), "big.png", projection, send), "a1");
   assert.equal(sent.length, 3);
   assert.deepEqual(
     sent.map((command) => (command.type === "file.attach" ? [command.part, command.parts] : null)),
