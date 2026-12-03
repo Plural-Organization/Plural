@@ -23,6 +23,8 @@ export interface StartedRoom {
   project?: DaemonProject;
   /** Set when the room was taken over: how this computer's folder differs from the old host's. */
   notes?: string[];
+  /** Hosted by a program on this computer that is not the daemon (a terminal): it can be opened, not ended from here. */
+  external?: boolean;
 }
 
 export interface PickedFolder {
@@ -61,6 +63,8 @@ export interface RoomOptions {
   relay?: string;
   /** One of this computer's teams to show the room to; it then runs on that team's relay. */
   team?: string;
+  /** A room that stays on this computer, with no relay and no team: for the apps on this computer only. */
+  local?: boolean;
 }
 
 export interface ComputerTeam {

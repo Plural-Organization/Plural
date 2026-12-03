@@ -21,6 +21,7 @@ describe("what each call sends", () => {
     ["register a folder", (d) => d.registerFolder("/Users/a/app"), { method: "POST", path: "/v1/folders", body: { path: "/Users/a/app" } }],
     ["start a room", (d) => d.startRoom("f_1", "  Spike  "), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: "Spike" } }],
     ["start with an agent, a relay and a team", (d) => d.startRoom("f_1", "", { agent, relay: "  wss://r.example  ", team: "t_1" }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, agent, relay: "wss://r.example", team: "t_1" } }],
+    ["start a room that stays on this computer", (d) => d.startRoom("f_1", "", { local: true }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, local: true } }],
     ["take a room over", (d) => d.takeOverRoom("f_1", "wss://r/x?token=t"), { method: "POST", path: "/v1/rooms/takeover", body: { folder: "f_1", link: "wss://r/x?token=t" } }],
     ["stop a room", (d) => d.stopRoom("r_1"), { method: "DELETE", path: "/v1/rooms/r_1" }],
     ["switch a room's agent", (d) => d.setRoomAgent("r_1", agent), { method: "PUT", path: "/v1/rooms/r_1/agent", body: { agent } }],

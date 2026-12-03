@@ -56,7 +56,7 @@ export function createDaemon(transport: DaemonTransport) {
     rooms: () => orNull<{ rooms: StartedRoom[] }>("GET", "/v1/rooms").then((found) => found?.rooms ?? null),
 
     startRoom(folder: string, title: string, options: RoomOptions = {}): Promise<StartedRoom> {
-      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.team === undefined ? {} : { team: options.team }) };
+      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.team === undefined ? {} : { team: options.team }), ...(options.local === true ? { local: true } : {}) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
