@@ -157,3 +157,9 @@ Slice 3 is done when a test shows that a member gets in as a viewer, a stranger 
 foreign pass do not, a removed member is disconnected, a room made private keeps nobody who came
 through the hub, a viewer from the hub gets no preview link and loses it on demotion, and their
 briefing request waits for the host even with sharing set to `team`.
+
+## Built
+
+Slice 1: `protocol/hub.py` (`url` on shared rooms, the pass and access shapes, `RoomPassClaims`),
+`EntitlementVerifier.room_pass`, the two routes and `/.well-known/entitlement-key` on the fake hub,
+`roomPass` and `url` in `client/src/hub`. The host does not publish `url` or accept a pass yet.

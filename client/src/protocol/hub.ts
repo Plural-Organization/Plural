@@ -57,6 +57,10 @@ export interface HubSchema {
   organization_page: OrganizationPage;
   organization_update: OrganizationUpdate;
   problem: HubProblem;
+  room_access: RoomAccess;
+  room_access_request: RoomAccessRequest;
+  room_pass: RoomPass;
+  room_pass_request: RoomPassRequest;
   shared_room: SharedRoom;
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
@@ -274,6 +278,47 @@ export interface HubProblemDetail {
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomAccess".
+ */
+export interface RoomAccess {
+  /**
+   * @maxItems 100
+   */
+  accounts: string[];
+}
+/**
+ * A host asking which of the people it let in may still be in its room.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomAccessRequest".
+ */
+export interface RoomAccessRequest {
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  accounts: [string, ...string[]];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomPass".
+ */
+export interface RoomPass {
+  expires_at: string;
+  room_pass: string;
+  url: string;
+}
+/**
+ * The device that wants into a room: the public key it will prove it holds.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomPassRequest".
+ */
+export interface RoomPassRequest {
+  key: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SharedRoom".
  */
 export interface SharedRoom {
@@ -286,6 +331,7 @@ export interface SharedRoom {
   status: RoomStatus;
   title: string | null;
   updated_at: string;
+  url: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -307,13 +353,14 @@ export interface SharedRoomPublish {
   repo?: string | null;
   status: RoomStatus;
   title?: string | null;
+  url?: string | null;
 }
 /**
  * A change to a room that is already shared; it never creates one.
  *
  * A host sends its heartbeat this way, so it cannot bring back a room that was made private.
- * Only the fields sent change; `title: null` and `repo: null` clear them. `owner_account_id`
- * hands the room over and is sent alone.
+ * Only the fields sent change; `title`, `repo` and `url` are cleared with `null`.
+ * `owner_account_id` hands the room over and is sent alone.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SharedRoomUpdate".
@@ -324,4 +371,5 @@ export interface SharedRoomUpdate {
   repo?: string | null;
   status?: RoomStatus | null;
   title?: string | null;
+  url?: string | null;
 }

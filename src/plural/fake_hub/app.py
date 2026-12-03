@@ -4,6 +4,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pydantic import BaseModel, ValidationError
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -36,6 +38,11 @@ from plural.protocol.hub import (
     OrgMemberPage,
     OrgPlan,
     OrgRole,
+    RoomAccess,
+    RoomAccessRequest,
+    RoomPass,
+    RoomPassClaims,
+    RoomPassRequest,
     RoomStatus,
     SeatStatus,
     SharedRoom,
@@ -43,7 +50,7 @@ from plural.protocol.hub import (
     SharedRoomPublish,
     SharedRoomUpdate,
 )
-from plural.security.entitlement import b64decode
+from plural.security.entitlement import KEY_PATH, b64decode
 from plural.security.identity import (
     InvalidRequest,
     member_id,
@@ -51,8 +58,10 @@ from plural.security.identity import (
     request_message,
     verify_signature,
 )
+from plural.security.tokens import b64encode
 
 Clock = Callable[[], datetime]
+PASS_TTL = timedelta(seconds=60)
 Body = TypeVar("Body", bound=BaseModel)
 Item = TypeVar("Item")
 IdempotencyToken = tuple[tuple[str, str, str], bytes]
@@ -84,8 +93,11 @@ class FakeHubError(Exception):
 class FakeHub:
     """The initial Hub contract, deliberately without production auth or persistence."""
 
-    def __init__(self, clock: Clock) -> None:
+    def __init__(self, clock: Clock, relays: tuple[str, ...] = ()) -> None:
         self.clock = clock
+        # The relays a shared room's address may be on; the passes are signed with a test key.
+        self.relays = tuple(relay.rstrip("/") for relay in relays)
+        self.key = Ed25519PrivateKey.generate()
         self.organizations: dict[str, Organization] = {}
         self.members: dict[tuple[str, str], OrgMember] = {}
         self.channels: dict[str, Channel] = {}
@@ -276,6 +288,11 @@ class FakeHub:
             and room.id != other_than
             for room in self.rooms.values()
         )
+
+    def _check_url(self, room_id: str, url: str | None) -> None:
+        """A member must not be able to send colleagues to a server of their choosing."""
+        if url is not None and url not in {f"{relay}/{room_id}" for relay in self.relays}:
+            raise FakeHubError(422, "unknown_relay", "the room is not on a relay of this hub")
 
     def _archive_rooms(self, belongs: Callable[[SharedRoom], bool]) -> None:
         for room in list(self.rooms.values()):
@@ -567,6 +584,7 @@ class FakeHub:
             raise FakeHubError(
                 403, "wrong_machine", "the authenticated machine must publish the room"
             )
+        self._check_url(room_id, asked.url)
         existing = self.rooms.get(room_id)
         if existing is not None and (
             existing.channel_id != channel_id or existing.owner_account_id != account
@@ -591,6 +609,7 @@ class FakeHub:
             title=asked.title,
             repo=asked.repo,
             status=asked.status,
+            url=asked.url,
             created_at=existing.created_at if existing is not None else now,
             updated_at=now,
         )
@@ -611,6 +630,7 @@ class FakeHub:
         channel, member = self._channel(channel_id, account)
         room = self._room(channel_id, str(request.path_params["room"]))
         asked = await self._body(request, SharedRoomUpdate)
+        self._check_url(room.id, asked.url)
         sent = asked.model_fields_set
         archiving = asked.status == RoomStatus.ARCHIVED and sent == {"status"}
         if room.owner_account_id != account:
@@ -661,6 +681,55 @@ class FakeHub:
             self._manage(member)
         del self.rooms[room.id]
         return Response(status_code=204)
+
+    async def room_pass(self, request: Request) -> Response:
+        account, _, _ = await self._identity(request)
+        channel_id = str(request.path_params["channel"])
+        channel, member = self._channel(channel_id, account)
+        room = self._room(channel_id, str(request.path_params["room"]))
+        asked = await self._body(request, RoomPassRequest)
+        # No limit stands in the way: what is already shared stays readable.
+        if channel.archived_at is not None:
+            raise FakeHubError(409, "channel_archived", "an archived channel is read-only")
+        if room.status == RoomStatus.ARCHIVED:
+            raise FakeHubError(409, "room_archived", "an archived room is read-only")
+        if room.url is None:
+            raise FakeHubError(409, "room_unreachable", "this room cannot be joined from here")
+        now = self.clock()
+        claims = RoomPassClaims(
+            aud="room",
+            room=room.id,
+            channel=channel_id,
+            account=account,
+            name=member.name,
+            holder=asked.key,
+            iat=now,
+            exp=now + PASS_TTL,
+        )
+        body = claims.model_dump_json().encode()
+        signed = f"{b64encode(body)}.{b64encode(self.key.sign(body))}"
+        return self._json(RoomPass(room_pass=signed, url=room.url, expires_at=claims.exp))
+
+    async def room_access(self, request: Request) -> Response:
+        account, _, machine = await self._identity(request)
+        channel_id = str(request.path_params["channel"])
+        channel, _ = self._channel(channel_id, account)
+        room = self._room(channel_id, str(request.path_params["room"]))
+        if room.owner_account_id != account or machine != room.host_machine:
+            raise FakeHubError(403, "wrong_machine", "only the room's host may ask")
+        asked = await self._body(request, RoomAccessRequest)
+        if channel.archived_at is not None:
+            raise FakeHubError(409, "channel_archived", "an archived channel is read-only")
+        if room.status == RoomStatus.ARCHIVED:
+            raise FakeHubError(409, "room_archived", "an archived room is read-only")
+        allowed = tuple(
+            who for who in asked.accounts if (channel.organization_id, who) in self.members
+        )
+        return self._json(RoomAccess(accounts=allowed))
+
+    async def entitlement_key(self, request: Request) -> Response:
+        raw = self.key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        return JSONResponse({"key": b64encode(raw), "version": 1})
 
     def _check_publication(self, organization_id: str, room_id: str, *, new: bool) -> None:
         if new:
@@ -717,6 +786,9 @@ class FakeHub:
             Route("/v1/channels/{channel}/rooms/{room}", self.publish_room, methods=["PUT"]),
             Route("/v1/channels/{channel}/rooms/{room}", self.update_room, methods=["PATCH"]),
             Route("/v1/channels/{channel}/rooms/{room}", self.remove_room, methods=["DELETE"]),
+            Route("/v1/channels/{channel}/rooms/{room}/pass", self.room_pass, methods=["POST"]),
+            Route("/v1/channels/{channel}/rooms/{room}/access", self.room_access, methods=["POST"]),
+            Route(KEY_PATH, self.entitlement_key, methods=["GET"]),
         ]
 
 
@@ -724,8 +796,8 @@ def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def create_app(clock: Clock = now_utc) -> Starlette:
-    hub = FakeHub(clock)
+def create_app(clock: Clock = now_utc, relays: tuple[str, ...] = ()) -> Starlette:
+    hub = FakeHub(clock, relays)
 
     async def problem(_: Request, error: Exception) -> Response:
         assert isinstance(error, FakeHubError)

@@ -712,6 +712,83 @@
       ],
       "type": "object"
     },
+    "RoomAccess": {
+      "properties": {
+        "accounts": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "accounts"
+      ],
+      "type": "object"
+    },
+    "RoomAccessRequest": {
+      "additionalProperties": false,
+      "description": "A host asking which of the people it let in may still be in its room.",
+      "properties": {
+        "accounts": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "accounts"
+      ],
+      "type": "object"
+    },
+    "RoomPass": {
+      "properties": {
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "room_pass": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 300,
+          "pattern": "^wss?://[^\\s?#]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "room_pass",
+        "url",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "RoomPassRequest": {
+      "additionalProperties": false,
+      "description": "The device that wants into a room: the public key it will prove it holds.",
+      "properties": {
+        "key": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
     "RoomStatus": {
       "enum": [
         "idle",
@@ -790,6 +867,19 @@
         "updated_at": {
           "format": "date-time",
           "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "pattern": "^wss?://[^\\s?#]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -800,6 +890,7 @@
         "title",
         "repo",
         "status",
+        "url",
         "created_at",
         "updated_at"
       ],
@@ -869,6 +960,19 @@
             }
           ],
           "default": null
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "pattern": "^wss?://[^\\s?#]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -879,7 +983,7 @@
     },
     "SharedRoomUpdate": {
       "additionalProperties": false,
-      "description": "A change to a room that is already shared; it never creates one.\n\nA host sends its heartbeat this way, so it cannot bring back a room that was made private.\nOnly the fields sent change; `title: null` and `repo: null` clear them. `owner_account_id`\nhands the room over and is sent alone.",
+      "description": "A change to a room that is already shared; it never creates one.\n\nA host sends its heartbeat this way, so it cannot bring back a room that was made private.\nOnly the fields sent change; `title`, `repo` and `url` are cleared with `null`.\n`owner_account_id` hands the room over and is sent alone.",
       "properties": {
         "host_machine": {
           "anyOf": [
@@ -936,6 +1040,19 @@
           "anyOf": [
             {
               "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "pattern": "^wss?://[^\\s?#]+$",
               "type": "string"
             },
             {
@@ -1001,6 +1118,18 @@
     "problem": {
       "$ref": "#/$defs/HubProblem"
     },
+    "room_access": {
+      "$ref": "#/$defs/RoomAccess"
+    },
+    "room_access_request": {
+      "$ref": "#/$defs/RoomAccessRequest"
+    },
+    "room_pass": {
+      "$ref": "#/$defs/RoomPass"
+    },
+    "room_pass_request": {
+      "$ref": "#/$defs/RoomPassRequest"
+    },
     "shared_room": {
       "$ref": "#/$defs/SharedRoom"
     },
@@ -1035,6 +1164,10 @@
     "shared_room_publish",
     "shared_room_update",
     "shared_room_page",
+    "room_pass_request",
+    "room_pass",
+    "room_access_request",
+    "room_access",
     "problem"
   ],
   "type": "object"

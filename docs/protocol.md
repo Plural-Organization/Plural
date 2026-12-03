@@ -59,6 +59,22 @@ Shared rooms:
 - A seat becomes active when its holder shares a room or reports one `running`. A lone `offline` from
   the hosting machine is accepted without a seat and over the limits.
 
+Joining a shared room (ADR 0025; the host does not accept a pass yet):
+
+- A room's `url` is where clients open it, or `null` when it cannot be joined from outside the host's
+  computer. The host sends it in `PUT` or `PATCH`. The hub takes only `<relay>/<room id>` for a relay
+  it is configured with (`422 unknown_relay`).
+- `POST /v1/channels/{channel}/rooms/{room}/pass` with `{key}`, the device's public key, answers a
+  member with `{room_pass, url, expires_at}`. It refuses someone who is not a member (`404`), an
+  archived channel or room, and a room without a `url` (`409 room_unreachable`). Being over a limit
+  does not refuse it.
+- A pass is `base64url(claims).base64url(signature)`, signed with the key of
+  `/.well-known/entitlement-key`, for 60 seconds. Claims: `v`, `aud: "room"`, `room`, `channel`,
+  `account`, `name`, `holder` (the key sent), `iat`, `exp`. It is neither a certificate nor a ticket.
+- `POST /v1/channels/{channel}/rooms/{room}/access` with `{accounts}` (1–100) answers
+  `{accounts}`: those of them who may still be in the room. Only the room's owner from the machine
+  hosting it may ask (`403 wrong_machine`).
+
 How a host shares a room:
 
 - Only `plural-host host --channel <id>` (the daemon's `POST /v1/rooms` with `visibility: "shared"`

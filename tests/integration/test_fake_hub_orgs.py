@@ -8,12 +8,13 @@ from starlette.testclient import TestClient
 from plural.fake_hub import create_app
 
 START = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+RELAY = "wss://relay.test"
 
 
 class Hub:
     def __init__(self) -> None:
         self.now = START
-        self.client = TestClient(create_app(clock=lambda: self.now))
+        self.client = TestClient(create_app(clock=lambda: self.now, relays=(RELAY,)))
         self.keys = 0
 
     def send(

@@ -142,6 +142,22 @@ describe("Hub operations", () => {
     ]);
   });
 
+  it("asks for a room pass and says where a room is", async () => {
+    const { sent, hub } = recording(() => ({ status: 200, body: {} }));
+    const url = "wss://relay.test/r_1";
+
+    await hub.roomPass("ch/1", "r/1", "device-key");
+    await hub.publishRoom("ch_1", "r_1", { hostMachine: "m_1", status: "idle", url });
+    await hub.updateRoom("ch_1", "r_1", { url: null });
+
+    const room = "/v1/channels/ch_1/rooms/r_1";
+    expect(sent).toEqual([
+      { method: "POST", path: "/v1/channels/ch%2F1/rooms/r%2F1/pass", body: { key: "device-key" } },
+      { method: "PUT", path: room, body: { host_machine: "m_1", status: "idle", url } },
+      { method: "PATCH", path: room, body: { url: null } },
+    ]);
+  });
+
   it("reads every page of a collection", async () => {
     const { sent, hub } = recording((request) => ({
       status: 200,

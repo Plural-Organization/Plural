@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
 
 from plural.protocol.entitlement import EntitlementClaims
+from plural.protocol.hub import RoomPassClaims
 from plural.protocol.ticket import TicketClaims
 
 KEY_PATH = "/.well-known/entitlement-key"
@@ -28,7 +29,8 @@ class InvalidEntitlement(Exception):
 
 
 class EntitlementVerifier:
-    """Checks what an accounts service signed (a certificate or a ticket) against its public key."""
+    """Checks what an accounts service signed (a certificate, a ticket or a room pass) against its
+    public key."""
 
     def __init__(self, key: Ed25519PublicKey) -> None:
         self._key = key
@@ -54,6 +56,17 @@ class EntitlementVerifier:
         body = self._body(certificate)
         try:
             claims = EntitlementClaims.model_validate_json(body)
+        except ValidationError as error:
+            raise InvalidEntitlement("malformed") from error
+        if claims.exp <= now:
+            raise InvalidEntitlement("expired")
+        return claims
+
+    def room_pass(self, room_pass: str, *, now: datetime) -> RoomPassClaims:
+        """The caller still checks the room, the channel and that the holder signed the join."""
+        body = self._body(room_pass)
+        try:
+            claims = RoomPassClaims.model_validate_json(body)
         except ValidationError as error:
             raise InvalidEntitlement("malformed") from error
         if claims.exp <= now:

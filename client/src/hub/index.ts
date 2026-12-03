@@ -28,6 +28,7 @@ export type {
   OrgMember,
   OrgPlan,
   OrgRole,
+  RoomPass,
   RoomStatus,
   SeatStatus,
   SharedRoom,

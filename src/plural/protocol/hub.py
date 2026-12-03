@@ -1,13 +1,16 @@
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from plural.protocol.models import Model
+from plural.protocol.remote import Key32
 
 ResourceId = Annotated[str, Field(min_length=3, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")]
 DisplayName = Annotated[str, Field(min_length=1, max_length=80)]
 Cursor = Annotated[str, Field(min_length=1, max_length=512)]
+# Where clients open a room (ADR 0025). The hub takes only addresses on its own relays.
+RoomUrl = Annotated[str, Field(max_length=300, pattern=r"^wss?://[^\s?#]+$")]
 
 
 class HubWrite(BaseModel):
@@ -194,6 +197,8 @@ class SharedRoom(Model):
     title: str | None = Field(default=None, max_length=120)
     repo: str | None = Field(default=None, max_length=200)
     status: RoomStatus
+    # None: the room cannot be joined from outside the host's computer.
+    url: RoomUrl | None = None
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
@@ -203,14 +208,15 @@ class SharedRoomPublish(HubWrite):
     title: str | None = Field(default=None, max_length=120)
     repo: str | None = Field(default=None, max_length=200)
     status: RoomStatus
+    url: RoomUrl | None = None
 
 
 class SharedRoomUpdate(HubWrite):
     """A change to a room that is already shared; it never creates one.
 
     A host sends its heartbeat this way, so it cannot bring back a room that was made private.
-    Only the fields sent change; `title: null` and `repo: null` clear them. `owner_account_id`
-    hands the room over and is sent alone.
+    Only the fields sent change; `title`, `repo` and `url` are cleared with `null`.
+    `owner_account_id` hands the room over and is sent alone.
     """
 
     status: RoomStatus | None = None
@@ -218,6 +224,7 @@ class SharedRoomUpdate(HubWrite):
     repo: str | None = Field(default=None, max_length=200)
     host_machine: ResourceId | None = None
     owner_account_id: ResourceId | None = None
+    url: RoomUrl | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "SharedRoomUpdate":
@@ -235,6 +242,47 @@ class SharedRoomUpdate(HubWrite):
 class SharedRoomPage(Model):
     items: tuple[SharedRoom, ...] = Field(max_length=100)
     next_cursor: Cursor | None = None
+
+
+class RoomPassRequest(HubWrite):
+    """The device that wants into a room: the public key it will prove it holds."""
+
+    key: Key32
+
+
+class RoomPass(Model):
+    room_pass: str = Field(min_length=1, max_length=2048)
+    url: RoomUrl
+    expires_at: AwareDatetime
+
+
+class RoomPassClaims(Model):
+    """What the hub signs with the accounts key to let one device into one room (ADR 0025).
+
+    A pass must never be read as anything else signed by that key: it has `holder` where a
+    computer certificate has `key`, and `aud` is not a ticket's audience. `aud` has no default,
+    so nothing without it reads as a pass.
+    """
+
+    v: Literal[1] = 1
+    aud: Literal["room"]
+    room: ResourceId
+    channel: ResourceId
+    account: ResourceId
+    name: DisplayName
+    holder: Key32
+    iat: AwareDatetime
+    exp: AwareDatetime
+
+
+class RoomAccessRequest(HubWrite):
+    """A host asking which of the people it let in may still be in its room."""
+
+    accounts: tuple[ResourceId, ...] = Field(min_length=1, max_length=100)
+
+
+class RoomAccess(Model):
+    accounts: tuple[ResourceId, ...] = Field(max_length=100)
 
 
 class HubProblemDetail(Model):
@@ -269,4 +317,8 @@ class HubContract(BaseModel):
     shared_room_publish: SharedRoomPublish
     shared_room_update: SharedRoomUpdate
     shared_room_page: SharedRoomPage
+    room_pass_request: RoomPassRequest
+    room_pass: RoomPass
+    room_access_request: RoomAccessRequest
+    room_access: RoomAccess
     problem: HubProblem

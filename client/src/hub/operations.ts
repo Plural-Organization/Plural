@@ -7,6 +7,7 @@ import type {
   OrganizationView,
   OrgMember,
   OrgRole,
+  RoomPass,
   RoomStatus,
   SharedRoom,
 } from "../protocol/hub";
@@ -75,6 +76,7 @@ export interface RoomChange {
   repo?: string | null;
   hostMachine?: string;
   ownerAccountId?: string;
+  url?: string | null;
 }
 
 export interface NewInvite {
@@ -95,6 +97,7 @@ export interface RoomPublication {
   title?: string | null;
   repo?: string | null;
   status: RoomStatus;
+  url?: string | null;
 }
 
 export function createHub(transport: HubTransport) {
@@ -238,7 +241,17 @@ export function createHub(transport: HubTransport) {
           ...(change.ownerAccountId === undefined
             ? {}
             : { owner_account_id: change.ownerAccountId }),
+          ...(change.url === undefined ? {} : { url: change.url }),
         },
+      });
+    },
+
+    /** A short pass into a shared room for the device that holds the private half of `key`. */
+    roomPass(channel: string, room: string, key: string): Promise<RoomPass> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/pass`,
+        body: { key },
       });
     },
 
@@ -260,6 +273,7 @@ export function createHub(transport: HubTransport) {
           status: publication.status,
           ...(publication.title === undefined ? {} : { title: publication.title }),
           ...(publication.repo === undefined ? {} : { repo: publication.repo }),
+          ...(publication.url === undefined ? {} : { url: publication.url }),
         },
       });
     },
