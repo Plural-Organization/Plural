@@ -1062,4 +1062,8 @@ export const zh: Record<string, string> = {
   "{names} is typing…": "{names} 正在输入…",
   "{names} are typing…": "{names} 正在输入…",
   "{count} people are typing…": "{count} 人正在输入…",
+  "Briefings of this session": "本会话的简报",
+  "Nobody can ask": "谁都不能询问",
+  "I decide each time": "每次由我决定",
+  "My team gets them at once": "我的团队立即获得",
 };

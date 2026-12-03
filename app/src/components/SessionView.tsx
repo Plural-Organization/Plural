@@ -15,6 +15,7 @@ import {
   PERMISSION_LABELS,
   PERMISSION_MODES,
   routeOf,
+  type BriefingSharing,
   type JoinLink,
   type Participant,
   type StartedRoom,
@@ -22,6 +23,7 @@ import {
 import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pluginHints, skillHints } from "~/lib/commands";
+import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { cn, sentenceCase } from "~/lib/utils";
 import { shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
@@ -774,6 +776,17 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                   <MenuRadioGroup value={state.admission} onValueChange={(value) => send({ type: "link.set_admission", mode: value as "open" | "approve" })}>
                     <MenuRadioItem value="approve">{t("Ask me before letting someone in")}</MenuRadioItem>
                     <MenuRadioItem value="open">{t("Let anyone with the link in")}</MenuRadioItem>
+                  </MenuRadioGroup>
+                  </MenuGroup>
+                  <MenuSeparator />
+                  <MenuGroup>
+                  <MenuGroupLabel>{t("Briefings of this session")}</MenuGroupLabel>
+                  <MenuRadioGroup value={state.briefing_sharing} onValueChange={(value) => send({ type: "session.set_briefing_sharing", mode: value as BriefingSharing })}>
+                    {BRIEFING_CHOICES.map((choice) => (
+                      <MenuRadioItem key={choice.id} value={choice.id}>
+                        {t(choice.label)}
+                      </MenuRadioItem>
+                    ))}
                   </MenuRadioGroup>
                   </MenuGroup>
                   <MenuSeparator />

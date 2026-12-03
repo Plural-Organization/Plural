@@ -1062,4 +1062,8 @@ export const kk: Record<string, string> = {
   "{names} is typing…": "{names} теріп жатыр…",
   "{names} are typing…": "{names} теріп жатыр…",
   "{count} people are typing…": "{count} адам теріп жатыр…",
+  "Briefings of this session": "Осы сессия бойынша шолулар",
+  "Nobody can ask": "Ешкім сұрай алмайды",
+  "I decide each time": "Әр жолы өзім шешемін",
+  "My team gets them at once": "Менің командам бірден алады",
 };

@@ -1062,4 +1062,8 @@ export const ru: Record<string, string> = {
   "{names} is typing…": "{names} печатает…",
   "{names} are typing…": "{names} печатают…",
   "{count} people are typing…": "{count} человек печатают…",
+  "Briefings of this session": "Сводки по этой сессии",
+  "Nobody can ask": "Спрашивать нельзя никому",
+  "I decide each time": "Решаю я каждый раз",
+  "My team gets them at once": "Моя команда получает сразу",
 };
