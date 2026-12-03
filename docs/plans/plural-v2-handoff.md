@@ -289,6 +289,14 @@ src/plural/
 называл их одинаковыми, но это не так, поэтому один и тот же человек выглядит по-разному в web и app. Выбор палитры
 за владельцем продукта.
 
+Слайс 4 сделан. Берётся desktop-хук (`app/src/session/useAttachments.ts`: статусы, повтор, `request` по порядку);
+**web-хук `web/src/hooks/useAttachments.ts` умирает в A4**, у него другой контракт (`send`, `take`/`ids`/`release`/
+`restore`), и переносить его в общее место значило бы сохранять API, который не нужен. Общее вынесено в `client/`:
+`attachmentId` и `waitForAttachment` (ожидание `attachment.added` по хэшу; ими пользуются `uploadFile` и хук app),
+`megabytes` в app теперь `fileSize` клиента. Тесты: отказы и имя вставленного скриншота в `app/tests/attachments.test.ts`
+(тест web на `refusalOf` остаётся у web), ожидание id в `client/test/upload.test.ts`. Поведение самого хука
+(статусы, повтор) тестами не покрыто: в `app` нет окружения для React-хуков.
+
 Заодно сверить строки матрицы с пометкой «сверить»: `TeammateLine`, `DocCard`, история по стрелке вверх,
 клавиши ответа (`useHotkeys`), `PluginAskCard`, всё из `TraceView`, поведение превью сайта.
 

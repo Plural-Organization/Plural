@@ -2,7 +2,7 @@
 // rules, sent with file.attach (in parts when it is big), and ready once the room's
 // attachment.added names its id. Images reach the model as pictures, a big screenshot shrunk to
 // fit; PDFs as documents for a model that reads them; any text file as text.
-import { ATTACH_LIMITS, attachCommands, sha256, attachKind, attachProblem, imageType, isSecretName, shrinkImage, type Command, type Projection } from "@plural/client";
+import { ATTACH_LIMITS, attachCommands, attachmentId, attachKind, attachProblem, fileSize, imageType, isSecretName, sha256, shrinkImage, waitForAttachment, type Command, type Projection } from "@plural/client";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 
@@ -39,12 +39,11 @@ export function refusal(name: string, data: Uint8Array): string | null {
   return t("Too big: text files can be up to {limit}", { limit });
 }
 
-export function megabytes(bytes: number): string {
-  return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : bytes >= 1000 ? `${Math.round(bytes / 1000)} KB` : `${bytes} B`;
-}
+/** A size the way the tray and the limits show it. */
+export const megabytes = fileSize;
 
 /** A pasted screenshot arrives as image.png; give it a name that says when it was taken. */
-function nameOf(file: File): string {
+export function nameOf(file: File): string {
   if (file.name && file.name !== "image.png" && file.name !== "blob") return file.name;
   const now = new Date();
   const two = (value: number) => String(value).padStart(2, "0");
@@ -65,9 +64,6 @@ export function useAttachments(projection: Projection, request: (command: Comman
 
   const patch = (key: string, changes: Partial<Attachment>) => setItems((current) => current.map((item) => (item.key === key ? { ...item, ...changes } : item)));
 
-  const findId = (hash: string): string | null =>
-    Object.values(projection.state.attachments).find((meta) => meta.sha256 === hash && meta.owner_id === projection.meId)?.id ?? null;
-
   const upload = async (key: string, name: string, data: Uint8Array, hash: string) => {
     patch(key, { status: "uploading", error: null });
     try {
@@ -77,16 +73,9 @@ export function useAttachments(projection: Projection, request: (command: Comman
       patch(key, { status: "error", error: error instanceof Error ? error.message : String(error) });
       return;
     }
-    const deadline = Date.now() + WAIT_MS;
-    while (Date.now() < deadline) {
-      const id = findId(hash);
-      if (id !== null) {
-        patch(key, { status: "ready", id });
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 60));
-    }
-    patch(key, { status: "error", error: t("The host did not confirm the upload.") });
+    const id = await waitForAttachment(projection, hash, WAIT_MS);
+    if (id !== null) patch(key, { status: "ready", id });
+    else patch(key, { status: "error", error: t("The host did not confirm the upload.") });
   };
 
   const add = async (file: File) => {
@@ -132,7 +121,7 @@ export function useAttachments(projection: Projection, request: (command: Comman
     if (image && !preview) patch(key, { preview: URL.createObjectURL(new Blob([data as BlobPart])) });
     const hash = await sha256(data);
     patch(key, { sha256: hash, image });
-    const known = findId(hash);
+    const known = attachmentId(projection, hash);
     if (known !== null) {
       patch(key, { status: "ready", id: known });
       return;

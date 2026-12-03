@@ -5,7 +5,7 @@ import { test } from "vitest";
 import { PART_BYTES } from "../src/attach";
 import type { Command } from "../src/protocol";
 import type { Projection } from "../src/projection";
-import { uploadFile } from "../src/upload";
+import { attachmentId, uploadFile, waitForAttachment } from "../src/upload";
 
 /** A host that has the file once every part of it was sent. */
 function host(bytes: Uint8Array) {
@@ -37,4 +37,18 @@ test("a picture bigger than one frame goes in parts, in order", async () => {
     sent.map((command) => (command.type === "file.attach" ? [command.part, command.parts] : null)),
     [[0, 3], [1, 3], [2, 3]],
   );
+});
+
+test("a file is ready once the host names it, and the wait ends when it never does", async () => {
+  const bytes = new Uint8Array(10).fill(1);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const attachments: Record<string, { id: string; sha256: string; owner_id: string }> = {};
+  const projection = { meId: "me", state: { attachments } } as unknown as Projection;
+  assert.equal(attachmentId(projection, hash), null);
+  assert.equal(await waitForAttachment(projection, hash, 100), null);
+  setTimeout(() => (attachments.a9 = { id: "a9", sha256: hash, owner_id: "me" }), 80);
+  assert.equal(await waitForAttachment(projection, hash, 2000), "a9");
+  // Someone else's file with the same bytes is not this person's.
+  attachments.a9 = { id: "a9", sha256: hash, owner_id: "you" };
+  assert.equal(attachmentId(projection, hash), null);
 });
