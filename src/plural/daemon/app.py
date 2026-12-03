@@ -1,4 +1,5 @@
 import asyncio
+import getpass
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
@@ -18,6 +19,7 @@ from plural.agent_setup import AgentSetup, AgentSetupError, Choice
 from plural.bridge.config import ConfigError as BridgeConfigError
 from plural.bridge.platform import PlatformError
 from plural.bridge.service import BridgeService
+from plural.daemon.channel import is_local
 from plural.daemon.confirm import Confirm, SystemConfirm
 from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.guard import LoopbackGuard
@@ -139,7 +141,14 @@ class Daemon:
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
     def authorize(self, request: Request) -> str:
-        """Checks the ticket and that it names this computer's account. Returns the email."""
+        """Checks the ticket and that it names this computer's account. Returns the email.
+
+        The person at this computer, on the socket only they can open (ADR 0022), needs neither a
+        ticket nor an account: the answer is the linked email, or an empty one.
+        """
+        if is_local(request.scope):
+            linked = linked_account(self._accounts)
+            return linked[1] if linked else ""
         scheme, _, ticket = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not ticket:
             raise Problem(401, "no_ticket", "sign in on the web client first")
@@ -167,11 +176,29 @@ class Daemon:
             raise Problem(401, "ticket_used", "that ticket was already used")
         return email
 
+    def authorize_account(self, request: Request) -> str:
+        """Like `authorize`, for what only an account may do (remote control): on the socket too,
+        a computer that is not linked has none, and the email is the linked one."""
+        email = self.authorize(request)
+        if not email:
+            raise Problem(409, "not_linked", "run `plural login` on this computer")
+        return email
+
+    def person(self, request: Request) -> str:
+        """The name a room started for this request carries."""
+        if is_local(request.scope):
+            linked = linked_account(self._accounts)
+            return linked[1].split("@")[0] if linked else _computer_user()
+        return self.authorize(request).split("@")[0]
+
     async def status(self, _: Request) -> Response:
         linked = linked_account(self._accounts)
         return JSONResponse({"daemon": True, "version": __version__, "linked": linked is not None})
 
     async def account(self, request: Request) -> Response:
+        if is_local(request.scope):
+            linked = linked_account(self._accounts)
+            return JSONResponse({"email": linked[1] if linked else None})
         return JSONResponse({"email": self.authorize(request)})
 
     async def pick_folder(self, request: Request) -> Response:
@@ -186,7 +213,7 @@ class Daemon:
         return JSONResponse({"folder": folder_id, "name": path.name})
 
     async def start_room(self, request: Request) -> Response:
-        email = self.authorize(request)
+        name = self.person(request)
         body = await _body(request, StartRoom)
         folder = self._folders.get(body.folder)
         if folder is None:
@@ -200,7 +227,7 @@ class Daemon:
         room = await self._operations.start(
             folder,
             body.title,
-            name=email.split("@")[0],
+            name=name,
             choice=choice,
             team=team,
             relay=relay,
@@ -209,12 +236,12 @@ class Daemon:
 
     async def take_over_room(self, request: Request) -> Response:
         """Start a host here that takes over a room whose host was offered to this person."""
-        email = self.authorize(request)
+        name = self.person(request)
         body = await _body(request, TakeOver)
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
-        room = await self._operations.take_over(folder, body.link, name=email.split("@")[0])
+        room = await self._operations.take_over(folder, body.link, name=name)
         return JSONResponse(room, 201)
 
     def _relay(self, asked: str | None) -> str:
@@ -403,10 +430,8 @@ class Daemon:
 
     async def resume_session(self, request: Request) -> Response:
         """Continue a saved session: the same history, in the folder it worked in."""
-        email = self.authorize(request)
-        room, started = await self._operations.resume(
-            str(request.path_params["room"]), name=email.split("@")[0]
-        )
+        name = self.person(request)
+        room, started = await self._operations.resume(str(request.path_params["room"]), name=name)
         return JSONResponse(room, 201 if started else 200)
 
     async def list_rooms(self, request: Request) -> Response:
@@ -417,6 +442,14 @@ class Daemon:
         self.authorize(request)
         await self._operations.stop(str(request.path_params["room"]))
         return Response(status_code=204)
+
+
+def _computer_user() -> str:
+    """The name of the person at a computer that is not linked to an account."""
+    try:
+        return getpass.getuser()[:40] or "host"
+    except (KeyError, OSError):
+        return "host"
 
 
 async def _body[T: BaseModel](request: Request, model: type[T]) -> T:
@@ -504,7 +537,7 @@ def create_app(
         link=link,
         signer=accounts.signer,
         relay=relay,
-        authorize=daemon.authorize,
+        authorize=daemon.authorize_account,
     )
 
     @asynccontextmanager

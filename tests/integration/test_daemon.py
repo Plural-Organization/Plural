@@ -1,7 +1,10 @@
 import asyncio
+import http.client
 import json
 import os
+import socket
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import AsyncGenerator, Callable
@@ -12,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.e2e.support import free_port
 
@@ -21,6 +23,7 @@ from plural.bridge.service import BridgeService
 from plural.daemon.app import create_app
 from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.rooms import Rooms
+from plural.daemon.serve import DaemonServer
 from plural.daemon.terminal import TerminalUnavailable
 from plural.host.account import AccountStore, Entitlement
 from plural.host.team import TeamError, TeamProfile, TeamStore
@@ -153,6 +156,7 @@ class Daemon:
     teams: TeamStore
     relays: "RelayTeams"
     confirm: Confirm
+    socket: Path | None = None
 
     def host_arguments(self) -> list[list[str]]:
         """The arguments each host was started with, oldest first."""
@@ -171,6 +175,28 @@ class Daemon:
             account=account, nonce=nonce, iat=self.now, exp=self.now + timedelta(seconds=expires)
         )
         return sign(self.accounts, claims)
+
+    async def local(
+        self, method: str, path: str, body: dict[str, Any] | None = None
+    ) -> tuple[int, dict[str, Any]]:
+        """A request on the socket, as an app on this computer makes it."""
+        assert self.socket is not None
+        sock_file = self.socket
+
+        def run() -> tuple[int, dict[str, Any]]:
+            connection = UnixConnection(sock_file)
+            try:
+                data = json.dumps(body).encode() if body is not None else None
+                connection.request(
+                    method, path, body=data, headers={"Content-Type": "application/json"}
+                )
+                response = connection.getresponse()
+                raw = response.read()
+                return response.status, json.loads(raw) if raw else {}
+            finally:
+                connection.close()
+
+        return await asyncio.to_thread(run)
 
     async def call(
         self,
@@ -214,9 +240,21 @@ class Daemon:
         return await asyncio.to_thread(run)
 
 
+class UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path: Path) -> None:
+        super().__init__("localhost", timeout=10)
+        self._path = path
+
+    def connect(self) -> None:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(10)
+        sock.connect(os.fspath(self._path))
+        self.sock = sock
+
+
 @asynccontextmanager
 async def running_daemon(
-    tmp_path: Path, *, linked: bool = True, limit: int = 5
+    tmp_path: Path, *, linked: bool = True, limit: int = 5, local_socket: bool = False
 ) -> AsyncGenerator[Daemon]:
     accounts = Ed25519PrivateKey.generate()
     now = datetime.now(UTC)
@@ -263,7 +301,10 @@ async def running_daemon(
         clock=lambda: now,
         confirm=confirm,
     )
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    # A socket path is short (104 bytes on a Mac), which a test's temporary path is not.
+    socket_dir = tempfile.TemporaryDirectory(prefix="pl-") if local_socket else None
+    socket_file = Path(socket_dir.name) / "daemon.sock" if socket_dir is not None else None
+    server = DaemonServer(app, port=port, socket_path=socket_file)
     task = asyncio.create_task(server.serve())
     async with asyncio.timeout(10):
         while not (server.started and key.ready):
@@ -281,10 +322,13 @@ async def running_daemon(
             teams,
             relays,
             confirm,
+            socket_file,
         )
     finally:
-        server.should_exit = True
+        server.stop()
         await task
+        if socket_dir is not None:
+            socket_dir.cleanup()
 
 
 async def test_anyone_may_ask_whether_a_daemon_is_here_and_nothing_else(tmp_path: Path) -> None:

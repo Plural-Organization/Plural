@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import getpass
 import json
 import os
@@ -25,7 +26,12 @@ from plural.cli.format import ago
 from plural.cli.remote import remote_app
 from plural.cli.stop import stop
 from plural.cli.team import ls, team_app
-from plural.host.config import DEFAULT_MCP_URL, DEFAULT_RELAY_URL, HostSettings
+from plural.host.config import (
+    DEFAULT_ACCOUNTS_URL,
+    DEFAULT_MCP_URL,
+    DEFAULT_RELAY_URL,
+    HostSettings,
+)
 from plural.host.team import TeamStore
 from plural.protocol.envelope import PROTOCOL_VERSION
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
@@ -502,11 +508,19 @@ def daemon(
             envvar="PLURAL_DAEMON_ORIGINS",
         ),
     ] = "https://plrl.host,https://www.plrl.host",
+    socket_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--socket",
+            help="The socket for apps on this computer. Default: in the data directory.",
+            envvar="PLURAL_DAEMON_SOCKET",
+        ),
+    ] = None,
 ) -> None:
-    """Let the Plural web client start rooms on this computer, in folders you choose."""
-    import uvicorn
-
+    """Let the web client and the apps on this computer start rooms, in folders you choose."""
     from plural.daemon.app import create_app
+    from plural.daemon.local import socket_path, supported
+    from plural.daemon.serve import DaemonServer
     from plural.host.account import AccountError, AccountStore
     from plural.security.accounts_key import AccountsKey
 
@@ -517,9 +531,6 @@ def daemon(
     except AccountError as error:
         console.print(f"[red]{error}[/red]")
         raise typer.Exit(1) from error
-    if linked is None:
-        console.print("[red]This computer is not linked to an account. Run `plural login`.[/red]")
-        raise typer.Exit(1)
     from plural.daemon.port import PortState, port_state
 
     taken = port_state(port)
@@ -534,19 +545,30 @@ def daemon(
             "Stop it, or pick another port with `plural daemon --port`."
         )
         raise typer.Exit(1)
-    console.print(f"Plural daemon for {linked.email} on http://127.0.0.1:{port}. Ctrl+C stops it.")
-    uvicorn.run(
+    server = DaemonServer(
         create_app(
             store,
-            AccountsKey(linked.accounts),
+            AccountsKey(linked.accounts if linked else DEFAULT_ACCOUNTS_URL),
             port=port,
             origins=tuple(item.strip() for item in origins.split(",") if item.strip()),
         ),
-        host="127.0.0.1",
         port=port,
-        log_level="warning",
-        proxy_headers=False,
+        socket_path=socket_file or (socket_path(settings.state_dir) if supported() else None),
     )
+    server.open_socket()
+    whose = (
+        linked.email
+        if linked
+        else "this computer, which is not linked to an account (run `plural login` for the web)"
+    )
+    console.print(f"Plural daemon for {whose} on http://127.0.0.1:{port}.")
+    if server.socket_path is not None and server.local_error is None:
+        console.print(f"Apps on this computer: {server.socket_path}")
+    if server.local_error is not None:
+        console.print(f"[yellow]No socket for apps on this computer: {server.local_error}[/yellow]")
+    console.print("Ctrl+C stops it.")
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(server.serve())
 
 
 @app.command()
