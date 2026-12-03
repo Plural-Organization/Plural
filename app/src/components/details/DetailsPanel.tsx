@@ -176,7 +176,7 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
                 {person.id === projection.meId ? <span className="text-muted-foreground"> {t("(you)")}</span> : null}
               </>
             }
-            detail={[t(person.role), approver && person.role === "participant" ? t("approves for the host") : null, person.connected ? null : t("offline"), state.helpers?.[person.id] ? t("lends their {agent}", { agent: state.helpers[person.id]!.agent }) : null].filter(Boolean).join(" · ")}
+            detail={[t(person.role), projection.typing.has(person.id) && person.id !== projection.meId ? t("typing…") : null, approver && person.role === "participant" ? t("approves for the host") : null, person.connected ? null : t("offline"), state.helpers?.[person.id] ? t("lends their {agent}", { agent: state.helpers[person.id]!.agent }) : null].filter(Boolean).join(" · ")}
             actions={
               isHost && person.role !== "host" ? (
                 <Menu>

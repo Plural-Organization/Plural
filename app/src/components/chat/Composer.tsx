@@ -1,7 +1,7 @@
 // The prompt box: T3 Code's composer surface (https://github.com/pingdotgg/t3code, MIT License)
 // around Plural's input, with / commands and @ mentions from @plural/client.
 import { preferences, usePreferences } from "~/state/preferences";
-import { mentionCompletions, mentionNote, type Mentionable, type Role } from "@plural/client";
+import { mentionCompletions, mentionNote, withQuote, type Mentionable, type Role } from "@plural/client";
 import { ArrowUpIcon, MicIcon, PaperclipIcon, SquareIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "~/i18n";
@@ -44,9 +44,11 @@ interface ComposerProps {
   onSubmit: (text: string) => boolean;
   onStop: () => void;
   onTyping: (text: string) => void;
+  /** A new key adds its text to the draft as a quote. */
+  quote?: { text: string; key: number } | null;
 }
 
-export function Composer({ role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, onStop, onTyping }: ComposerProps) {
+export function Composer({ role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, onStop, onTyping, quote = null }: ComposerProps) {
   const [value, setValue] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   // Spoken words land where the cursor was, for a read before sending.
@@ -104,6 +106,22 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
     return () => observer.disconnect();
   }, [placeholder, disabled]);
   const shownPlaceholder = fits ? (disabled ?? placeholder) : (disabled ?? placeholder).split(" · ")[0]!;
+
+  useEffect(() => {
+    if (quote === null || disabled !== null) return;
+    setValue((draft) => withQuote(draft, quote.text));
+    onTyping("");
+    // After the mouse is released, so the click that quoted does not take the focus back.
+    const timer = setTimeout(() => {
+      const element = area.current;
+      if (element) {
+        element.focus();
+        element.setSelectionRange(element.value.length, element.value.length);
+        element.scrollTop = element.scrollHeight;
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [quote?.key]);
 
   useEffect(() => setPick(0), [hints.length]);
   // Arrow keys can walk past the menu's visible rows; keep the picked one on screen.

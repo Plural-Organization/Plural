@@ -45,6 +45,10 @@ import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
 import { Requests } from "./chat/Requests";
+import { QuoteButton } from "./chat/QuoteButton";
+import { SelectionLayer, type Selector } from "./chat/SelectionLayer";
+import { useTyping } from "~/session/useTyping";
+import { useShareSelection } from "~/session/useShareSelection";
 import { HandoverBanner } from "./chat/HandoverBanner";
 import { Avatar, Timeline, type Branching, type Editing, type MessageExtras } from "./chat/Timeline";
 import { Lightbox, type LightboxState } from "./chat/Lightbox";
@@ -249,9 +253,26 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const attachments = useAttachments(projection, session.request, session.adoptPicture);
   const [budget, setBudget] = useState<number | null>(() => readBudget(room));
   const usageAnchor = useRef<HTMLDivElement>(null);
+  const typing = useTyping(me != null && me.role !== "viewer", send);
+  const [quote, setQuote] = useState<{ text: string; key: number } | null>(null);
+  useShareSelection(projection.ready && active, connection, session.sendPresence);
+  const selectionKey = JSON.stringify([...projection.selections]);
+  const selectors: Selector[] = useMemo(
+    () =>
+      [...projection.selections]
+        .filter(([id]) => id !== projection.meId)
+        .map(([id, selection]) => ({ id, selection, name: state.participants[id] ? label(state, state.participants[id]!) : t("someone") })),
+    [selectionKey, state.participants, projection.meId],
+  );
+  const typers = [...projection.typing]
+    .filter((id) => id !== projection.meId)
+    .map((id) => state.participants[id])
+    .filter((person) => person !== undefined)
+    .map((person) => label(state, person));
   const sendPrompt = (text: string): boolean => {
     const sent = submit(text, attachments.ids);
     if (sent.withFiles) attachments.take();
+    if (sent.clear) typing.stop();
     return sent.clear;
   };
   const canAttach = connection === "online" && me !== null && me?.role !== "viewer";
@@ -569,7 +590,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           attachments={canAttach ? attachments : undefined}
           onOpenSettings={onOpenSettings}
           onStop={() => send({ type: "run.abort" })}
-          onTyping={() => undefined}
+          onTyping={typing.activity}
+          quote={quote}
           banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} extra={<>{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
           footer={
             <>
@@ -859,14 +881,25 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       ) : null}
       <div
         ref={scroller}
+        data-quotable
         className={cn("relative min-h-0 flex-1 overflow-y-auto", (empty || waiting || loadingState) && "hidden")}
         onScroll={(event) => {
           const element = event.currentTarget;
           stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
         }}
       >
+        <SelectionLayer selectors={selectors} version={shownItems} />
         <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} />
       </div>
+      {typers.length > 0 ? (
+        // Takes no room of its own, so the feed does not jump each time someone starts or stops.
+        <div className="pointer-events-none relative h-0 shrink-0" aria-live="polite">
+          <p className="absolute start-(--workspace-gutter) bottom-1 z-10 rounded-md bg-background/80 px-1.5 text-2xs text-muted-foreground backdrop-blur-sm">
+            {typers.length > 2 ? t("{count} people are typing…", { count: String(typers.length) }) : typers.length === 1 ? t("{names} is typing…", { names: typers[0]! }) : t("{names} are typing…", { names: typers.join(` ${t("and")} `) })}
+          </p>
+        </div>
+      ) : null}
+      <QuoteButton enabled={active && me != null && me.role !== "viewer"} onQuote={(text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 }))} />
       <Lightbox state={lightbox} onIndex={(index) => setLightbox((current) => (current === null ? null : { ...current, index }))} onClose={() => setLightbox(null)} />
 
       {flash !== null ? (

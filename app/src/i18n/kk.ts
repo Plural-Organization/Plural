@@ -1056,4 +1056,10 @@ export const kk: Record<string, string> = {
   "The session is moving to their computer. Nothing new starts here until it is done, and you stay in the room as a participant.": "Сессия олардың компьютеріне көшіп жатыр. Ол аяқталғанша мұнда жаңа ештеңе басталмайды, ал сіз бөлмеде қатысушы болып қаласыз.",
   "They have to say yes on their computer. Until then nothing changes, and the offer lapses by itself after five minutes.": "Олар өз компьютерінде келісуі керек. Сол кезге дейін ештеңе өзгермейді, ал ұсыныс бес минуттан кейін өзі аяқталады.",
   "Cancel the offer": "Ұсынысты қайтарып алу",
+  "and": "және",
+  "Quote": "Дәйексөз",
+  "typing…": "теріп жатыр…",
+  "{names} is typing…": "{names} теріп жатыр…",
+  "{names} are typing…": "{names} теріп жатыр…",
+  "{count} people are typing…": "{count} адам теріп жатыр…",
 };

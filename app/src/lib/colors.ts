@@ -1,5 +1,6 @@
-// Each person's color on the board in the app, from a small palette that has an ink on paper (inkOn in @plural/client).
-// The web client colors people with web/src/lib/colors.ts, from the whole hue circle: the two differ, see A2 in the handoff.
+// Each person's color in the app, on the board and in the text they select: one small palette, every color with an ink
+// on paper (inkOn in @plural/client). The web client colors people from the whole hue circle (web/src/lib/colors.ts); the
+// app keeps its palette (decision of A2 item 7), so a person looks different in a mixed room until `web/` goes (A4).
 
 const PALETTE = ["#b9b4ff", "#9fd8ff", "#ffc48a", "#a6e3b4", "#ff9fc4", "#e3d27a", "#c7b5ff", "#8fe0d6"];
 

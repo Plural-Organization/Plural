@@ -1,7 +1,7 @@
 // The session's feed laid out like T3 Code's timeline (https://github.com/pingdotgg/t3code, MIT
 // License): the host's own turns right-aligned in a bubble, the agent's answers as open prose,
 // tool calls as compact work rows, and the room's people with their names.
-import type { Activity as Current, FeedItem } from "@plural/client";
+import { segments, type Activity as Current, type FeedItem } from "@plural/client";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -145,7 +145,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
           data-user-message-bubble=""
         >
           {item.via ? <span className="me-1 font-mono text-xs text-muted-foreground">/{item.via}</span> : null}
-          {shownText}
+          {shownText.trim() === "" ? null : <MessageText text={shownText} anchor={item.id} />}
         </div>
       ) : null}
       {pending ? (
@@ -169,6 +169,26 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
   );
 });
 
+// A message's own text, with the parts it quotes set apart. `anchor` names it for the selections people share: the
+// same words, in the same order, as on every other screen of the room.
+function MessageText({ text, anchor }: { text: string; anchor: string }) {
+  return (
+    <span className="block" data-anchor={anchor}>
+      {segments(text).map((segment, index) =>
+        segment.quote ? (
+          <blockquote key={index} className="my-1 border-s-2 border-foreground/25 ps-2.5 text-muted-foreground">
+            {segment.text}
+          </blockquote>
+        ) : (
+          <span key={index} className="block">
+            {segment.text}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
 const ChatRow = memo(function ChatRow({ item }: { item: Item<"chat"> }) {
   return (
     <div className={cn("flex items-start gap-1.5", item.mine && "flex-row-reverse")}>
@@ -190,7 +210,7 @@ const ChatRow = memo(function ChatRow({ item }: { item: Item<"chat"> }) {
             item.mentioned ? "bg-primary/8 ring-primary/35" : item.mine ? "bg-message text-message-foreground ring-transparent" : "bg-card/80 ring-foreground/8",
           )}
         >
-          {item.text}
+          <MessageText text={item.text} anchor={item.id} />
         </div>
       </div>
     </div>
@@ -428,11 +448,13 @@ const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
   );
 });
 
-const CardRow = memo(function CardRow({ title, text }: { title: string; text: string }) {
+const CardRow = memo(function CardRow({ title, text, anchor }: { title: string; text: string; anchor: string }) {
   return (
     <div className="rounded-2xl border bg-card px-4 py-3">
       <p className="mb-2 text-xs font-medium text-muted-foreground">{title}</p>
-      <Markdown text={text} />
+      <div data-anchor={anchor}>
+        <Markdown text={text} />
+      </div>
     </div>
   );
 });
@@ -512,7 +534,11 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     case "user":
       return <UserRow key={item.id} item={item} mine={item.participantId === meId} branching={branching} extras={extras} />;
     case "assistant":
-      return item.text.trim() === "" ? null : <Markdown key={item.id} text={item.text} streaming={item.streaming} className="px-1" />;
+      return item.text.trim() === "" ? null : (
+        <div key={item.id} data-anchor={item.id}>
+          <Markdown text={item.text} streaming={item.streaming} className="px-1" />
+        </div>
+      );
     case "tool":
       if (item.call.name === "agent") return <SubAgentRow key={item.id} item={item} />;
       if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={() => rows.toggle(item.id)} />;
@@ -522,9 +548,9 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     case "notice":
       return extras?.hidden.has(item.id) ? null : <NoticeRow key={item.id} item={item} />;
     case "briefing":
-      return <CardRow key={item.id} title={`Briefing from ${item.from}${item.update ? " (update)" : ""}`} text={item.text} />;
+      return <CardRow key={item.id} anchor={item.id} title={`Briefing from ${item.from}${item.update ? " (update)" : ""}`} text={item.text} />;
     case "shown":
-      return <CardRow key={item.id} title={`/${item.command} · ${item.title}`} text={item.text} />;
+      return <CardRow key={item.id} anchor={item.id} title={`/${item.command} · ${item.title}`} text={item.text} />;
   }
 }
 

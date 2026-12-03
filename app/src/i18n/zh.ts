@@ -1056,4 +1056,10 @@ export const zh: Record<string, string> = {
   "The session is moving to their computer. Nothing new starts here until it is done, and you stay in the room as a participant.": "会话正在迁移到 TA 的电脑。完成之前这里不会启动任何新内容，你仍以参与者身份留在房间里。",
   "They have to say yes on their computer. Until then nothing changes, and the offer lapses by itself after five minutes.": "TA 需要在自己的电脑上同意。在此之前一切不变，邀请会在五分钟后自动失效。",
   "Cancel the offer": "撤回邀请",
+  "and": "和",
+  "Quote": "引用",
+  "typing…": "正在输入…",
+  "{names} is typing…": "{names} 正在输入…",
+  "{names} are typing…": "{names} 正在输入…",
+  "{count} people are typing…": "{count} 人正在输入…",
 };

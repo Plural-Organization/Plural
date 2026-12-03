@@ -1056,4 +1056,10 @@ export const ru: Record<string, string> = {
   "The session is moving to their computer. Nothing new starts here until it is done, and you stay in the room as a participant.": "Сессия переезжает на их компьютер. Пока это не закончится, здесь ничего нового не запускается, а вы остаётесь в комнате участником.",
   "They have to say yes on their computer. Until then nothing changes, and the offer lapses by itself after five minutes.": "Им нужно согласиться на своём компьютере. До тех пор ничего не меняется, а предложение само истекает через пять минут.",
   "Cancel the offer": "Отозвать предложение",
+  "and": "и",
+  "Quote": "Цитировать",
+  "typing…": "печатает…",
+  "{names} is typing…": "{names} печатает…",
+  "{names} are typing…": "{names} печатают…",
+  "{count} people are typing…": "{count} человек печатают…",
 };
