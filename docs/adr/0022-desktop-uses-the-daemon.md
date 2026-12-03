@@ -1,0 +1,145 @@
+# ADR 0022: the desktop app asks the daemon, over a local socket
+
+Status: accepted. Part of ADR 0021 (one UI for web and desktop); the order of work is in
+[`docs/plans/plural-v2.md`](../plans/plural-v2.md).
+
+## Context
+
+A client on a computer has to do things a page cannot: start a room in a folder, list and continue saved
+sessions, set up the agent and its keys, link Telegram. The web client asks the local daemon (ADR 0014,
+0015, 0020). The desktop app does the same things its own way: 58 IPC handlers in `electron/main.ts`, most
+of them running `plural-host` as a child process or reading `~/.plural` with the TypeScript copies of
+the agent setup. Every capability is written twice, and the two drift.
+
+For one UI (ADR 0021) both clients need one way to ask. The daemon is the one that already has the rules
+(who may ask, folders only by a system dialog, secrets that only go in), so the desktop app becomes its
+second client. The question is how it proves who it is.
+
+What the daemon does today (`daemon/app.py`, `daemon/guard.py`):
+
+- It listens on `127.0.0.1:47831`. `LoopbackGuard` refuses a `Host` that is not loopback, an `Origin` that
+  is not the web client, and a request with no `Origin` at all (except `/v1/status`).
+- Everything else needs a ticket the accounts service signed for this computer's account, used once.
+  Operations (`daemon/operations.py`) are shared by the web page and by paired phones.
+- It refuses to start on a computer that is not linked to an account.
+
+## Decision
+
+**The desktop app talks to the daemon over a Unix socket, through one forwarding call in its main
+process.** No token is invented.
+
+### The channel
+
+- The daemon also listens on `<state dir>/daemon.sock` (the same ASGI app, a second server). The state
+  directory is created with mode 0700 and the socket with 0600, and the daemon refuses to bind it if the directory is open to others, so the file system lets only the same user in. A request on
+  this socket is **local**: whoever can connect is the person at this computer.
+- A request is local because of **which listener it arrived on**, set by a wrapper around that listener
+  and never by anything in the request. The TCP listener stays as it is (Host, Origin, ticket); no header
+  can turn a TCP request into a local one.
+- The local channel does not need an account: `plural daemon` starts on a computer that is not linked,
+  where the ticket routes answer `not_linked` (409) as they do now. The name a local request carries is
+  the linked account's, or else the computer's user name.
+- **Folders** stay opaque ids. The app's main process shows its own native dialog and tells the daemon the
+  chosen path through a local-only route (`POST /v1/folders`), receiving an id. The page only ever holds
+  ids, so a compromised page cannot start an agent in `/`.
+- The main process connects after checking that the socket belongs to the current user (`uid`), and deletes
+  a stale socket file only when nothing answers on it.
+
+### The desktop side
+
+- The renderer calls `engine.request(method, path, body)`. In the browser that is `fetch` with a ticket; in
+  the desktop app it is **one IPC handler** (`plural:daemon`) that forwards over the socket. The typed
+  functions on top (`startRoom`, `sessions`, `agent`, …) are one TypeScript implementation for both, in
+  `client/`, taken from `web/src/lib/daemon.ts` and its hooks.
+- The forwarding handler accepts only calls from the app's own window frame, only methods and paths of the
+  daemon's route table (a pattern list, so a new route does not open itself), a bounded body, and no
+  headers of the page's choosing. `POST /v1/folders` is not on that list; only the main process uses it.
+- Operating-system features stay native, as ADR 0021 says: folder dialog, clipboard, tray, voice, reveal in
+  Finder, saving and opening images, opening links, analytics, git actions on the session folder (the web
+  has none), and the first-run engine install (with no engine there is no daemon).
+
+### What moves and what goes
+
+| desktop IPC today | after |
+|---|---|
+| sessions, hosted, stop, configure (room agent), catalog, agent key / forget / use / test / install / sign-in, teams list | exist in the daemon: the page calls them |
+| Telegram connect / disconnect / forget | the daemon's bridges (`/v1/bridges`); `electron/telegram.ts` goes once they cover what it does (checked in slice 4) |
+| start (with a saved session), whoami, login / logout | the daemon's `POST /v1/rooms`, `POST /v1/sessions/{room}/resume`, `/v1/account`; sign-in stays in a browser |
+| delete a saved session, touch | new routes: `DELETE /v1/sessions/{room}`, a touch on open |
+| tunnel, LAN address, team hosting (`team-host*`, `tunnel-tools`, share modes) | **not migrated: they go away with v2** (ADR 0021 drops direct connections and key-only teams) |
+| clipboard, tray, voice, reveal, images, links, analytics, git, folder dialog, engine install, MCP registry | stay native |
+
+### Lifecycle
+
+Today the app's hosts are its child processes and end when it quits. The daemon outlives its callers, so
+rooms the app started would keep running. The app **stops the rooms it started when it quits** (it keeps
+their ids and asks the daemon to stop them), which is today's behaviour; keeping rooms alive in the
+background is a later choice, and the daemon already supports it.
+
+If the daemon on the computer is older and has no socket, the app sees it in `/v1/status` and starts
+the daemon of its own engine; it never kills a daemon it did not start.
+
+## Threats
+
+| Who | What they could do | What stops it |
+|---|---|---|
+| a web page in the person's browser | call the daemon | the socket is not reachable from a browser; TCP keeps its checks |
+| another user on the same computer | use the TCP port | TCP routes need a ticket signed for the owner's account; the socket directory is 0700 and checked |
+| a program of the same user | anything | already holds `~/.plural` (keys, host key); the socket adds no power |
+| a compromised page in the app | call every daemon route through the forwarder | the path list and body limits; folders only by ids; no route returns a key or token (they only go in) |
+| a program squatting the socket path | take the app's calls | the directory is the user's, 0700; the app checks the socket's owner before connecting |
+| a TCP request pretending to be local | skip the ticket | locality is the listener, not a header |
+
+Not covered: the same-user program and a compromised page that already uses what the app may do. Those are
+the app's limits today too.
+
+## Measured
+
+The real daemon app on stubs (`tests/integration/test_daemon.py`'s setup), a Node client on one keep-alive
+connection, a Mac, sequential requests (p50 / p99):
+
+| call | p50 | p99 |
+|---|---|---|
+| `GET /v1/status` (no ticket) | 0.16 ms | 0.32 ms |
+| `GET /v1/rooms` (ticket checked) | 0.25 ms | 0.33 ms |
+| `GET /v1/sessions` (ticket checked, empty) | 0.31 ms | 0.51 ms |
+
+The handler's own work dominates: listing 58 saved sessions takes 45 to 50 ms (180 ms the first time), and
+`GET /v1/agent` takes 97 ms (it asks the installed agents about themselves). **Listing sessions the way the
+app does it today, by starting `plural-host`, takes 0.34 to 0.42 s.** So the move makes that call about
+seven times faster, and the transport costs 0.2 to 0.3 ms of it.
+
+Not measured: Electron's IPC, and a unix socket against TCP (the socket is not built yet). Electron's
+binary was not downloaded for this. The two hops (renderer to main, main to the daemon) are expected to
+stay well under a millisecond; the first slice of work builds the socket and measures it.
+
+## Consequences
+
+- One engine path: the web and the desktop app call the same routes, and a new capability is built once.
+- 58 handlers become one forwarder plus the native ones; the TypeScript copies of the agent setup used only
+  by the desktop app go when the terminal client does.
+- The daemon gets a second listener and a local scope. It starts without a linked account.
+- The daemon needs a few routes it lacks (register a folder, delete a session) and tests for each.
+- The app depends on the daemon being there: it starts it, and with no engine installed it shows the
+  install step first.
+
+## Rejected
+
+- **TCP with a token in a file, and the page calling the daemon with `fetch`.** The token must reach the
+  page (any script in it can read it), the daemon needs CORS for the app's own origin, and a program that
+  binds the port first receives the token unless there is also a challenge. The socket needs none of that.
+- **Keep the IPC handlers.** Every capability written twice, for ever.
+- **A random secret per launch handed to a daemon the app starts.** It fails when a daemon is already
+  running (started from a terminal or by the web client), which is the usual case.
+
+## Plan
+
+1. The daemon: the socket listener, the local scope, start without a link, tests (a local request is
+   accepted; a TCP request with a forged header is not; the socket is 0600; a stale socket is replaced).
+   Measure the socket against TCP.
+2. The daemon's missing routes: register a folder (local only), delete a session, and the start fields the
+   app uses.
+3. `client/`: the typed daemon calls over a transport, from `web/src/lib/daemon.ts`; the browser transport
+   and the desktop one (the forwarder).
+4. Desktop: move the handlers group by group (sessions and rooms, agent setup, Telegram), deleting each
+   when its calls moved; the quit behaviour.
