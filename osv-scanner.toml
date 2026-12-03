@@ -1,0 +1,22 @@
+# Read by the osv-scanner job in .github/workflows/security.yml.
+#
+# tar and minimatch come only through electron-builder (desktop/), which packages the .dmg on a
+# trusted machine. They are development dependencies, never part of the app or of an image, and the
+# fixes are major versions that electron-builder's own dependencies do not accept yet. Revisit when
+# electron-builder is updated; the exception lapses on its own on the date below.
+
+[[PackageOverrides]]
+name = "tar"
+ecosystem = "npm"
+group = "dev"
+ignore = true
+effectiveUntil = 2027-03-01T00:00:00Z
+reason = "Build-time only: electron-builder's packaging chain. Not in the app or any image."
+
+[[PackageOverrides]]
+name = "minimatch"
+ecosystem = "npm"
+group = "dev"
+ignore = true
+effectiveUntil = 2027-03-01T00:00:00Z
+reason = "Build-time only: electron-builder's packaging chain. Not in the app or any image."
