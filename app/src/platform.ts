@@ -1,5 +1,5 @@
 // What the desktop app's main process offers the page (see electron/preload.ts).
-import { createDaemon, DaemonError, daemonMessage, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type ClientInfo, type Daemon, type DaemonRequest, type ForwardedReply, type ReadinessState } from "@plural/client";
+import { createDaemon, DaemonError, daemonMessage, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type ClientInfo, type Daemon, type DaemonRequest, type ForwardedReply, type ReadinessState, trimEndChar } from "@plural/client";
 
 // What the daemon reports about the AI on this computer: the same types the web page uses.
 export type Catalog = AgentCatalog;
@@ -253,7 +253,7 @@ export function reason(error: unknown): string {
 }
 
 export function folderName(path: string): string {
-  return path.replace(/\/+$/, "").split("/").pop() || path;
+  return trimEndChar(path, "/").split("/").pop() || path;
 }
 
 export function ago(iso: string, now: number = Date.now()): string {

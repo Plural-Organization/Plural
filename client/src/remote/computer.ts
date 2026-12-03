@@ -1,3 +1,4 @@
+import { trimEndChar } from "../trim";
 import { base64url, Channel, ephemeral, fromBase64url, machineId, pairMac, sign, toSign, verify, type Transcript } from "./channel";
 
 // A connection from this device to one of the person's computers, through a relay (ADR 0020). The
@@ -47,7 +48,7 @@ export async function parsePairing(fragment: string): Promise<Pairing | null> {
     const { machine, key, secret, relay, name } = found;
     if (typeof machine !== "string" || typeof key !== "string" || typeof secret !== "string" || typeof relay !== "string" || typeof name !== "string") return null;
     if (!secureRelay(relay) || (await machineId(key)) !== machine) return null;
-    return { machine, key, secret, relay: relay.replace(/\/+$/, ""), name };
+    return { machine, key, secret, relay: trimEndChar(relay, "/"), name };
   } catch {
     return null;
   }

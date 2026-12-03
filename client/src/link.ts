@@ -1,3 +1,4 @@
+import { trimEndChar } from "./trim";
 export interface JoinLink {
   url: string;
   room: string;
@@ -16,7 +17,7 @@ export function parseLink(raw: string): JoinLink {
   if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
     throw new Error("link must start with ws:// or wss://");
   }
-  const room = parsed.pathname.replace(/\/+$/, "").split("/").pop() ?? "";
+  const room = trimEndChar(parsed.pathname, "/").split("/").pop() ?? "";
   if (room === "") {
     throw new Error("link has no room");
   }

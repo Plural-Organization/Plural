@@ -1,7 +1,7 @@
 // Ready-made MCP connectors, each checked to answer at its address. Plural's MCP client speaks
 // stdio and HTTP with fixed headers, so servers that sign in with OAuth go through mcp-remote,
 // which opens the browser to sign in and then relays over stdio.
-import type { Command } from "@plural/client";
+import { trimChar, type Command } from "@plural/client";
 import {
   siAtlassian,
   siCloudflare,
@@ -66,7 +66,7 @@ export const CONNECTORS: Connector[] = [
 
 /** MCP names allow letters, digits, dash and underscore, up to 32 characters. */
 export function serverName(raw: string): string {
-  return raw.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "server";
+  return trimChar(raw.toLowerCase().replace(/[^a-z0-9_-]+/g, "-"), "-").slice(0, 32) || "server";
 }
 
 export function addCommand(name: string, install: Install, token?: string): Command {

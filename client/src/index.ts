@@ -20,6 +20,7 @@ export * from "./projection";
 export * from "./protocol";
 export * from "./reduce";
 export * from "./quote";
+export * from "./trim";
 export * from "./remote";
 export * from "./search";
 export * from "./sha256";
