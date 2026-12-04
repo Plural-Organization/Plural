@@ -1,16 +1,35 @@
 // The questions an organization asks: make or join one, add a channel, invite people, and share a room
 // after saying what that shows (ADR 0025).
-import { CopyIcon } from "lucide-react";
+import { ChevronDownIcon, CopyIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
+import type { OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
-import { reason, shell } from "~/platform";
+import { folderName, reason, shell } from "~/platform";
 import { hub } from "~/state/hub";
+import { MembersDialog } from "./MembersDialog";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Spinner } from "./ui/spinner";
 
-export type HubAsk = { kind: "add"; join: boolean } | { kind: "channel"; organization: string } | { kind: "invite"; organization: string } | { kind: "share"; channel: string; organizationName: string };
+export type HubAsk =
+  | { kind: "add"; join: boolean }
+  | { kind: "channel"; organization: string }
+  | { kind: "invite"; organization: string }
+  | { kind: "share"; channel: string; organizationName: string }
+  | { kind: "members" }
+  | { kind: "rename-organization" }
+  | { kind: "rename-channel"; channel: string; name: string }
+  | { kind: "archive-channel"; channel: string; name: string };
+
+/** A session this computer keeps that could be shared. */
+export interface Shareable {
+  room: string;
+  title: string;
+  folder: string;
+  running: boolean;
+}
 
 interface Field {
   key: string;
@@ -19,11 +38,13 @@ interface Field {
 }
 
 /** A dialog that does one thing: it stays up, saying why, until that thing is done. */
-function Ask({ title, description, fields = [], submit, onSubmit, onClose, extra }: {
+function Ask({ title, description, fields = [], submit, danger = false, onSubmit, onClose, extra }: {
   title: string;
   description: string;
   fields?: Field[];
   submit: string;
+  /** The thing done cannot be undone from here. */
+  danger?: boolean;
   /** `once` is the same for a repeated ask of the same thing, so the hub makes it once. */
   onSubmit: (values: Record<string, string>, once: string) => Promise<void>;
   onClose: () => void;
@@ -57,6 +78,8 @@ function Ask({ title, description, fields = [], submit, onSubmit, onClose, extra
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form
+          // The popup lays out its panel and footer as a column; the form between them does too.
+          className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             void run();
@@ -76,7 +99,7 @@ function Ask({ title, description, fields = [], submit, onSubmit, onClose, extra
             <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
               {t("Cancel")}
             </Button>
-            <Button type="submit" disabled={!ready || busy}>
+            <Button type="submit" variant={danger ? "destructive" : "default"} disabled={!ready || busy}>
               {busy ? <Spinner size="sm" /> : null}
               {submit}
             </Button>
@@ -123,21 +146,134 @@ function Invite({ organization, onClose }: { organization: string; onClose: () =
   );
 }
 
-export function HubDialogs({ ask, name, onAsk, onOrganization, onChanged, onShare }: {
+/** Shares a new room, or one of this computer's sessions with all it holds, after saying what that shows. */
+function Share({ organizationName, sessions, onShare, onClose }: {
+  organizationName: string;
+  sessions: Shareable[];
+  onShare: (session: Shareable | null) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const session = sessions.find((item) => item.room === picked) ?? null;
+  const labelled = (item: Shareable) => `${item.title} · ${folderName(item.folder)}`;
+  return (
+    <Ask
+      title={t("Share a room in this channel")}
+      description={t("Everyone in {organization}, new members too, will be able to read the whole room, past included: the conversation, diffs and command output, attachments, the board and team chat except private messages. They come in as viewers; writing needs your yes. The agent and your files stay on this computer.", { organization: organizationName })}
+      submit={session === null ? t("Choose a folder and share") : t("Share this session")}
+      onClose={onClose}
+      onSubmit={async () => {
+        if (await onShare(session)) onClose();
+      }}
+      extra={
+        sessions.length === 0 ? null : (
+          <div className="flex flex-col gap-1.5 text-xs font-medium">
+            {t("What to share")}
+            <Menu>
+              <MenuTrigger render={<Button type="button" variant="outline" className="justify-between" />}>
+                <span className="min-w-0 truncate">{session === null ? t("A new session") : labelled(session)}</span>
+                <ChevronDownIcon />
+              </MenuTrigger>
+              <MenuPopup align="start" className="min-w-(--anchor-width)">
+                <MenuItem onClick={() => setPicked(null)}>{t("A new session")}</MenuItem>
+                {sessions.map((item) => (
+                  <MenuItem key={item.room} onClick={() => setPicked(item.room)}>
+                    <span className="max-w-80 truncate">{labelled(item)}</span>
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </Menu>
+            {session === null ? null : (
+              <p className="font-normal text-muted-foreground">
+                {session.running ? t("The channel shows its title. The session restarts, which stops a turn in progress.") : t("The channel shows its title.")}
+              </p>
+            )}
+          </div>
+        )
+      }
+    />
+  );
+}
+
+export function HubDialogs({ ask, name, view, members, sessions, onAsk, onOrganization, onChanged, onLeft, onShare }: {
   ask: HubAsk | null;
   /** What to call this person in an organization they join. */
   name: string;
+  /** The organization on screen and who is in it. */
+  view: OrganizationView | null;
+  members: OrgMember[];
+  /** The sessions of this computer that no channel here shows. */
+  sessions: Shareable[];
   onAsk: (ask: HubAsk | null) => void;
   /** An organization was made or joined. */
   onOrganization: (id: string) => void;
-  /** A channel was added to the organization on screen. */
+  /** Something in the organization on screen changed. */
   onChanged: () => void;
-  /** Chooses a folder and starts a room shared in `channel`; false when no folder was chosen. */
-  onShare: (channel: string) => Promise<boolean>;
+  /** This person left the organization on screen. */
+  onLeft: () => void;
+  /** Shares `session` in `channel`, or a new room in a folder asked for; false when none was chosen. */
+  onShare: (channel: string, session: Shareable | null) => Promise<boolean>;
 }) {
   if (ask === null) return null;
   const close = () => onAsk(null);
   if (ask.kind === "invite") return <Invite organization={ask.organization} onClose={close} />;
+  if (ask.kind === "members") {
+    return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;
+  }
+  if (ask.kind === "rename-organization") {
+    if (view === null) return null;
+    return (
+      <Ask
+        key="rename-organization"
+        title={t("Rename organization")}
+        description={t("Everyone in it sees the new name.")}
+        fields={[{ key: "name", label: t("Name"), initial: view.organization.name }]}
+        submit={t("Rename")}
+        onClose={close}
+        onSubmit={async (values) => {
+          await hub().renameOrganization(view.organization.id, values["name"]!);
+          onChanged();
+          close();
+        }}
+      />
+    );
+  }
+  if (ask.kind === "rename-channel") {
+    if (view === null) return null;
+    return (
+      <Ask
+        key="rename-channel"
+        title={t("Rename channel")}
+        description={t("Everyone in it sees the new name.")}
+        fields={[{ key: "name", label: t("Name"), initial: ask.name }]}
+        submit={t("Rename")}
+        onClose={close}
+        onSubmit={async (values) => {
+          await hub().updateChannel(view.organization.id, ask.channel, { name: values["name"]! });
+          onChanged();
+          close();
+        }}
+      />
+    );
+  }
+  if (ask.kind === "archive-channel") {
+    if (view === null) return null;
+    return (
+      <Ask
+        key="archive-channel"
+        title={t("Archive #{name}?", { name: ask.name })}
+        description={t("The channel and the rooms shared in it leave everyone's list, and it cannot be brought back. The sessions stay on their hosts' computers.")}
+        submit={t("Archive channel")}
+        danger
+        onClose={close}
+        onSubmit={async () => {
+          await hub().archiveChannel(view.organization.id, ask.channel);
+          onChanged();
+          close();
+        }}
+      />
+    );
+  }
   if (ask.kind === "channel") {
     return (
       <Ask
@@ -156,18 +292,7 @@ export function HubDialogs({ ask, name, onAsk, onOrganization, onChanged, onShar
     );
   }
   if (ask.kind === "share") {
-    return (
-      <Ask
-        key="share"
-        title={t("Share a new room in this channel")}
-        description={t("Everyone in {organization}, new members too, will be able to read the whole room, past included: the conversation, diffs and command output, attachments, the board and team chat except private messages. They come in as viewers; writing needs your yes. The agent and your files stay on this computer.", { organization: ask.organizationName })}
-        submit={t("Choose a folder and share")}
-        onClose={close}
-        onSubmit={async () => {
-          if (await onShare(ask.channel)) close();
-        }}
-      />
-    );
+    return <Share key="share" organizationName={ask.organizationName} sessions={sessions} onShare={(session) => onShare(ask.channel, session)} onClose={close} />;
   }
   const switcher = (
     <button type="button" className="self-start text-xs text-muted-foreground underline hover:text-foreground" onClick={() => onAsk({ kind: "add", join: !ask.join })}>

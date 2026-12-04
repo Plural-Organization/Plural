@@ -4,11 +4,12 @@ import { usePreferences } from "~/state/preferences";
 import { Spinner } from "./ui/spinner";
 import { Skeleton } from "./ui/skeleton";
 import { t } from "~/i18n";
-import { LayoutGridIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, LinkIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PanelLeftCloseIcon, PlusIcon, SquarePenIcon, GitBranchIcon } from "lucide-react";
+import { ChevronRightIcon, DoorOpenIcon, EllipsisIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PanelLeftCloseIcon, PlusIcon, SquarePenIcon, GitBranchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { shell, ago, folderName } from "~/platform";
 import { LogoMark } from "./LogoMark";
+import { SidebarActions, type Mission } from "./SidebarActions";
 import { SidebarFooter } from "./SidebarFooter";
 import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
@@ -49,12 +50,11 @@ interface AppSidebarProps {
   onStop: (room: string) => void;
   onDelete: (room: string) => void;
   /** Sessions this person joined on someone else's computer. */
-  joined: { room: string; host: string | null; seenAt: number }[];
+  joined: { room: string; host: string | null; title: string; seenAt: number }[];
   onJoin: () => void;
   onOpenJoined: (room: string) => void;
   onLeave: (room: string) => void;
-  /** Mission control: whether it is open, and how many things wait for this person. */
-  mission?: { open: boolean; waiting: number; onToggle: () => void };
+  mission?: Mission;
   /** The saved sessions are not read yet: projects show rows of placeholders. */
   loading?: boolean;
   /** A new session is being started in this folder: its row is there at once. */
@@ -103,33 +103,7 @@ export function AppSidebar({ projects, active, name, mac, account, onSettings, w
           {t("New session")}
           <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground">⌘N</kbd>
         </button>
-        <button
-          type="button"
-          onClick={onJoin}
-          className="flex h-8 w-full items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-sm hover:bg-sidebar-row-hover"
-        >
-          <LinkIcon className="size-4 text-(--sidebar-icon-color)" />
-          {t("Join a session")}
-          <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground">⌘J</kbd>
-        </button>
-        {mission ? (
-          <button
-            type="button"
-            onClick={mission.onToggle}
-            data-active={mission.open || undefined}
-            className="group/mission flex h-8 w-full items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-sm hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:font-medium"
-          >
-            <LayoutGridIcon className="size-4 text-(--sidebar-icon-color)" />
-            {t("Mission control")}
-            {mission.waiting > 0 ? (
-              <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold text-black tabular-nums" aria-label={t("{count} waiting for you", { count: String(mission.waiting) })}>
-                {mission.waiting}
-              </span>
-            ) : (
-              <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground">⌘⇧M</kbd>
-            )}
-          </button>
-        ) : null}
+        <SidebarActions onJoin={onJoin} mission={mission} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -147,7 +121,7 @@ export function AppSidebar({ projects, active, name, mac, account, onSettings, w
                     className="flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:font-medium data-active:text-sidebar-foreground"
                   >
                     <Avatar name={item.host ?? item.room} className="size-4" />
-                    <span className="min-w-0 flex-1 truncate">{item.host ? `${item.host}'s session` : "Joined session"}</span>
+                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
                     <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums group-hover/row:opacity-0">{ago(new Date(item.seenAt).toISOString())}</span>
                   </button>
                   <Menu>

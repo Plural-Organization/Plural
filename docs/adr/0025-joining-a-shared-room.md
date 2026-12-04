@@ -185,6 +185,7 @@ allowed list. The terminal client does not join this way.
 being the fake one.
 
 Slice 5, first pass: the app shows an organization's channels and shared rooms, joins one with a pass
-and starts a new shared room after saying what that shows. An existing private room cannot be made
-shared from the app yet. Looked at on the local stack: the owner in a browser, a member joining
+and starts a new shared room after saying what that shows. A session that exists already is shared by
+continuing it in the channel, after the same warning: a running one is stopped first, as a host takes
+its channel when it starts. Telling a running host to share is not done. Looked at on the local stack: the owner in a browser, a member joining
 from the desktop app.

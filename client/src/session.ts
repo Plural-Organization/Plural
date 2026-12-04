@@ -40,6 +40,7 @@ export class SessionClient implements Session {
   private wire: Wire | null = null;
   private closed = false;
   private current: ConnectionStatus = "connecting";
+  private refused: string | null = null;
   private readonly listeners = new Set<(status: ConnectionStatus) => void>();
 
   constructor(
@@ -56,6 +57,11 @@ export class SessionClient implements Session {
 
   get status(): ConnectionStatus {
     return this.current;
+  }
+
+  /** Why the host last refused to let this client in; null once it did, or if it never said. */
+  get refusal(): string | null {
+    return this.refused;
   }
 
   onStatus(listener: (status: ConnectionStatus) => void): () => void {
@@ -88,7 +94,14 @@ export class SessionClient implements Session {
       try {
         const wire = await Wire.open(this.link.url, this.link.room);
         try {
-          await wire.request(await this.hello(), null);
+          try {
+            await wire.request(await this.hello(), null);
+          } catch (error) {
+            // Set before the status changes, so a status listener reads it.
+            if (error instanceof CommandRejected) this.refused = error.error.message;
+            throw error;
+          }
+          this.refused = null;
           this.wire = wire;
           this.setStatus("online");
           delay = INITIAL_DELAY_MS;

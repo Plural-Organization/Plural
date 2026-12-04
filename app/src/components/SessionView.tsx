@@ -40,6 +40,7 @@ import { DropZone } from "./chat/DropZone";
 import { SpendBanners } from "./chat/SpendBanners";
 import { UsagePopover } from "./chat/UsagePopover";
 import { Composer } from "./chat/Composer";
+import { WatchingBanner } from "./chat/WatchingBanner";
 import { ModelPicker } from "./chat/ModelPicker";
 import { ChatModeBadge } from "./chat/ChatModeBadge";
 import { useDefaultChatMode } from "~/session/useDefaultChatMode";
@@ -585,7 +586,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           people={people}
           commands={commands}
           placeholder={placeholder}
-          disabled={connection === "online" ? (draftRoute.kind === "command" && draftRoute.blocked ? draftRoute.note : null) : t("Connecting to the session…")}
+          disabled={connection === "online" ? (draftRoute.blocked ? t("You are watching this session") : null) : t("Connecting to the session…")}
           running={running}
           canStop={isHost}
           onSubmit={sendPrompt}
@@ -594,7 +595,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           onStop={() => send({ type: "run.abort" })}
           onTyping={typing.activity}
           quote={quote}
-          banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} extra={<>{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
+          banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />
@@ -848,9 +849,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         <div className="relative mx-auto mt-3 flex w-[calc(100%-2*var(--workspace-gutter))] max-w-(--chat-content-max-width) items-start gap-3 rounded-xl bg-card/90 p-3 ring-1 ring-warning/30 backdrop-blur-sm">
           <WifiOffIcon className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="min-w-0 flex-1 text-sm">
-            <p className="font-medium">{hosted === null ? (hostName ? t("{name} is not answering", { name: hostName }) : t("The host is not answering")) : t("This session cannot be reached")}</p>
+            <p className="font-medium">{session.refusal !== null ? t("The host did not let you in") : hosted === null ? (hostName ? t("{name} is not answering", { name: hostName }) : t("The host is not answering")) : t("This session cannot be reached")}</p>
             <p className="text-xs text-muted-foreground">
-              {hosted === null
+              {session.refusal !== null
+                ? session.refusal
+                : hosted === null
                 ? t("The session runs on their computer, so it is back when they are. Plural keeps trying.")
                 : t("The Plural relay keeps up to five open sessions per computer, and its host may have lost the connection. Starting it again usually fixes it; your history stays.")}
             </p>

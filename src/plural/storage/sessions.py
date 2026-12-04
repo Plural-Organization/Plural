@@ -12,6 +12,10 @@ from plural.storage.session_lock import SessionLock
 
 ROOM_ID: Final = re.compile(r"^r_[0-9A-Za-z_-]{4,64}$")
 TITLE_CHARS: Final = 80
+# The title of a session nobody has prompted or named.
+UNTITLED: Final = "(no prompt yet)"
+# The hub channel a host remembers sharing a session in; empty or absent: the session is private.
+HUB_CHANNEL: Final = "hub_channel"
 
 
 class SessionInfo(BaseModel):
@@ -30,6 +34,8 @@ class SessionInfo(BaseModel):
     forked_from: str | None = None
     # The prompt of that session the fork was cut before, when it was cut before one.
     forked_before: str | None = None
+    # Shown in a hub channel, as far as its host knows.
+    shared: bool = False
 
 
 def sessions_dir(data_dir: Path) -> Path:
@@ -77,7 +83,7 @@ def read_session(path: Path) -> SessionInfo | None:
         title = meta.get("title") or (_one_line(prompt) if isinstance(prompt, str) else "")
         return SessionInfo(
             room=path.stem,
-            title=title or "(no prompt yet)",
+            title=title or UNTITLED,
             workspace=meta.get("workspace"),
             host_name=meta.get("host_name"),
             team=meta.get("team") or None,
@@ -87,6 +93,7 @@ def read_session(path: Path) -> SessionInfo | None:
             people=int(people) if isinstance(people, int) else 0,
             forked_from=meta.get("forked_from") or None,
             forked_before=meta.get("forked_before") or None,
+            shared=bool(meta.get(HUB_CHANNEL)),
         )
     except (sqlite3.Error, ValueError):
         return None
@@ -131,7 +138,7 @@ _NOT_FORKED: Final = (
     "created_at",
     "forked_from",
     "forked_before",
-    "hub_channel",
+    HUB_CHANNEL,
 )
 
 

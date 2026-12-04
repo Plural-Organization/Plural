@@ -33,3 +33,20 @@ test("a room keeps its channel when it is opened again", async () => {
   addJoined({ ...link, invite: "pasted" }, "Mem");
   expect(joined()[0]?.channel).toBeUndefined();
 });
+
+test("what a person may do about a member follows their role", async () => {
+  const { memberActions } = await import("../src/state/hub.ts");
+  const member = (account_id: string, role: "owner" | "admin" | "member") => ({ account_id, role }) as Parameters<typeof memberActions>[0];
+  const owner = member("a_owner", "owner");
+  const admin = member("a_admin", "admin");
+  const plain = member("a_plain", "member");
+  expect(memberActions(owner, owner)).toEqual([]);
+  expect(memberActions(owner, admin)).toEqual(["member", "owner", "remove"]);
+  expect(memberActions(owner, plain)).toEqual(["admin", "owner", "remove"]);
+  expect(memberActions(admin, admin)).toEqual(["leave"]);
+  expect(memberActions(admin, plain)).toEqual(["remove"]);
+  expect(memberActions(admin, owner)).toEqual([]);
+  expect(memberActions(admin, member("a_other", "admin"))).toEqual([]);
+  expect(memberActions(plain, admin)).toEqual([]);
+  expect(memberActions(plain, plain)).toEqual(["leave"]);
+});

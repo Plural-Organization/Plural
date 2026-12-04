@@ -37,10 +37,10 @@ from plural.protocol.hub import (
 from plural.protocol.models import SessionState
 from plural.protocol.relay import USER_AGENT
 from plural.security.identity import authorization
+from plural.storage.sessions import HUB_CHANNEL
 
 log = structlog.get_logger(__name__)
 
-CHANNEL_KEY = "hub_channel"
 REQUEST_TIMEOUT_S = 8.0
 # Shorter than the daemon waits for a stopping host before it kills it.
 OFFLINE_TIMEOUT_S = 3.0
@@ -217,7 +217,7 @@ class HubPresence:
                     }
                 )
                 await self._client.request("PUT", self._path, publication)
-                await self._memory.set_meta(CHANNEL_KEY, self._channel)
+                await self._memory.set_meta(HUB_CHANNEL, self._channel)
                 self._share = False
             else:
                 update = SharedRoomUpdate.model_validate(card)
@@ -245,7 +245,7 @@ class HubPresence:
             return f"This room was not shared: {error}"
         if error.code in GONE:
             self.stopped = self._gone = True
-            await self._memory.set_meta(CHANNEL_KEY, "")
+            await self._memory.set_meta(HUB_CHANNEL, "")
             return f"This room is no longer shown on the hub: {error}"
         return f"The hub did not take the latest state of this room: {error}"
 
@@ -291,7 +291,7 @@ async def open_hub_presence(
     client: RoomHub | None = None,
 ) -> HubPresence | None:
     """None for a private room: one with no channel named now and none remembered."""
-    channel = settings.channel or await memory.meta(CHANNEL_KEY)
+    channel = settings.channel or await memory.meta(HUB_CHANNEL)
     if not channel:
         return None
     client = client or HubClient(AccountStore(settings.state_dir))

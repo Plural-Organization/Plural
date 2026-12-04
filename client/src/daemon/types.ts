@@ -48,6 +48,8 @@ export interface SavedSession {
   updated_at: string;
   /** Already running on this computer; continuing it opens it again. */
   running: boolean;
+  /** Shown in a hub channel. An older daemon leaves it out, and cannot share a saved session. */
+  shared?: boolean;
   /** The folder it works in, when that folder is still there; an older daemon leaves it out. */
   project?: DaemonProject;
   /** Only on the app's own socket: where it worked, who hosted it, when it began and what it was cut from. */

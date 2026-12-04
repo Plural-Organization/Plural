@@ -1,11 +1,13 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { DoorOpenIcon, EllipsisIcon, HashIcon, PanelLeftCloseIcon, PlusIcon, UserPlusIcon } from "lucide-react";
+import { ArchiveIcon, ChevronDownIcon, DoorOpenIcon, EllipsisIcon, HashIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 import type { OrganizationView, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason, type Account } from "~/platform";
 import type { Organized, Polled, WayIn } from "~/state/hub";
+import type { HubAsk } from "./HubDialogs";
 import { ResizeHandle } from "./ResizeHandle";
+import { SidebarActions, type Mission } from "./SidebarActions";
 import { SidebarFooter } from "./SidebarFooter";
 import { Button } from "./ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -36,6 +38,9 @@ export function OrgSidebar({
   onNewChannel,
   onInvite,
   onShare,
+  onAsk,
+  onJoinLink,
+  mission,
 }: {
   view: OrganizationView;
   organization: Polled<Organized>;
@@ -54,6 +59,9 @@ export function OrgSidebar({
   onNewChannel: () => void;
   onInvite: () => void;
   onShare: (channel: string) => void;
+  onAsk: (ask: HubAsk) => void;
+  onJoinLink: () => void;
+  mission: Mission;
 }) {
   const manages = view.me.role === "owner" || view.me.role === "admin";
   const { data, error } = organization;
@@ -62,7 +70,24 @@ export function OrgSidebar({
     <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
       <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-3">
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">{view.organization.name}</span>
+        <div className="min-w-0 flex-1">
+          <Menu>
+            <MenuTrigger className="no-drag flex max-w-full items-center gap-1 rounded-md text-sm font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="truncate">{view.organization.name}</span>
+              <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+            </MenuTrigger>
+            <MenuPopup align="start" className="min-w-48">
+              <MenuItem onClick={() => onAsk({ kind: "members" })}>
+                <UsersIcon /> {t("Members")}
+              </MenuItem>
+              {view.me.role === "owner" ? (
+                <MenuItem onClick={() => onAsk({ kind: "rename-organization" })}>
+                  <PencilIcon /> {t("Rename organization")}
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
+        </div>
         <div className="no-drag flex items-center">
           {manages ? (
             <Button size="icon-sm" variant="ghost" title={t("Invite people")} aria-label={t("Invite people")} onClick={onInvite}>
@@ -73,6 +98,10 @@ export function OrgSidebar({
             <PanelLeftCloseIcon />
           </Button>
         </div>
+      </div>
+
+      <div className="px-2 pb-1">
+        <SidebarActions onJoin={onJoinLink} mission={mission} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -101,6 +130,21 @@ export function OrgSidebar({
             <div className="group/channel flex h-8 items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-sm hover:bg-sidebar-row-hover">
               <HashIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
               <span className="min-w-0 flex-1 truncate font-medium" title={channel.description ?? channel.name}>{channel.name}</span>
+              {manages ? (
+                <Menu>
+                  <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100" />} aria-label={t("Channel actions")}>
+                    <EllipsisIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end" className="min-w-48">
+                    <MenuItem onClick={() => onAsk({ kind: "rename-channel", channel: channel.id, name: channel.name })}>
+                      <PencilIcon /> {t("Rename channel")}
+                    </MenuItem>
+                    <MenuItem variant="destructive" onClick={() => onAsk({ kind: "archive-channel", channel: channel.id, name: channel.name })}>
+                      <ArchiveIcon /> {t("Archive channel")}
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              ) : null}
               <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100" title={t("Share a new room here")} aria-label={t("Share a new room here")} onClick={() => onShare(channel.id)}>
                 <PlusIcon />
               </Button>

@@ -19,7 +19,7 @@ export interface Polled<T> {
   refresh: () => void;
 }
 
-/** `load` again every little while the page is looked at; `key` null asks nothing. */
+/** `load` once, then again every little while the page is looked at; `key` null asks nothing. */
 function usePolled<T>(key: string | null, load: () => Promise<T>): Polled<T> {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: Error | null }>({ key, data: null, error: null });
   const [asked, setAsked] = useState(0);
@@ -28,9 +28,12 @@ function usePolled<T>(key: string | null, load: () => Promise<T>): Polled<T> {
     if (key === null) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // The first ask goes out even from a covered window, which would otherwise show a skeleton until uncovered.
+    let asking = true;
     const run = async (): Promise<void> => {
       let wait = POLL_MS;
-      if (!document.hidden) {
+      if (asking || !document.hidden) {
+        asking = false;
         try {
           const data = await load();
           if (alive) setState({ key, data, error: null });
@@ -73,6 +76,16 @@ export function useOrganization(id: string | null): Polled<Organized> {
     const rooms = await Promise.all(open.map((channel) => found.rooms(channel.id)));
     return { channels: open, members, rooms: Object.fromEntries(open.map((channel, index) => [channel.id, rooms[index]!.filter((room) => room.status !== "archived")])) };
   });
+}
+
+export type MemberAction = "admin" | "member" | "owner" | "remove" | "leave";
+
+/** What `me` may do about `target` (docs/protocol.md); the hub refuses the rest anyway. */
+export function memberActions(me: OrgMember, target: OrgMember): MemberAction[] {
+  // An organization is never without its owner: they hand it on before they leave.
+  if (target.account_id === me.account_id) return me.role === "owner" ? [] : ["leave"];
+  if (me.role === "owner") return [target.role === "admin" ? "member" : "admin", "owner", "remove"];
+  return me.role === "admin" && target.role === "member" ? ["remove"] : [];
 }
 
 /** What opening a shared room does for this person on this computer. */

@@ -5,6 +5,7 @@ import { t, useLang } from "~/i18n";
 import { savedRooms } from "~/lib/saved";
 import { shell, folderName, type Hosted, type SavedSession, type TrayItem } from "~/platform";
 import { connectLink, type Joined } from "./joined";
+import { joinedTitle } from "./joinedTitle";
 import { setTargets, useMission, type Card, type Target } from "./mission";
 
 function titleOf(sessions: SavedSession[], room: string): string {
@@ -39,7 +40,7 @@ export function useMissionTargets({ hosted, joined, sessions, me }: { hosted: Ho
         kind: "joined",
         link: watchLink(entry),
         name: entry.name || me || "guest",
-        title: entry.host ? t("{name}'s session", { name: entry.host }) : t("Joined session"),
+        title: joinedTitle(entry),
         place: entry.host ?? "",
         updatedAt: entry.seenAt,
       }));

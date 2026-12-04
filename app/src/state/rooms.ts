@@ -60,6 +60,7 @@ function toSession(row: Row): SavedSession {
     forked_before: row.forked_before ?? null,
     ...(row.project === undefined ? {} : { project: row.project }),
     running: row.running,
+    ...(row.shared === undefined ? {} : { shared: row.shared }),
   };
 }
 
@@ -69,11 +70,11 @@ export async function listSessions(): Promise<SavedSession[]> {
 
 /**
  * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this
- * computer, which a helper's private work needs; with `channel` it is shared there. The folder must be
- * one the engine named.
+ * computer, which a helper's private work needs; with `channel` it is shared there, a saved session
+ * with its past. A new room's folder must be one the engine named.
  */
 export async function startRoom(folder: string, resume: string | null, local = false, channel?: string): Promise<Hosted> {
-  if (resume !== null) return toHosted(await daemon().resumeSession(resume), folder);
+  if (resume !== null) return toHosted(await daemon().resumeSession(resume, channel), folder);
   const id = ids.get(folder);
   if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
   return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(channel === undefined ? {} : { channel }) }), folder);

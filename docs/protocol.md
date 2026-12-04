@@ -93,8 +93,12 @@ How the desktop app reaches the hub:
 
 How a host shares a room:
 
-- Only `plural-host host --channel <id>` (the daemon's `POST /v1/rooms` with `visibility: "shared"`
-  and `channel`) shares one. The environment cannot, and a private room makes no hub request at all.
+- Only `plural-host host --channel <id>` (the daemon's `POST /v1/rooms`, or `POST
+  /v1/sessions/{room}/resume` for a saved session, with `visibility: "shared"` and `channel`) shares
+  one. The environment cannot, and a private room makes no hub request at all.
+- A host takes its channel when it starts, so a session that is running is stopped before it is
+  shared (`409 room_running` otherwise). A saved session continued into a channel sends its title.
+  A room id belongs to one channel: the hub refuses it in another (`room_conflict`).
 - The hub is the accounts service the computer is signed in to; requests are signed as in ADR 0024.
 - The host `PUT`s once, remembers the channel in the session and then reports status, repository name
   and title with `PATCH`: on change, every 30 seconds, and `offline` on the way out. A resumed session

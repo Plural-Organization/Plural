@@ -28,6 +28,8 @@ export interface SavedSession {
   project?: { id: string; name: string; path?: string };
   /** Hosted by a program on this computer right now. */
   running?: boolean;
+  /** Shown in a hub channel; an older engine does not say. */
+  shared?: boolean;
 }
 
 export interface Hosted {

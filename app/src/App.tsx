@@ -7,7 +7,7 @@ import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
 import { useMissionTargets } from "./state/missionBridge";
 import { AppSidebar, type Project } from "./components/AppSidebar";
-import { HubDialogs, type HubAsk } from "./components/HubDialogs";
+import { HubDialogs, type HubAsk, type Shareable } from "./components/HubDialogs";
 import { OrgRail } from "./components/OrgRail";
 import { OrgSidebar } from "./components/OrgSidebar";
 import { useOrganization, useOrganizations, wayIn } from "./state/hub";
@@ -22,6 +22,7 @@ import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
+import { joinedTitle } from "./state/joinedTitle";
 import type { SharedRoom, StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
@@ -253,8 +254,11 @@ export function App() {
     setStarting({ folder, room: resume });
     try {
       // The relay lets a computer open five rooms at once: the one looked at longest ago makes room.
-      for (const old of toMakeRoom(hosted, resume)) await stopRoom(old);
+      // A room being continued under another setting no longer takes a place.
+      for (const old of toMakeRoom(hosted.filter((item) => item.room !== resume), resume)) await stopRoom(old);
       const entry = await startRoom(folder, resume, false, channel);
+      // A host that could not share says why in its note, which a session with history does not show.
+      if (resume !== null && channel !== undefined && entry.note !== null) setProblem(entry.note);
       setHosted(await listHosted());
       setActive(entry.room);
       rememberFolder(folder);
@@ -281,9 +285,15 @@ export function App() {
     return picked.path;
   };
 
+  // A private session is listed only among one's own, so starting one leaves the organization.
+  const startPrivate = async (folder: string) => {
+    chooseOrganization(null);
+    await start(folder, null);
+  };
+
   const openFolder = async () => {
     const folder = await pickFolder();
-    if (folder !== null) await start(folder, null);
+    if (folder !== null) await startPrivate(folder);
   };
 
   // Organizations (ADR 0021). The rail shows once the hub has answered: signed out, or a Plural
@@ -308,16 +318,19 @@ export function App() {
     const found = way(room);
     if (found.kind === "here" || found.kind === "resume") void open(found.folder, room.id);
     else if (found.kind === "join") {
-      addJoined(found.link, view?.me.name || me?.name || savedName(), channel);
+      addJoined(found.link, view?.me.name || me?.name || savedName(), channel, room.title ?? undefined);
       openJoined(room.id);
     }
   };
-  const shareRoom = async (channel: string): Promise<boolean> => {
-    const folder = await pickFolder();
+  const shareRoom = async (channel: string, session: Shareable | null): Promise<boolean> => {
+    const folder = session?.folder ?? (await pickFolder());
     if (folder === null) return false;
     setSettings(null);
     setMission(false);
-    const failed = await start(folder, null, true, channel);
+    // A host takes its channel when it starts: a running session is stopped and continued there.
+    const running = hosted.find((entry) => entry.room === session?.room);
+    if (running !== undefined) await stopRoom(running);
+    const failed = await start(folder, session?.room ?? null, true, channel);
     if (failed !== null) throw new Error(failed);
     organization.refresh();
     return true;
@@ -394,7 +407,7 @@ export function App() {
       shell().onMenu((action) => {
         if (action === "new-session") {
           const folder = projects[0]?.folder;
-          if (folder) void start(folder, null);
+          if (folder) void startPrivate(folder);
           else void openFolder();
         } else if (action === "join-session") {
           setJoining(true);
@@ -406,6 +419,7 @@ export function App() {
   // Mission control, the tray and the quick prompt watch every session this app hosts or joined.
   const cards = useMissionTargets({ hosted, joined: joinedList, sessions, me: me?.name ?? "" });
   const waiting = waitingCount(cards);
+  const missionToggle = { open: mission, waiting, onToggle: () => setMission((shown) => !shown) };
   const openCard = (card: Card) => {
     if (card.kind === "joined") openJoined(card.room);
     else void open(hosted.find((entry) => entry.room === card.room)?.folder ?? "", card.room);
@@ -428,6 +442,19 @@ export function App() {
     }
   };
   useEffect(() => shell().onMenu((action, detail) => missionAction.current(action, detail)), []);
+
+  // A room is listed in one channel, so only a private one is offered (an engine that does not say cannot
+  // share it either). A terminal's room cannot be restarted from here, and an empty session is a new
+  // one. A browser is told no folder paths, so there only a running session can be named.
+  const shareable: Shareable[] =
+    asking?.kind !== "share"
+      ? []
+      : sessions.flatMap((session) => {
+          const running = hosted.find((entry) => entry.room === session.room);
+          const folder = session.workspace ?? running?.folder;
+          if (folder === undefined || session.shared !== false || isJoined(session.room) || running?.external || (running === undefined && session.prompts === 0)) return [];
+          return [{ room: session.room, title: titleOf(session.room), folder, running: running !== undefined }];
+        });
 
   const current = hosted.find((entry) => entry.room === active) ?? null;
   // A session asked for that is not running yet (new, or a saved one): its view is on screen at once,
@@ -501,6 +528,9 @@ export function App() {
           onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
           onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
           onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
+          onAsk={setAsking}
+          onJoinLink={() => setJoining(true)}
+          mission={missionToggle}
         />
       ) : (
       <AppSidebar
@@ -515,9 +545,9 @@ export function App() {
         mac={me?.platform === "darwin" && organizations.data === null}
         account={setup.account}
         onSettings={(section) => setSettings(section ?? "general")}
-        mission={{ open: mission, waiting, onToggle: () => setMission((shown) => !shown) }}
+        mission={missionToggle}
         // Rooms opened from a channel are listed there, while the channels can be shown.
-        joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, seenAt: item.seenAt }))}
+        joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
         onJoin={() => setJoining(true)}
         onOpenJoined={openJoined}
         onLeave={leave}
@@ -575,7 +605,7 @@ export function App() {
                 <ErrorBoundary>
                   <SessionView
                     source={{ kind: "joined", room, link: connectLink(guest) }}
-                    title={guest.host ? `${guest.host}'s session` : "Joined session"}
+                    title={joinedTitle(guest)}
                     name={guest.name || me?.name || "guest"}
                     onStop={() => leave(room)}
                     onRestart={async () => undefined}
@@ -653,12 +683,22 @@ export function App() {
       <HubDialogs
         ask={asking}
         name={me?.name || savedName()}
+        view={view}
+        members={organization.data?.members ?? []}
+        sessions={shareable}
         onAsk={setAsking}
         onOrganization={(id) => {
           chooseOrganization(id);
           organizations.refresh();
         }}
-        onChanged={organization.refresh}
+        onChanged={() => {
+          organization.refresh();
+          organizations.refresh();
+        }}
+        onLeft={() => {
+          chooseOrganization(null);
+          organizations.refresh();
+        }}
         onShare={shareRoom}
       />
       <UsageNotice firstRunOver />
@@ -678,6 +718,8 @@ export function App() {
           clearShared();
           setJoining(false);
           setProblem(null);
+          // A room joined by a link is listed among one's own, not in a channel.
+          chooseOrganization(null);
           openJoined(read.link.room);
         }}
       />

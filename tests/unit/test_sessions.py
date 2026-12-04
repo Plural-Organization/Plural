@@ -1,5 +1,7 @@
 import asyncio
 import json
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -107,6 +109,15 @@ def test_a_session_says_which_team_it_was_shown_to(data: Path, tmp_path: Path) -
         "Backend",
         None,
     }
+
+
+def test_a_session_says_whether_its_host_shares_it(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a",))
+    assert list_sessions(data)[0].shared is False
+    for channel, shared in (("ch_1", True), ("", False)):
+        with closing(sqlite3.connect(session_path(data, "r_AAAA1"))) as db, db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('hub_channel', ?)", (channel,))
+        assert list_sessions(data)[0].shared is shared
 
 
 def test_a_chosen_title_wins_and_a_long_prompt_is_cut(data: Path, tmp_path: Path) -> None:
