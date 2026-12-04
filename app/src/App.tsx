@@ -7,6 +7,10 @@ import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
 import { useMissionTargets } from "./state/missionBridge";
 import { AppSidebar, type Project } from "./components/AppSidebar";
+import { HubDialogs, type HubAsk } from "./components/HubDialogs";
+import { OrgRail } from "./components/OrgRail";
+import { OrgSidebar } from "./components/OrgSidebar";
+import { useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
 import { useStoredWidth } from "./components/ResizeHandle";
@@ -18,7 +22,7 @@ import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
-import type { StartedRoom } from "@plural/client";
+import type { SharedRoom, StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -41,6 +45,15 @@ import type { VersionSession } from "./lib/versions";
 import { agoPhrase, shell, folderName, reason, type Hosted, type SavedSession, type TrayAction } from "./platform";
 
 const FOLDERS_KEY = "plural.desktop.folders";
+const ORG_KEY = "plural.desktop.org";
+
+function savedOrganization(): string | null {
+  try {
+    return localStorage.getItem(ORG_KEY);
+  } catch {
+    return null;
+  }
+}
 
 function savedFolders(): string[] {
   try {
@@ -230,8 +243,8 @@ export function App() {
   }, [folders, sessions, hosted, starting, joinedList, parents, branchNotes]);
 
   // The app is for working together, so its sessions go through the relay.
-  // `quiet` leaves the error to the caller; it is answered either way.
-  const start = async (folder: string, resume: string | null, quiet = false): Promise<string | null> => {
+  // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there.
+  const start = async (folder: string, resume: string | null, quiet = false, channel?: string): Promise<string | null> => {
     if (!quiet) {
       setSettings(null);
       setMission(false);
@@ -241,7 +254,7 @@ export function App() {
     try {
       // The relay lets a computer open five rooms at once: the one looked at longest ago makes room.
       for (const old of toMakeRoom(hosted, resume)) await stopRoom(old);
-      const entry = await startRoom(folder, resume);
+      const entry = await startRoom(folder, resume, false, channel);
       setHosted(await listHosted());
       setActive(entry.room);
       rememberFolder(folder);
@@ -258,14 +271,56 @@ export function App() {
     }
   };
 
-  const openFolder = async () => {
+  const pickFolder = async (): Promise<string | null> => {
     const picked = await shell().pickFolder();
-    if (picked === null) return;
+    if (picked === null) return null;
     // The engine named the folder with an id; the path is for showing and remembering.
     rememberFolderId(picked.path, picked.folder);
     rememberFolder(picked.path);
     setFolders(savedFolders());
-    await start(picked.path, null);
+    return picked.path;
+  };
+
+  const openFolder = async () => {
+    const folder = await pickFolder();
+    if (folder !== null) await start(folder, null);
+  };
+
+  // Organizations (ADR 0021). The rail shows once the hub has answered: signed out, or a Plural
+  // without organizations, leaves the app as it was.
+  const who = shell().can.hub && setup.account?.linked ? (setup.account.email ?? "signed in") : null;
+  const organizations = useOrganizations(who);
+  const [orgId, setOrgId] = useState<string | null>(savedOrganization);
+  const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
+  const organization = useOrganization(view?.organization.id ?? null);
+  const [asking, setAsking] = useState<HubAsk | null>(null);
+  const chooseOrganization = (id: string | null) => {
+    setOrgId(id);
+    try {
+      if (id === null) localStorage.removeItem(ORG_KEY);
+      else localStorage.setItem(ORG_KEY, id);
+    } catch {
+      // Only remembers the choice.
+    }
+  };
+  const way = (room: SharedRoom) => wayIn(room, view?.me.account_id ?? "", hosted, sessions);
+  const openShared = (channel: string, room: SharedRoom) => {
+    const found = way(room);
+    if (found.kind === "here" || found.kind === "resume") void open(found.folder, room.id);
+    else if (found.kind === "join") {
+      addJoined(found.link, view?.me.name || me?.name || savedName(), channel);
+      openJoined(room.id);
+    }
+  };
+  const shareRoom = async (channel: string): Promise<boolean> => {
+    const folder = await pickFolder();
+    if (folder === null) return false;
+    setSettings(null);
+    setMission(false);
+    const failed = await start(folder, null, true, channel);
+    if (failed !== null) throw new Error(failed);
+    organization.refresh();
+    return true;
   };
 
   // Opening a project needs the engine: a guest without one is taken to set it up.
@@ -424,6 +479,30 @@ export function App() {
           </Button>
         </div>
       ) : (
+      <>
+      {organizations.data !== null ? (
+        <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} mac={me?.platform === "darwin"} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
+      ) : null}
+      {view !== null ? (
+        <OrgSidebar
+          view={view}
+          organization={organization}
+          active={active}
+          joined={new Set(joinedList.map((item) => item.room))}
+          name={me?.name ?? ""}
+          account={setup.account}
+          width={sidebarWidth}
+          onWidth={setSidebarWidth}
+          onCollapse={toggleSidebar}
+          onSettings={(section) => setSettings(section ?? "general")}
+          wayIn={way}
+          onOpen={openShared}
+          onLeave={leave}
+          onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
+          onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
+          onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
+        />
+      ) : (
       <AppSidebar
         width={sidebarWidth}
         onWidth={setSidebarWidth}
@@ -433,11 +512,12 @@ export function App() {
         pending={starting !== null && starting.room === null ? starting.folder : null}
         active={active}
         name={me?.name ?? ""}
-        mac={me?.platform === "darwin"}
+        mac={me?.platform === "darwin" && organizations.data === null}
         account={setup.account}
         onSettings={(section) => setSettings(section ?? "general")}
         mission={{ open: mission, waiting, onToggle: () => setMission((shown) => !shown) }}
-        joined={joinedList.map((item) => ({ room: item.room, host: item.host, seenAt: item.seenAt }))}
+        // Rooms opened from a channel are listed there, while the channels can be shown.
+        joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, seenAt: item.seenAt }))}
         onJoin={() => setJoining(true)}
         onOpenJoined={openJoined}
         onLeave={leave}
@@ -447,6 +527,8 @@ export function App() {
         onStop={(room) => void stop(room)}
         onDelete={(room) => askDelete(room)}
       />
+      )}
+      </>
       )}
       <main className="relative my-2 me-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-sm/5 surface-grain">
         {problem !== null ? (
@@ -521,7 +603,8 @@ export function App() {
                 <SessionView
                   source={{ kind: "hosted", hosted: entry }}
                   title={titleOf(room)}
-                  name={me?.name ?? "host"}
+                  // `||`: a browser page has no OS user name, and a hello needs one.
+                  name={me?.name || "host"}
                   onStop={() => void stop(room)}
                   onRestart={async () => {
                     await stopRoom(entry);
@@ -567,6 +650,17 @@ export function App() {
           />
         )}
       </main>
+      <HubDialogs
+        ask={asking}
+        name={me?.name || savedName()}
+        onAsk={setAsking}
+        onOrganization={(id) => {
+          chooseOrganization(id);
+          organizations.refresh();
+        }}
+        onChanged={organization.refresh}
+        onShare={shareRoom}
+      />
       <UsageNotice firstRunOver />
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog

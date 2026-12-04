@@ -1,5 +1,5 @@
 // What the desktop app's main process offers the page (see electron/preload.ts).
-import { createDaemon, DaemonError, daemonMessage, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type ClientInfo, type Daemon, type DaemonRequest, type ForwardedReply, type ReadinessState, trimEndChar } from "@plural/client";
+import { createDaemon, DaemonError, daemonMessage, daemonHubTransport, forwardTransport, type AgentCatalog, type AgentProvider, type AgentToolInfo, type ClientInfo, type Daemon, type DaemonRequest, type ForwardedReply, type HubTransport, type ReadinessState, trimEndChar } from "@plural/client";
 
 // What the daemon reports about the AI on this computer: the same types the web page uses.
 export type Catalog = AgentCatalog;
@@ -201,12 +201,16 @@ export interface Capabilities {
    * only, and only in a build made with VITE_REMOTE=true: the desktop app's daemon routes carry nothing of it.
    */
   remote: boolean;
+  /** Organizations, channels and shared rooms (ADR 0021): the desktop app always, a browser build made for a Plural with accounts. */
+  hub: boolean;
 }
 
 /** The shell around the page: the desktop app's main process, or the browser (ADR 0022). */
 export interface Shell extends PluralDesktop {
   kind: "desktop" | "browser";
   can: Capabilities;
+  /** The way to the hub: with the page's own sign-in in a browser, as the computer's account in the desktop app. */
+  hubTransport(): HubTransport;
   /** The computers linked to the signed-in account; empty where `can.computers` is false. */
   machines(): Promise<Machine[]>;
   revokeMachine(id: string): Promise<void>;
@@ -227,7 +231,7 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false, device: false, remote: false }, machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false, device: false, remote: false, hub: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account.linked, email: account.email };
         }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }

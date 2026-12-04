@@ -23,3 +23,17 @@ export function keyStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
       }).finally(() => database.close()),
   );
 }
+
+/** This browser's ed25519 key under `name`, made once. The private half cannot be exported. */
+export async function signingKey(name: string, tooOld: string): Promise<CryptoKeyPair> {
+  const saved = await keyStore<CryptoKeyPair | undefined>("readonly", (store) => store.get(name) as IDBRequest<CryptoKeyPair | undefined>);
+  if (saved) return saved;
+  let made: CryptoKeyPair;
+  try {
+    made = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
+  } catch {
+    throw new Error(tooOld);
+  }
+  await keyStore("readwrite", (store) => store.put(made, name));
+  return made;
+}

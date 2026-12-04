@@ -1,0 +1,109 @@
+// Organizations, channels and shared rooms, as the hub tells them (ADR 0021, 0025). The page keeps no
+// copy of its own: it asks, and asks again while it is looked at.
+import { useCallback, useEffect, useState } from "react";
+import { base64url, createHub, hubProof, parseLink, type HubChannel, type JoinLink, type OrganizationView, type OrgMember, type SharedRoom } from "@plural/client";
+import { shell, type Hosted, type SavedSession } from "~/platform";
+import { signingKey } from "~/shell/keystore";
+
+export const hub = () => createHub(shell().hubTransport());
+
+const POLL_MS = 15_000;
+// A hub that says this account is not signed in, or that this Plural has none, is not asked every few seconds.
+const RETRY_MS = 5 * 60_000;
+
+export interface Polled<T> {
+  /** The last answer for `key`; null until the hub has answered once. */
+  data: T | null;
+  /** Why the last ask failed, with the answer before it kept. */
+  error: Error | null;
+  refresh: () => void;
+}
+
+/** `load` again every little while the page is looked at; `key` null asks nothing. */
+function usePolled<T>(key: string | null, load: () => Promise<T>): Polled<T> {
+  const [state, setState] = useState<{ key: string | null; data: T | null; error: Error | null }>({ key, data: null, error: null });
+  const [asked, setAsked] = useState(0);
+  const refresh = useCallback(() => setAsked((count) => count + 1), []);
+  useEffect(() => {
+    if (key === null) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = async (): Promise<void> => {
+      let wait = POLL_MS;
+      if (!document.hidden) {
+        try {
+          const data = await load();
+          if (alive) setState({ key, data, error: null });
+        } catch (error) {
+          const status = (error as { status?: number }).status;
+          if (status === 401 || status === 404) wait = RETRY_MS;
+          if (alive) setState((before) => ({ key, data: before.key === key ? before.data : null, error: error instanceof Error ? error : new Error(String(error)) }));
+        }
+      }
+      if (alive) timer = setTimeout(() => void run(), wait);
+    };
+    void run();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+    // `load` is made anew on every render; `key` says when it asks for something else.
+  }, [key, asked]);
+  const current = state.key === key;
+  return { data: current ? state.data : null, error: current ? state.error : null, refresh };
+}
+
+/** The organizations of this account. `who` changes with the sign-in; null while there is none. */
+export function useOrganizations(who: string | null): Polled<OrganizationView[]> {
+  return usePolled(who, () => hub().organizations());
+}
+
+export interface Organized {
+  channels: HubChannel[];
+  members: OrgMember[];
+  /** The shared rooms of each channel, archived ones left out. */
+  rooms: Record<string, SharedRoom[]>;
+}
+
+export function useOrganization(id: string | null): Polled<Organized> {
+  return usePolled(id, async () => {
+    const found = hub();
+    const [channels, members] = await Promise.all([found.channels(id!), found.members(id!)]);
+    const open = channels.filter((channel) => channel.archived_at === null);
+    const rooms = await Promise.all(open.map((channel) => found.rooms(channel.id)));
+    return { channels: open, members, rooms: Object.fromEntries(open.map((channel, index) => [channel.id, rooms[index]!.filter((room) => room.status !== "archived")])) };
+  });
+}
+
+/** What opening a shared room does for this person on this computer. */
+export type WayIn = { kind: "here"; folder: string } | { kind: "resume"; folder: string } | { kind: "join"; link: JoinLink } | { kind: "away" };
+
+export function wayIn(room: SharedRoom, me: string, hosted: readonly Hosted[], sessions: readonly SavedSession[]): WayIn {
+  const running = hosted.find((entry) => entry.room === room.id);
+  if (running !== undefined) return { kind: "here", folder: running.folder };
+  const reachable = room.status !== "offline" && room.status !== "archived";
+  const saved = sessions.find((entry) => entry.room === room.id);
+  // One's own room kept on this computer and not served anywhere else is continued here, not visited.
+  if (room.owner_account_id === me && !reachable && saved?.workspace != null) return { kind: "resume", folder: saved.workspace };
+  if (reachable && room.url !== null) {
+    try {
+      const link = parseLink(room.url);
+      // The address must be the room it is listed as.
+      if (link.room === room.id) return { kind: "join", link };
+    } catch {
+      return { kind: "away" };
+    }
+  }
+  return { kind: "away" };
+}
+
+/** `session.hello.hub` for a room of `channel`: a pass for this browser's key, signed with it. */
+export function passFor(channel: string) {
+  return async (room: string, url: string) => {
+    const pair = await signingKey("hub-device", "This browser is too old to join a shared room. Use a recent Chrome, Edge, Safari or Firefox over https.");
+    const key = base64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
+    const { room_pass } = await hub().roomPass(channel, room, key);
+    const sign = async (message: string) => base64url(new Uint8Array(await crypto.subtle.sign("Ed25519", pair.privateKey, new TextEncoder().encode(message))));
+    return hubProof(room_pass, sign, url, room);
+  };
+}

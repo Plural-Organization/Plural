@@ -75,11 +75,21 @@ Joining a shared room (ADR 0025; no app offers it yet):
   `{accounts}`: those of them who may still be in the room. Only the room's owner from the machine
   hosting it may ask (`403 wrong_machine`).
 - A client asks for a pass only when it has no token for the room, for the public key of its own
-  device key, and signs the join with that key. A browser asks the hub with its session. The desktop
-  app asks the daemon: `POST /v1/hub/channels/{channel}/rooms/{room}/pass` with `{key}`, on the
-  socket only (`403 local_only`), answers what the hub answered, asked as the computer's account; a
-  hub refusal keeps its status and code, and a hub that cannot be reached is `502 hub_unreachable`.
-  In `client/`, `hubProof` builds `session.hello.hub` and `SessionOptions.hub` sends it.
+  device key, and signs the join with that key. A browser asks the hub with its session; the desktop
+  app asks through the daemon (below). In `client/`, `hubProof` builds `session.hello.hub` and
+  `SessionOptions.hub` sends it.
+
+How the desktop app reaches the hub:
+
+- Its page has no account session, so it asks the daemon: `/v1/hub/<path>` stands for the hub's
+  `/v1/<path>`, signed as the computer's account. The socket only; a page gets `403 local_only`.
+- Only what a person does in the app is forwarded (`daemon/hub.py`): organizations, members,
+  channels, invites, a channel's rooms (read, change, remove) and the room pass. Sharing a room and
+  asking who may stay in it are the host's own requests; anything not listed is `400 bad_request`.
+- The body, `Idempotency-Key` and the page `?cursor=` go along. A hub refusal keeps its status and
+  code, an answer with no body is `204`, and a hub that cannot be reached is `502 hub_unreachable`.
+- In `client/`, `createHub(daemonHubTransport(transport))` makes the same calls a browser makes with
+  `fetchHubTransport`.
 
 How a host shares a room:
 

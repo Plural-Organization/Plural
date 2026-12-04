@@ -14,6 +14,8 @@ export interface Joined {
   name: string;
   joinedAt: number;
   seenAt: number;
+  /** The hub channel it was opened from: without a token, the way in is a pass for this channel (ADR 0025). */
+  channel?: string;
 }
 
 const KEY = "plural.desktop.joined";
@@ -45,13 +47,16 @@ export function joined(): Joined[] {
   return current;
 }
 
-export function addJoined(link: JoinLink, name: string): Joined {
+export function addJoined(link: JoinLink, name: string, channel?: string): Joined {
   const now = Date.now();
   const before = current.find((item) => item.room === link.room);
   // Rejoining with the same pass keeps the link that works; a fresh invite, or a new address
   // (a tunnel's changes when its host starts again), replaces it.
   const keep = before !== undefined && before.link.url === link.url && !link.invite && !link.token && !link.join;
   const entry: Joined = { room: link.room, link: keep ? before.link : link, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now };
+  // A link with a pass of its own is a way in by itself; the channel remembered for the room does not ride along.
+  const from = channel ?? (link.invite || link.token || link.join ? undefined : before?.channel);
+  if (from !== undefined) entry.channel = from;
   save([entry, ...current.filter((item) => item.room !== link.room)].slice(0, LIMIT));
   return entry;
 }

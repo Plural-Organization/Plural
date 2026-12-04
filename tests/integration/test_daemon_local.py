@@ -265,12 +265,62 @@ async def test_a_folder_named_through_a_symlink_has_one_path_everywhere(tmp_path
         assert row["project"]["id"] == picked["folder"]
 
 
+async def test_the_app_runs_an_organization_through_its_computers_account(
+    tmp_path: Path,
+) -> None:
+    with serving() as hub:
+        async with running_daemon(tmp_path, local_socket=True) as daemon:
+            AccountStore(tmp_path / "state").clear()  # the daemon came linked elsewhere
+            sign_in(tmp_path / "state", hub.url)
+            once = {"Idempotency-Key": "create-once"}
+            status, made = await daemon.local(
+                "POST", "/v1/hub/orgs", {"name": "Beta"}, headers=once
+            )
+            assert status == 200, made
+            org = made["organization"]["id"]
+            _, again = await daemon.local("POST", "/v1/hub/orgs", {"name": "Beta"}, headers=once)
+            assert again["organization"]["id"] == org
+
+            # The query goes along, and the hub's proof still holds: it covers the path alone.
+            status, page = await daemon.local("GET", "/v1/hub/orgs?cursor=0")
+            assert (status, [view["organization"]["id"] for view in page["items"]]) == (200, [org])
+
+            channels = f"/v1/hub/orgs/{org}/channels"
+            _, channel = await daemon.local("POST", channels, {"name": "backend"})
+            _, renamed = await daemon.local("PATCH", f"{channels}/{channel['id']}", {"name": "api"})
+            assert renamed["name"] == "api"
+            _, invite = await daemon.local("POST", f"/v1/hub/orgs/{org}/invites", {})
+            revoke = f"/v1/hub/orgs/{org}/invites/{invite['id']}"
+            assert await daemon.local("DELETE", revoke) == (204, {})
+            status, refused = await daemon.local(
+                "POST", f"/v1/hub/invites/{invite['code']}/accept", {"name": "Me"}
+            )
+            assert (status, refused["error"]["code"]) == (404, "invalid_invite")
+
+            # Only what a person does in the app: nothing else, however it is spelled.
+            for method, path in (
+                ("GET", "/v1/hub/entitlement/key"),
+                ("GET", "/v1/hub/orgs/%2E%2E/members"),
+                ("POST", f"/v1/hub/channels/{channel['id']}/rooms/{ROOM}/access"),
+            ):
+                status, refused = await daemon.local(method, path, {})
+                assert (status, refused["error"]["code"]) == (400, "bad_request"), path
+            status, refused = await daemon.local("POST", "/v1/hub/orgs", None)
+            assert status == 422, refused  # an empty body is the hub's to refuse
+
+            status, body, _ = await daemon.call(
+                "GET", "/v1/hub/orgs", origin=WEB, ticket=daemon.ticket()
+            )
+            assert (status, body["error"]["code"]) == (403, "local_only")
+
+
 async def test_the_app_gets_a_room_pass_through_its_computers_account(tmp_path: Path) -> None:
     with serving(relays=("wss://relay.test",)) as hub:
         url = f"wss://relay.test/{ROOM}"
         path = f"/v1/hub/channels/{hub.channel}/rooms/{ROOM}/pass"
         device = Identity(Ed25519PrivateKey.generate()).public_b64
         async with running_daemon(tmp_path, local_socket=True) as daemon:
+            AccountStore(tmp_path / "state").clear()  # the daemon came linked elsewhere
             sign_in(tmp_path / "state", hub.url)
             computer = HubClient(AccountStore(tmp_path / "state"))
             publication = SharedRoomPublish(
@@ -292,7 +342,7 @@ async def test_the_app_gets_a_room_pass_through_its_computers_account(tmp_path: 
             )
             assert (status, refused["error"]["code"]) == (400, "bad_request")
             status, refused = await daemon.local("POST", path, {"key": "short"})
-            assert (status, refused["error"]["code"]) == (400, "bad_request")
+            assert (status, refused["error"]["code"]) == (422, "invalid_body")  # the hub's own
 
             # Not for a web page, whatever ticket it has.
             status, body, _ = await daemon.call(

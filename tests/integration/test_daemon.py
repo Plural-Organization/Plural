@@ -177,7 +177,12 @@ class Daemon:
         return sign(self.accounts, claims)
 
     async def local(
-        self, method: str, path: str, body: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        headers: dict[str, str] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         """A request on the socket, as an app on this computer makes it."""
         assert self.socket is not None
@@ -188,7 +193,10 @@ class Daemon:
             try:
                 data = json.dumps(body).encode() if body is not None else None
                 connection.request(
-                    method, path, body=data, headers={"Content-Type": "application/json"}
+                    method,
+                    path,
+                    body=data,
+                    headers={"Content-Type": "application/json", **(headers or {})},
                 )
                 response = connection.getresponse()
                 raw = response.read()

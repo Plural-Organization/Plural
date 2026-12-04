@@ -1,7 +1,7 @@
 // The browser as the app's shell (ADR 0022): what the desktop app's main process does, done with what a page
 // has, and an honest "not here" for what needs a computer's own programs. The engine is reached over the
 // loopback port with a ticket from the accounts service, as the web client does.
-import { createDaemon, DaemonError, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
+import { createDaemon, DaemonError, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
@@ -170,7 +170,8 @@ export function browserShell(): Shell {
   return {
     ...bridge,
     kind: "browser",
-    can: { git: false, teams: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE },
+    can: { git: false, teams: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "" },
+    hubTransport: () => fetchHubTransport({ base: ACCOUNTS_URL }),
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),
     signedIn: async () => {

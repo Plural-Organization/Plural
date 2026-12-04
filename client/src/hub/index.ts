@@ -1,3 +1,4 @@
+export { daemonHubTransport } from "./daemon";
 export { hubProof, roomJoinMessage } from "./join";
 export {
   createHub,

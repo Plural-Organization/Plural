@@ -60,11 +60,12 @@ interface Parsed {
   method: string;
   path: string;
   payload: string | null;
+  idempotencyKey: string | null;
 }
 
 function parse(asked: unknown): Parsed | ForwardReply {
   if (typeof asked !== "object" || asked === null) return refused("bad_request", "That is not a request.");
-  const { method, path, body } = asked as { method?: unknown; path?: unknown; body?: unknown };
+  const { method, path, body, idempotencyKey } = asked as { method?: unknown; path?: unknown; body?: unknown; idempotencyKey?: unknown };
   if (typeof method !== "string" || typeof path !== "string") return refused("bad_request", "That is not a request.");
   let payload: string | null = null;
   if (body !== undefined) {
@@ -75,7 +76,9 @@ function parse(asked: unknown): Parsed | ForwardReply {
     }
     if (payload !== null && Buffer.byteLength(payload) > MAX_REQUEST_BYTES) return refused("too_large", "That request is too large.");
   }
-  return { method, path, payload };
+  // The one header a request may ask for, and only in the shape the hub accepts.
+  if (idempotencyKey !== undefined && !(typeof idempotencyKey === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(idempotencyKey))) return refused("bad_request", "That is not a request.");
+  return { method, path, payload, idempotencyKey: idempotencyKey ?? null };
 }
 
 /**
@@ -90,7 +93,7 @@ export async function sendTrusted(asked: unknown, options: ForwardOptions = {}):
 }
 
 async function send(parsed: Parsed, options: ForwardOptions, defaultTimeoutMs: number): Promise<ForwardReply> {
-  const { method, path, payload } = parsed;
+  const { method, path, payload, idempotencyKey } = parsed;
   const socket = options.socket ?? daemonSocketPath();
   const problem = socketProblem(socket, options.uid);
   if (problem !== null) return refused("unreachable", problem);
@@ -108,7 +111,7 @@ async function send(parsed: Parsed, options: ForwardOptions, defaultTimeoutMs: n
         path,
         method,
         // The host name means nothing on a socket; the daemon's checks for the web do not apply here.
-        headers: { host: "localhost", ...(payload === null ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }) },
+        headers: { host: "localhost", ...(payload === null ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) }), ...(idempotencyKey === null ? {} : { "idempotency-key": idempotencyKey }) },
         timeout: Math.min(defaultTimeoutMs, options.timeoutMs ?? defaultTimeoutMs),
       },
       (response) => {

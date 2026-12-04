@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createDaemon, type DaemonRequest } from "@plural/client";
+import { readFileSync } from "node:fs";
+import { createDaemon, createHub, daemonHubTransport, type DaemonRequest } from "@plural/client";
 import { ROUTES, routeOf } from "../src/daemon-routes";
 
 describe("what a page may ask of the daemon", () => {
@@ -26,6 +27,25 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("DELETE", "/v1/agent")).toBeNull();
     expect(routeOf("PATCH", "/v1/rooms")).toBeNull();
     expect(routeOf("get", "/v1/rooms")).toBeNull();
+  });
+
+  test("a page cursor is taken by a hub collection and by nothing else", () => {
+    expect(routeOf("GET", "/v1/hub/orgs?cursor=eyJh%3D")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs?limit=1")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs?cursor=a&limit=1")).toBeNull();
+    expect(routeOf("GET", "/v1/rooms?cursor=a")).toBeNull();
+    expect(routeOf("POST", "/v1/hub/orgs?cursor=a")).toBeNull();
+  });
+
+  test("the hub routes here are the ones the daemon forwards", () => {
+    const daemon = readFileSync(new URL("../../src/plural/daemon/hub.py", import.meta.url), "utf8");
+    const forwarded = [...daemon.matchAll(/^ {4}\("([A-Z]+)", "([^"]+)"\),$/gm)].map(([, method, path]) => `${method} /v1/hub/${path!.replaceAll("{id}", "x_1")}`);
+    const listed = ROUTES.filter((route) => route.pattern.source.includes("hub"));
+    expect(forwarded.length).toBe(listed.length);
+    for (const asked of forwarded) {
+      const [method, path] = asked.split(" ");
+      expect(routeOf(method!, path!)).not.toBeNull();
+    }
   });
 
   test("what only the main process may do, and what the app does not offer, is not listed", () => {
@@ -55,12 +75,14 @@ describe("what a page may ask of the daemon", () => {
 // neither would fail in the desktop app with "not allowed"; this says so before then.
 describe("the shared client and the list agree", () => {
   const sent: DaemonRequest[] = [];
-  const daemon = createDaemon({
-    async send(request) {
+  const transport = {
+    async send(request: DaemonRequest) {
       sent.push(request);
-      return { status: 200, body: { folder: null, providers: [], rooms: [], sessions: [], teams: [], identity: "", pairing: "" } };
+      return { status: 200, body: { folder: null, providers: [], rooms: [], sessions: [], teams: [], items: [], identity: "", pairing: "" } };
     },
-  });
+  };
+  const daemon = createDaemon(transport);
+  const hub = createHub(daemonHubTransport(transport));
   const agent = { preset: "p", model: "m", baseUrl: "", contextWindow: "", fastModel: "" };
   const calls: (() => Promise<unknown>)[] = [
     () => daemon.status(),
@@ -77,7 +99,6 @@ describe("the shared client and the list agree", () => {
     () => daemon.deleteSession("r"),
     () => daemon.settings(),
     () => daemon.teams(),
-    () => daemon.roomPass("ch_1", "r_1", "k"),
     () => daemon.agentCatalog(),
     () => daemon.saveAgent(agent),
     () => daemon.saveKey("p", "k"),
@@ -99,17 +120,39 @@ describe("the shared client and the list agree", () => {
     () => daemon.openPairing(),
     () => daemon.revokeDevice("k"),
   ];
+  const hubCalls: (() => Promise<unknown>)[] = [
+    () => hub.organizations(),
+    () => hub.createOrganization("Acme", "idempotency-1"),
+    () => hub.renameOrganization("org_1", "Acme"),
+    () => hub.members("org_1"),
+    () => hub.updateMember("org_1", "a_1", { role: "admin" }),
+    () => hub.removeMember("org_1", "a_1"),
+    () => hub.channels("org_1"),
+    () => hub.createChannel("org_1", { name: "api" }, "idempotency-2"),
+    () => hub.updateChannel("org_1", "ch_1", { name: "api" }),
+    () => hub.archiveChannel("org_1", "ch_1"),
+    () => hub.invites("org_1"),
+    () => hub.createInvite("org_1", {}, "idempotency-3"),
+    () => hub.revokeInvite("org_1", "inv_1"),
+    () => hub.acceptInvite("invite-code_1234567", "Me"),
+    () => hub.rooms("ch_1"),
+    () => hub.updateRoom("ch_1", "r_1", { title: "t" }),
+    () => hub.roomPass("ch_1", "r_1", "k"),
+    () => hub.removeRoom("ch_1", "r_1"),
+  ];
   const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders") || request.path.startsWith("/v1/remote");
 
   test("each call is listed or left out on purpose", async () => {
-    for (const call of calls) await call();
-    expect(sent.length).toBe(calls.length);
+    for (const call of [...calls, ...hubCalls]) await call();
+    expect(sent.length).toBe(calls.length + hubCalls.length);
     const unlisted = sent.filter((request) => routeOf(request.method, request.path) === null && !left_out(request));
     expect(unlisted).toEqual([]);
   });
 
   test("every operation of the shared client is in the list above", () => {
     expect(Object.keys(daemon).length).toBe(calls.length);
+    // The host shares a room itself, so the app has no way to publish one.
+    expect(Object.keys(hub).filter((name) => name !== "publishRoom").length).toBe(hubCalls.length);
   });
 
   test("every listed route is used by the shared client", () => {

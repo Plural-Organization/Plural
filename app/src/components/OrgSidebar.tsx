@@ -1,0 +1,152 @@
+// One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
+import { DoorOpenIcon, EllipsisIcon, HashIcon, PanelLeftCloseIcon, PlusIcon, UserPlusIcon } from "lucide-react";
+import type { OrganizationView, SharedRoom } from "@plural/client";
+import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
+import { reason, type Account } from "~/platform";
+import type { Organized, Polled, WayIn } from "~/state/hub";
+import { ResizeHandle } from "./ResizeHandle";
+import { SidebarFooter } from "./SidebarFooter";
+import { Button } from "./ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Skeleton } from "./ui/skeleton";
+
+const DOT: Record<SharedRoom["status"], string> = {
+  running: "bg-success animate-status-pulse",
+  waiting: "bg-warning",
+  idle: "bg-success",
+  offline: "bg-muted-foreground/40",
+  archived: "bg-muted-foreground/40",
+};
+
+export function OrgSidebar({
+  view,
+  organization,
+  active,
+  joined,
+  name,
+  account,
+  width,
+  onWidth,
+  onCollapse,
+  onSettings,
+  wayIn,
+  onOpen,
+  onLeave,
+  onNewChannel,
+  onInvite,
+  onShare,
+}: {
+  view: OrganizationView;
+  organization: Polled<Organized>;
+  active: string | null;
+  /** The rooms this person is in as a visitor, which they may leave. */
+  joined: ReadonlySet<string>;
+  name: string;
+  account: Account | null;
+  width: number;
+  onWidth: (width: number) => void;
+  onCollapse: () => void;
+  onSettings: (section?: "account") => void;
+  wayIn: (room: SharedRoom) => WayIn;
+  onOpen: (channel: string, room: SharedRoom) => void;
+  onLeave: (room: string) => void;
+  onNewChannel: () => void;
+  onInvite: () => void;
+  onShare: (channel: string) => void;
+}) {
+  const manages = view.me.role === "owner" || view.me.role === "admin";
+  const { data, error } = organization;
+  const owner = (account: string) => data?.members.find((member) => member.account_id === account)?.name ?? "";
+  return (
+    <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
+      <ResizeHandle side="left" width={width} onWidth={onWidth} />
+      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-3">
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">{view.organization.name}</span>
+        <div className="no-drag flex items-center">
+          {manages ? (
+            <Button size="icon-sm" variant="ghost" title={t("Invite people")} aria-label={t("Invite people")} onClick={onInvite}>
+              <UserPlusIcon />
+            </Button>
+          ) : null}
+          <Button size="icon-sm" variant="ghost" title="Hide the sidebar (⌘B)" onClick={onCollapse}>
+            <PanelLeftCloseIcon />
+          </Button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {error !== null ? (
+          <p role="alert" className="mx-1 mb-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">
+            {reason(error)}
+          </p>
+        ) : null}
+        <div className="flex items-center px-(--sidebar-row-content-inset) pt-2 pb-1">
+          <p className="flex-1 text-xs font-medium text-sidebar-muted-foreground">{t("Channels")}</p>
+          {manages ? (
+            <Button size="icon-xs" variant="ghost" title={t("New channel")} aria-label={t("New channel")} onClick={onNewChannel}>
+              <PlusIcon />
+            </Button>
+          ) : null}
+        </div>
+        {data === null && error === null ? (
+          <div aria-busy="true" className="flex flex-col gap-1.5 px-3 py-1.5">
+            <Skeleton className="h-3.5 w-[70%] rounded-full" />
+            <Skeleton className="h-3.5 w-[55%] rounded-full" />
+          </div>
+        ) : null}
+        {data?.channels.length === 0 ? <p className="px-3 py-1 text-xs text-sidebar-muted-foreground">{t("No channels yet")}</p> : null}
+        {data?.channels.map((channel) => (
+          <div key={channel.id} className="mb-1">
+            <div className="group/channel flex h-8 items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-sm hover:bg-sidebar-row-hover">
+              <HashIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+              <span className="min-w-0 flex-1 truncate font-medium" title={channel.description ?? channel.name}>{channel.name}</span>
+              <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100" title={t("Share a new room here")} aria-label={t("Share a new room here")} onClick={() => onShare(channel.id)}>
+                <PlusIcon />
+              </Button>
+            </div>
+            <div className="flex flex-col gap-px">
+              {data.rooms[channel.id]?.map((room) => {
+                const way = wayIn(room);
+                return (
+                  <div key={room.id} className="group/row relative">
+                    <button
+                      type="button"
+                      data-active={active === room.id || undefined}
+                      disabled={way.kind === "away"}
+                      title={way.kind === "away" ? t("The host is offline") : (room.repo ?? undefined)}
+                      onClick={() => onOpen(channel.id, room)}
+                      className="flex w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] py-1 ps-9 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover disabled:opacity-55 disabled:hover:bg-transparent data-active:bg-sidebar-row-selected data-active:font-medium data-active:text-sidebar-foreground"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{room.title ?? t("New session")}</span>
+                        <span className="block truncate text-2xs text-sidebar-muted-foreground">
+                          {[room.owner_account_id === view.me.account_id ? t("You") : owner(room.owner_account_id), room.repo].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <span className={cn("size-1.5 shrink-0 rounded-full", DOT[room.status])} title={t(room.status)} />
+                    </button>
+                    {joined.has(room.id) ? (
+                      <Menu>
+                        <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-4 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label="Joined session actions">
+                          <EllipsisIcon />
+                        </MenuTrigger>
+                        <MenuPopup align="end" className="min-w-48">
+                          <MenuItem variant="destructive" onClick={() => onLeave(room.id)}>
+                            <DoorOpenIcon /> {t("Leave and forget")}
+                          </MenuItem>
+                        </MenuPopup>
+                      </Menu>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {data.rooms[channel.id]?.length === 0 ? <p className="h-6 ps-9 text-xs leading-6 text-sidebar-muted-foreground">{t("No shared rooms")}</p> : null}
+            </div>
+          </div>
+        ))}
+      </div>
+      <SidebarFooter account={account} name={name} onSettings={onSettings} />
+    </aside>
+  );
+}

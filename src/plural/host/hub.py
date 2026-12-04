@@ -118,6 +118,18 @@ class HubClient:
         return self._account.identity().member_id
 
     async def request(self, method: str, path: str, body: BaseModel) -> bytes:
+        return await self.forward(method, path, body.model_dump_json(exclude_unset=True).encode())
+
+    async def forward(
+        self,
+        method: str,
+        path: str,
+        data: bytes = b"",
+        *,
+        query: str = "",
+        idempotency_key: str | None = None,
+    ) -> bytes:
+        """`request` with a body already written. The hub's proof covers the path, not the query."""
         certificate = await self._account.certificate()
         try:
             held = self._account.load()
@@ -125,7 +137,6 @@ class HubClient:
             raise HubRefused(401, "signed_out", str(error)) from error
         if certificate is None or held is None:
             raise HubRefused(401, "signed_out", "sign this computer in with plural login")
-        data = body.model_dump_json(exclude_unset=True).encode()
         proof = authorization(
             self._account.identity(),
             certificate,
@@ -140,9 +151,10 @@ class HubClient:
             "content-type": "application/json",
             "user-agent": USER_AGENT,
         }
-        status, reply = await asyncio.to_thread(
-            self._send, method, f"{held.accounts}{path}", data, headers
-        )
+        if idempotency_key is not None:
+            headers["idempotency-key"] = idempotency_key
+        url = f"{held.accounts}{path}?{query}" if query else f"{held.accounts}{path}"
+        status, reply = await asyncio.to_thread(self._send, method, url, data, headers)
         if status < 300:
             return reply
         try:

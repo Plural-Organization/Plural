@@ -661,6 +661,8 @@ def daemon(
             AccountsKey(linked.accounts if linked else DEFAULT_ACCOUNTS_URL),
             port=port,
             origins=tuple(item.strip() for item in origins.split(",") if item.strip()),
+            # Where the `team` commands look too (PLURAL_RELAY_URL), so a test setup stays home.
+            team_relay=settings.relay_url or DEFAULT_RELAY_URL,
         ),
         port=port,
         socket_path=socket_file or (socket_path(settings.state_dir) if supported() else None),

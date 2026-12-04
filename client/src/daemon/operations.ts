@@ -1,6 +1,5 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
-import type { RoomPass } from "../protocol/hub";
 import type { Pairing } from "../remote";
 import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ComputerTeam, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, SavedSession, StartedRoom } from "./types";
 
@@ -57,7 +56,7 @@ export function createDaemon(transport: DaemonTransport) {
     rooms: () => orNull<{ rooms: StartedRoom[] }>("GET", "/v1/rooms").then((found) => found?.rooms ?? null),
 
     startRoom(folder: string, title: string, options: RoomOptions = {}): Promise<StartedRoom> {
-      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.team === undefined ? {} : { team: options.team }), ...(options.local === true ? { local: true } : {}) };
+      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.team === undefined ? {} : { team: options.team }), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
@@ -85,9 +84,6 @@ export function createDaemon(transport: DaemonTransport) {
 
     /** The teams this computer is in, after it asked the relays for the account's; null from an older daemon. */
     teams: () => orNull<{ teams: ComputerTeam[] }>("GET", "/v1/teams").then((found) => found?.teams ?? null),
-
-    /** A short pass into a shared room for the device key `key`, asked of the hub as this computer's account (the app's socket only; a page asks the hub itself). */
-    roomPass: (channel: string, id: string, key: string) => call<RoomPass>("POST", `/v1/hub/channels/${encodeURIComponent(channel)}/rooms/${encodeURIComponent(id)}/pass`, { key }),
 
     // The agent this computer runs.
     agentCatalog: () => call<AgentCatalog>("GET", "/v1/agent"),

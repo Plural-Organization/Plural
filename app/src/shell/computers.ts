@@ -2,7 +2,7 @@
 // link on its way through sign-in. Browser only: a device is a page that holds a key the computer paired.
 // The storage names are the web client's own (web/src/lib/computers.ts), so a paired computer survives the move (A4).
 import { base64url, type PairedComputer } from "@plural/client";
-import { keyStore } from "./keystore";
+import { signingKey } from "./keystore";
 
 const LIST = "plural.computers";
 const PAIRING = "plural.pairing";
@@ -72,17 +72,8 @@ export function forgetComputer(machine: string): PairedComputer[] {
 }
 
 /** This browser's key for controlling computers, made once. The private half cannot be exported. */
-export async function deviceKey(): Promise<CryptoKeyPair> {
-  const saved = await keyStore<CryptoKeyPair | undefined>("readonly", (store) => store.get(KEY) as IDBRequest<CryptoKeyPair | undefined>);
-  if (saved) return saved;
-  let made: CryptoKeyPair;
-  try {
-    made = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
-  } catch {
-    throw new Error("This browser is too old to control a computer. Use a recent Chrome, Edge, Safari or Firefox over https.");
-  }
-  await keyStore("readwrite", (store) => store.put(made, KEY));
-  return made;
+export function deviceKey(): Promise<CryptoKeyPair> {
+  return signingKey(KEY, "This browser is too old to control a computer. Use a recent Chrome, Edge, Safari or Firefox over https.");
 }
 
 /** What the computer's pairing dialog shows for this browser: the start of its public key. */

@@ -74,6 +74,17 @@ describe("a call the page may make", () => {
     expect(seen[0]!.headers["origin"]).toBeUndefined();
   });
 
+  test("the one header a page may ask for is the idempotency key, in the hub's shape", async () => {
+    await daemon();
+    handler = (_request, response) => response.end("{}");
+    await forward({ method: "POST", path: "/v1/hub/orgs", body: { name: "A" }, idempotencyKey: "create-once" }, { socket });
+    expect(seen[0]!.headers["idempotency-key"]).toBe("create-once");
+    for (const idempotencyKey of ["short", "with space in it", "line\r\nbreak-1234", 12345678]) {
+      expect(await forward({ method: "POST", path: "/v1/hub/orgs", idempotencyKey }, { socket })).toMatchObject({ status: 0 });
+    }
+    expect(seen.length).toBe(1);
+  });
+
   test("an answer with no content, a body that is not JSON and the daemon's refusals", async () => {
     await daemon();
     handler = (_request, response) => {

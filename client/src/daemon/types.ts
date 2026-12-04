@@ -67,6 +67,8 @@ export interface RoomOptions {
   team?: string;
   /** A room that stays on this computer, with no relay and no team: for the apps on this computer only. */
   local?: boolean;
+  /** The hub channel to share the room in. Left out: the room is private and the hub never hears of it. */
+  channel?: string;
 }
 
 export interface ComputerTeam {

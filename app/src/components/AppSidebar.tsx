@@ -4,12 +4,12 @@ import { usePreferences } from "~/state/preferences";
 import { Spinner } from "./ui/spinner";
 import { Skeleton } from "./ui/skeleton";
 import { t } from "~/i18n";
-import { LayoutGridIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, LinkIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PanelLeftCloseIcon, PlusIcon, Settings2Icon, SquarePenIcon, GitBranchIcon } from "lucide-react";
+import { LayoutGridIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, LinkIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PanelLeftCloseIcon, PlusIcon, SquarePenIcon, GitBranchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { shell, ago, folderName } from "~/platform";
 import { LogoMark } from "./LogoMark";
-import { MyAvatar } from "./MyAvatar";
+import { SidebarFooter } from "./SidebarFooter";
 import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -252,22 +252,7 @@ export function AppSidebar({ projects, active, name, mac, account, onSettings, w
 
 
       {shell().can.teams ? <TeamSwitch /> : null}
-      <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border p-2">
-        <button
-          type="button"
-          onClick={() => onSettings("account")}
-          className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-[var(--control-radius)] px-2 text-left hover:bg-sidebar-row-hover"
-        >
-          <MyAvatar seed={account?.email ?? name ?? "?"} className="size-6" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm leading-tight">{account?.linked ? (account.email ?? name) : name}</span>
-            <span className="block truncate text-2xs leading-tight text-sidebar-muted-foreground">{account?.linked ? t("Plural account") : t("Sign in")}</span>
-          </span>
-        </button>
-        <Button size="icon-sm" variant="ghost" title="Settings" onClick={() => onSettings()}>
-          <Settings2Icon />
-        </Button>
-      </div>
+      <SidebarFooter account={account} name={name} onSettings={onSettings} />
     </aside>
   );
 }

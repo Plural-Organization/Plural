@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Generator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +18,12 @@ from starlette.testclient import TestClient
 from starlette.types import Receive, Scope, Send
 
 from plural.fake_hub import create_app
-from plural.host.account import AccountStore, Entitlement
+from plural.fake_hub.local import link_computer as sign_in
+from plural.host.account import AccountStore
 from plural.host.config import HostSettings
 from plural.host.hub import HubPresence, HubRefused, HubUnreachable, open_hub_presence
-from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.models import SessionState
 from plural.security.identity import Identity, authorization
-from plural.security.tokens import b64encode
 from plural.storage.sessions import fork_session, session_path
 
 ROOM = "r_01M8YEAQSYHQS4KYQ2K3GJBY5S"
@@ -72,27 +71,6 @@ def serving(relays: tuple[str, ...] = ()) -> Generator[Hub]:
     finally:
         server.should_exit = True
         thread.join(timeout=10)
-
-
-def sign_in(data: Path, hub_url: str) -> None:
-    """A linked computer. The fake hub does not check who signed the certificate."""
-    store = AccountStore(data)
-    now = datetime.now(UTC)
-    claims = EntitlementClaims(
-        account="a_dev",
-        key=store.signer().verifier.public_b64(),
-        iat=now,
-        exp=now + timedelta(days=30),
-    )
-    certificate = f"{b64encode(claims.model_dump_json().encode())}.{b64encode(b'unchecked')}"
-    store.save(
-        Entitlement(
-            accounts=hub_url,
-            email="dev@example.com",
-            certificate=certificate,
-            expires_at=claims.exp,
-        )
-    )
 
 
 def start_host(tmp_path: Path, *extra: str, **environment: str) -> subprocess.Popen[str]:

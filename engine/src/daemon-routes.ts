@@ -5,13 +5,15 @@
 // do (after its own dialog), the daemon's own folder dialog (the app has a native one), and remote
 // access (the app does not offer it yet).
 
-export type RouteMethod = "GET" | "POST" | "PUT" | "DELETE";
+export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface Route {
   method: RouteMethod;
   pattern: RegExp;
   /** How long the daemon may take: starting a room or installing an agent waits on programs. */
   timeoutMs: number;
+  /** Takes `?cursor=`, as a collection of the hub does. */
+  paged?: boolean;
 }
 
 const SECONDS = 1000;
@@ -21,11 +23,32 @@ const ID = "([A-Za-z0-9_.~%-]+)";
 
 const route = (method: RouteMethod, path: string, timeoutMs = 30 * SECONDS): Route => ({ method, pattern: new RegExp(`^${path.replace("{id}", ID).replace("{id2}", ID)}$`), timeoutMs });
 
+// A hub collection, read a page at a time.
+const paged = (path: string): Route => ({ ...route("GET", path), paged: true });
+
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
   route("GET", "/v1/account"),
   route("GET", "/v1/settings"),
   route("GET", "/v1/teams", 60 * SECONDS),
+  // The hub, as this computer's account (the daemon's own list is in `daemon/hub.py`).
+  paged("/v1/hub/orgs"),
+  route("POST", "/v1/hub/orgs"),
+  route("PATCH", "/v1/hub/orgs/{id}"),
+  paged("/v1/hub/orgs/{id}/members"),
+  route("PATCH", "/v1/hub/orgs/{id}/members/{id2}"),
+  route("DELETE", "/v1/hub/orgs/{id}/members/{id2}"),
+  paged("/v1/hub/orgs/{id}/channels"),
+  route("POST", "/v1/hub/orgs/{id}/channels"),
+  route("PATCH", "/v1/hub/orgs/{id}/channels/{id2}"),
+  route("DELETE", "/v1/hub/orgs/{id}/channels/{id2}"),
+  paged("/v1/hub/orgs/{id}/invites"),
+  route("POST", "/v1/hub/orgs/{id}/invites"),
+  route("DELETE", "/v1/hub/orgs/{id}/invites/{id2}"),
+  route("POST", "/v1/hub/invites/{id}/accept"),
+  paged("/v1/hub/channels/{id}/rooms"),
+  route("PATCH", "/v1/hub/channels/{id}/rooms/{id2}"),
+  route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}"),
   route("POST", "/v1/hub/channels/{id}/rooms/{id2}/pass"),
   route("GET", "/v1/rooms"),
   route("POST", "/v1/rooms", 3 * MINUTES),
@@ -51,13 +74,18 @@ export const ROUTES: readonly Route[] = [
   route("DELETE", "/v1/bridges/{id}/owners/{id2}"),
 ];
 
+const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
+
 /** The route a request names, or null when the page may not ask for it. */
 export function routeOf(method: string, path: string): Route | null {
-  // No query and no fragment: nothing the page asks for takes one.
-  if (path.includes("?") || path.includes("#") || path.includes("\\")) return null;
+  // No fragment, and no query but the page cursor of a collection that takes one.
+  if (path.includes("#") || path.includes("\\")) return null;
+  const asked = path.indexOf("?");
+  const bare = asked === -1 ? path : path.slice(0, asked);
+  if (asked !== -1 && !CURSOR.test(path.slice(asked))) return null;
   for (const candidate of ROUTES) {
-    if (candidate.method !== method) continue;
-    const match = candidate.pattern.exec(path);
+    if (candidate.method !== method || (asked !== -1 && candidate.paged !== true)) continue;
+    const match = candidate.pattern.exec(bare);
     if (match === null) continue;
     // A segment that decodes to a slash, a dot or a control character is a way round the list.
     for (const segment of match.slice(1)) {

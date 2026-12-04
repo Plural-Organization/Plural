@@ -176,9 +176,15 @@ access and removes people. Settled while building it:
 - A hub is waited out only once it has answered this host since it started.
 - The preview and briefing rules are about people from the hub only; others keep what they had.
 
-Slice 4: `hubProof` and `SessionOptions.hub` in `client/`, `roomPass` on the daemon client, the
-daemon's `POST /v1/hub/channels/{channel}/rooms/{room}/pass` on its socket only, and that route in
-the desktop app's allowed list. The terminal client does not join this way.
+Slice 4: `hubProof` and `SessionOptions.hub` in `client/`, and the pass through the daemon on its
+socket only: `daemonHubTransport` in `client/`, the daemon's `/v1/hub/…` forwarding (`daemon/hub.py`,
+which also carries the other hub requests of the app) and the same routes in the desktop app's
+allowed list. The terminal client does not join this way.
 
 `client/test/hub-room.test.ts` joins a real host through a real relay with this library, the hub
-being the fake one. No app offers the join yet: slice 5.
+being the fake one.
+
+Slice 5, first pass: the app shows an organization's channels and shared rooms, joins one with a pass
+and starts a new shared room after saying what that shows. An existing private room cannot be made
+shared from the app yet. Looked at on the local stack: the owner in a browser, a member joining
+from the desktop app.

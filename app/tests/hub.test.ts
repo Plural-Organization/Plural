@@ -1,0 +1,35 @@
+// What opening a shared room does, and that a room remembers the channel its pass comes from.
+import { beforeEach, expect, test, vi } from "vitest";
+
+const room = (change: Record<string, unknown> = {}) => ({ id: "r_1", channel_id: "ch_1", owner_account_id: "a_them", host_machine: "m_1", title: null, repo: null, status: "idle" as const, url: "wss://relay.example/r_1", created_at: "", updated_at: "", ...change });
+const hosted = { room: "r_1", folder: "/work/app", hostLink: "", guestLink: "", note: null, external: false };
+const saved = { room: "r_1", title: "t", workspace: "/work/app", host_name: null, created_at: "", updated_at: "", prompts: 1, people: 1 };
+
+beforeEach(() => {
+  const data = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value), removeItem: (key: string) => void data.delete(key) });
+  vi.stubGlobal("navigator", { language: "en" });
+  vi.stubGlobal("document", { documentElement: {}, hidden: false });
+});
+
+test("a room served here is opened, someone's reachable room is joined, the rest are away", async () => {
+  const { wayIn } = await import("../src/state/hub.ts");
+  expect(wayIn(room(), "a_me", [hosted], [])).toEqual({ kind: "here", folder: "/work/app" });
+  expect(wayIn(room(), "a_me", [], [])).toMatchObject({ kind: "join", link: { room: "r_1", url: "wss://relay.example/r_1", token: null } });
+  expect(wayIn(room({ status: "offline", owner_account_id: "a_me" }), "a_me", [], [saved])).toEqual({ kind: "resume", folder: "/work/app" });
+  // Offline and not one's own, no address, or an address of another room: nothing to open.
+  expect(wayIn(room({ status: "offline" }), "a_me", [], [saved])).toEqual({ kind: "away" });
+  expect(wayIn(room({ url: null }), "a_me", [], [])).toEqual({ kind: "away" });
+  expect(wayIn(room({ url: "wss://relay.example/r_2" }), "a_me", [], [])).toEqual({ kind: "away" });
+  expect(wayIn(room({ url: "https://relay.example/r_1" }), "a_me", [], [])).toEqual({ kind: "away" });
+});
+
+test("a room keeps its channel when it is opened again", async () => {
+  const { addJoined, joined } = await import("../src/state/joined.ts");
+  const link = { url: "wss://relay.example/r_1", room: "r_1", invite: null, token: null, join: null };
+  addJoined(link, "Mem", "ch_1");
+  addJoined(link, "Mem");
+  expect(joined().map((item) => [item.room, item.channel])).toEqual([["r_1", "ch_1"]]);
+  addJoined({ ...link, invite: "pasted" }, "Mem");
+  expect(joined()[0]?.channel).toBeUndefined();
+});
