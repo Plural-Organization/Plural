@@ -232,6 +232,7 @@ export interface EventsSchema {
     | JoinRefused
     | PromptDequeued
     | ParticipantTyping
+    | RelayStatus
     | ParticipantSelected
     | ParticipantCursor
     | BoardOpened
@@ -734,6 +735,18 @@ export interface ParticipantTyping {
   participant_id: string;
   type: "participant.typing";
   typing: boolean;
+}
+/**
+ * Whether the relay is holding this host's room. `reason` says why not, for the person.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "RelayStatus".
+ */
+export interface RelayStatus {
+  connected: boolean;
+  reason: string | null;
+  retry_in_s: number | null;
+  type: "relay.status";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1847,6 +1860,7 @@ export interface EventRecord {
     | JoinRefused
     | PromptDequeued
     | ParticipantTyping
+    | RelayStatus
     | ParticipantSelected
     | ParticipantCursor
     | BoardOpened

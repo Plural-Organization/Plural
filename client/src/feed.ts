@@ -61,7 +61,18 @@ export function withBanner(feed: Feed, banner: Extract<FeedItem, { kind: "banner
   return { ...feed, items: [banner, ...feed.items] };
 }
 
+const REPEAT = / ×(\d+)$/;
+
+// The same notice again straight after itself (a dozen requests that all timed out) is one line with a count.
 export function withNotice(feed: Feed, tone: Tone, text: string, action?: "done" | "agent", code?: string): Feed {
+  const last = feed.items[feed.items.length - 1];
+  if (last?.kind === "notice" && last.tone === tone && last.action === action && last.code === code) {
+    const seen = REPEAT.exec(last.text);
+    if (last.text.replace(REPEAT, "") === text) {
+      const count = seen ? Number(seen[1]) + 1 : 2;
+      return { ...feed, items: [...feed.items.slice(0, -1), { ...last, text: `${text} ×${count}` }] };
+    }
+  }
   const counter = feed.counter + 1;
   return { ...feed, counter, items: [...feed.items, { kind: "notice", id: `n${counter}`, tone, text, ...(action ? { action } : {}), ...(code ? { code } : {}) }] };
 }
@@ -435,6 +446,8 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       );
     case "error":
       return note("danger", event.message);
+    case "relay.status":
+      return event.connected ? note("ok", "relay: connected again") : note("warn", event.reason ?? "relay: not connected");
     default:
       return feed;
   }

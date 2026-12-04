@@ -17,7 +17,9 @@ def sandbox_env() -> dict[str, str]:
 
 class BashArgs(ToolArgs):
     command: str = Field(min_length=1, description="Shell command run in the workspace root.")
-    timeout_s: float = Field(default=120, gt=0, le=600, description="Timeout in seconds.")
+    timeout_s: float = Field(
+        default=120, gt=0, le=600, description="Timeout in seconds (default 120, at most 600)."
+    )
 
 
 class BashTool(TypedTool[BashArgs]):
@@ -51,6 +53,9 @@ class BashTool(TypedTool[BashArgs]):
             notice = f"[output truncated: {result.omitted_bytes} bytes omitted]"
             body = f"{notice}\n{body}" if body else notice
         if result.timed_out:
-            notice = f"[timed out after {args.timeout_s:g}s]"
+            notice = (
+                f"[command timed out after {args.timeout_s:g}s and was stopped; for long waits, "
+                "poll with a short command instead of --watch]"
+            )
             return ToolResult(f"{body}\n{notice}" if body else notice, is_error=True)
         return ToolResult(f"{body}\n[exit {result.exit_code}]", is_error=result.exit_code != 0)

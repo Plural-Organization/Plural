@@ -99,6 +99,7 @@ from plural.host.inbox import (
     PreviewRequest,
     QuestionNeeded,
     Reconfigure,
+    RelayStateChanged,
     SkillsReply,
     SkillsUpdated,
     TeamSweep,
@@ -267,6 +268,7 @@ from plural.protocol.events import (
     ProposalApproved,
     QuestionAnswered,
     QuestionAsked,
+    RelayStatus,
     RunEnded,
     RunStarted,
     SessionForked,
@@ -889,6 +891,8 @@ class SessionActor:
                     await self._emit(ParticipantTyping(participant_id=participant_id, typing=False))
             case HandoverLapsed(participant_id=participant_id):
                 await self._handover_lapsed(participant_id)
+            case RelayStateChanged(connected=connected, reason=reason, retry_in_s=retry):
+                await self._emit(RelayStatus(connected=connected, reason=reason, retry_in_s=retry))
             case HostDisplaced():
                 log.warning("host.displaced", room=self._publisher.room)
                 if self._on_displaced is not None:

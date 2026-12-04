@@ -11,6 +11,8 @@ from typing import Final
 from plural.agent.sandbox.base import IGNORED_DIRECTORIES, DirEntry, OutputSink, ProcResult
 
 MAX_CAPTURE_BYTES: Final = 5_000_000
+# How long a command's process group has to wind down after SIGTERM before it is killed.
+TERMINATE_GRACE_S: Final = 1.0
 
 
 class _TailCapture:
@@ -64,8 +66,7 @@ class LocalBackend:
         try:
             await asyncio.wait_for(_collect(process, captured, on_output), timeout)
         except TimeoutError:
-            _kill_group(process)
-            await process.wait()
+            await _stop_group(process)
             return ProcResult(
                 exit_code=-signal.SIGKILL,
                 output=captured.text(),
@@ -73,7 +74,7 @@ class LocalBackend:
                 omitted_bytes=captured.omitted,
             )
         except asyncio.CancelledError:
-            _kill_group(process)
+            await asyncio.shield(_stop_group(process))
             raise
         return ProcResult(
             exit_code=process.returncode or 0,
@@ -110,9 +111,17 @@ async def _collect(
     await process.wait()
 
 
-def _kill_group(process: asyncio.subprocess.Process) -> None:
+async def _stop_group(process: asyncio.subprocess.Process) -> None:
+    """End the command and everything it started: SIGTERM to its process group, SIGKILL after a
+    short grace. The command leads its own session, so a `bash -lc` pipeline dies whole."""
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    with suppress(TimeoutError):
+        await asyncio.wait_for(process.wait(), TERMINATE_GRACE_S)
+    # The leader may be gone while a child that ignored SIGTERM is not: always finish the group.
     with suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
+    await process.wait()
 
 
 def _write(path: Path, data: bytes) -> None:

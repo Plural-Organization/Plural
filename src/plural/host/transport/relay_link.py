@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import binascii
+import random
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
@@ -36,6 +37,25 @@ HANDED_OVER = 4411
 # socket stays open this long was taken in.
 SETTLE_S = 0.5
 REFUSED_DELAY_S = 60.0
+# The relay shut this host out for a limit (4429): trying again at once cannot help, so the wait
+# between tries grows to a minute, with jitter so that hosts that were cut off together do not
+# come back together.
+RATE_LIMITED = 4429
+BACKOFF_START_S = 1.0
+BACKOFF_CAP_S = 60.0
+RATE_LIMIT_REASON = (
+    "relay: too many sessions from this computer (limit 5); close a session or use a local share"
+)
+
+
+def backoff_delay(attempt: int, *, jitter: float | None = None) -> float:
+    """Seconds to wait before try number `attempt` (0 is the first retry): 1, 2, 4 ... 60, spread
+    over +-25% by `jitter` in [0, 1) (random when not given), never above the cap."""
+    base = min(BACKOFF_START_S * 2**attempt, BACKOFF_CAP_S)
+    spread = random.random() if jitter is None else jitter
+    return min(base * (0.75 + 0.5 * spread), BACKOFF_CAP_S)
+
+
 # What the relay may send: a guest's message, or a preview request's body in base64 with headers.
 MAX_RELAY_MESSAGE_BYTES = 8 * 1024 * 1024
 # The first command on every connection; anything else first means the host lost track of it.
@@ -75,8 +95,10 @@ class RelayLink:
         preview: PreviewProxy | None = None,
         entitlement: Callable[[], Awaitable[str | None]] | None = None,
         on_displaced: Callable[[], None] | None = None,
+        on_status: Callable[[bool, str | None, float | None], None] | None = None,
     ) -> None:
         self._on_displaced = on_displaced
+        self._on_status = on_status
         # A host that was handed this room carries the old host's word until the relay has taken it.
         self._succession: str | None = None
         self._settled = asyncio.Event()
@@ -97,30 +119,54 @@ class RelayLink:
         self._succession = statement
 
     async def serve(self, inbox: Inbox) -> None:
+        loop = asyncio.get_running_loop()
         delay = 0.5
+        failures = 0
+        limited = False
         while True:
+            started = loop.time()
+            error: BaseException | None = None
             try:
                 async with connect(
                     f"{self._url}/host/{self._room}",
                     user_agent_header=USER_AGENT,
                     max_size=MAX_RELAY_MESSAGE_BYTES,
                 ) as socket:
-                    delay = 0.5
                     await self._session(socket, inbox)
-            except (OSError, WebSocketException) as error:
-                if _handed_over(error):
-                    # The room has another host now: this one stops, it does not knock again.
-                    if self._on_displaced is not None:
-                        self._on_displaced()
-                    return
-                refused = _account_refusal(error)
-                if refused is not None:
-                    log.error("relay.account_required", reason=refused)
-                    delay = max(delay, REFUSED_DELAY_S)
-                else:
+            except (OSError, WebSocketException) as caught:
+                error = caught
+            if error is not None and _handed_over(error):
+                # The room has another host now: this one stops, it does not knock again.
+                if self._on_displaced is not None:
+                    self._on_displaced()
+                return
+            # A socket the relay closes at once was not taken in: it earns no reset.
+            if loop.time() - started >= SETTLE_S:
+                delay, failures = 0.5, 0
+                if limited:
+                    limited = False
+                    log.info("relay.recovered")
+                    self._status(True, None, None)
+            wait = delay
+            if error is not None and (refused := _account_refusal(error)) is not None:
+                log.error("relay.account_required", reason=refused)
+                wait = max(delay, REFUSED_DELAY_S)
+            elif error is not None and _rate_limited(error):
+                wait = backoff_delay(failures)
+                failures += 1
+                if not limited:
+                    limited = True
+                    log.warning("relay.rate_limited", reason=RATE_LIMIT_REASON)
+                self._status(False, RATE_LIMIT_REASON, wait)
+            else:
+                if error is not None:
                     log.warning("relay.disconnected", error=str(error))
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, self._max_delay_s)
+                delay = min(delay * 2, self._max_delay_s)
+            await asyncio.sleep(wait)
+
+    def _status(self, connected: bool, reason: str | None, retry_in_s: float | None) -> None:
+        if self._on_status is not None:
+            self._on_status(connected, reason, retry_in_s)
 
     async def _session(self, socket: ClientConnection, inbox: Inbox) -> None:
         opening = RelayOpen(
@@ -184,6 +230,14 @@ def _handed_over(error: BaseException) -> bool:
         isinstance(error, ConnectionClosed)
         and error.rcvd is not None
         and error.rcvd.code == HANDED_OVER
+    )
+
+
+def _rate_limited(error: BaseException) -> bool:
+    return (
+        isinstance(error, ConnectionClosed)
+        and error.rcvd is not None
+        and error.rcvd.code == RATE_LIMITED
     )
 
 

@@ -46,7 +46,7 @@ from plural.host.gateway import Gateway
 from plural.host.handover import HandedAway, HandoverDesk
 from plural.host.hub import HubClient, HubPresence, open_hub_presence
 from plural.host.hub_admission import HubAdmission
-from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, SkillsUpdated
+from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, RelayStateChanged, SkillsUpdated
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
@@ -516,6 +516,7 @@ async def _assemble(
             preview=actor.preview,
             entitlement=AccountStore(state_dir).certificate,
             on_displaced=lambda: inbox.put(HostDisplaced()),
+            on_status=lambda ok, why, retry: inbox.put(RelayStateChanged(ok, why, retry)),
         )
         if settings.relay_url
         else DirectTransport(host=settings.bind_host, port=settings.port)
