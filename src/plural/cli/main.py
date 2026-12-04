@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 
 import typer
 
@@ -240,6 +240,41 @@ def host(
         # On stderr, where the web client's daemon reads why a host stopped at start.
         _error_console().print(f"[red]{error}[/red]", highlight=False)
         raise typer.Exit(1) from error
+
+
+@app.command(hidden=True)
+def warm() -> None:
+    """Load what a host needs, then wait for the daemon to say which host to be.
+
+    The daemon keeps one of these idle, so a new room skips the interpreter and import start. The
+    first line on stdin is a JSON list of arguments, `["host", "--json", ...]`; the rest of stdin is
+    then the host's own (control lines, and the end that stops it). Closing stdin first just exits.
+    """
+    import importlib
+
+    for module in (
+        "plural.host.account_gate",
+        "plural.host.bootstrap",
+        "plural.host.control",
+        "plural.host.hub",
+        "plural.host.takeover",
+    ):
+        importlib.import_module(module)
+
+    line = bytearray()
+    # One byte at a time from the descriptor: nothing past the newline may be read into a buffer.
+    while not line.endswith(b"\n"):
+        byte = os.read(0, 1)
+        if not byte:
+            return
+        line += byte
+    parsed: object = json.loads(line)
+    arguments = (
+        [str(item) for item in cast("list[object]", parsed)] if isinstance(parsed, list) else []
+    )
+    if not arguments or arguments[0] != "host":
+        raise typer.Exit(2)
+    app(args=arguments, prog_name="plural-host")
 
 
 def _progress(machine: bool) -> "Callable[[str], None]":
