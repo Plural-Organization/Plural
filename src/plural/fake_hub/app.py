@@ -362,7 +362,7 @@ class FakeHub:
             raise FakeHubError(403, "forbidden", "owner role required")
         asked = await self._body(request, OrganizationUpdate)
         self.organizations[organization_id] = self.organizations[organization_id].model_copy(
-            update={"name": asked.name}
+            update={field: getattr(asked, field) for field in asked.model_fields_set}
         )
         return self._json(self._view(organization_id, account))
 

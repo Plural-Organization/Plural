@@ -9,14 +9,12 @@ import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { shell, ago, folderName } from "~/platform";
 import { LogoMark } from "./LogoMark";
-import { SidebarActions, type Mission } from "./SidebarActions";
-import { SidebarFooter } from "./SidebarFooter";
+import { NAV_LABEL, NAV_ROW, SidebarActions, type Mission } from "./SidebarActions";
 import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { TeamSwitch } from "./TeamSwitch";
 import { Avatar } from "./chat/Timeline";
-import type { Account } from "~/platform";
 
 export interface Thread {
   room: string;
@@ -37,10 +35,7 @@ export interface Project {
 interface AppSidebarProps {
   projects: Project[];
   active: string | null;
-  name: string;
   mac: boolean;
-  account: Account | null;
-  onSettings: (section?: "account" | "connectors") => void;
   width: number;
   onWidth: (width: number) => void;
   onCollapse: () => void;
@@ -62,7 +57,7 @@ interface AppSidebarProps {
 }
 
 
-export function AppSidebar({ projects, active, name, mac, account, onSettings, width, onWidth, onCollapse, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, loading = false, pending = null }: AppSidebarProps) {
+export function AppSidebar({ projects, active, mac, width, onWidth, onCollapse, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, loading = false, pending = null }: AppSidebarProps) {
   const prefs = usePreferences();
   const SHOWN = prefs.perProject;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -80,7 +75,7 @@ export function AppSidebar({ projects, active, name, mac, account, onSettings, w
   return (
     <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
-      <div className={cn("drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-3", mac && "ps-20")}>
+      <div className={cn("drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b border-sidebar-border px-3", mac && "ps-20")}>
         <LogoMark className="size-4 text-foreground" />
         <span className="text-sm font-semibold tracking-tight">Plural</span>
         <div className="no-drag ms-auto flex items-center">
@@ -93,14 +88,14 @@ export function AppSidebar({ projects, active, name, mac, account, onSettings, w
         </div>
       </div>
 
-      <div className="px-2 pb-2">
+      <div className="px-2 py-2">
         <button
           type="button"
           onClick={() => (projects[0] ? onNewSession(projects[0].folder) : onOpenFolder())}
-          className="flex h-8 w-full items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-sm hover:bg-sidebar-row-hover"
+          className={NAV_ROW}
         >
-          <SquarePenIcon className="size-4 text-(--sidebar-icon-color)" />
-          {t("New session")}
+          <SquarePenIcon className="size-5" />
+          <span className={NAV_LABEL}>{t("New session")}</span>
           <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground">⌘N</kbd>
         </button>
         <SidebarActions onJoin={onJoin} mission={mission} />
@@ -118,9 +113,9 @@ export function AppSidebar({ projects, active, name, mac, account, onSettings, w
                     data-active={active === item.room || undefined}
                     onClick={() => onOpenJoined(item.room)}
                     title={item.host ? `Hosted by ${item.host}` : item.room}
-                    className="flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:font-medium data-active:text-sidebar-foreground"
+                    className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
                   >
-                    <Avatar name={item.host ?? item.room} className="size-4" />
+                    <Avatar name={item.host ?? item.room} className="size-7" />
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>
                     <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums group-hover/row:opacity-0">{ago(new Date(item.seenAt).toISOString())}</span>
                   </button>
@@ -226,7 +221,6 @@ export function AppSidebar({ projects, active, name, mac, account, onSettings, w
 
 
       {shell().can.teams ? <TeamSwitch /> : null}
-      <SidebarFooter account={account} name={name} onSettings={onSettings} />
     </aside>
   );
 }
@@ -276,7 +270,7 @@ function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, on
         data-active={active || undefined}
         onClick={onOpen}
         style={{ paddingInlineStart: depth > 0 ? inset : undefined }}
-        className="flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] ps-9 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:font-medium data-active:text-sidebar-foreground"
+        className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg ps-9 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-foreground/5 data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
       >
         {depth > 0 ? <GitBranchIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color) opacity-70" aria-label={t("Branch")} /> : null}
         <span className="min-w-0 flex-1 truncate">{thread.title}</span>

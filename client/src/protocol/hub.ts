@@ -212,6 +212,7 @@ export interface Organization {
   created_at: string;
   entitlements: OrgEntitlements;
   id: string;
+  logo: string | null;
   name: string;
   plan: OrgPlan;
   trial_ends_at: string | null;
@@ -255,11 +256,14 @@ export interface OrganizationView {
   organization: Organization;
 }
 /**
+ * Only the fields sent change; `logo: null` removes the logo.
+ *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrganizationUpdate".
  */
 export interface OrganizationUpdate {
-  name: string;
+  logo?: string | null;
+  name?: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

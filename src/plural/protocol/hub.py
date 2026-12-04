@@ -8,6 +8,13 @@ from plural.protocol.remote import Key32
 
 ResourceId = Annotated[str, Field(min_length=3, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")]
 DisplayName = Annotated[str, Field(min_length=1, max_length=80)]
+# A small raster picture kept in the record itself: nothing to fetch, nowhere else to store it.
+# Not SVG.
+# shortcut: it travels with every read of the organization; keep it elsewhere when lists get heavy.
+Logo = Annotated[
+    str,
+    Field(max_length=48_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$"),
+]
 Cursor = Annotated[str, Field(min_length=1, max_length=512)]
 # Where clients open a room (ADR 0025). The hub takes only addresses on its own relays.
 RoomUrl = Annotated[str, Field(max_length=300, pattern=r"^wss?://[^\s?#]+$")]
@@ -66,6 +73,7 @@ class OrgEntitlements(Model):
 class Organization(Model):
     id: ResourceId
     name: DisplayName
+    logo: Logo | None = None
     plan: OrgPlan
     trial_started_at: AwareDatetime | None = None
     trial_ends_at: AwareDatetime | None = None
@@ -94,7 +102,18 @@ class OrganizationCreate(HubWrite):
 
 
 class OrganizationUpdate(HubWrite):
-    name: DisplayName
+    """Only the fields sent change; `logo: null` removes the logo."""
+
+    name: DisplayName | None = None
+    logo: Logo | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "OrganizationUpdate":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("an organization keeps a name")
+        return self
 
 
 class OrganizationPage(Model):

@@ -3,12 +3,12 @@ import { ArchiveIcon, ChevronDownIcon, DoorOpenIcon, EllipsisIcon, HashIcon, Pan
 import type { OrganizationView, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { reason, type Account } from "~/platform";
+import { Avatar } from "./chat/Timeline";
+import { reason } from "~/platform";
 import type { Organized, Polled, WayIn } from "~/state/hub";
 import type { HubAsk } from "./HubDialogs";
 import { ResizeHandle } from "./ResizeHandle";
 import { SidebarActions, type Mission } from "./SidebarActions";
-import { SidebarFooter } from "./SidebarFooter";
 import { Button } from "./ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Skeleton } from "./ui/skeleton";
@@ -26,12 +26,9 @@ export function OrgSidebar({
   organization,
   active,
   joined,
-  name,
-  account,
   width,
   onWidth,
   onCollapse,
-  onSettings,
   wayIn,
   onOpen,
   onLeave,
@@ -47,12 +44,9 @@ export function OrgSidebar({
   active: string | null;
   /** The rooms this person is in as a visitor, which they may leave. */
   joined: ReadonlySet<string>;
-  name: string;
-  account: Account | null;
   width: number;
   onWidth: (width: number) => void;
   onCollapse: () => void;
-  onSettings: (section?: "account") => void;
   wayIn: (room: SharedRoom) => WayIn;
   onOpen: (channel: string, room: SharedRoom) => void;
   onLeave: (room: string) => void;
@@ -69,7 +63,7 @@ export function OrgSidebar({
   return (
     <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
-      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 px-3">
+      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
         <div className="min-w-0 flex-1">
           <Menu>
             <MenuTrigger className="no-drag flex max-w-full items-center gap-1 rounded-md text-sm font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -81,8 +75,8 @@ export function OrgSidebar({
                 <UsersIcon /> {t("Members")}
               </MenuItem>
               {view.me.role === "owner" ? (
-                <MenuItem onClick={() => onAsk({ kind: "rename-organization" })}>
-                  <PencilIcon /> {t("Rename organization")}
+                <MenuItem onClick={() => onAsk({ kind: "edit-organization" })}>
+                  <PencilIcon /> {t("Organization settings")}
                 </MenuItem>
               ) : null}
             </MenuPopup>
@@ -100,7 +94,7 @@ export function OrgSidebar({
         </div>
       </div>
 
-      <div className="px-2 pb-1">
+      <div className="px-2 py-2">
         <SidebarActions onJoin={onJoinLink} mission={mission} />
       </div>
 
@@ -110,7 +104,7 @@ export function OrgSidebar({
             {reason(error)}
           </p>
         ) : null}
-        <div className="flex items-center px-(--sidebar-row-content-inset) pt-2 pb-1">
+        <div className="flex items-center border-t border-sidebar-border px-2.5 pt-3 pb-1">
           <p className="flex-1 text-xs font-medium text-sidebar-muted-foreground">{t("Channels")}</p>
           {manages ? (
             <Button size="icon-xs" variant="ghost" title={t("New channel")} aria-label={t("New channel")} onClick={onNewChannel}>
@@ -127,9 +121,9 @@ export function OrgSidebar({
         {data?.channels.length === 0 ? <p className="px-3 py-1 text-xs text-sidebar-muted-foreground">{t("No channels yet")}</p> : null}
         {data?.channels.map((channel) => (
           <div key={channel.id} className="mb-1">
-            <div className="group/channel flex h-8 items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-sm hover:bg-sidebar-row-hover">
-              <HashIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
-              <span className="min-w-0 flex-1 truncate font-medium" title={channel.description ?? channel.name}>{channel.name}</span>
+            <div className="group/channel flex h-9 items-center gap-2 rounded-lg px-2.5 text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground">
+              <HashIcon className="size-5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate font-semibold" title={channel.description ?? channel.name}>{channel.name}</span>
               {manages ? (
                 <Menu>
                   <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100" />} aria-label={t("Channel actions")}>
@@ -160,19 +154,22 @@ export function OrgSidebar({
                       disabled={way.kind === "away"}
                       title={way.kind === "away" ? t("The host is offline") : (room.repo ?? undefined)}
                       onClick={() => onOpen(channel.id, room)}
-                      className="flex w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] py-1 ps-9 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover disabled:opacity-55 disabled:hover:bg-transparent data-active:bg-sidebar-row-selected data-active:font-medium data-active:text-sidebar-foreground"
+                      className="flex w-full min-w-0 items-center gap-2.5 rounded-lg py-1.5 ps-4 pe-2 text-left text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground disabled:opacity-55 disabled:hover:bg-transparent data-active:bg-foreground/10 data-active:text-sidebar-foreground"
                     >
+                      <span className="relative shrink-0">
+                        <Avatar name={owner(room.owner_account_id) || room.owner_account_id} className="block size-8" />
+                        <span className={cn("absolute -end-0.5 -bottom-0.5 size-3 rounded-full border-2 border-sidebar", DOT[room.status])} title={t(room.status)} />
+                      </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate">{room.title ?? t("New session")}</span>
+                        <span className="block truncate font-medium">{room.title ?? t("New session")}</span>
                         <span className="block truncate text-2xs text-sidebar-muted-foreground">
                           {[room.owner_account_id === view.me.account_id ? t("You") : owner(room.owner_account_id), room.repo].filter(Boolean).join(" · ")}
                         </span>
                       </span>
-                      <span className={cn("size-1.5 shrink-0 rounded-full", DOT[room.status])} title={t(room.status)} />
                     </button>
                     {joined.has(room.id) ? (
                       <Menu>
-                        <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-4 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label="Joined session actions">
+                        <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-2 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label="Joined session actions">
                           <EllipsisIcon />
                         </MenuTrigger>
                         <MenuPopup align="end" className="min-w-48">
@@ -185,12 +182,11 @@ export function OrgSidebar({
                   </div>
                 );
               })}
-              {data.rooms[channel.id]?.length === 0 ? <p className="h-6 ps-9 text-xs leading-6 text-sidebar-muted-foreground">{t("No shared rooms")}</p> : null}
+              {data.rooms[channel.id]?.length === 0 ? <p className="h-6 ps-4 text-xs leading-6 text-sidebar-muted-foreground">{t("No shared rooms")}</p> : null}
             </div>
           </div>
         ))}
       </div>
-      <SidebarFooter account={account} name={name} onSettings={onSettings} />
     </aside>
   );
 }

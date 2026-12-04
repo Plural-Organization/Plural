@@ -2,11 +2,13 @@
 // after saying what that shows (ADR 0025).
 import { ChevronDownIcon, CopyIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import type { OrganizationView, OrgMember } from "@plural/client";
+import type { Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
+import { logoPicture } from "~/lib/picture";
 import { folderName, reason, shell } from "~/platform";
 import { hub } from "~/state/hub";
 import { MembersDialog } from "./MembersDialog";
+import { OrgFace } from "./OrgRail";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -19,7 +21,7 @@ export type HubAsk =
   | { kind: "invite"; organization: string }
   | { kind: "share"; channel: string; organizationName: string }
   | { kind: "members" }
-  | { kind: "rename-organization" }
+  | { kind: "edit-organization" }
   | { kind: "rename-channel"; channel: string; name: string }
   | { kind: "archive-channel"; channel: string; name: string };
 
@@ -146,6 +148,64 @@ function Invite({ organization, onClose }: { organization: string; onClose: () =
   );
 }
 
+/** An organization's name and logo. */
+function EditOrganization({ organization, onSaved, onClose }: { organization: Organization; onSaved: () => void; onClose: () => void }) {
+  // `undefined`: left as it is; `null`: taken away.
+  const [logo, setLogo] = useState<string | null | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const shown = logo === undefined ? organization.logo : logo;
+  return (
+    <Ask
+      title={t("Organization settings")}
+      description={t("Everyone in it sees the new name and logo.")}
+      fields={[{ key: "name", label: t("Name"), initial: organization.name }]}
+      submit={t("Save")}
+      onClose={onClose}
+      onSubmit={async (values) => {
+        await hub().updateOrganization(organization.id, { name: values["name"]!, ...(logo === undefined ? {} : { logo }) });
+        onSaved();
+        onClose();
+      }}
+      extra={
+        <div className="flex items-center gap-3">
+          <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-muted text-lg font-semibold">
+            <OrgFace name={organization.name} logo={shown} />
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => file.current?.click()}>
+              {t("Upload logo")}
+            </Button>
+            {shown ? (
+              <Button type="button" size="sm" variant="ghost" onClick={() => setLogo(null)}>
+                {t("Remove logo")}
+              </Button>
+            ) : null}
+            {problem !== null ? <p role="alert" className="w-full text-xs text-destructive-foreground">{problem}</p> : null}
+          </div>
+          <input
+            ref={file}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={async (event) => {
+              const picked = event.target.files?.[0];
+              event.target.value = "";
+              if (!picked) return;
+              setProblem(null);
+              try {
+                setLogo(await logoPicture(picked));
+              } catch (error) {
+                setProblem(t(reason(error)));
+              }
+            }}
+          />
+        </div>
+      }
+    />
+  );
+}
+
 /** Shares a new room, or one of this computer's sessions with all it holds, after saying what that shows. */
 function Share({ organizationName, sessions, onShare, onClose }: {
   organizationName: string;
@@ -220,23 +280,9 @@ export function HubDialogs({ ask, name, view, members, sessions, onAsk, onOrgani
   if (ask.kind === "members") {
     return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;
   }
-  if (ask.kind === "rename-organization") {
+  if (ask.kind === "edit-organization") {
     if (view === null) return null;
-    return (
-      <Ask
-        key="rename-organization"
-        title={t("Rename organization")}
-        description={t("Everyone in it sees the new name.")}
-        fields={[{ key: "name", label: t("Name"), initial: view.organization.name }]}
-        submit={t("Rename")}
-        onClose={close}
-        onSubmit={async (values) => {
-          await hub().renameOrganization(view.organization.id, values["name"]!);
-          onChanged();
-          close();
-        }}
-      />
-    );
+    return <EditOrganization key="edit-organization" organization={view.organization} onSaved={onChanged} onClose={close} />;
   }
   if (ask.kind === "rename-channel") {
     if (view === null) return null;

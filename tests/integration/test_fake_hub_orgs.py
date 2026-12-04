@@ -250,6 +250,30 @@ def test_only_the_owner_renames() -> None:
     assert renamed.json()["organization"]["name"] == "Better"
 
 
+def test_a_logo_is_a_small_raster_picture_the_owner_sets_and_removes() -> None:
+    hub = Hub()
+    org = hub.org("a_own")
+    path = f"/v1/orgs/{org}"
+    logo = "data:image/webp;base64,UklGRg=="
+    assert hub.send("a_own", "PATCH", path, {"logo": logo}).status_code == 200
+    # A change that does not name the logo keeps it.
+    renamed = hub.send("a_own", "PATCH", path, {"name": "Better"}).json()["organization"]
+    assert (renamed["name"], renamed["logo"]) == ("Better", logo)
+    refused: list[dict[str, Any]] = [
+        {},
+        {"name": None},
+        {"logo": "https://example.test/logo.png"},
+        {"logo": "data:image/svg+xml;base64,PHN2Zz4="},
+        {"logo": f'{logo}"><script>'},
+        {"logo": "data:image/png;base64," + "A" * 48_000},
+    ]
+    for body in refused:
+        assert hub.send("a_own", "PATCH", path, body).status_code == 422, body
+    assert hub.view("a_own", org)["organization"]["logo"] == logo
+    removed = hub.send("a_own", "PATCH", path, {"logo": None}).json()["organization"]
+    assert removed["logo"] is None
+
+
 def test_lists_come_in_pages_that_survive_a_removal() -> None:
     hub = Hub()
     org = hub.org("a_own")

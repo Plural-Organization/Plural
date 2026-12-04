@@ -52,7 +52,6 @@ export const zh: Record<string, string> = {
   "No open invites": "没有未过期的邀请",
   "used {uses} of {max}": "已使用 {uses}/{max}",
   "until {date}": "有效期至 {date}",
-  "Rename organization": "重命名组织",
   "Rename channel": "重命名频道",
   "Everyone in it sees the new name.": "所有成员都会看到新名称。",
   "Rename": "重命名",
@@ -1106,4 +1105,8 @@ export const zh: Record<string, string> = {
   "open": "已打开",
   "{name} is connecting to the relay.": "{name} 正在连接中继。",
   "{name} is reachable. It has to stay awake.": "{name} 可访问。它必须保持唤醒。",
+  "Organization settings": "组织设置",
+  "Everyone in it sees the new name and logo.": "所有成员都会看到新的名称和徽标。",
+  "Upload logo": "上传徽标",
+  "Remove logo": "移除徽标",
 };

@@ -10,6 +10,7 @@ import { AppSidebar, type Project } from "./components/AppSidebar";
 import { HubDialogs, type HubAsk, type Shareable } from "./components/HubDialogs";
 import { OrgRail } from "./components/OrgRail";
 import { OrgSidebar } from "./components/OrgSidebar";
+import { SidebarFooter } from "./components/SidebarFooter";
 import { useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
@@ -85,7 +86,7 @@ export function App() {
   const [starting, setStarting] = useState<{ folder: string; room: string | null } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const setup = useSetup();
-  const [sidebarWidth, setSidebarWidth] = useStoredWidth("plural.desktop.sidebar", 256, 200, 420);
+  const [sidebarWidth, setSidebarWidth] = useStoredWidth("plural.desktop.sidebar", 256, 220, 420);
   const [sidebarHidden, setSidebarHidden] = useState(() => {
     try {
       return localStorage.getItem("plural.desktop.sidebar.hidden") === "1";
@@ -506,59 +507,60 @@ export function App() {
           </Button>
         </div>
       ) : (
-      <>
-      {organizations.data !== null ? (
-        <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} mac={me?.platform === "darwin"} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
-      ) : null}
-      {view !== null ? (
-        <OrgSidebar
-          view={view}
-          organization={organization}
-          active={active}
-          joined={new Set(joinedList.map((item) => item.room))}
-          name={me?.name ?? ""}
-          account={setup.account}
-          width={sidebarWidth}
-          onWidth={setSidebarWidth}
-          onCollapse={toggleSidebar}
-          onSettings={(section) => setSettings(section ?? "general")}
-          wayIn={way}
-          onOpen={openShared}
-          onLeave={leave}
-          onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
-          onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
-          onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
-          onAsk={setAsking}
-          onJoinLink={() => setJoining(true)}
-          mission={missionToggle}
-        />
-      ) : (
-      <AppSidebar
-        width={sidebarWidth}
-        onWidth={setSidebarWidth}
-        onCollapse={toggleSidebar}
-        projects={projects}
-        loading={!listed}
-        pending={starting !== null && starting.room === null ? starting.folder : null}
-        active={active}
-        name={me?.name ?? ""}
-        mac={me?.platform === "darwin" && organizations.data === null}
-        account={setup.account}
-        onSettings={(section) => setSettings(section ?? "general")}
-        mission={missionToggle}
-        // Rooms opened from a channel are listed there, while the channels can be shown.
-        joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
-        onJoin={() => setJoining(true)}
-        onOpenJoined={openJoined}
-        onLeave={leave}
-        onOpenFolder={chooseFolder}
-        onNewSession={(folder) => void start(folder, null)}
-        onOpen={open}
-        onStop={(room) => void stop(room)}
-        onDelete={(room) => askDelete(room)}
-      />
-      )}
-      </>
+        <div data-app-sidebar className="flex shrink-0 flex-col bg-sidebar text-sidebar-foreground">
+          {/* The window's own buttons sit above the rail. */}
+          {organizations.data !== null && me?.platform === "darwin" ? <div className="drag-region h-10 shrink-0" /> : null}
+          <div className="flex min-h-0 flex-1">
+            {organizations.data !== null ? (
+              <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
+            ) : null}
+            <div className={cn("flex min-h-0", organizations.data !== null && "rounded-tl-xl border-s border-t border-sidebar-border [&>aside]:rounded-tl-xl")}>
+              {view !== null ? (
+                <OrgSidebar
+                  view={view}
+                  organization={organization}
+                  active={active}
+                  joined={new Set(joinedList.map((item) => item.room))}
+                  width={sidebarWidth}
+                  onWidth={setSidebarWidth}
+                  onCollapse={toggleSidebar}
+                  wayIn={way}
+                  onOpen={openShared}
+                  onLeave={leave}
+                  onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
+                  onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
+                  onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
+                  onAsk={setAsking}
+                  onJoinLink={() => setJoining(true)}
+                  mission={missionToggle}
+                />
+              ) : (
+              <AppSidebar
+                width={sidebarWidth}
+                onWidth={setSidebarWidth}
+                onCollapse={toggleSidebar}
+                projects={projects}
+                loading={!listed}
+                pending={starting !== null && starting.room === null ? starting.folder : null}
+                active={active}
+                mac={me?.platform === "darwin" && organizations.data === null}
+                mission={missionToggle}
+                // Rooms opened from a channel are listed there, while the channels can be shown.
+                joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
+                onJoin={() => setJoining(true)}
+                onOpenJoined={openJoined}
+                onLeave={leave}
+                onOpenFolder={chooseFolder}
+                onNewSession={(folder) => void start(folder, null)}
+                onOpen={open}
+                onStop={(room) => void stop(room)}
+                onDelete={(room) => askDelete(room)}
+              />
+              )}
+            </div>
+          </div>
+          <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
+        </div>
       )}
       <main className="relative my-2 me-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-sm/5 surface-grain">
         {problem !== null ? (

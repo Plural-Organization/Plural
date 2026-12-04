@@ -15,7 +15,9 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
 `/v1/events` (ADR 0024). Implemented so far:
 
 - `GET|POST /v1/orgs` — list or create organizations;
-- `PATCH /v1/orgs/{organization}` — rename (owner);
+- `PATCH /v1/orgs/{organization}` — rename or set the logo (owner). Only the fields sent change and
+  `logo: null` removes it. A logo is a `data:` URL of a PNG, JPEG or WebP, base64, at most 48,000
+  characters, returned in the organization record;
 - `GET /v1/orgs/{organization}/members` and `PATCH|DELETE /v1/orgs/{organization}/members/{account}` —
   list, change a role or billing role, remove or leave;
 - `GET|POST /v1/orgs/{organization}/channels` — list or create channels;

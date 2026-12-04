@@ -1093,7 +1093,6 @@ export const ru: Record<string, string> = {
   "No open invites": "Открытых приглашений нет",
   "used {uses} of {max}": "использовано {uses} из {max}",
   "until {date}": "до {date}",
-  "Rename organization": "Переименовать организацию",
   "Rename channel": "Переименовать канал",
   "Everyone in it sees the new name.": "Новое название увидят все участники.",
   "Rename": "Переименовать",
@@ -1106,4 +1105,8 @@ export const ru: Record<string, string> = {
   "A new session": "Новую сессию",
   "The channel shows its title. The session restarts, which stops a turn in progress.": "В канале будет видно её название. Сессия перезапустится, и текущий ход агента прервётся.",
   "The channel shows its title.": "В канале будет видно её название.",
+  "Organization settings": "Настройки организации",
+  "Everyone in it sees the new name and logo.": "Новое название и лого увидят все участники.",
+  "Upload logo": "Загрузить лого",
+  "Remove logo": "Убрать лого",
 };

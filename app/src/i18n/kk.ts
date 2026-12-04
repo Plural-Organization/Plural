@@ -52,7 +52,6 @@ export const kk: Record<string, string> = {
   "No open invites": "Ашық шақыру жоқ",
   "used {uses} of {max}": "{max} ішінен {uses} қолданылды",
   "until {date}": "{date} дейін",
-  "Rename organization": "Ұйым атауын өзгерту",
   "Rename channel": "Арна атауын өзгерту",
   "Everyone in it sees the new name.": "Жаңа атауды барлық қатысушы көреді.",
   "Rename": "Атын өзгерту",
@@ -1106,4 +1105,8 @@ export const kk: Record<string, string> = {
   "open": "ашық",
   "{name} is connecting to the relay.": "{name} релеге қосылып жатыр.",
   "{name} is reachable. It has to stay awake.": "{name} қолжетімді. Ол ұйқыға кетпеуі керек.",
+  "Organization settings": "Ұйым баптаулары",
+  "Everyone in it sees the new name and logo.": "Жаңа атау мен логотипті барлық қатысушы көреді.",
+  "Upload logo": "Логотип жүктеу",
+  "Remove logo": "Логотипті алып тастау",
 };
