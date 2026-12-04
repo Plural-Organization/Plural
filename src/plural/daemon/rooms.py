@@ -136,11 +136,74 @@ class Room:
 class Rooms:
     """Hosts the daemon started: `plural-host host --json` children that end with their stdin."""
 
-    def __init__(self, command: Sequence[str] | None = None, *, limit: int = MAX_ROOMS) -> None:
+    def __init__(
+        self,
+        command: Sequence[str] | None = None,
+        *,
+        limit: int = MAX_ROOMS,
+        warm: bool | None = None,
+    ) -> None:
         self._command = list(command) if command is not None else host_command()
         self._limit = limit
+        # One idle `plural-host warm` process with the host's modules loaded, which the next room
+        # takes instead of starting a cold interpreter. Off for a command given by a test.
+        self._warm = (
+            warm
+            if warm is not None
+            else command is None and "PLURAL_NO_WARM_HOST" not in os.environ
+        )
+        self._idle: asyncio.subprocess.Process | None = None
         self._rooms: dict[str, Room] = {}
         self._starting = 0
+        self._closing = False
+        self._refill: asyncio.Task[None] | None = None
+
+    async def prewarm(self) -> None:
+        """Have one idle host ready. Never raises: a room then starts cold, as it always did."""
+        if not self._warm or self._closing:
+            return
+        if self._idle is not None and self._idle.returncode is None:
+            return
+        try:
+            self._idle = await asyncio.create_subprocess_exec(
+                *self._command,
+                "warm",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except OSError as error:
+            self._idle = None
+            log.info("daemon.warm_host_unavailable", error=str(error))
+
+    async def _spawn(self, arguments: list[str]) -> asyncio.subprocess.Process:
+        """A host process for these `host` arguments: the idle one if there is one."""
+        idle, self._idle = self._idle, None
+        if idle is not None and idle.returncode is None and idle.stdin is not None:
+            try:
+                idle.stdin.write(json.dumps(["host", *arguments]).encode() + b"\n")
+                await idle.stdin.drain()
+            except OSError:
+                await self._stop(idle)
+            else:
+                self._replenish()
+                return idle
+        elif idle is not None:
+            await self._stop(idle)
+        process = await asyncio.create_subprocess_exec(
+            *self._command,
+            "host",
+            *arguments,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        self._replenish()
+        return process
+
+    def _replenish(self) -> None:
+        if self._warm and not self._closing:
+            self._refill = asyncio.create_task(self.prewarm(), name="warm-host")
 
     def listing(self) -> list[dict[str, object]]:
         return [room.public() for room in self._rooms.values()]
@@ -189,7 +252,7 @@ class Rooms:
         local: bool = False,
         channel: str | None = None,
     ) -> Room:
-        arguments = [*self._command, "host", "--json", "--workspace", str(folder)]
+        arguments = ["--json", "--workspace", str(folder)]
         if local:
             # Its own port: the host's usual one is taken by the first such room.
             arguments += ["--local", "--port", str(free_port())]
@@ -208,12 +271,7 @@ class Rooms:
         if channel and not local:
             arguments += ["--channel", channel]
         try:
-            process = await asyncio.create_subprocess_exec(
-                *arguments,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            process = await self._spawn(arguments)
         except OSError as error:
             raise RoomError("host_missing", f"could not run {self._command[0]}: {error}") from error
         assert process.stdout is not None
@@ -297,4 +355,11 @@ class Rooms:
                 await process.wait()
 
     async def close(self) -> None:
+        self._closing = True
+        if self._refill is not None:
+            with suppress(asyncio.CancelledError):
+                await self._refill
+        if self._idle is not None:
+            await self._stop(self._idle)
+            self._idle = None
         await asyncio.gather(*(self._stop(room.process) for room in list(self._rooms.values())))

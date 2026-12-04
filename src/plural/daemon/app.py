@@ -604,6 +604,7 @@ def create_app(
     async def lifespan(_: Starlette) -> AsyncGenerator[None]:
         key.start()
         bridges.start()
+        await rooms.prewarm()
         remote_link = asyncio.create_task(link.serve())
         try:
             yield

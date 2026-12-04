@@ -308,6 +308,7 @@ async def _assemble(
         workspace=workspace.root,
         home=Path.home(),
         logs=state_dir / "logs",
+        cache=state_dir / "mcp-tools.json",
         on_change=lambda: inbox.put(McpUpdated()),
         builtin=(
             {BROWSER_SERVER: browser_spec(settings.browser, state_dir / "browser")}
