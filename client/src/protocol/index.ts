@@ -6,6 +6,7 @@ export type {
   ClientInfo,
   ProposalDecision,
   TeamProof,
+  HubProof,
 } from "./commands";
 export type {
   ApprovalRequested,

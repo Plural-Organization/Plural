@@ -68,6 +68,32 @@
       }
     }
   ],
+  "room_joins": [
+    {
+      "url": "wss://relay.example.com/r_abc",
+      "room": "r_abc",
+      "message": "plural-room-join\nwss://relay.example.com/r_abc\nr_abc\n1767225600\n0011223344556677",
+      "proof": {
+        "room_pass": "eyJ0ZXN0IjoxfQ.c2ln",
+        "url": "wss://relay.example.com/r_abc",
+        "ts": 1767225600,
+        "nonce": "0011223344556677",
+        "proof": "RVp6PkwJlUfJAESZUCIU1xeBWGtbUahLLxaaXj3JZl-J9Se3l7WI1EU5RY0z3fcI36g0LrtmbtYguM-WJtIfDQ"
+      }
+    },
+    {
+      "url": "wss://127.0.0.1:8787/r_x?token=1",
+      "room": "r_x",
+      "message": "plural-room-join\nwss://127.0.0.1:8787/r_x?token=1\nr_x\n1767225600\n0011223344556677",
+      "proof": {
+        "room_pass": "eyJ0ZXN0IjoxfQ.c2ln",
+        "url": "wss://127.0.0.1:8787/r_x?token=1",
+        "ts": 1767225600,
+        "nonce": "0011223344556677",
+        "proof": "D2ABuTqzUwB9nVlP9QKQHv1foRVlAKKDLG2Zgw6YF52isKN5Bm78iC7IlSfvs2QLjdkN-E4uwDfHzTpd1RfiCg"
+      }
+    }
+  ],
   "tunnel_hosts": [
     {
       "host": "abc.trycloudflare.com",

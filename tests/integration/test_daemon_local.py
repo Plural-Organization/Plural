@@ -6,8 +6,15 @@ import json
 import stat
 from pathlib import Path
 
-from tests.integration.test_daemon import keep_session, running_daemon
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from tests.integration.test_daemon import WEB, keep_session, running_daemon
+from tests.integration.test_hub_host import ROOM, serving, sign_in
 
+from plural.host.account import AccountStore
+from plural.host.hub import HubClient
+from plural.protocol.hub import RoomStatus, SharedRoomPublish
+from plural.security.identity import Identity
+from plural.security.tokens import b64decode
 from plural.storage.session_lock import SessionLock
 from plural.storage.sessions import session_path
 
@@ -256,3 +263,39 @@ async def test_a_folder_named_through_a_symlink_has_one_path_everywhere(tmp_path
         assert row["workspace"] == str(link)
         assert row["project"]["path"] == picked["path"] == str(real.resolve())
         assert row["project"]["id"] == picked["folder"]
+
+
+async def test_the_app_gets_a_room_pass_through_its_computers_account(tmp_path: Path) -> None:
+    with serving(relays=("wss://relay.test",)) as hub:
+        url = f"wss://relay.test/{ROOM}"
+        path = f"/v1/hub/channels/{hub.channel}/rooms/{ROOM}/pass"
+        device = Identity(Ed25519PrivateKey.generate()).public_b64
+        async with running_daemon(tmp_path, local_socket=True) as daemon:
+            sign_in(tmp_path / "state", hub.url)
+            computer = HubClient(AccountStore(tmp_path / "state"))
+            publication = SharedRoomPublish(
+                host_machine=computer.machine, status=RoomStatus.IDLE, url=url
+            )
+            await computer.request("PUT", f"/v1/channels/{hub.channel}/rooms/{ROOM}", publication)
+            status, given = await daemon.local("POST", path, {"key": device})
+            assert status == 200, given
+            assert given["url"] == url
+            claims = json.loads(b64decode(given["room_pass"].split(".")[0]))
+            assert (claims["holder"], claims["room"]) == (device, ROOM)
+
+            status, refused = await daemon.local(
+                "POST", f"/v1/hub/channels/{hub.channel}/rooms/r_missing/pass", {"key": device}
+            )
+            assert (status, refused["error"]["code"]) == (404, "not_found")
+            status, refused = await daemon.local(
+                "POST", f"/v1/hub/channels/ch_1%3Fx/rooms/{ROOM}/pass", {"key": device}
+            )
+            assert (status, refused["error"]["code"]) == (400, "bad_request")
+            status, refused = await daemon.local("POST", path, {"key": "short"})
+            assert (status, refused["error"]["code"]) == (400, "bad_request")
+
+            # Not for a web page, whatever ticket it has.
+            status, body, _ = await daemon.call(
+                "POST", path, origin=WEB, ticket=daemon.ticket(), body={"key": device}
+            )
+            assert (status, body["error"]["code"]) == (403, "local_only")

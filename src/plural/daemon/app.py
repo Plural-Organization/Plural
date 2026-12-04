@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -32,9 +32,11 @@ from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
 from plural.host.account import AccountError, AccountStore
 from plural.host.config import DEFAULT_RELAY_URL, HostSettings
+from plural.host.hub import HubClient, HubRefused, HubUnreachable
 from plural.host.team import TeamError, TeamProfile, TeamStore, account_teams
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
+from plural.protocol.hub import ResourceId, RoomPass, RoomPassRequest
 from plural.security.accounts_key import AccountsKey
 from plural.security.entitlement import InvalidEntitlement
 from plural.security.identity import Identity
@@ -45,6 +47,8 @@ from plural.storage.running import running_rooms
 DEFAULT_PORT = 47831
 DEFAULT_ORIGINS = ("https://plrl.host", "https://www.plrl.host")
 TICKET_WINDOW = timedelta(minutes=5)
+# What goes into a path of the hub is only ever one of its ids.
+HUB_ID = TypeAdapter(ResourceId)
 
 
 TeamFetch = Callable[[str, Identity, str, Callable[[bytes], str]], Awaitable[list[TeamProfile]]]
@@ -294,6 +298,26 @@ class Daemon:
         except AgentSetupError as error:
             raise Problem(400, "bad_relay", str(error)) from error
         return store.relay()
+
+    async def room_pass(self, request: Request) -> Response:
+        """A pass into a shared room for the app's device key (ADR 0025), asked of the hub as this
+        computer's account. A web page asks the hub itself, with its own session."""
+        _require_local(request)
+        try:
+            channel = HUB_ID.validate_python(request.path_params["channel"])
+            room = HUB_ID.validate_python(request.path_params["room"])
+        except ValidationError as error:
+            raise Problem(400, "bad_request", "that is not a room of the hub") from error
+        wanted = await _body(request, RoomPassRequest)
+        path = f"/v1/channels/{channel}/rooms/{room}/pass"
+        try:
+            reply = await HubClient(self._accounts).request("POST", path, wanted)
+            given = RoomPass.model_validate_json(reply)
+        except HubRefused as error:
+            raise Problem(error.status, error.code, str(error)) from error
+        except (HubUnreachable, ValidationError) as error:
+            raise Problem(502, "hub_unreachable", "the hub did not answer") from error
+        return JSONResponse(given.model_dump(mode="json"))
 
     async def list_teams(self, request: Request) -> Response:
         """This computer's teams, after asking the relays for the account's (ADR 0016)."""
@@ -633,6 +657,11 @@ def create_app(
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),
             Route("/v1/settings", _guarded(daemon.settings)),
             Route("/v1/teams", _guarded(daemon.list_teams)),
+            Route(
+                "/v1/hub/channels/{channel}/rooms/{room}/pass",
+                _guarded(daemon.room_pass),
+                methods=["POST"],
+            ),
             Route("/v1/bridges", _guarded(daemon.list_bridges)),
             Route("/v1/bridges/{provider}", _guarded(daemon.save_bridge), methods=["PUT"]),
             Route("/v1/bridges/{provider}", _guarded(daemon.remove_bridge), methods=["DELETE"]),

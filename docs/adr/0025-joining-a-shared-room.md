@@ -176,4 +176,9 @@ access and removes people. Settled while building it:
 - A hub is waited out only once it has answered this host since it started.
 - The preview and briefing rules are about people from the hub only; others keep what they had.
 
-Clients do not build the join yet: slices 4 and 5.
+Slice 4: `hubProof` and `SessionOptions.hub` in `client/`, `roomPass` on the daemon client, the
+daemon's `POST /v1/hub/channels/{channel}/rooms/{room}/pass` on its socket only, and that route in
+the desktop app's allowed list. The terminal client does not join this way.
+
+`client/test/hub-room.test.ts` joins a real host through a real relay with this library, the hub
+being the fake one. No app offers the join yet: slice 5.

@@ -7,6 +7,7 @@ describe("what a page may ask of the daemon", () => {
     for (const [method, path] of [
       ["GET", "/v1/status"],
       ["POST", "/v1/rooms"],
+      ["POST", "/v1/hub/channels/ch_01HZX/rooms/r_01HZX/pass"],
       ["DELETE", "/v1/rooms/r_01HZX"],
       ["PUT", "/v1/rooms/r_01HZX/agent"],
       ["POST", "/v1/sessions/r_01HZX/resume"],
@@ -76,6 +77,7 @@ describe("the shared client and the list agree", () => {
     () => daemon.deleteSession("r"),
     () => daemon.settings(),
     () => daemon.teams(),
+    () => daemon.roomPass("ch_1", "r_1", "k"),
     () => daemon.agentCatalog(),
     () => daemon.saveAgent(agent),
     () => daemon.saveKey("p", "k"),

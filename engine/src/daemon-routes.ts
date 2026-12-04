@@ -26,6 +26,7 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/account"),
   route("GET", "/v1/settings"),
   route("GET", "/v1/teams", 60 * SECONDS),
+  route("POST", "/v1/hub/channels/{id}/rooms/{id2}/pass"),
   route("GET", "/v1/rooms"),
   route("POST", "/v1/rooms", 3 * MINUTES),
   // It waits for the old host's agent to be idle (the daemon allows it fifteen minutes).

@@ -59,7 +59,7 @@ Shared rooms:
 - A seat becomes active when its holder shares a room or reports one `running`. A lone `offline` from
   the hosting machine is accepted without a seat and over the limits.
 
-Joining a shared room (ADR 0025; no client builds the join yet):
+Joining a shared room (ADR 0025; no app offers it yet):
 
 - A room's `url` is where clients open it, or `null` when it cannot be joined from outside the host's
   computer. The host sends it in `PUT` or `PATCH`. The hub takes only `<relay>/<room id>` for a relay
@@ -74,6 +74,12 @@ Joining a shared room (ADR 0025; no client builds the join yet):
 - `POST /v1/channels/{channel}/rooms/{room}/access` with `{accounts}` (1–100) answers
   `{accounts}`: those of them who may still be in the room. Only the room's owner from the machine
   hosting it may ask (`403 wrong_machine`).
+- A client asks for a pass only when it has no token for the room, for the public key of its own
+  device key, and signs the join with that key. A browser asks the hub with its session. The desktop
+  app asks the daemon: `POST /v1/hub/channels/{channel}/rooms/{room}/pass` with `{key}`, on the
+  socket only (`403 local_only`), answers what the hub answered, asked as the computer's account; a
+  hub refusal keeps its status and code, and a hub that cannot be reached is `502 hub_unreachable`.
+  In `client/`, `hubProof` builds `session.hello.hub` and `SessionOptions.hub` sends it.
 
 How a host shares a room:
 

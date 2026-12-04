@@ -1,3 +1,4 @@
+export { hubProof, roomJoinMessage } from "./join";
 export {
   createHub,
   type ChannelChange,

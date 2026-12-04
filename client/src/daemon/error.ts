@@ -28,6 +28,7 @@ const REASONS: Record<string, string> = {
   remote_off: "Turn remote access on first.",
   bad_link: "This page cannot take the host over from this link. Reload the room and try again.",
   local_only: "Only the apps on this computer may do that.",
+  hub_unreachable: "Plural Hub cannot be reached right now.",
   session_busy: "A host on this computer still serves that session. Stop it first.",
   bad_folder: "That is not a folder on this computer.",
 };

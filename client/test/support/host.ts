@@ -33,7 +33,7 @@ process.once("exit", () => {
 function launch(args: string[], env: NodeJS.ProcessEnv, stdin: "ignore" | "pipe"): ChildProcess {
   // `uv run` starts Python as its own child, so the pair gets a process group of its own
   // and is signalled together; killing only uv would orphan the host.
-  const child = spawn("uv", ["run", "--no-sync", "plural-host", ...args], {
+  const child = spawn("uv", ["run", "--no-sync", ...args], {
     cwd: ROOT,
     env: { ...process.env, ...env },
     stdio: [stdin, "pipe", "pipe"],
@@ -80,7 +80,7 @@ export interface RunningRelay {
 
 export async function startRelay(port?: number): Promise<RunningRelay> {
   const chosen = port ?? (await freePort());
-  const child = launch(["relay", "--port", String(chosen)], { PORT: "", PLURAL_RELAY_BIND: "" }, "ignore");
+  const child = launch(["plural-host", "relay", "--port", String(chosen)], { PORT: "", PLURAL_RELAY_BIND: "" }, "ignore");
   let output = "";
   child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -110,6 +110,50 @@ export async function startRelay(port?: number): Promise<RunningRelay> {
   };
 }
 
+export interface SharedHubRoom {
+  hub: string;
+  channel: string;
+  room: string;
+  stop: () => Promise<void>;
+}
+
+/** The fake hub and a real host sharing a room on it through `relayUrl` (tests/e2e/hub_room.py). */
+export async function startSharedRoom(relayUrl: string): Promise<SharedHubRoom> {
+  const child = launch(["python", "-m", "tests.e2e.hub_room", relayUrl], { PLURAL_PROVIDER: "fake" }, "pipe");
+  let output = "";
+  const ready = await new Promise<{ hub: string; channel: string; room: string }>((resolveReady, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the shared room did not start: ${output}`)), 60_000);
+    child.stdout?.on("data", (chunk: Buffer) => {
+      output += chunk.toString();
+      const line = output
+        .split("\n")
+        .slice(0, -1)
+        .find((candidate) => candidate.startsWith('{"hub"'));
+      if (line) {
+        clearTimeout(timer);
+        resolveReady(JSON.parse(line));
+      }
+    });
+    child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    child.once("exit", (code) => reject(new Error(`the shared room exited with ${code}: ${output}`)));
+  }).catch(async (error: unknown) => {
+    await terminate(child, 0);
+    throw error;
+  });
+  return {
+    ...ready,
+    stop: async () => {
+      // Closing stdin lets it remove its folder; the group is signalled only if it stays.
+      const left = new Promise<boolean>((done) => child.once("exit", () => done(true)));
+      child.stdin?.end();
+      const patience = new Promise<boolean>((done) => setTimeout(() => done(false), 5_000).unref());
+      if (child.exitCode === null && !(await Promise.race([left, patience]))) {
+        await terminate(child);
+      }
+    },
+  };
+}
+
 export async function startHost(
   mode: "open" | "review" = "open",
   relayUrl?: string,
@@ -122,6 +166,7 @@ export async function startHost(
   const port = await freePort();
   const child = launch(
     [
+      "plural-host",
       "host",
       "--json",
       "--workspace",

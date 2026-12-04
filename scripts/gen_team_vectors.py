@@ -9,9 +9,11 @@ from plural.host.team import is_tunnel_host
 from plural.security.identity import (
     Identity,
     authorization,
+    build_hub_proof,
     build_team_proof,
     join_message,
     request_message,
+    room_join_message,
 )
 
 OUTPUT = Path(__file__).resolve().parents[1] / "client" / "test" / "fixtures" / "team-vectors.json"
@@ -78,6 +80,17 @@ def render() -> str:
                 "nonce": NONCE,
                 "message": join_message(url, room, TIMESTAMP, NONCE).decode(),
                 "proof": build_team_proof(
+                    identity, CERTIFICATE, url, room, timestamp=TIMESTAMP, nonce=NONCE
+                ).model_dump(),
+            }
+            for url, room in JOINS
+        ],
+        "room_joins": [
+            {
+                "url": url,
+                "room": room,
+                "message": room_join_message(url, room, TIMESTAMP, NONCE).decode(),
+                "proof": build_hub_proof(
                     identity, CERTIFICATE, url, room, timestamp=TIMESTAMP, nonce=NONCE
                 ).model_dump(),
             }
