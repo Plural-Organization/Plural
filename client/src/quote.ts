@@ -1,3 +1,5 @@
+import { trimChar } from "./trim";
+
 // The selected text as a markdown quote, the way it goes into the composer.
 export function asQuote(text: string): string {
   return text
@@ -21,7 +23,7 @@ export function componentPrompt(page: string, component: { selector: string; tag
 // Adds a quote to what is already typed, leaving the caret on a fresh line after it.
 export function withQuote(draft: string, text: string): string {
   const quote = `${asQuote(text)}\n\n`;
-  return draft.trim() === "" ? quote : `${draft.replace(/\s+$/, "")}\n\n${quote}`;
+  return draft.trim() === "" ? quote : `${draft.trimEnd()}\n\n${quote}`;
 }
 
 export type Segment = { quote: boolean; text: string };
@@ -40,6 +42,6 @@ export function segments(text: string): Segment[] {
     }
   }
   return out
-    .map((segment) => ({ ...segment, text: segment.text.replace(/^\n+|\n+$/g, "") }))
+    .map((segment) => ({ ...segment, text: trimChar(segment.text, "\n") }))
     .filter((segment) => segment.text.trim() !== "");
 }

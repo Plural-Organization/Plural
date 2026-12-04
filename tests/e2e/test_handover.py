@@ -390,16 +390,18 @@ async def test_approvers_and_open_admission_stay_with_the_old_host(room: Room) -
 async def test_an_accepted_offer_lasts_while_the_successor_keeps_asking(
     room: Room, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("plural.host.actor.OFFER_TTL", timedelta(seconds=1))
+    # Each pause must stay well under the TTL (so a loaded machine cannot expire the offer between
+    # two steps) while two pauses together exceed it.
+    monkeypatch.setattr("plural.host.actor.OFFER_TTL", timedelta(seconds=2))
     owner = await room.owner()
     alia = await room.guest("Alia")
     await owner.client.send(HostHandoverOffer(participant_id=person(alia)))
-    await asyncio.sleep(0.6)
+    await asyncio.sleep(1.1)
     key = SealKey().public_b64
     await alia.client.send(HostHandoverAnswer(accept=True, seal_key=key, host_key="k" * 43))
     # Each step starts the wait anew: together they outlast the time given to one.
     for part in range(2):
-        await asyncio.sleep(0.6)
+        await asyncio.sleep(1.1)
         await alia.client.send(HostHandoverFetch(part=0))
         assert owner.client.projection.state.handover is not None, part
     # A successor that goes quiet still loses the offer.
@@ -451,6 +453,8 @@ async def test_an_offer_nobody_answers_is_taken_back(
     await owner.client.send(HostHandoverOffer(participant_id=person(alia)))
     ended = await alia.next(HostHandoverEnded)
     assert ended.reason is HandoverEnd.EXPIRED
+    # Alia and Bob are separate connections: wait for Bob's own copy of the event, not just Alia's.
+    await owner.next(HostHandoverEnded)
     assert owner.client.projection.state.handover is None
 
 
@@ -466,7 +470,7 @@ async def test_a_successor_that_never_opens_the_room_leaves_the_host_in_its_seat
     room: Room, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The old host signed its word, and the new host did not come: it takes its seat back."""
-    monkeypatch.setattr("plural.host.actor.GRANT_PATIENCE", timedelta(seconds=2))
+    monkeypatch.setattr("plural.host.actor.GRANT_PATIENCE", timedelta(seconds=4))
     owner, alia, cleo = await offered(room)
     sealed, mine = SealKey(), TokenSigner(Ed25519PrivateKey.generate())
     await alia.client.send(
