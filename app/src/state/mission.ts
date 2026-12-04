@@ -19,6 +19,7 @@ import {
   type Event,
   type Feed,
   type JoinLink,
+  type JoinRequestView,
   type Participant,
   type QuestionView,
   type ToolCallView,
@@ -42,7 +43,7 @@ export interface Doing {
   thing: string;
 }
 
-export type Status = "approval" | "question" | "running" | "idle" | "offline" | "connecting";
+export type Status = "approval" | "question" | "join" | "running" | "idle" | "offline" | "connecting";
 
 export interface Card {
   room: string;
@@ -58,6 +59,8 @@ export interface Card {
   /** Approvals waiting for someone else (the host), shown for a guest. */
   waitingOnHost: number;
   questions: QuestionView[];
+  /** People knocking to be let in; only the host is told of them. */
+  joins: JoinRequestView[];
   isHost: boolean;
   lastActivity: number;
   /** How full the agent's context is, 0..1, or null before the first prompt. */
@@ -226,6 +229,7 @@ function cardOf(target: Target): Card {
     approvals: [],
     waitingOnHost: 0,
     questions: [],
+    joins: [],
     isHost: target.kind === "hosted",
     lastActivity: Math.max(target.updatedAt, touched.get(target.room) ?? 0),
     context: null,
@@ -239,10 +243,11 @@ function cardOf(target: Target): Card {
   const all = Object.values(state.approvals);
   const approvals = isHost ? all : [];
   const questions = questionsFor(state, projection.meId);
+  const joins = Object.values(state.join_requests);
   const tool = borrowed ? runningTool(borrowed.feed) : (watcher?.tool ?? null);
   const running = state.run !== null;
   const status: Status =
-    connection === "offline" ? "offline" : approvals.length > 0 ? "approval" : questions.length > 0 ? "question" : running ? "running" : "idle";
+    connection === "offline" ? "offline" : approvals.length > 0 ? "approval" : questions.length > 0 ? "question" : joins.length > 0 ? "join" : running ? "running" : "idle";
   const initiator = all[0]?.provenance.initiator_id ?? state.run?.provenance.initiator_id ?? null;
   const asker = initiator ? state.participants[initiator] : undefined;
   return {
@@ -253,6 +258,7 @@ function cardOf(target: Target): Card {
     approvals,
     waitingOnHost: isHost ? 0 : all.length,
     questions,
+    joins,
     isHost,
     context: state.context && state.context.window > 0 && state.context.tokens > 0 ? state.context.tokens / state.context.window : null,
     lastPrompt: lastPrompt(state.transcript),
@@ -319,6 +325,12 @@ export async function respond(room: string, approvalId: string, decision: Approv
   await send({ type: "approval.respond", approval_id: approvalId, decision });
 }
 
+export async function decideJoin(room: string, requestId: string, decision: Extract<Command, { type: "join.decide" }>["decision"]): Promise<void> {
+  const send = sender(room);
+  if (send === null) throw new Error("not connected");
+  await send({ type: "join.decide", request_id: requestId, decision });
+}
+
 export async function sendPrompt(room: string, text: string): Promise<void> {
   const send = sender(room);
   if (send === null) throw new Error("not connected");
@@ -339,7 +351,22 @@ export function useMission(): Card[] {
   );
 }
 
-/** Things that wait for this person: approvals to answer and the agent's questions. */
+/** Whether the agent is at work and not held up: a knock waits beside a run, it does not stop it. */
+export function isWorking(card: Card): boolean {
+  return card.status === "running" || (card.status === "join" && card.doing !== null);
+}
+
+/** The sessions at work, and those on this computer that someone else is connected to. */
+export function activeSessions(list: Card[]): { card: Card; guests: Participant[] }[] {
+  return list.flatMap((card) => {
+    // An offline card still holds who was there when it was last heard from.
+    if (card.status === "offline") return [];
+    const guests = card.kind === "hosted" ? card.people.filter((person) => person.connected && person.role !== "host") : [];
+    return isWorking(card) || guests.length > 0 ? [{ card, guests }] : [];
+  });
+}
+
+/** Things that wait for this person: approvals to answer, the agent's questions and knocks. */
 export function waitingCount(list: Card[]): number {
-  return list.reduce((sum, card) => sum + card.approvals.length + card.questions.length, 0);
+  return list.reduce((sum, card) => sum + card.approvals.length + card.questions.length + card.joins.length, 0);
 }

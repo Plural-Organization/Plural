@@ -15,6 +15,7 @@ import { track } from "~/lib/analytics";
 const DOT: Record<Card["status"], string> = {
   approval: "bg-warning",
   question: "bg-info",
+  join: "bg-warning",
   running: "bg-success",
   connecting: "bg-muted-foreground/50",
   idle: "bg-muted-foreground/40",
@@ -24,6 +25,7 @@ const DOT: Record<Card["status"], string> = {
 const STATUS_LABEL: Record<Card["status"], string> = {
   approval: "Needs your approval",
   question: "Has a question",
+  join: "Someone wants to join",
   running: "Running",
   connecting: "Connecting",
   idle: "Idle",

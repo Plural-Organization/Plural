@@ -12,6 +12,8 @@ import { OrgFace, OrgRail } from "./components/OrgRail";
 import { OrgSidebar } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
 import { WindowBar } from "./components/WindowBar";
+import { SearchPalette } from "./components/SearchPalette";
+import { TitleActivity } from "./components/TitleActivity";
 import { useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
@@ -116,6 +118,22 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [toggleSidebar]);
   const browser = shell().kind === "browser";
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    // The search opens from the title bar, which only the desktop app draws.
+    if (browser) return;
+    const key = (event: KeyboardEvent) => {
+      const letter = event.key.toLowerCase();
+      // By its place on the keyboard too, for layouts that type no Latin letter there.
+      if ((event.metaKey || event.ctrlKey) && (letter === "k" || (event.code === "KeyK" && !/^[a-z]$/.test(letter)))) {
+        event.preventDefault();
+        setQuick(false);
+        setSearching((shown) => !shown);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [browser]);
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
   const [guest, setGuest] = useState(() => browser && (shared !== "" || joined().length > 0 || savedRooms().length > 0));
@@ -510,6 +528,9 @@ export function App() {
           icon={view === null ? <LogoMark className="size-3.5" /> : <OrgFace name={view.organization.name} logo={view.organization.logo} />}
           title={view?.organization.name ?? (rail ? t("My sessions") : "Plural")}
           onShowSidebar={sidebarHidden ? toggleSidebar : undefined}
+          onSearch={() => setSearching(true)}
+          searchKeys={me?.platform === "darwin" ? "⌘K" : "Ctrl K"}
+          end={<TitleActivity cards={cards} onOpen={openCard} />}
         />
       )}
       <div className="flex min-h-0 flex-1">
@@ -718,6 +739,37 @@ export function App() {
         onShare={shareRoom}
       />
       <UsageNotice firstRunOver />
+      {browser ? null : (
+        <SearchPalette
+          open={searching}
+          onOpenChange={setSearching}
+          projects={projects}
+          joined={joinedList.map((item) => ({ room: item.room, host: item.host ?? null, title: joinedTitle(item) }))}
+          organizations={organizations.data}
+          view={view}
+          organized={organization.data}
+          wayIn={way}
+          onSession={(folder, room) => void open(folder, room)}
+          onJoined={openJoined}
+          onRoom={openShared}
+          onChannel={(channel) => {
+            if (sidebarHidden) toggleSidebar();
+            requestAnimationFrame(() => document.getElementById(`channel-${channel}`)?.focus());
+          }}
+          onOrganization={(id) => {
+            if (sidebarHidden) toggleSidebar();
+            chooseOrganization(id);
+          }}
+          commands={[
+            { label: t("Mission control"), run: () => (setSettings(null), setMission(true)) },
+            { label: t("Quick prompt"), run: () => setQuick(true) },
+            { label: t("Join with a link"), run: () => setJoining(true) },
+            { label: t("Open a project folder"), run: chooseFolder },
+            { label: t("Settings"), run: () => setSettings("general") },
+            ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
+          ]}
+        />
+      )}
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog
         open={joining}

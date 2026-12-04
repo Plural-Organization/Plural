@@ -1,12 +1,12 @@
 // Every session at a glance: what each agent does, and what waits for this person, answerable
 // from the card. Data comes from state/mission.ts.
-import { displayName, type ApprovalView, type Participant, type QuestionView } from "@plural/client";
-import { CircleHelpIcon, FolderIcon, FolderPlusIcon, LinkIcon, MessageSquareIcon, ShieldAlertIcon, XIcon } from "lucide-react";
+import { displayName, type ApprovalView, type JoinRequestView, type Participant, type QuestionView } from "@plural/client";
+import { CircleHelpIcon, DoorOpenIcon, FolderIcon, FolderPlusIcon, LinkIcon, MessageSquareIcon, ShieldAlertIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { agoPhrase } from "~/platform";
-import { respond, useMission, waitingCount, type Card, type Status } from "~/state/mission";
+import { decideJoin, isWorking, respond, useMission, waitingCount, type Card, type Status } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
 import { LogoMark } from "./LogoMark";
 import { Button } from "./ui/button";
@@ -16,7 +16,7 @@ import { Spinner } from "./ui/spinner";
 import "./mission.css";
 import { track } from "~/lib/analytics";
 
-const ORDER: Record<Status, number> = { approval: 0, question: 1, running: 2, connecting: 3, idle: 4, offline: 5 };
+const ORDER: Record<Status, number> = { approval: 0, question: 1, join: 2, running: 3, connecting: 4, idle: 5, offline: 6 };
 
 export function sortCards(cards: Card[]): Card[] {
   return [...cards].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.lastActivity - a.lastActivity);
@@ -40,7 +40,7 @@ export function MissionControl({
   const cards = sortCards(useMission());
   useEffect(() => track("mission_control_opened"), []);
   const waiting = waitingCount(cards);
-  const running = cards.filter((card) => card.status === "running").length;
+  const running = cards.filter(isWorking).length;
   // The times on the cards move on by themselves.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -140,7 +140,7 @@ function Empty({ onOpenFolder, onJoin }: { onOpenFolder: () => void; onJoin: () 
 
 /** Cards sit in lanes by what they need: you first, then work in progress, then the rest. */
 const LANES: { id: string; label: string; dot: string; statuses: Status[] }[] = [
-  { id: "you", label: "Waiting for you", dot: "bg-warning", statuses: ["approval", "question"] },
+  { id: "you", label: "Waiting for you", dot: "bg-warning", statuses: ["approval", "question", "join"] },
   { id: "working", label: "Working", dot: "bg-success", statuses: ["running", "connecting"] },
   { id: "idle", label: "Ready for a prompt", dot: "bg-muted-foreground/40", statuses: ["idle"] },
   { id: "offline", label: "Not connected", dot: "bg-transparent ring-1 ring-inset ring-muted-foreground/50", statuses: ["offline"] },
@@ -149,6 +149,7 @@ const LANES: { id: string; label: string; dot: string; statuses: Status[] }[] = 
 const STATUS: Record<Status, { label: string; dot: string }> = {
   approval: { label: "Needs your approval", dot: "bg-warning" },
   question: { label: "Has a question", dot: "bg-info" },
+  join: { label: "Someone wants to join", dot: "bg-warning" },
   running: { label: "Running", dot: "bg-success" },
   connecting: { label: "Connecting", dot: "bg-muted-foreground/50" },
   idle: { label: "Done", dot: "bg-muted-foreground/40" },
@@ -157,7 +158,7 @@ const STATUS: Record<Status, { label: string; dot: string }> = {
 
 function SessionCard({ card, index, onOpen }: { card: Card; index: number; onOpen: () => void }) {
   const status = card.status === "idle" && card.lastPrompt === null ? { ...STATUS.idle, label: "New" } : STATUS[card.status];
-  const needsYou = card.status === "approval" || card.status === "question";
+  const needsYou = card.status === "approval" || card.status === "question" || card.status === "join";
   const when = agoPhrase(new Date(card.lastActivity).toISOString());
   // The card is a plain container; its title is the one control that opens the session, stretched
   // over the card so a click anywhere outside the approval and question buttons opens it too.
@@ -194,6 +195,8 @@ function SessionCard({ card, index, onOpen }: { card: Card; index: number; onOpe
         <ApprovalBlock key={card.approvals[0]!.id} room={card.room} approval={card.approvals[0]!} more={card.approvals.length - 1} />
       ) : card.questions.length > 0 ? (
         <QuestionBlock question={card.questions[0]!} more={card.questions.length - 1} onOpen={onOpen} />
+      ) : card.joins.length > 0 ? (
+        <JoinBlock key={card.joins[0]!.id} room={card.room} request={card.joins[0]!} more={card.joins.length - 1} />
       ) : card.doing !== null ? (
         <p className="flex min-w-0 items-center gap-2 rounded-lg bg-foreground/[0.04] px-2.5 py-2 text-xs text-foreground/85">
           <Spinner size="xs" tone="muted" />
@@ -238,16 +241,30 @@ function SessionCard({ card, index, onOpen }: { card: Card; index: number; onOpe
   );
 }
 
-function ApprovalBlock({ room, approval, more }: { room: string; approval: ApprovalView; more: number }) {
+/** An answer sent from a card: busy until the host takes it, and why it did not. */
+function useAnswer() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const answer = (decision: "once" | "reject" | "read") => {
+  const answer = (send: () => Promise<void>) => {
     setBusy(true);
     setFailed(null);
-    respond(room, approval.id, decision)
+    send()
       .catch((error: unknown) => setFailed(error instanceof Error && error.message.trim() ? t("Could not send: {reason}", { reason: error.message.trim() }) : t("Could not send. Try again.")))
       .finally(() => setBusy(false));
   };
+  return { busy, failed, answer };
+}
+
+function Failed({ text }: { text: string | null }) {
+  return text ? (
+    <span role="alert" className="min-w-0 text-2xs text-destructive-foreground">
+      {text}
+    </span>
+  ) : null;
+}
+
+function ApprovalBlock({ room, approval, more }: { room: string; approval: ApprovalView; more: number }) {
+  const { busy, failed, answer } = useAnswer();
   // The whole command, never a clipped line: this is what the person allows.
   const subject = approval.folder ? approval.folder.folder : approval.call.subject.trim();
   return (
@@ -261,18 +278,14 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: Appro
         <pre tabIndex={0} aria-label={t("Full command")} className="max-h-40 overflow-auto rounded-md bg-background/60 px-2 py-1.5 font-mono text-2xs leading-relaxed break-all whitespace-pre-wrap text-foreground/90 outline-none ring-1 ring-foreground/8 focus-visible:ring-2 focus-visible:ring-ring">{subject}</pre>
       ) : null}
       <div className="flex items-center gap-1.5">
-        <Button size="xs" disabled={busy} onClick={() => answer(approval.folder ? "read" : "once")}>
+        <Button size="xs" disabled={busy} onClick={() => answer(() => respond(room, approval.id, approval.folder ? "read" : "once"))}>
           {busy ? <Spinner size="xs" /> : null}
           {approval.folder ? t("Allow reading") : t("Allow once")}
         </Button>
-        <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => answer("reject")}>
+        <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => answer(() => respond(room, approval.id, "reject"))}>
           {t("Reject")}
         </Button>
-        {failed ? (
-          <span role="alert" className="min-w-0 text-2xs text-destructive-foreground">
-            {failed}
-          </span>
-        ) : null}
+        <Failed text={failed} />
       </div>
     </div>
   );
@@ -294,6 +307,32 @@ function QuestionBlock({ question, more, onOpen }: { question: QuestionView; mor
       >
         {t("Answer")}
       </Button>
+    </div>
+  );
+}
+
+function JoinBlock({ room, request, more }: { room: string; request: JoinRequestView; more: number }) {
+  const { busy, failed, answer } = useAnswer();
+  return (
+    <div className="relative z-10 space-y-2 rounded-lg bg-warning/[0.07] p-2.5 ring-1 ring-warning/20">
+      <p className="flex items-center gap-1.5 text-2xs font-medium text-warning-foreground">
+        <DoorOpenIcon className="size-3.5 shrink-0" />
+        <span className="min-w-0 break-words">{t("{name} wants to join", { name: request.name })}</span>
+        {more > 0 ? <span className="ms-auto font-normal text-muted-foreground">{t("+{count} more", { count: String(more) })}</span> : null}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button size="xs" disabled={busy} onClick={() => answer(() => decideJoin(room, request.id, "allow"))}>
+          {busy ? <Spinner size="xs" /> : null}
+          {t("Let in")}
+        </Button>
+        <Button size="xs" variant="outline" disabled={busy} onClick={() => answer(() => decideJoin(room, request.id, "viewer"))}>
+          {t("Watch only")}
+        </Button>
+        <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => answer(() => decideJoin(room, request.id, "deny"))}>
+          {t("Deny")}
+        </Button>
+        <Failed text={failed} />
+      </div>
     </div>
   );
 }

@@ -108,7 +108,7 @@ export type GitStatus =
 export interface TrayItem {
   room: string;
   id: string;
-  kind: "approval" | "question";
+  kind: "approval" | "question" | "join";
   label: string;
   folder: boolean;
 }

@@ -121,7 +121,7 @@ export function OrgSidebar({
         {data?.channels.length === 0 ? <p className="px-3 py-1 text-xs text-sidebar-muted-foreground">{t("No channels yet")}</p> : null}
         {data?.channels.map((channel) => (
           <div key={channel.id} className="mb-1">
-            <div className="group/channel flex h-9 items-center gap-2 rounded-lg px-2.5 text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground">
+            <div id={`channel-${channel.id}`} tabIndex={-1} className="group/channel flex h-9 items-center gap-2 rounded-lg px-2.5 text-sm text-sidebar-muted-foreground outline-none hover:bg-foreground/5 hover:text-sidebar-foreground focus:bg-foreground/10 focus:text-sidebar-foreground">
               <HashIcon className="size-5 shrink-0" />
               <span className="min-w-0 flex-1 truncate font-semibold" title={channel.description ?? channel.name}>{channel.name}</span>
               {manages ? (
