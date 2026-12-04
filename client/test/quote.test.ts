@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 import { asQuote, segments, withQuote } from "../src/quote";
 import { trimChar, trimEndChar } from "../src/trim";
 
-const FAST_MS = 250;
+// A quadratic pass over 100k characters takes many seconds, so this bound still catches
+// it. The best of several runs ignores the machine pausing the process mid-measurement.
+const FAST_MS = 1000;
 
 function time(run: () => void): number {
-  const start = performance.now();
-  run();
-  return performance.now() - start;
+  let best = Infinity;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const start = performance.now();
+    run();
+    best = Math.min(best, performance.now() - start);
+  }
+  return best;
 }
 
 describe("withQuote", () => {

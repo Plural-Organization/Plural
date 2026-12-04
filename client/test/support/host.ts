@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,6 +22,56 @@ function freePort(): Promise<number> {
   });
 }
 
+// Every process this file starts, so that none outlives the test run, whatever failed.
+const children = new Set<ChildProcess>();
+process.once("exit", () => {
+  for (const child of children) {
+    signalGroup(child, "SIGKILL");
+  }
+});
+
+function launch(args: string[], env: NodeJS.ProcessEnv, stdin: "ignore" | "pipe"): ChildProcess {
+  // `uv run` starts Python as its own child, so the pair gets a process group of its own
+  // and is signalled together; killing only uv would orphan the host.
+  const child = spawn("uv", ["run", "--no-sync", "plural-host", ...args], {
+    cwd: ROOT,
+    env: { ...process.env, ...env },
+    stdio: [stdin, "pipe", "pipe"],
+    detached: true,
+  });
+  children.add(child);
+  child.once("exit", () => children.delete(child));
+  return child;
+}
+
+function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  try {
+    if (child.pid !== undefined) {
+      process.kill(-child.pid, signal);
+    }
+  } catch {
+    // the group is already gone
+  }
+}
+
+/** SIGTERM the whole group, and SIGKILL it if it has not gone within `graceMs`. */
+function terminate(child: ChildProcess, graceMs = 5_000): Promise<void> {
+  return new Promise<void>((done) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      signalGroup(child, "SIGKILL");
+      done();
+      return;
+    }
+    const escalate = setTimeout(() => signalGroup(child, "SIGKILL"), graceMs);
+    child.once("exit", () => {
+      clearTimeout(escalate);
+      signalGroup(child, "SIGKILL");
+      done();
+    });
+    signalGroup(child, "SIGTERM");
+  });
+}
+
 export interface RunningRelay {
   port: number;
   url: string;
@@ -30,40 +80,33 @@ export interface RunningRelay {
 
 export async function startRelay(port?: number): Promise<RunningRelay> {
   const chosen = port ?? (await freePort());
-  const child: ChildProcess = spawn("uv", ["run", "plural-host", "relay", "--port", String(chosen)], {
-    cwd: ROOT,
-    env: { ...process.env, PORT: "", PLURAL_RELAY_BIND: "" },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const child = launch(["relay", "--port", String(chosen)], { PORT: "", PLURAL_RELAY_BIND: "" }, "ignore");
   let output = "";
   child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + 60_000;
   for (;;) {
+    if (child.exitCode !== null) {
+      throw new Error(`relay exited with ${child.exitCode}: ${output}`);
+    }
     try {
       const response = await fetch(`http://127.0.0.1:${chosen}/healthz`);
       if (response.ok) {
         break;
       }
     } catch {
-      if (Date.now() > deadline) {
-        throw new Error(`relay did not start: ${output}`);
-      }
+      // not listening yet
+    }
+    if (Date.now() > deadline) {
+      await terminate(child, 0);
+      throw new Error(`relay did not start: ${output}`);
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 100));
   }
   return {
     port: chosen,
     url: `ws://127.0.0.1:${chosen}`,
-    stop: () =>
-      new Promise<void>((done) => {
-        if (child.exitCode !== null) {
-          done();
-          return;
-        }
-        child.once("exit", () => done());
-        child.kill("SIGTERM");
-      }),
+    stop: () => terminate(child),
   };
 }
 
@@ -77,11 +120,8 @@ export async function startHost(
   mkdirSync(workspace);
   writeFileSync(join(workspace, "notes.txt"), "alpha\nbeta\n");
   const port = await freePort();
-  const child: ChildProcess = spawn(
-    "uv",
+  const child = launch(
     [
-      "run",
-      "plural-host",
       "host",
       "--json",
       "--workspace",
@@ -94,18 +134,19 @@ export async function startHost(
       admission,
       ...(relayUrl ? ["--relay", relayUrl] : ["--local"]),
     ],
-    {
-      cwd: ROOT,
-      env: { ...process.env, PLURAL_DATA_DIR: join(directory, "data"), PLURAL_PROVIDER: "fake" },
-      stdio: ["pipe", "pipe", "pipe"],
-    },
+    { PLURAL_DATA_DIR: join(directory, "data"), PLURAL_PROVIDER: "fake" },
+    "pipe",
   );
   let output = "";
   const ready = await new Promise<{ guest_link: string; host_link: string }>((resolveReady, reject) => {
-    const timer = setTimeout(() => reject(new Error(`host did not start: ${output}`)), 30_000);
+    const timer = setTimeout(() => reject(new Error(`host did not start: ${output}`)), 60_000);
     child.stdout?.on("data", (chunk: Buffer) => {
       output += chunk.toString();
-      const line = output.split("\n").find((candidate) => candidate.startsWith("{"));
+      // Only a line that has its newline is complete; a chunk can end mid-JSON.
+      const line = output
+        .split("\n")
+        .slice(0, -1)
+        .find((candidate) => candidate.startsWith("{"));
       if (line) {
         clearTimeout(timer);
         resolveReady(JSON.parse(line));
@@ -114,16 +155,17 @@ export async function startHost(
     child.stderr?.on("data", (chunk: Buffer) => {
       output += chunk.toString();
     });
-    child.on("exit", (code) => reject(new Error(`host exited with ${code}: ${output}`)));
+    child.once("exit", (code) => reject(new Error(`host exited with ${code}: ${output}`)));
+  }).catch(async (error: unknown) => {
+    await terminate(child, 0);
+    throw error;
   });
   return {
     guestLink: ready.guest_link,
     hostLink: ready.host_link,
-    stop: () =>
-      new Promise<void>((done) => {
-        child.removeAllListeners("exit");
-        child.once("exit", () => done());
-        child.kill("SIGTERM");
-      }),
+    stop: async () => {
+      await terminate(child);
+      rmSync(directory, { recursive: true, force: true });
+    },
   };
 }
