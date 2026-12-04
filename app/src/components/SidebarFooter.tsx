@@ -8,9 +8,10 @@ import { Button } from "./ui/button";
 
 export function SidebarFooter({ account, name, onSettings }: { account: Account | null; name: string; onSettings: (section?: "account") => void }) {
   return (
-    // As wide as the column above it, never wider for a long address.
-    <div className="w-0 min-w-full shrink-0 p-2">
-      <div className="flex items-center gap-1 rounded-xl border border-sidebar-border bg-foreground/5 p-1.5">
+    // Over both columns, as wide as them and never wider for a long address. `no-drag`: the rail
+    // beneath moves the window, and would take the clicks.
+    <div className="no-drag absolute inset-x-0 bottom-0 z-30 p-2">
+      <div className="flex items-center gap-1 rounded-xl border border-sidebar-border bg-[color-mix(in_oklab,var(--sidebar-foreground)_5%,var(--sidebar))] p-1.5">
         <button type="button" onClick={() => onSettings("account")} className="flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 text-left hover:bg-foreground/8">
           <span className="relative shrink-0">
             <MyAvatar seed={account?.email ?? name ?? "?"} className="block size-8" />

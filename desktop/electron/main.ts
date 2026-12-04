@@ -73,8 +73,8 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: backgroundColor(),
     ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } }
-      : { titleBarStyle: "hidden" as const, titleBarOverlay: { height: 52, color: "#00000000", symbolColor: "#888" } }),
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 13, y: 13 } }
+      : { titleBarStyle: "hidden" as const, titleBarOverlay: { height: 40, color: "#00000000", symbolColor: "#888" } }),
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true,

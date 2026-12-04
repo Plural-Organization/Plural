@@ -8,9 +8,10 @@ import { respond, waitingCount, type Card } from "./state/mission";
 import { useMissionTargets } from "./state/missionBridge";
 import { AppSidebar, type Project } from "./components/AppSidebar";
 import { HubDialogs, type HubAsk, type Shareable } from "./components/HubDialogs";
-import { OrgRail } from "./components/OrgRail";
+import { OrgFace, OrgRail } from "./components/OrgRail";
 import { OrgSidebar } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
+import { WindowBar } from "./components/WindowBar";
 import { useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
@@ -495,193 +496,206 @@ export function App() {
   }
 
   const agent = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset) ?? null;
+  const rail = organizations.data !== null;
+  // The panel and the page share one framed sheet; its top edge needs something above it.
+  const framed = !browser || (rail && !sidebarHidden);
 
   return (
     <SetupContext.Provider value={setup}>
     {intro ? <Intro onDone={endIntro} /> : null}
-    <div className="flex h-full bg-sidebar">
-      {sidebarHidden ? (
-        <div className={cn("drag-region flex shrink-0 flex-col items-center gap-1 pt-2", me?.platform === "darwin" ? "w-[5.5rem] pt-11" : "w-12")}>
-          <Button size="icon-sm" variant="ghost" className="no-drag" title="Show the sidebar (⌘B)" onClick={toggleSidebar}>
-            <PanelLeftOpenIcon />
-          </Button>
-        </div>
-      ) : (
-        <div data-app-sidebar className="flex shrink-0 flex-col bg-sidebar text-sidebar-foreground">
-          {/* The window's own buttons sit above the rail. */}
-          {organizations.data !== null && me?.platform === "darwin" ? <div className="drag-region h-10 shrink-0" /> : null}
-          <div className="flex min-h-0 flex-1">
-            {organizations.data !== null ? (
-              <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
-            ) : null}
-            <div className={cn("flex min-h-0", organizations.data !== null && "rounded-tl-xl border-s border-t border-sidebar-border [&>aside]:rounded-tl-xl")}>
-              {view !== null ? (
-                <OrgSidebar
-                  view={view}
-                  organization={organization}
-                  active={active}
-                  joined={new Set(joinedList.map((item) => item.room))}
+    <div className="flex h-full flex-col bg-sidebar">
+      {browser ? null : (
+        <WindowBar
+          mac={me?.platform === "darwin"}
+          icon={view === null ? <LogoMark className="size-3.5" /> : <OrgFace name={view.organization.name} logo={view.organization.logo} />}
+          title={view?.organization.name ?? (rail ? t("My sessions") : "Plural")}
+          onShowSidebar={sidebarHidden ? toggleSidebar : undefined}
+        />
+      )}
+      <div className="flex min-h-0 flex-1">
+        {sidebarHidden ? (
+          browser ? (
+            <div className="flex w-12 shrink-0 flex-col items-center pt-2">
+              <Button size="icon-sm" variant="ghost" title="Show the sidebar (⌘B)" onClick={toggleSidebar}>
+                <PanelLeftOpenIcon />
+              </Button>
+            </div>
+          ) : null
+        ) : (
+          <div data-app-sidebar className="relative flex shrink-0 flex-col bg-sidebar text-sidebar-foreground">
+            <div className="flex min-h-0 flex-1">
+              {organizations.data !== null ? (
+                <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
+              ) : null}
+              {/* The room below is the user card's, which lies over both columns. */}
+              <div className={cn("flex min-h-0 pb-[4.375rem]", framed && "border-border border-t", framed && browser && "mt-2", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
+                {view !== null ? (
+                  <OrgSidebar
+                    view={view}
+                    organization={organization}
+                    active={active}
+                    joined={new Set(joinedList.map((item) => item.room))}
+                    width={sidebarWidth}
+                    onWidth={setSidebarWidth}
+                    onCollapse={toggleSidebar}
+                    wayIn={way}
+                    onOpen={openShared}
+                    onLeave={leave}
+                    onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
+                    onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
+                    onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
+                    onAsk={setAsking}
+                    onJoinLink={() => setJoining(true)}
+                    mission={missionToggle}
+                  />
+                ) : (
+                <AppSidebar
                   width={sidebarWidth}
                   onWidth={setSidebarWidth}
                   onCollapse={toggleSidebar}
-                  wayIn={way}
-                  onOpen={openShared}
-                  onLeave={leave}
-                  onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
-                  onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
-                  onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
-                  onAsk={setAsking}
-                  onJoinLink={() => setJoining(true)}
+                  projects={projects}
+                  loading={!listed}
+                  pending={starting !== null && starting.room === null ? starting.folder : null}
+                  active={active}
                   mission={missionToggle}
+                  // Rooms opened from a channel are listed there, while the channels can be shown.
+                  joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
+                  onJoin={() => setJoining(true)}
+                  onOpenJoined={openJoined}
+                  onLeave={leave}
+                  onOpenFolder={chooseFolder}
+                  onNewSession={(folder) => void start(folder, null)}
+                  onOpen={open}
+                  onStop={(room) => void stop(room)}
+                  onDelete={(room) => askDelete(room)}
                 />
-              ) : (
-              <AppSidebar
-                width={sidebarWidth}
-                onWidth={setSidebarWidth}
-                onCollapse={toggleSidebar}
-                projects={projects}
-                loading={!listed}
-                pending={starting !== null && starting.room === null ? starting.folder : null}
-                active={active}
-                mac={me?.platform === "darwin" && organizations.data === null}
-                mission={missionToggle}
-                // Rooms opened from a channel are listed there, while the channels can be shown.
-                joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
-                onJoin={() => setJoining(true)}
-                onOpenJoined={openJoined}
-                onLeave={leave}
-                onOpenFolder={chooseFolder}
-                onNewSession={(folder) => void start(folder, null)}
-                onOpen={open}
-                onStop={(room) => void stop(room)}
-                onDelete={(room) => askDelete(room)}
-              />
-              )}
+                )}
+              </div>
             </div>
+            <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
           </div>
-          <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
-        </div>
-      )}
-      <main className="relative my-2 me-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-sm/5 surface-grain">
-        {problem !== null ? (
-          <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
-            <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-            <span className="min-w-0 flex-1 whitespace-pre-wrap">{problem}</span>
-            <button type="button" className="text-xs underline" onClick={() => setProblem(null)}>
-              Dismiss
-            </button>
-          </div>
-        ) : null}
-        {mission ? (
-          <MissionControl
-            mac={me?.platform === "darwin"}
-            onClose={() => setMission(false)}
-            onOpen={openCard}
-            onOpenFolder={chooseFolder}
-            onJoin={() => setJoining(true)}
-            onQuickPrompt={() => setQuick(true)}
-          />
-        ) : null}
-        {settings !== null ? (
-          <Settings
-            setup={setup}
-            initial={settings}
-            onClose={() => setSettings(null)}
-            onOpenRoom={(link) => {
-              addJoined(link, me?.name || savedName());
-              openJoined(link.room);
-            }}
-            onRunSetup={() => {
-              markOnboarded(false);
-              setSettings(null);
-              setTouring(true);
-            }}
-          />
-        ) : null}
-        {mounted.map((room) => {
-          const entry = hosted.find((item) => item.room === room);
-          const guest = entry === undefined ? joinedList.find((item) => item.room === room) : undefined;
-          if (guest !== undefined) {
+        )}
+        <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background surface-grain", framed && "border-t", framed && browser && "mt-2", (!sidebarHidden || browser) && "border-s")}>
+          {problem !== null ? (
+            <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
+              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0 flex-1 whitespace-pre-wrap">{problem}</span>
+              <button type="button" className="text-xs underline" onClick={() => setProblem(null)}>
+                Dismiss
+              </button>
+            </div>
+          ) : null}
+          {mission ? (
+            <MissionControl
+              mac={me?.platform === "darwin"}
+              onClose={() => setMission(false)}
+              onOpen={openCard}
+              onOpenFolder={chooseFolder}
+              onJoin={() => setJoining(true)}
+              onQuickPrompt={() => setQuick(true)}
+            />
+          ) : null}
+          {settings !== null ? (
+            <Settings
+              setup={setup}
+              initial={settings}
+              onClose={() => setSettings(null)}
+              onOpenRoom={(link) => {
+                addJoined(link, me?.name || savedName());
+                openJoined(link.room);
+              }}
+              onRunSetup={() => {
+                markOnboarded(false);
+                setSettings(null);
+                setTouring(true);
+              }}
+            />
+          ) : null}
+          {mounted.map((room) => {
+            const entry = hosted.find((item) => item.room === room);
+            const guest = entry === undefined ? joinedList.find((item) => item.room === room) : undefined;
+            if (guest !== undefined) {
+              return (
+                <div key={room} className={active === room && !mission && !newOne ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+                  <ErrorBoundary>
+                    <SessionView
+                      source={{ kind: "joined", room, link: connectLink(guest) }}
+                      title={joinedTitle(guest)}
+                      name={guest.name || me?.name || "guest"}
+                      onStop={() => leave(room)}
+                      onRestart={async () => undefined}
+                      onDelete={() => leave(room)}
+                      onLeave={() => leave(room)}
+                      onTakenOver={(started) => tookOver(room, started)}
+                      {...(browser ? { onSetup: () => setGuest(false) } : {})}
+                      onHost={(host) => updateJoined(room, { host, seenAt: Date.now() })}
+                      onOpenSettings={() => setSettings("ai")}
+                      onClosed={(text) => {
+                        leave(room);
+                        setProblem(text);
+                      }}
+                    />
+                  </ErrorBoundary>
+                </div>
+              );
+            }
+            if (entry === undefined) return null;
+            // Mission control covers the session; hide it so its side panels do not show through.
+            const shown = active === room && !mission && !newOne;
             return (
-              <div key={room} className={active === room && !mission && !newOne ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+              <div key={room} className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
                 <ErrorBoundary>
                   <SessionView
-                    source={{ kind: "joined", room, link: connectLink(guest) }}
-                    title={joinedTitle(guest)}
-                    name={guest.name || me?.name || "guest"}
-                    onStop={() => leave(room)}
-                    onRestart={async () => undefined}
-                    onDelete={() => leave(room)}
-                    onLeave={() => leave(room)}
-                    onTakenOver={(started) => tookOver(room, started)}
-                    {...(browser ? { onSetup: () => setGuest(false) } : {})}
-                    onHost={(host) => updateJoined(room, { host, seenAt: Date.now() })}
+                    source={{ kind: "hosted", hosted: entry }}
+                    title={titleOf(room)}
+                    // `||`: a browser page has no OS user name, and a hello needs one.
+                    name={me?.name || "host"}
+                    onStop={() => void stop(room)}
+                    onRestart={async () => {
+                      await stopRoom(entry);
+                      await start(entry.folder, room);
+                    }}
+                    onDelete={() => askDelete(room)}
                     onOpenSettings={() => setSettings("ai")}
                     onClosed={(text) => {
-                      leave(room);
                       setProblem(text);
+                      if (active === room) setActive(null);
                     }}
+                    family={familyOf(room, lineage, branchNotes)}
+                    onOpenSession={(other) => open(sessions.find((item) => item.room === other)?.workspace ?? entry.folder, other)}
+                    onBranched={(made) => start(entry.folder, made, true)}
+                    versions={versions}
+                    active={shown}
                   />
                 </ErrorBoundary>
               </div>
             );
-          }
-          if (entry === undefined) return null;
-          // Mission control covers the session; hide it so its side panels do not show through.
-          const shown = active === room && !mission && !newOne;
-          return (
-            <div key={room} className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-              <ErrorBoundary>
-                <SessionView
-                  source={{ kind: "hosted", hosted: entry }}
-                  title={titleOf(room)}
-                  // `||`: a browser page has no OS user name, and a hello needs one.
-                  name={me?.name || "host"}
-                  onStop={() => void stop(room)}
-                  onRestart={async () => {
-                    await stopRoom(entry);
-                    await start(entry.folder, room);
-                  }}
-                  onDelete={() => askDelete(room)}
-                  onOpenSettings={() => setSettings("ai")}
-                  onClosed={(text) => {
-                    setProblem(text);
-                    if (active === room) setActive(null);
-                  }}
-                  family={familyOf(room, lineage, branchNotes)}
-                  onOpenSession={(other) => open(sessions.find((item) => item.room === other)?.workspace ?? entry.folder, other)}
-                  onBranched={(made) => start(entry.folder, made, true)}
-                  versions={versions}
-                  active={shown}
-                />
-              </ErrorBoundary>
-            </div>
-          );
-        })}
-        {showingJoined || (!newOne && current !== null && mounted.includes(current.room)) ? null : starting !== null && (current === null || newOne) ? (
-          <StartingView room={starting.room} folderName={folderName(starting.folder)} note={null} />
-        ) : (
-          <Welcome
-            agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
-            account={setup.account}
-            recent={sessions
-              .filter((entry) => entry.workspace !== null && entry.prompts > 0)
-              .slice(0, 3)
-              .map((entry) => ({ room: entry.room, folder: entry.workspace!, title: entry.title, updatedAt: entry.updated_at }))}
-            engineMissing={engineMissing}
-            rooms={savedRooms().filter((saved) => !joinedList.some((item) => item.room === saved.room))}
-            onReopen={(saved) => {
-              addJoined(linkOf(saved), saved.name);
-              openJoined(saved.room);
-            }}
-            onOpenFolder={chooseFolder}
-            onSetup={() => setGuest(false)}
-            onJoin={() => setJoining(true)}
-            onOpen={open}
-            onSettings={(section) => setSettings(section)}
-          />
-        )}
-      </main>
+          })}
+          {showingJoined || (!newOne && current !== null && mounted.includes(current.room)) ? null : starting !== null && (current === null || newOne) ? (
+            <StartingView room={starting.room} folderName={folderName(starting.folder)} note={null} />
+          ) : (
+            <Welcome
+              agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
+              account={setup.account}
+              recent={sessions
+                .filter((entry) => entry.workspace !== null && entry.prompts > 0)
+                .slice(0, 3)
+                .map((entry) => ({ room: entry.room, folder: entry.workspace!, title: entry.title, updatedAt: entry.updated_at }))}
+              engineMissing={engineMissing}
+              rooms={savedRooms().filter((saved) => !joinedList.some((item) => item.room === saved.room))}
+              onReopen={(saved) => {
+                addJoined(linkOf(saved), saved.name);
+                openJoined(saved.room);
+              }}
+              onOpenFolder={chooseFolder}
+              onSetup={() => setGuest(false)}
+              onJoin={() => setJoining(true)}
+              onOpen={open}
+              onSettings={(section) => setSettings(section)}
+            />
+          )}
+        </main>
+      </div>
       <HubDialogs
         ask={asking}
         name={me?.name || savedName()}

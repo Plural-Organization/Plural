@@ -39,7 +39,7 @@ function Tile({ label, selected, onClick, className, children }: { label: string
 
 export function OrgRail({ organizations, selected, onSelect, onAdd }: { organizations: OrganizationView[]; selected: string | null; onSelect: (id: string | null) => void; onAdd: () => void }) {
   return (
-    <nav aria-label={t("Organizations")} className="drag-region flex min-h-0 w-[4.5rem] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-1 pb-2 [scrollbar-width:none]">
+    <nav aria-label={t("Organizations")} className="drag-region flex min-h-0 w-[4.5rem] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-[4.375rem] [scrollbar-width:none]">
       <Tile label={t("My sessions")} selected={selected === null} onClick={() => onSelect(null)}>
         <LogoMark className="size-5" />
       </Tile>

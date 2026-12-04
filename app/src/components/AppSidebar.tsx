@@ -35,7 +35,6 @@ export interface Project {
 interface AppSidebarProps {
   projects: Project[];
   active: string | null;
-  mac: boolean;
   width: number;
   onWidth: (width: number) => void;
   onCollapse: () => void;
@@ -57,7 +56,7 @@ interface AppSidebarProps {
 }
 
 
-export function AppSidebar({ projects, active, mac, width, onWidth, onCollapse, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, loading = false, pending = null }: AppSidebarProps) {
+export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, loading = false, pending = null }: AppSidebarProps) {
   const prefs = usePreferences();
   const SHOWN = prefs.perProject;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -75,7 +74,7 @@ export function AppSidebar({ projects, active, mac, width, onWidth, onCollapse, 
   return (
     <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
-      <div className={cn("drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b border-sidebar-border px-3", mac && "ps-20")}>
+      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
         <LogoMark className="size-4 text-foreground" />
         <span className="text-sm font-semibold tracking-tight">Plural</span>
         <div className="no-drag ms-auto flex items-center">
