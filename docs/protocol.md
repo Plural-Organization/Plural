@@ -111,6 +111,26 @@ How a host shares a room:
   global, no single-label or `.local`-like name), so a direct host and a development relay publish
   none. On `unknown_relay` the room is listed without one and the host says so.
 
+The inbox between colleagues (ADR 0026, proposed: the models exist, no hub serves them yet):
+
+- An `InboxItem` goes from one member of an organization to another. `kind` is `message`, `ask`,
+  `task` or `review`; `text` is 1-8,000 characters; at most 8 `attachments`, each a `room` or `branch`
+  reference, a `card` or a `quote` of at most 4,000 characters. A private room is never named, only
+  quoted by hand.
+- `POST /v1/inbox/items` (`InboxItemCreate`, `Idempotency-Key` required) creates one. The sender is the
+  authenticated account; a body that names one is rejected. A person who is not a member of the
+  organization, or the sender themselves, is `404`.
+- `GET /v1/inbox` lists the caller's items (`?state=`, cursor paging). Changes arrive on the event
+  stream as `inbox.item`.
+- `POST /v1/inbox/items/{item}/actions` (`InboxAction`, `Idempotency-Key` required) changes the state.
+  `verb` is `seen`, `snooze` (needs `snooze_until`), `accept`, `answer` (needs `text`), `decline`,
+  `pass_on` (needs `pass_to_account`), `done`, or `withdraw` (the sender, while `new` or `seen`). A
+  field the verb does not use is rejected.
+- Limits: 60 items a day from one sender to one person, 20 open from one sender to one person, 300
+  open for an addressee (`429`). Resolved items are deleted after 30 days, open ones after 90.
+- A task from an item runs as a guest prompt under the addressee's policy; nothing is run before the
+  addressee acts.
+
 Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`; pass `limit`
 (1–100, default 100) and `cursor` to page. There is no
 Hub write model for a private room: write models reject unknown fields, so `visibility: "private"`
