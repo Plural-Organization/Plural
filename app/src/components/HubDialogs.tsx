@@ -6,7 +6,7 @@ import type { Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
 import { logoPicture } from "~/lib/picture";
 import { folderName, reason, shell } from "~/platform";
-import { hub } from "~/state/hub";
+import { canShare, hub, sharingFull } from "~/state/hub";
 import { MembersDialog } from "./MembersDialog";
 import { OrgFace } from "./OrgRail";
 import { Button } from "./ui/button";
@@ -40,13 +40,17 @@ interface Field {
 }
 
 /** A dialog that does one thing: it stays up, saying why, until that thing is done. */
-function Ask({ title, description, fields = [], submit, danger = false, onSubmit, onClose, extra }: {
+function Ask({ title, description, fields = [], submit, danger = false, blocked = false, choice, onSubmit, onClose, extra }: {
   title: string;
   description: string;
   fields?: Field[];
   submit: string;
   /** The thing done cannot be undone from here. */
   danger?: boolean;
+  /** It cannot be done by this person; the description says why. */
+  blocked?: boolean;
+  /** What else is asked for besides the fields, so that changing it is a new ask. */
+  choice?: string;
   /** `once` is the same for a repeated ask of the same thing, so the hub makes it once. */
   onSubmit: (values: Record<string, string>, once: string) => Promise<void>;
   onClose: () => void;
@@ -56,11 +60,11 @@ function Ask({ title, description, fields = [], submit, danger = false, onSubmit
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const once = useRef<{ of: string; key: string } | null>(null);
-  const ready = fields.every((field) => (values[field.key] ?? "").trim() !== "");
+  const ready = !blocked && fields.every((field) => (values[field.key] ?? "").trim() !== "");
   const run = async () => {
     if (!ready || busy) return;
     const trimmed = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]));
-    const of = JSON.stringify(trimmed);
+    const of = JSON.stringify([trimmed, choice]);
     if (once.current?.of !== of) once.current = { of, key: crypto.randomUUID() };
     setBusy(true);
     setProblem(null);
@@ -112,8 +116,16 @@ function Ask({ title, description, fields = [], submit, danger = false, onSubmit
   );
 }
 
-function Invite({ organization, onClose }: { organization: string; onClose: () => void }) {
+function Invite({ organization, full, limit, onClose }: {
+  organization: string;
+  /** The plan has no place for one more person who shares. */
+  full: boolean;
+  limit: number | null;
+  onClose: () => void;
+}) {
   const [code, setCode] = useState<string | null>(null);
+  const [wanted, setWanted] = useState(true);
+  const billingRole = wanted && !full ? "contributor" : "guest";
   if (code === null) {
     return (
       <Ask
@@ -121,7 +133,17 @@ function Invite({ organization, onClose }: { organization: string; onClose: () =
         description={t("Makes a code that adds whoever enters it to this organization as a member. Treat it like a password.")}
         submit={t("Create invite code")}
         onClose={onClose}
-        onSubmit={async (_, once) => setCode((await hub().createInvite(organization, {}, once)).code)}
+        choice={billingRole}
+        onSubmit={async (_, once) => setCode((await hub().createInvite(organization, { billingRole }, once)).code)}
+        extra={
+          <div className="flex flex-col gap-1.5">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="size-4 accent-primary" checked={billingRole === "contributor"} disabled={full} onChange={(event) => setWanted(event.target.checked)} />
+              {t("Can share sessions")}
+            </label>
+            {full && limit !== null ? <p className="text-xs text-muted-foreground">{t("All {limit} places for people who share are taken. They can still watch and ask to write.", { limit })}</p> : null}
+          </div>
+        }
       />
     );
   }
@@ -207,8 +229,10 @@ function EditOrganization({ organization, onSaved, onClose }: { organization: Or
 }
 
 /** Shares a new room, or one of this computer's sessions with all it holds, after saying what that shows. */
-function Share({ organizationName, sessions, onShare, onClose }: {
+function Share({ organizationName, allowed, sessions, onShare, onClose }: {
   organizationName: string;
+  /** Whether the hub takes rooms from this person: refused ones would only restart the session. */
+  allowed: boolean;
   sessions: Shareable[];
   onShare: (session: Shareable | null) => Promise<boolean>;
   onClose: () => void;
@@ -219,14 +243,15 @@ function Share({ organizationName, sessions, onShare, onClose }: {
   return (
     <Ask
       title={t("Share a room in this channel")}
-      description={t("Everyone in {organization}, new members too, will be able to read the whole room, past included: the conversation, diffs and command output, attachments, the board and team chat except private messages. They come in as viewers; writing needs your yes. The agent and your files stay on this computer.", { organization: organizationName })}
+      blocked={!allowed}
+      description={!allowed ? t("You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.", { organization: organizationName }) : t("Everyone in {organization}, new members too, will be able to read the whole room, past included: the conversation, diffs and command output, attachments, the board and team chat except private messages. They come in as viewers; writing needs your yes. The agent and your files stay on this computer.", { organization: organizationName })}
       submit={session === null ? t("Choose a folder and share") : t("Share this session")}
       onClose={onClose}
       onSubmit={async () => {
         if (await onShare(session)) onClose();
       }}
       extra={
-        sessions.length === 0 ? null : (
+        !allowed || sessions.length === 0 ? null : (
           <div className="flex flex-col gap-1.5 text-xs font-medium">
             {t("What to share")}
             <Menu>
@@ -276,7 +301,9 @@ export function HubDialogs({ ask, name, view, members, sessions, onAsk, onOrgani
 }) {
   if (ask === null) return null;
   const close = () => onAsk(null);
-  if (ask.kind === "invite") return <Invite organization={ask.organization} onClose={close} />;
+  if (ask.kind === "invite") {
+    return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} onClose={close} />;
+  }
   if (ask.kind === "members") {
     return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;
   }
@@ -338,7 +365,7 @@ export function HubDialogs({ ask, name, view, members, sessions, onAsk, onOrgani
     );
   }
   if (ask.kind === "share") {
-    return <Share key="share" organizationName={ask.organizationName} sessions={sessions} onShare={(session) => onShare(ask.channel, session)} onClose={close} />;
+    return <Share key="share" organizationName={ask.organizationName} allowed={view === null || canShare(view.me)} sessions={sessions} onShare={(session) => onShare(ask.channel, session)} onClose={close} />;
   }
   const switcher = (
     <button type="button" className="self-start text-xs text-muted-foreground underline hover:text-foreground" onClick={() => onAsk({ kind: "add", join: !ask.join })}>

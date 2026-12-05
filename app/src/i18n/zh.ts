@@ -1158,4 +1158,12 @@ export const zh: Record<string, string> = {
   "One run": "单次运行",
   "Whole session": "整个会话",
   "Which run": "选择运行",
+  "Can share sessions": "可以共享自己的会话",
+  "All {limit} places for people who share are taken. They can still watch and ask to write.": "可共享会话的 {limit} 个名额已满。对方仍可观看并申请发言。",
+  "Can share": "可共享",
+  "Allow sharing sessions": "允许共享会话",
+  "Disallow sharing sessions": "禁止共享会话",
+  "{used} of {limit} people can share sessions": "可共享会话的人数：{used}/{limit}",
+  "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} 将无法在 {organization} 中共享房间。已共享的房间仍会列出，但不再更新。",
+  "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "你暂时无法在 {organization} 中共享会话。请让所有者或管理员在“成员”中开启。",
 };

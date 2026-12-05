@@ -1158,4 +1158,12 @@ export const kk: Record<string, string> = {
   "One run": "Бір іске қосу",
   "Whole session": "Бүкіл сессия",
   "Which run": "Қай іске қосу",
+  "Can share sessions": "Өз сессияларымен бөлісе алады",
+  "All {limit} places for people who share are taken. They can still watch and ask to write.": "Сессиямен бөлісетіндерге арналған {limit} орынның бәрі бос емес. Бұл адам бәрібір қарай алады және жазуға рұқсат сұрай алады.",
+  "Can share": "Бөлісе алады",
+  "Allow sharing sessions": "Сессиямен бөлісуге рұқсат беру",
+  "Disallow sharing sessions": "Сессиямен бөлісуге тыйым салу",
+  "{used} of {limit} people can share sessions": "Сессиямен {limit} адамның {used}-і бөлісе алады",
+  "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} енді {organization} ішінде бөлме аша алмайды. Бұрын ашылғандары тізімде қалады, бірақ жаңармайды.",
+  "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "Сіз әзірге {organization} ішінде сессиямен бөлісе алмайсыз. Иесінен немесе админнен «Қатысушылар» бөлімінде рұқсат беруін сұраңыз.",
 };

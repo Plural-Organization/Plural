@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { InviteSummary, OrganizationView, OrgMember, OrgRole } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { reason } from "~/platform";
-import { hub, memberActions, type MemberAction } from "~/state/hub";
+import { canShare, hub, memberActions, sharingFull, type MemberAction } from "~/state/hub";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
@@ -15,6 +15,8 @@ import { Spinner } from "./ui/spinner";
 const roleName = (role: OrgRole) => (role === "owner" ? t("Owner") : role === "admin" ? t("Admin") : t("Member"));
 
 function actionName(action: MemberAction): string {
+  if (action === "share") return t("Allow sharing sessions");
+  if (action === "unshare") return t("Disallow sharing sessions");
   if (action === "admin") return t("Make admin");
   if (action === "member") return t("Make member");
   if (action === "owner") return t("Make owner");
@@ -23,6 +25,7 @@ function actionName(action: MemberAction): string {
 
 /** What is asked before a change that cannot be taken back from here. */
 function warning(action: MemberAction, member: OrgMember, organization: string): string | null {
+  if (action === "unshare") return t("{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.", { name: member.name, organization });
   if (action === "owner") return t("{name} becomes the owner of {organization} and you become an admin. Only they can give it back.", { name: member.name, organization });
   if (action === "remove") return t("{name} loses access to {organization}. The rooms they shared there are archived.", { name: member.name, organization });
   if (action === "leave") return t("You lose access to {organization}. The rooms you shared there are archived.", { organization });
@@ -39,6 +42,8 @@ export function MembersDialog({ view, members, onClose, onChanged, onLeft }: {
 }) {
   const { id, name } = view.organization;
   const manages = view.me.role !== "member";
+  const limit = view.organization.entitlements.contributor_limit;
+  const full = sharingFull(view.organization, members);
   const [invites, setInvites] = useState<InviteSummary[] | null>(null);
   const [asking, setAsking] = useState<{ member: OrgMember; action: MemberAction } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,6 +76,7 @@ export function MembersDialog({ view, members, onClose, onChanged, onLeft }: {
   };
   const apply = (member: OrgMember, action: MemberAction) => {
     if (action === "remove" || action === "leave") return void run(() => hub().removeMember(id, member.account_id), action === "leave");
+    if (action === "share" || action === "unshare") return void run(() => hub().updateMember(id, member.account_id, { billingRole: action === "share" ? "contributor" : "guest" }));
     void run(() => hub().updateMember(id, member.account_id, { role: action }));
   };
 
@@ -92,6 +98,7 @@ export function MembersDialog({ view, members, onClose, onChanged, onLeft }: {
                       {member.name}
                       {member.account_id === view.me.account_id ? <span className="text-muted-foreground"> · {t("You")}</span> : null}
                     </span>
+                    {canShare(member) ? <Badge variant="outline">{t("Can share")}</Badge> : null}
                     <Badge variant="outline">{roleName(member.role)}</Badge>
                     {actions.length > 0 ? (
                       <Menu>
@@ -100,7 +107,7 @@ export function MembersDialog({ view, members, onClose, onChanged, onLeft }: {
                         </MenuTrigger>
                         <MenuPopup align="end" className="min-w-48">
                           {actions.map((action) => (
-                            <MenuItem key={action} variant={action === "remove" || action === "leave" ? "destructive" : "default"} onClick={() => (warning(action, member, name) === null ? apply(member, action) : setAsking({ member, action }))}>
+                            <MenuItem key={action} disabled={action === "share" && full} variant={action === "remove" || action === "leave" ? "destructive" : "default"} onClick={() => (warning(action, member, name) === null ? apply(member, action) : setAsking({ member, action }))}>
                               {actionName(action)}
                             </MenuItem>
                           ))}
@@ -113,6 +120,7 @@ export function MembersDialog({ view, members, onClose, onChanged, onLeft }: {
                 );
               })}
             </ul>
+            {manages && limit !== null ? <p className="text-xs text-muted-foreground">{t("{used} of {limit} people can share sessions", { used: members.filter(canShare).length, limit })}</p> : null}
             {manages ? (
               <section className="flex flex-col gap-1">
                 <h3 className="text-xs font-medium text-muted-foreground">{t("Open invites")}</h3>
@@ -123,6 +131,7 @@ export function MembersDialog({ view, members, onClose, onChanged, onLeft }: {
                     <span className="min-w-0 flex-1 truncate">
                       {roleName(invite.role)}
                       <span className="text-muted-foreground">
+                        {canShare(invite) ? ` · ${t("Can share")}` : null}
                         {" · "}
                         {t("used {uses} of {max}", { uses: invite.uses, max: invite.max_uses })}
                         {" · "}

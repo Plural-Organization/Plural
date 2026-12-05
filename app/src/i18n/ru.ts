@@ -1158,4 +1158,12 @@ export const ru: Record<string, string> = {
   "One run": "Один запуск",
   "Whole session": "Вся сессия",
   "Which run": "Какой запуск",
+  "Can share sessions": "Может делиться своими сессиями",
+  "All {limit} places for people who share are taken. They can still watch and ask to write.": "Все {limit} мест для тех, кто делится сессиями, заняты. Смотреть и просить право писать этот человек всё равно сможет.",
+  "Can share": "Может делиться",
+  "Allow sharing sessions": "Разрешить делиться сессиями",
+  "Disallow sharing sessions": "Запретить делиться сессиями",
+  "{used} of {limit} people can share sessions": "Делиться сессиями могут {used} из {limit}",
+  "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} больше не сможет открывать комнаты в {organization}. Уже открытые останутся в списке, но перестанут обновляться.",
+  "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "Вы пока не можете делиться сессиями в {organization}. Попросите владельца или админа разрешить это в «Участниках».",
 };
