@@ -13,6 +13,7 @@ export * from "./history";
 export * from "./hub";
 export * from "./inbox";
 export * from "./link";
+export * from "./inbox-send";
 export * from "./people";
 export * from "./presenter";
 export * from "./preview";
