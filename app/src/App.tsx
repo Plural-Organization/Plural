@@ -1,6 +1,6 @@
 import { preferences } from "~/state/preferences";
 import { t, useLang } from "~/i18n";
-import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, PanelLeftOpenIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MissionControl } from "./components/MissionControl";
 import { QuickPrompt } from "./components/QuickPrompt";
@@ -120,8 +120,6 @@ export function App() {
   const browser = shell().kind === "browser";
   const [searching, setSearching] = useState(false);
   useEffect(() => {
-    // The search opens from the title bar, which only the desktop app draws.
-    if (browser) return;
     const key = (event: KeyboardEvent) => {
       const letter = event.key.toLowerCase();
       // By its place on the keyboard too, for layouts that type no Latin letter there.
@@ -133,7 +131,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [browser]);
+  }, []);
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
   const [guest, setGuest] = useState(() => browser && (shared !== "" || joined().length > 0 || savedRooms().length > 0));
@@ -515,41 +513,31 @@ export function App() {
 
   const agent = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset) ?? null;
   const rail = organizations.data !== null;
-  // The panel and the page share one framed sheet; its top edge needs something above it.
-  const framed = !browser || (rail && !sidebarHidden);
 
   return (
     <SetupContext.Provider value={setup}>
     {intro ? <Intro onDone={endIntro} /> : null}
     <div className="flex h-full flex-col bg-sidebar">
-      {browser ? null : (
-        <WindowBar
-          mac={me?.platform === "darwin"}
-          icon={view === null ? <LogoMark className="size-3.5" /> : <OrgFace name={view.organization.name} logo={view.organization.logo} />}
-          title={view?.organization.name ?? (rail ? t("My sessions") : "Plural")}
-          onShowSidebar={sidebarHidden ? toggleSidebar : undefined}
-          onSearch={() => setSearching(true)}
-          searchKeys={me?.platform === "darwin" ? "⌘K" : "Ctrl K"}
-          end={<TitleActivity cards={cards} onOpen={openCard} />}
-        />
-      )}
+      <WindowBar
+        // The window buttons lie over the page only in the desktop app on a Mac.
+        mac={!browser && me?.platform === "darwin"}
+        icon={view === null ? <LogoMark className="size-3.5" /> : <OrgFace name={view.organization.name} logo={view.organization.logo} />}
+        title={view?.organization.name ?? (rail ? t("My sessions") : "Plural")}
+        onShowSidebar={sidebarHidden ? toggleSidebar : undefined}
+        onSearch={() => setSearching(true)}
+        // The keys of the computer the page is on, which need not be the one the engine runs on.
+        searchKeys={/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
+        end={<TitleActivity cards={cards} onOpen={openCard} />}
+      />
       <div className="flex min-h-0 flex-1">
-        {sidebarHidden ? (
-          browser ? (
-            <div className="flex w-12 shrink-0 flex-col items-center pt-2">
-              <Button size="icon-sm" variant="ghost" title="Show the sidebar (⌘B)" onClick={toggleSidebar}>
-                <PanelLeftOpenIcon />
-              </Button>
-            </div>
-          ) : null
-        ) : (
+        {sidebarHidden ? null : (
           <div data-app-sidebar className="relative flex shrink-0 flex-col bg-sidebar text-sidebar-foreground">
             <div className="flex min-h-0 flex-1">
               {organizations.data !== null ? (
                 <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
               ) : null}
               {/* The room below is the user card's, which lies over both columns. */}
-              <div className={cn("flex min-h-0 pb-[4.375rem]", framed && "border-border border-t", framed && browser && "mt-2", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
+              <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem]", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
                 {view !== null ? (
                   <OrgSidebar
                     view={view}
@@ -596,7 +584,7 @@ export function App() {
             <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
           </div>
         )}
-        <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background surface-grain", framed && "border-t", framed && browser && "mt-2", (!sidebarHidden || browser) && "border-s")}>
+        <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden border-t bg-background surface-grain", !sidebarHidden && "border-s")}>
           {problem !== null ? (
             <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
@@ -739,37 +727,35 @@ export function App() {
         onShare={shareRoom}
       />
       <UsageNotice firstRunOver />
-      {browser ? null : (
-        <SearchPalette
-          open={searching}
-          onOpenChange={setSearching}
-          projects={projects}
-          joined={joinedList.map((item) => ({ room: item.room, host: item.host ?? null, title: joinedTitle(item) }))}
-          organizations={organizations.data}
-          view={view}
-          organized={organization.data}
-          wayIn={way}
-          onSession={(folder, room) => void open(folder, room)}
-          onJoined={openJoined}
-          onRoom={openShared}
-          onChannel={(channel) => {
-            if (sidebarHidden) toggleSidebar();
-            requestAnimationFrame(() => document.getElementById(`channel-${channel}`)?.focus());
-          }}
-          onOrganization={(id) => {
-            if (sidebarHidden) toggleSidebar();
-            chooseOrganization(id);
-          }}
-          commands={[
-            { label: t("Mission control"), run: () => (setSettings(null), setMission(true)) },
-            { label: t("Quick prompt"), run: () => setQuick(true) },
-            { label: t("Join with a link"), run: () => setJoining(true) },
-            { label: t("Open a project folder"), run: chooseFolder },
-            { label: t("Settings"), run: () => setSettings("general") },
-            ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
-          ]}
-        />
-      )}
+      <SearchPalette
+        open={searching}
+        onOpenChange={setSearching}
+        projects={projects}
+        joined={joinedList.map((item) => ({ room: item.room, host: item.host ?? null, title: joinedTitle(item) }))}
+        organizations={organizations.data}
+        view={view}
+        organized={organization.data}
+        wayIn={way}
+        onSession={(folder, room) => void open(folder, room)}
+        onJoined={openJoined}
+        onRoom={openShared}
+        onChannel={(channel) => {
+          if (sidebarHidden) toggleSidebar();
+          requestAnimationFrame(() => document.getElementById(`channel-${channel}`)?.focus());
+        }}
+        onOrganization={(id) => {
+          if (sidebarHidden) toggleSidebar();
+          chooseOrganization(id);
+        }}
+        commands={[
+          { label: t("Mission control"), run: () => (setSettings(null), setMission(true)) },
+          { label: t("Quick prompt"), run: () => setQuick(true) },
+          { label: t("Join with a link"), run: () => setJoining(true) },
+          { label: t("Open a project folder"), run: chooseFolder },
+          { label: t("Settings"), run: () => setSettings("general") },
+          ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
+        ]}
+      />
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog
         open={joining}

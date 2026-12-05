@@ -2,7 +2,7 @@
 // (https://github.com/pingdotgg/t3code, MIT License): the agent's tool calls and folder requests,
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t } from "~/i18n";
-import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type SessionState } from "@plural/client";
+import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
 import { DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
@@ -94,7 +94,12 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
   );
 }
 
-function Request({ request, state, now, approver, send }: { request: InboxRequest; state: SessionState; now: number; approver: boolean; send: (command: Command) => void }) {
+/** What waits for this person's answer, in the order it is shown and the keys answer it. */
+export function waitingRequests(state: SessionState, isHost: boolean, approver: boolean, meId: string | null): InboxRequest[] {
+  return isHost ? inboxRequests(state) : approver ? approverRequests(state, meId) : [];
+}
+
+function Request({ request, state, now, approver, send, onEdit }: { request: InboxRequest; state: SessionState; now: number; approver: boolean; send: (command: Command) => void; onEdit?: (proposal: ProposalView) => void }) {
   switch (request.kind) {
     case "approval":
       return <Approval approval={request.approval} state={state} now={now} approver={approver} send={send} />;
@@ -110,9 +115,9 @@ function Request({ request, state, now, approver, send }: { request: InboxReques
           detail={`from ${request.request.client}`}
           actions={
             <>
-              <Button size="xs" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "allow" })}>{t("Let in")}</Button>
-              <Button size="xs" variant="outline" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "viewer" })}>{t("Watch only")}</Button>
-              <Button size="xs" variant="outline" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "deny" })}>{t("Deny")}</Button>
+              <Button size="xs" title="Key: y" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "allow" })}>{t("Let in")}</Button>
+              <Button size="xs" variant="outline" title="Key: v" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "viewer" })}>{t("Watch only")}</Button>
+              <Button size="xs" variant="outline" title="Key: n" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "deny" })}>{t("Deny")}</Button>
             </>
           }
         />
@@ -129,8 +134,8 @@ function Request({ request, state, now, approver, send }: { request: InboxReques
           detail={request.request.note ?? undefined}
           actions={
             <>
-              <Button size="xs" onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "allow" })}>{t("Allow")}</Button>
-              <Button size="xs" variant="outline" onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "deny" })}>{t("Deny")}</Button>
+              <Button size="xs" title="Key: y" onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "allow" })}>{t("Allow")}</Button>
+              <Button size="xs" variant="outline" title="Key: n" onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "deny" })}>{t("Deny")}</Button>
             </>
           }
         />
@@ -167,8 +172,8 @@ function Request({ request, state, now, approver, send }: { request: InboxReques
           detail={request.request.focus ?? undefined}
           actions={
             <>
-              <Button size="xs" onClick={() => send({ type: "briefing.decide", request_id: request.id, decision: "allow" })}>{t("Share")}</Button>
-              <Button size="xs" variant="outline" onClick={() => send({ type: "briefing.decide", request_id: request.id, decision: "deny" })}>{t("Decline")}</Button>
+              <Button size="xs" title="Key: y" onClick={() => send({ type: "briefing.decide", request_id: request.id, decision: "allow" })}>{t("Share")}</Button>
+              <Button size="xs" variant="outline" title="Key: n" onClick={() => send({ type: "briefing.decide", request_id: request.id, decision: "deny" })}>{t("Decline")}</Button>
             </>
           }
         />
@@ -184,8 +189,9 @@ function Request({ request, state, now, approver, send }: { request: InboxReques
           }
           actions={
             <>
-              <Button size="xs" onClick={() => send({ type: "proposal.decide", proposal_id: request.id, decision: "approve" })}>Send to the agent</Button>
-              <Button size="xs" variant="outline" onClick={() => send({ type: "proposal.decide", proposal_id: request.id, decision: "reject" })}>Reject</Button>
+              <Button size="xs" title="Key: y" onClick={() => send({ type: "proposal.decide", proposal_id: request.id, decision: "approve" })}>Send to the agent</Button>
+              {onEdit ? <Button size="xs" variant="outline" title="Key: e" onClick={() => onEdit(request.proposal)}>{t("Edit")}</Button> : null}
+              <Button size="xs" variant="outline" title="Key: n" onClick={() => send({ type: "proposal.decide", proposal_id: request.id, decision: "reject" })}>Reject</Button>
             </>
           }
         >
@@ -229,8 +235,8 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
   );
 }
 
-export function Requests({ state, isHost, approver = false, meId = null, asks, send, answer, extra = null }: { state: SessionState; isHost: boolean; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; extra?: ReactNode }) {
-  const requests = isHost ? inboxRequests(state) : approver ? approverRequests(state, meId) : [];
+export function Requests({ state, isHost, approver = false, meId = null, asks, send, answer, onEdit, extra = null }: { state: SessionState; isHost: boolean; /** Named by the host to answer other people's tool calls. */ approver?: boolean; meId?: string | null; asks: PluginAsked[]; send: (command: Command) => void; answer: (askId: string, value: string | null) => void; onEdit?: (proposal: ProposalView) => void; extra?: ReactNode }) {
+  const requests = waitingRequests(state, isHost, approver, meId);
   const questions = questionsFor(state, meId);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -249,7 +255,7 @@ export function Requests({ state, isHost, approver = false, meId = null, asks, s
         <Ask key={ask.ask_id} ask={ask} answer={answer} />
       ))}
       {requests.map((request) => (
-        <Request key={`${request.kind}:${request.id}`} request={request} state={state} now={now} approver={approver} send={send} />
+        <Request key={`${request.kind}:${request.id}`} request={request} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
       ))}
     </>
   );

@@ -12,12 +12,14 @@ import {
   mentionable,
   parseLink,
   tasksFor,
+  questionsFor,
   PERMISSION_LABELS,
   PERMISSION_MODES,
   routeOf,
   type BriefingSharing,
   type JoinLink,
   type Participant,
+  type ProposalView,
   type StartedRoom,
 } from "@plural/client";
 import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
@@ -33,6 +35,7 @@ import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
 import { runTask, setLending, taskPrompt, useLending } from "~/session/lend";
 import { useSetupContext } from "~/state/context";
 import { TaskBanner, type TaskRun } from "./chat/AgentAsks";
+import { useRequestKeys } from "~/session/useRequestKeys";
 import { useSubmit } from "~/session/useSubmit";
 import { useAttachments } from "~/session/useAttachments";
 import { readBudget } from "~/lib/pricing";
@@ -47,7 +50,9 @@ import { useDefaultChatMode } from "~/session/useDefaultChatMode";
 import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
-import { Requests } from "./chat/Requests";
+import { canvasDocs } from "~/lib/canvas";
+import { siteFiles } from "~/lib/site";
+import { Requests, waitingRequests } from "./chat/Requests";
 import { QuoteButton } from "./chat/QuoteButton";
 import { SelectionLayer, type Selector } from "./chat/SelectionLayer";
 import { useTyping } from "~/session/useTyping";
@@ -120,6 +125,27 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   // The preview or the board, beside the chat.
   const [canvasWidth, setCanvasWidth] = useStoredWidth("plural.desktop.canvas.width", 560, 360, 1100);
   const [canvas, setCanvas] = useState<CanvasTab | null>(null);
+  // The documents of the session; every client reads the same feed, so everyone gets the same ones.
+  const site = useMemo(() => siteFiles(feed.items), [feed.items]);
+  const docs = useMemo(() => canvasDocs(feed.items, site), [feed.items, site]);
+  const [docId, setDocId] = useState<string | null>(null);
+  const openDoc = useCallback((id: string) => {
+    setDocId(id);
+    setCanvas("doc");
+  }, []);
+  // A document that appears during the session opens for everyone; the ones already in the history wait for a click.
+  const seenDocs = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!projection.ready) return;
+    if (seenDocs.current === null) {
+      seenDocs.current = new Set(docs.map((item) => item.id));
+      return;
+    }
+    const fresh = docs.filter((item) => !seenDocs.current!.has(item.id));
+    fresh.forEach((item) => seenDocs.current!.add(item.id));
+    const next = fresh.filter((item) => item.auto).at(-1);
+    if (next !== undefined) openDoc(next.id);
+  }, [docs, projection.ready]);
   const canDraw = projection.me !== undefined && projection.me.role !== "viewer";
   const openBoard = () => {
     if (projection.state.board.open) setCanvas("board");
@@ -245,10 +271,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       </>
     ) : null;
   const [flash, setFlash] = useState<string | null>(null);
+  // The proposed prompt the host is rewording; it ends by itself once the proposal is gone.
+  const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
+  const editingProposal = editingProposalId === null ? null : (state.proposals[editingProposalId] ?? null);
   const submit = useSubmit({
     session,
-    editing: null,
-    onEdited: () => undefined,
+    editing: editingProposal,
+    onEdited: () => setEditingProposalId(null),
     onLeave: onLeave ?? onStop,
     flash: (text) => setFlash(text),
     onDraw: () => openBoard(),
@@ -454,6 +483,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       filesOf,
       fetch: session.fetchPicture,
       hidden: hiddenNotes,
+      openDoc,
       openPictures: (pictures, index) => setLightbox({ pictures, index }),
       versionsOf: versionStep,
       editing: canEdit
@@ -493,8 +523,12 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     } catch {
       // Only remembers whether the panel was open.
     }
-    if (tab === "trace" && session.trace === null) session.openTrace("session");
+    if (tab === "trace" && session.trace === null) session.openTrace();
   };
+  // "/trace" asks for the trace from the box; the panel it shows in opens with it.
+  useEffect(() => {
+    if (session.trace?.waiting) setDetails("trace");
+  }, [session.trace?.tab, session.trace?.waiting]);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const toggleCanvas = (tab: CanvasTab) => {
@@ -532,6 +566,19 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
   }, []);
+
+  const requests = waitingRequests(state, isHost, approver, projection.meId);
+  const questioned = questionsFor(state, projection.meId).length > 0 || session.asks.length > 0;
+  const editProposal = (proposal: ProposalView) => setEditingProposalId(proposal.id);
+  useRequestKeys({
+    root,
+    first: questioned ? "other" : requests[0],
+    approver,
+    send,
+    onEdit: editProposal,
+    onType: () => root.current?.querySelector<HTMLTextAreaElement>('textarea[role="combobox"]')?.focus(),
+    onTrace: () => showDetails(details === "trace" ? null : "trace"),
+  });
 
   useEffect(() => {
     if (flash === null) return;
@@ -590,12 +637,15 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           running={running}
           canStop={isHost}
           onSubmit={sendPrompt}
+          editing={editingProposal}
+          onCancelEdit={() => setEditingProposalId(null)}
+          waiting={questioned || requests.length > 0}
           attachments={canAttach ? attachments : undefined}
           onOpenSettings={onOpenSettings}
           onStop={() => send({ type: "run.abort" })}
           onTyping={typing.activity}
           quote={quote}
-          banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
+          banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />
@@ -934,6 +984,15 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         <CanvasPane
           tab={canvas}
           onTab={setCanvas}
+          docs={docs}
+          docId={docId}
+          onDoc={setDocId}
+          site={site}
+          selectors={selectors}
+          onAsk={(text) => {
+            stick.current = true;
+            submit(text);
+          }}
           onClose={() => setCanvas(null)}
           width={canvasWidth}
           onWidth={setCanvasWidth}
@@ -962,7 +1021,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           send={send}
           skillHits={session.skillHits}
           trace={session.trace}
-          onTrace={() => session.openTrace("session")}
+          onTrace={session.openTrace}
           onClose={() => showDetails(null)}
           items={feed.items}
           width={detailsWidth}

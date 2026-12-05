@@ -5,6 +5,7 @@ import { answerQuestion, participantName, questionAnswer, type Command, type Del
 import { CheckIcon, CircleHelpIcon, FolderIcon, SquareIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "~/lib/utils";
+import { bareKey } from "~/session/useRequestKeys";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Critter } from "../details/Crew";
@@ -43,7 +44,7 @@ export function QuestionBanner({ question, state, meId, send }: { question: Ques
     const element = root.current;
     if (element === null) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      if (!bareKey(event, element)) return;
       const number = Number(event.key);
       if (number >= 1 && number <= item.options.length) {
         event.preventDefault();

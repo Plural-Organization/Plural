@@ -1,5 +1,5 @@
-// The desktop app's own title bar, across the whole window: it moves the window, leaves room for the
-// system's window buttons, and in the middle says where one is and searches from there.
+// The title bar, the same in the desktop app and in a browser: in the middle it says where one is and
+// searches from there. In the desktop app it also moves the window and leaves room for its buttons.
 import { PanelLeftOpenIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { t } from "~/i18n";
@@ -12,7 +12,7 @@ export function WindowBar({ mac, icon, title, onShowSidebar, onSearch, searchKey
     // 40px: the window buttons and the Windows overlay are set to it in desktop/electron/main.ts.
     // The two sides are equal while there is room, so the search sits in the middle; in a narrow window it
     // gives way to them instead of lying under them.
-    <header data-app-sidebar className="drag-region grid h-10 shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,26rem)_minmax(max-content,1fr)] items-center gap-2 bg-sidebar text-sidebar-foreground">
+    <header data-app-sidebar className="drag-region grid h-10 shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,26rem)_minmax(max-content,1fr)] items-center max-sm:grid-cols-[1fr_auto_auto] gap-2 bg-sidebar text-sidebar-foreground">
       <div className={cn("flex", mac ? "ps-20" : "ps-2")}>
         {onShowSidebar ? (
           <Button size="icon-sm" variant="ghost" title="Show the sidebar (⌘B)" onClick={onShowSidebar}>
@@ -28,8 +28,9 @@ export function WindowBar({ mac, icon, title, onShowSidebar, onSearch, searchKey
         <span aria-hidden className="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-[5px] text-[8px]">
           {icon}
         </span>
-        <span className="min-w-0 flex-1 truncate text-left">{t("Search {place}", { place: title })}</span>
-        <Kbd>{searchKeys}</Kbd>
+        {/* A narrow screen keeps the mark alone, which still opens the search. */}
+        <span className="min-w-0 flex-1 truncate text-left max-sm:sr-only">{t("Search {place}", { place: title })}</span>
+        <Kbd className="max-sm:hidden">{searchKeys}</Kbd>
       </button>
       {/* Left of the buttons Windows and Linux draw over this end. */}
       <div className="flex justify-end pe-[calc(100vw-env(titlebar-area-width,100vw)-env(titlebar-area-x,0px)+0.5rem)]">{end}</div>

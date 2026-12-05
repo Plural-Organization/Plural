@@ -1,20 +1,24 @@
 // The wide pane beside the chat: the site the host shares, or the board everyone draws on. It
 // sits where T3 Code puts its side views, with an edge to drag it wider.
 import { label, uploadFile, type Command, type FeedItem, type Projection } from "@plural/client";
-import { EllipsisIcon, GlobeIcon, PenToolIcon, XIcon } from "lucide-react";
+import { EllipsisIcon, FileTextIcon, GlobeIcon, MaximizeIcon, MinimizeIcon, PenToolIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { t } from "~/i18n";
+import type { CanvasDoc } from "~/lib/canvas";
+import type { Site } from "~/lib/site";
 import { cn } from "~/lib/utils";
 import { ResizeHandle } from "../ResizeHandle";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tip } from "../ui/tip";
 import { Skeleton } from "../ui/skeleton";
+import type { Selector } from "../chat/SelectionLayer";
 import { Spinner } from "../ui/spinner";
 import { BoardPane, type Pointer } from "./BoardPane";
+import { DocPane } from "./DocPane";
 import { PreviewPane } from "./PreviewPane";
 
-export type CanvasTab = "preview" | "board";
+export type CanvasTab = "preview" | "board" | "doc";
 
 interface CanvasPaneProps {
   tab: CanvasTab;
@@ -32,6 +36,13 @@ interface CanvasPaneProps {
   openPreview: (previewId: string) => Promise<string>;
   notify: (text: string) => void;
   flash: (text: string) => void;
+  docs: CanvasDoc[];
+  docId: string | null;
+  onDoc: (id: string) => void;
+  site: Site;
+  selectors: Selector[];
+  /** Sends the agent what someone pointed at on the built page. */
+  onAsk: (text: string) => void;
 }
 
 export function CanvasPane(props: CanvasPaneProps) {
@@ -49,18 +60,25 @@ export function CanvasPane(props: CanvasPaneProps) {
     if (state.board.open) setOpening(false);
   }, [state.board.open]);
   const canDraw = me !== undefined && me.role !== "viewer";
+  const [full, setFull] = useState(false);
+  const doc = props.docs.find((item) => item.id === props.docId) ?? props.docs.at(-1) ?? null;
   const pointerKey = JSON.stringify([...projection.cursors]);
   // A pointer is on the board or on the site preview, and shows only there.
-  const pointers: Pointer[] = useMemo(
+  const everyone: Pointer[] = useMemo(
     () =>
       [...projection.cursors]
-        .filter(([id, cursor]) => id !== projection.meId && cursor.surface !== "preview")
+        .filter(([id]) => id !== projection.meId)
         .map(([id, cursor]) => ({ id, cursor, name: state.participants[id] ? label(state, state.participants[id]!) : t("someone") })),
     [pointerKey, state.participants, projection.meId],
   );
+  const pointers = useMemo(() => everyone.filter((pointer) => pointer.cursor.surface !== "preview"), [everyone]);
+  const sitePointers = useMemo(() => everyone.filter((pointer) => pointer.cursor.surface === "preview"), [everyone]);
+  // What a framed page shares with the room: the site built from the files and the host's server alike.
+  const room = { pointers: sitePointers, echo: projection.meId === null ? undefined : projection.cursors.get(projection.meId), canPick: canDraw, sendPresence: props.sendPresence, onAsk: props.onAsk, onNotice: props.flash };
   const tabs: { id: CanvasTab; label: string; icon: typeof GlobeIcon }[] = [
     ...(state.preview || isHost ? [{ id: "preview" as const, label: t("Preview"), icon: GlobeIcon }] : []),
     { id: "board", label: t("Board"), icon: PenToolIcon },
+    ...(doc ? [{ id: "doc" as const, label: t("Documents"), icon: FileTextIcon }] : []),
   ];
 
   const toAgent = async (image: Blob) => {
@@ -74,8 +92,19 @@ export function CanvasPane(props: CanvasPaneProps) {
   };
 
   return (
-    <aside className="@container/canvas relative flex min-w-[min(18rem,40%)] shrink flex-col border-s bg-background" style={{ width: props.width, maxWidth: "70%" }} aria-label={tab === "board" ? t("Board") : t("Preview")}>
-      <ResizeHandle side="right" width={props.width} onWidth={props.onWidth} />
+    <aside
+      className={cn("@container/canvas flex min-w-[min(18rem,40%)] shrink flex-col border-s bg-background", full ? "absolute inset-0 z-30" : "relative")}
+      style={full ? undefined : { width: props.width, maxWidth: "70%" }}
+      aria-label={tab === "board" ? t("Board") : tab === "doc" ? t("Documents") : t("Preview")}
+      // Escape closes a document only from inside it; the board and the preview keep theirs.
+      onKeyDown={(event) => {
+        if (tab === "doc" && event.key === "Escape" && !event.defaultPrevented) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      {full ? null : <ResizeHandle side="right" width={props.width} onWidth={props.onWidth} />}
       <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-2.5">
         <div className="no-drag flex items-center rounded-lg bg-muted/60 p-0.5" role="tablist">
           {tabs.map((item) => (
@@ -117,15 +146,30 @@ export function CanvasPane(props: CanvasPaneProps) {
               </Menu>
             </>
           ) : null}
-          <Tip label={t("Hide")} keys={tab === "board" ? "⌘⇧B" : "⌘⇧P"}>
+          <Tip label={full ? t("Back to half the screen") : t("Full screen")}>
+            <Button size="icon-xs" variant="ghost-muted" aria-label={full ? t("Back to half the screen") : t("Full screen")} aria-pressed={full} onClick={() => setFull(!full)}>
+              {full ? <MinimizeIcon /> : <MaximizeIcon />}
+            </Button>
+          </Tip>
+          <Tip label={t("Hide")} keys={tab === "board" ? "⌘⇧B" : tab === "preview" ? "⌘⇧P" : null}>
             <Button size="icon-xs" variant="ghost-muted" aria-label={t("Hide")} onClick={onClose}>
               <XIcon />
             </Button>
           </Tip>
         </div>
       </header>
-      {tab === "preview" ? (
-        <PreviewPane preview={state.preview ?? null} isHost={isHost} items={props.items} send={send} openPreview={props.openPreview} />
+      {tab === "doc" ? (
+        doc ? (
+          <DocPane
+            doc={doc}
+            docs={props.docs}
+            onPick={props.onDoc}
+            selectors={props.selectors}
+            site={{ site: props.site, ...room }}
+          />
+        ) : null
+      ) : tab === "preview" ? (
+        <PreviewPane preview={state.preview ?? null} isHost={isHost} items={props.items} send={send} openPreview={props.openPreview} room={room} />
       ) : state.board.open ? (
         <BoardPane
           strokes={state.board.strokes}

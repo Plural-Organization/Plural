@@ -20,7 +20,7 @@ export default defineConfig({
       name: "plural-csp",
       apply: "build",
       transformIndexHtml: (html: string) =>
-        html.replace("frame-src http: https:; object-src 'none'", "script-src 'self'; frame-src http: https:; object-src 'none'; base-uri 'none'"),
+        html.replace("frame-src 'self' http: https:; object-src 'none'", "script-src 'self'; frame-src 'self' http: https:; object-src 'none'; base-uri 'none'"),
     },react(), tailwindcss()],
   resolve: {
     alias: {
