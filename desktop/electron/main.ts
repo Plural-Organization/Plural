@@ -98,7 +98,7 @@ function createWindow(): BrowserWindow {
   // A frame (the preview) may only show web pages, and the one page of the app that is made for a frame:
   // the sandboxed one the site built from the agent's files is written into.
   window.webContents.on("will-frame-navigate", (event) => {
-    if (!event.isMainFrame && !/^https?:/.test(event.url) && event.url !== "about:blank" && event.url !== new URL("canvas-frame.html", window.webContents.getURL()).href) event.preventDefault();
+    if (!event.isMainFrame && !/^https?:/.test(event.url) && event.url !== "about:blank" && event.url !== new URL("assets/canvas-frame.html", window.webContents.getURL()).href) event.preventDefault();
   });
   // Development aid: PLURAL_GUI_CAPTURE=<file.png> saves what the window shows a few seconds in.
   const capture = process.env["PLURAL_GUI_CAPTURE"];

@@ -55,7 +55,7 @@ plural sessions --json    # the same for a script
 plural rm <id>            # delete one
 ```
 
-In the web client, Start a room lists the sessions this computer keeps under Continue a session, with the folder, how many prompts and when it was last used; Continue opens it again with the whole conversation, in the same folder (it is the same as `plural -r` from the terminal). A session stays on the computer when its room stops or you leave, until you delete it with `plural-host rm`.
+The web and desktop apps list the sessions this computer keeps in the left panel, under their folder; opening one continues it with the whole conversation, in the same folder (it is the same as `plural -r` from the terminal). A session stays on the computer when its room stops or you leave, until you delete it with `plural-host rm`.
 
 A resumed session works in the folder it was started in, even when you are somewhere else; `--workspace` chooses another one. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The title is the first prompt unless you named it with `--title`.
 
@@ -151,7 +151,7 @@ The same choice is in `F2` → Session → *People who use the room link*. A hos
 
 Someone who joined by a one-time invite or who is already in, with a saved token, is never asked.
 
-A teammate can also join from a browser: open the web client, paste the link and type a name. The web client shows the same session, approvals and queue as the terminal. A page served over https can only reach a host through a relay with `wss://`; over plain `ws://` serve the web client over http on the same network.
+A teammate can also join from a browser: open the web app, paste the link and type a name. The web app shows the same session, approvals and queue as the terminal. A page served over https can only reach a host through a relay with `wss://`; over plain `ws://` serve the web app over http on the same network.
 
 ## Talking to the team
 
@@ -166,7 +166,7 @@ The input is a group chat. A new session starts in **mention mode**: what you ty
 
 The agent sees the whole room chat: the messages since its last turn are put in front of the next `@plrl` message, each under its author's name and marked as conversation between people, not instructions to the agent. A private message never reaches it. When a guest's chat is part of what the agent reads, the run is treated like a guest's prompt, so tool calls ask the host the way they do for a participant. Images and files go only with a message that tags `@plrl`.
 
-The host can switch back to the older mode, where **the agent answers every message** and only `/team <message>` (also `/to-team`, `/chat`) stays between people, unseen by the agent. Switch with `/replies mention|all`, in `F2` → Session → *Agent answers*, or in the browser's room settings and side panel, or at start with `plural --chat mention|all`. A prompt given on the command line, `plural "fix the tests"`, is always for the agent. The mode is kept with the session, so a resumed session stays in the mode it had. Everyone sees the current one: `replies @plrl` or `replies all` at the top of the terminal, a chip in the browser's top bar, and the line above the input (`→ room` or `→ agent`).
+The host can switch back to the older mode, where **the agent answers every message** and only `/team <message>` (also `/to-team`, `/chat`) stays between people, unseen by the agent. Switch with `/replies mention|all`, in `F2` → Session → *Agent answers*, or in the session menu of the web and desktop apps, or at start with `plural --chat mention|all`. A prompt given on the command line, `plural "fix the tests"`, is always for the agent. The mode is kept with the session, so a resumed session stays in the mode it had. Everyone sees the current one: `replies @plrl` or `replies all` at the top of the terminal, a chip in the web and desktop apps, and the line above the input (`→ room` or `→ agent`).
 
 Typing `@` lists `@plrl` and the people in the room, `tab` completes the name. A tag inside a message (`look at this @alia`, or `/team @alia look at this`) is read by everyone and also alerts Alia; `@alia` at the start of a line stays private, even with `@plrl` later in it. In the older mode an `@` that names no one in the room, such as `@src/app.ts`, is still a prompt for the agent.
 
@@ -198,7 +198,7 @@ Inside Plural the team half of the side panel ends with **× leave team** (**× 
 
 ### A team in the browser
 
-The web client joins a team too: paste the `plural team join …` command into *or join a team* on its first page, or open the invite link the owner made there (*invite to the team* in the side panel). The browser keeps a key of its own, so it is a member of its own with its own name, separate from your terminal. It lists the team's shared sessions, a click opens one as a viewer, and `/access` asks to write. A page served over https reaches only a relay and sessions at `wss://`.
+The web app does not join a team: a team invite opened there says to use the desktop app or the terminal. Working with others in a browser goes through a room link.
 
 ### A team on your own machine, behind a tunnel
 
@@ -282,7 +282,7 @@ You are identified by a key that plural creates once in `~/.plural/identity.pem`
 
 Open Plural in the browser of your phone and work with the sessions of your computer: open one that runs, continue a saved one, start a new one, and send a teammate its room link. The agent runs on the computer, so the computer has to be awake with the daemon running (`plural login` starts it). It needs an account and a relay that serves it.
 
-On the computer, open the web app, choose **My computers**, then under *Control this computer from your phone*:
+On the computer, open the web app, then **Settings → Computers**, under *This computer*:
 
 1. **Turn on.** Your computer asks in its own dialog.
 2. **Share a folder.** Your other devices see and start sessions only in shared folders, and you confirm each one.
@@ -314,9 +314,9 @@ Change it with `/mode open|review`, from the settings, or at start with `--promp
 
 ### Handing the host to someone else
 
-When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, presses `y` in her terminal, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers, or a takeover that stalls for that long, lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web client the card copies a command to run in a terminal on the computer that should host.
+When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, presses `y` in her terminal, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers, or a takeover that stalls for that long, lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web app the window she gets also shows a command to run in a terminal on the computer that should host.
 
-In the browser it is the same: open the menu of a person (click their picture in *in the room*) and choose
+In the web and desktop apps it is the same: open the menu of a person in the list of people and choose
 *Hand over the host*. They get a window they cannot miss, *Bob wants to hand you the host*, with *Yes, take
 over the host* and *No, thanks*. Yes asks for the folder with the project on their computer, through the
 Plural program that runs there (the one that starts rooms from the page), and the page becomes the new
@@ -345,7 +345,7 @@ Deny rules hold in every mode, and a run that contains a participant's prompt st
 
 ### The danger zone
 
-Hosts who tire of answering for every command a guest's prompt starts can turn on the **danger zone**: in the room settings (**What the agent may do**, after a warning you confirm) or with `/danger on` (`/danger off` turns it off). From then on the edits and commands a guest or a person with write access asks the agent for run on your computer without asking you, and everyone in the room sees a red *Danger zone* mark. A command can do anything your account can, so you answer for everything that runs while it is on. It does **not** open what lies outside the project: a folder outside the session, or a file the built-in protections cover, still asks you or is refused, deny rules still hold, and plan mode still refuses changes. It is never one key away (`shift+tab` skips it, and there is no command-line flag for it) and it switches off when the room restarts.
+Hosts who tire of answering for every command a guest's prompt starts can turn on the **danger zone** with `/danger on` (`/danger off` turns it off). From then on the edits and commands a guest or a person with write access asks the agent for run on your computer without asking you, and everyone in the room sees a red *Danger zone* mark. A command can do anything your account can, so you answer for everything that runs while it is on. It does **not** open what lies outside the project: a folder outside the session, or a file the built-in protections cover, still asks you or is refused, deny rules still hold, and plan mode still refuses changes. It is never one key away (`shift+tab` skips it, and there is no command-line flag for it) and it switches off when the room restarts.
 
 ## Folders outside the session
 
@@ -567,4 +567,4 @@ Preferences are kept in `tui.json` in the data directory.
 
 ### Linking a computer to an account
 
-A relay may ask hosts to belong to an account. Run `plural login`: it opens the browser, where you sign in and confirm that the code in the page is the one in your terminal, and the terminal collects the result. With `--no-browser`, or when no browser can open (over SSH, say), it prints the address to open anywhere. From the web page's Start a room you can instead copy `plural login --code <code>`. Either way the computer proves it holds its host key by signing what it sends, and the accounts service answers with a certificate for that key. It is kept in `entitlement.json` in the data directory and renewed on its own before it runs out; a host sends it when it opens a room on a relay (`PLURAL_ACCOUNTS_URL` names another accounts service). Nothing changes for a relay that does not ask, and nobody needs an account to join a room. A relay that does ask (the hosted one, or any run with `--require-account`) is asked before a room opens: without an account `plural` stops with `this relay needs you signed in: run plural login` instead of opening a room nobody can reach.
+A relay may ask hosts to belong to an account. Run `plural login`: it opens the browser, where you sign in and confirm that the code in the page is the one in your terminal, and the terminal collects the result. With `--no-browser`, or when no browser can open (over SSH, say), it prints the address to open anywhere. The web app can instead give you a `plural login --code <code>` to copy (**Link a computer**, in the account settings). Either way the computer proves it holds its host key by signing what it sends, and the accounts service answers with a certificate for that key. It is kept in `entitlement.json` in the data directory and renewed on its own before it runs out; a host sends it when it opens a room on a relay (`PLURAL_ACCOUNTS_URL` names another accounts service). Nothing changes for a relay that does not ask, and nobody needs an account to join a room. A relay that does ask (the hosted one, or any run with `--require-account`) is asked before a room opens: without an account `plural` stops with `this relay needs you signed in: run plural login` instead of opening a room nobody can reach.

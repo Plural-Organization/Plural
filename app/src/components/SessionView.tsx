@@ -885,9 +885,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                   <MenuItem onClick={onStop}>
                     <PowerIcon /> {t("Stop hosting")}
                   </MenuItem>
-                  <MenuItem variant="destructive" onClick={onDelete}>
-                    <Trash2Icon /> {t("Delete for everyone…")}
-                  </MenuItem>
+                  {shell().kind === "desktop" ? (
+                    <MenuItem variant="destructive" onClick={onDelete}>
+                      <Trash2Icon /> {t("Delete for everyone…")}
+                    </MenuItem>
+                  ) : null}
                 </>
               ) : null}
             </MenuPopup>

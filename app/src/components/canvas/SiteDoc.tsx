@@ -87,7 +87,7 @@ export function SiteDoc({ entry, site, ...room }: SiteDocProps) {
   return (
     <div ref={box} className="relative min-h-0 flex-1" onPointerLeave={share.leave}>
       {built !== null ? (
-        <iframe key={built.at} ref={frame} title={t("Preview of {page}", { page })} sandbox="allow-scripts allow-forms" src="./canvas-frame.html" className={cn("size-full border-0 bg-white", share.picking && "ring-2 ring-primary ring-inset")} />
+        <iframe key={built.at} ref={frame} title={t("Preview of {page}", { page })} sandbox="allow-scripts allow-forms" src="./assets/canvas-frame.html"className={cn("size-full border-0 bg-white", share.picking && "ring-2 ring-primary ring-inset")} />
       ) : (
         <p className="px-4 py-6 text-center text-xs text-muted-foreground">{t("Building the page…")}</p>
       )}

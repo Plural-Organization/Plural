@@ -102,7 +102,6 @@ uv run pytest
 npm run typecheck --workspace client && npm test --workspace client
 npm run typecheck --workspace engine && npm test --workspace engine
 npm run typecheck --workspace tui && npm test --workspace tui
-npm run typecheck --workspace web && npm test --workspace web && npm run build --workspace web
 npm run typecheck --workspace app && npm test --workspace app && npm run build --workspace app
 npm run typecheck --workspace desktop && npm test --workspace desktop && npm run build --workspace desktop
 ```
@@ -126,7 +125,7 @@ VITE_DAEMON_URL=http://127.0.0.1:47999 npm run dev --workspace app
 ```
 
 Непривязанный демон отвечает странице только на `/v1/status`; остальное требует тикета аккаунта
-(см. пакет A2). Старый web: `npm run dev --workspace web` (порт 5173).
+(см. пакет A2).
 
 Проверка UI скриншотами desktop через DevTools: [`desktop/docs/development.md`](../../desktop/docs/development.md).
 
@@ -145,7 +144,8 @@ VITE_DAEMON_URL=http://127.0.0.1:47999 npm run dev --workspace app
 | A0 «Мелкие долги»: `kind` и версия из одного источника, `upload` по частям | сделано |
 | Общая логика `web/` и `app/` (A1) | сделано, кроме строк матрицы «сверить» (уходят в A2) |
 | Перенос web-only функций (A2) | пункты 1–10 и разрывы из parity-аудита сделаны; перед A4 нужен живой прогон двумя участниками |
-| Телефон (A3), переключение web (A4) | **не начато** |
+| Переключение web на `app/` (A4) | сделано в коде, `web/` удалён; перед мержем нужны настройка Vercel и живой прогон |
+| Телефон (A3) | **не начато** |
 | Хаб, каналы, реестр комнат, контекст, inbox, режим `full` | **B0 начат: ownership принят** |
 | Юридическое: согласия авторов на закрытие серверного кода | получены (со слов владельца) |
 | CLA, репозиторий `plural-server` | **не сделано** |
@@ -184,7 +184,6 @@ app/                общий UI (React 19, Tailwind 4, HeroUI, base-ui)
 desktop/            оболочка Electron: electron/main.ts, preload.ts, git.ts, voice.ts, tray.ts, rooms.ts
 engine/             то, что клиенту на компьютере нужно для plural-host; daemon-routes/forward/start
 client/             протокол и общая логика без React; daemon/, remote/, team/
-web/                старый браузерный клиент, живёт до паритета
 tui/                терминальный клиент, заморожен, удаляется в фазе 6
 src/plural/
   protocol/ core/     модели и чистая логика сессии
@@ -520,20 +519,37 @@ web заменяет раскладка панелей desktop. Три чист�
 аккаунтом, список организаций, комнаты, чтение, сообщения, ответы из inbox, удалённое управление своим
 компьютером. Mission control — простым списком. Зависит от A2 (1, 4, 9), для организаций — от B2.
 
-### A4. Переключение web на `app/` (M)
+### A4. Переключение web на `app/` (M) — сделано в коде
 
-- Паритет по матрице, прогон каждой строки.
-- `web/vercel.json` ставит только workspace `web` (`npm ci --workspace web`): новой сборке нужны `app` и
-  `client`.
-- Сохранить раздачу под `/app/` (`base: "./"`), переменные `VITE_ACCOUNTS_URL`, `VITE_DAEMON_URL`.
-- CSP: в `app/index.html` она минимальная, `app/vite.config.ts` добавляет `script-src 'self'` в сборке.
-  Проверить, что прод-сборка не ломает вход, превью и подключение к демону и relay.
-- Ключи `localStorage`: у app — `plural.desktop.*`, у web — `plural.rail.*`, `plural.side.*`, `plural.setup`,
-  `plural.history`, `plural.toured`, `plural.computers`; `plural.rooms` и `plural.name` общие. Решить, что переносить, чтобы люди не
-  потеряли список комнат и настройки.
-- Удалить `web/`, обновить CI и `docs/development.md`.
-- Чат-мосты: решить, удалять ли `src/plural/bridge`, `cli/bridge.py`, маршруты `/v1/bridges`, `ChatApps` и их
-  тесты. Рекомендация — здесь же: до переключения ими пользуется старый web.
+Пути `web/...` в этом документе выше относятся к удалённому старому клиенту: его код есть в истории git.
+
+Сделано:
+
+- `app/vercel.json` ставит `app` и `client` и собирает `app/dist`; `base: "./"` и переменные `VITE_ACCOUNTS_URL`,
+  `VITE_DAEMON_URL`, `VITE_REMOTE` те же, что у старой сборки, `VITE_TEAM_RELAY` больше не читается.
+- Страница `https://plrl.host/app` открывается без слэша, а сайт перед ней передаёт сборке только `/app` и
+  `/assets`: поэтому страница песочницы лежит в `app/public/assets/canvas-frame.html`. Всё новое, что грузится по
+  адресу, кладётся в `assets/`.
+- `app/src/shell/webSettings.ts` один раз переносит ширины и скрытие панелей и не показывает первый запуск тем, кто
+  прошёл тур или настройку в старом web. Комнаты, имя, история, привязанные компьютеры и ключи браузера лежат под
+  прежними именами.
+- Браузер снова показывает сохранённые сессии: странице не называют путь папки, и список их выбрасывал; теперь
+  папку называет имя (`state/rooms.ts`). Две папки с одним именем попадают в одну группу.
+- `web/` удалён вместе с CI-шагами и записью в lockfile.
+
+Что пропало вместе со старым web, сознательно: команды v1 в браузере (приглашение `?team=` отвечает, что вступать
+надо из desktop или терминала), настройка чат-приложений из браузера, тур.
+
+Перед мержем и после него, по порядку:
+
+1. Живой прогон двумя участниками на настоящих accounts и relay.
+2. Выпустить host из этой ветки: новый web рассчитан на него.
+3. В настройках проекта Vercel сменить Root Directory с `web` на `app` (включено «include files outside the root
+   directory»). Без этого сборка падает, и на проде остаётся прежний деплой.
+4. Проверить preview-деплой: вход, подключение к демону, комнату, сайт из файлов агента.
+
+Не решено: удалять ли чат-мосты (`src/plural/bridge`, `cli/bridge.py`, `/v1/bridges`); их код не тронут,
+настраиваются из терминала.
 
 ---
 

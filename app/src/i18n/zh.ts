@@ -1023,7 +1023,7 @@ export const zh: Record<string, string> = {
   "Paste the link the host sent you.": "粘贴主持人发给你的链接。",
   "This web address does not hold a Plural room. Ask the host for an invite link.": "这个网址不是 Plural 房间。请向主持人要邀请链接。",
   "That is not a Plural link. Invite links start with wss:// or https://plrl.host.": "这不是 Plural 链接。邀请链接以 wss:// 或 https://plrl.host 开头。",
-  "This is a team invite. Join a team from the team menu once Plural runs on this computer.": "这是团队邀请。Plural 在这台电脑上运行后，可从团队菜单加入团队。",
+  "This is a team invite. Join the team from the Plural desktop app or the terminal.": "这是团队邀请。请从 Plural 桌面应用或终端加入团队。",
   "This page is served over https, so the browser blocks plain ws:// links. Ask the host to share the room through a relay.": "此页面通过 https 提供，浏览器会阻止普通的 ws:// 链接。请让主持人通过中继分享房间。",
   "The host": "主持人",
   "The host called the handover off.": "主持人取消了交接。",

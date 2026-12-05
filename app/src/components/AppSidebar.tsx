@@ -299,21 +299,26 @@ function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, on
           <ChevronRightIcon className={cn("size-3 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]", open && "rotate-90")} />
         </button>
       ) : null}
-      <Menu>
-        <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label="Session actions">
-          <EllipsisIcon />
-        </MenuTrigger>
-        <MenuPopup align="end" className="min-w-52">
-          {thread.running ? (
-            <MenuItem onClick={onStop}>
-              <PowerIcon /> {t("Stop hosting")}
-            </MenuItem>
-          ) : null}
-          <MenuItem variant="destructive" onClick={onDelete}>
-            <Trash2Icon /> {t("Delete for everyone…")}
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
+      {thread.running || shell().kind === "desktop" ? (
+        <Menu>
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label="Session actions">
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end" className="min-w-52">
+            {thread.running ? (
+              <MenuItem onClick={onStop}>
+                <PowerIcon /> {t("Stop hosting")}
+              </MenuItem>
+            ) : null}
+            {/* The engine deletes a session only for the app on its computer: a page is always refused. */}
+            {shell().kind === "desktop" ? (
+              <MenuItem variant="destructive" onClick={onDelete}>
+                <Trash2Icon /> {t("Delete for everyone…")}
+              </MenuItem>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      ) : null}
     </div>
   );
 }

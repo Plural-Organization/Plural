@@ -992,7 +992,7 @@ export const ru: Record<string, string> = {
   "Paste the link the host sent you.": "Вставьте ссылку от хоста.",
   "This web address does not hold a Plural room. Ask the host for an invite link.": "В этом веб-адресе нет комнаты Plural. Попросите у хоста ссылку-приглашение.",
   "That is not a Plural link. Invite links start with wss:// or https://plrl.host.": "Это не ссылка Plural. Ссылки-приглашения начинаются с wss:// или https://plrl.host.",
-  "This is a team invite. Join a team from the team menu once Plural runs on this computer.": "Это приглашение в команду. Вступить в команду можно из меню команды, когда Plural запущен на этом компьютере.",
+  "This is a team invite. Join the team from the Plural desktop app or the terminal.": "Это приглашение в команду. Вступить в команду можно из приложения Plural на компьютере или из терминала.",
   "This page is served over https, so the browser blocks plain ws:// links. Ask the host to share the room through a relay.": "Страница открыта по https, поэтому браузер блокирует обычные ссылки ws://. Попросите хоста поделиться комнатой через релей.",
   "The host": "Хост",
   "The host called the handover off.": "Хост отменил передачу.",

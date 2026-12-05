@@ -1023,7 +1023,7 @@ export const kk: Record<string, string> = {
   "Paste the link the host sent you.": "Хост жіберген сілтемені қойыңыз.",
   "This web address does not hold a Plural room. Ask the host for an invite link.": "Бұл веб-мекенжайда Plural бөлмесі жоқ. Хосттан шақыру сілтемесін сұраңыз.",
   "That is not a Plural link. Invite links start with wss:// or https://plrl.host.": "Бұл Plural сілтемесі емес. Шақыру сілтемелері wss:// немесе https://plrl.host деп басталады.",
-  "This is a team invite. Join a team from the team menu once Plural runs on this computer.": "Бұл командаға шақыру. Plural осы компьютерде жұмыс істегенде, команда мәзірінен кіріңіз.",
+  "This is a team invite. Join the team from the Plural desktop app or the terminal.": "Бұл командаға шақыру. Командаға Plural компьютерлік қолданбасынан немесе терминалдан кіріңіз.",
   "This page is served over https, so the browser blocks plain ws:// links. Ask the host to share the room through a relay.": "Бет https арқылы ашылған, сондықтан браузер қарапайым ws:// сілтемелерін бұғаттайды. Хосттан бөлмені релей арқылы бөлісуін сұраңыз.",
   "The host": "Хост",
   "The host called the handover off.": "Хост тапсыруды болдырмады.",

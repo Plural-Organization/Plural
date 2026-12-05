@@ -607,10 +607,9 @@ org → invite/member → channel → `shared` room; `private` write отвер�
       со старым `web/`; Telegram убран из desktop.
 - [x] A0 из [`plural-v2-handoff.md`](plural-v2-handoff.md): представление клиента хосту и `upload` по частям.
 - [x] A1 «Общая логика»: пакет закрыт, см. [`plural-v2-handoff.md`](plural-v2-handoff.md).
-- [~] Перенос web-only функций (A2, порядок в матрице). Сделаны пункты 1–10, включая browser analytics.
-      Parity-аудит нашёл остатки перед A4: история prompt-ов по стрелкам, hotkeys входящих запросов,
-      документы в canvas (`DocCard`) и полный run/session trace; подробности в handoff.
-- [ ] `web/` пересобирается из общего кода.
+- [x] Перенос web-only функций (A2): пункты 1–10 и разрывы из parity-аудита; подробности в handoff.
+- [x] Web собирается из `app/`, старый `web/` удалён (A4 в handoff). Не выкачено: нужны настройка Vercel и живой
+      прогон.
 
 Найдено по пути:
 

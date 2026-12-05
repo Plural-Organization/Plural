@@ -22,7 +22,6 @@ uv run pytest
 npm run typecheck --workspace client && npm test --workspace client
 npm run typecheck --workspace engine && npm test --workspace engine
 npm run typecheck --workspace tui && npm test --workspace tui
-npm run typecheck --workspace web && npm test --workspace web && npm run build --workspace web
 npm run typecheck --workspace app && npm test --workspace app && npm run build --workspace app
 npm run typecheck --workspace desktop && npm test --workspace desktop && npm run build --workspace desktop
 ```
@@ -36,7 +35,7 @@ npm run dev --workspace tui -- --workspace ~/some-project
 
 `npm run demo --workspace tui` shows a busy session without a host, which is handy when working on the interface. `npm run build --workspace tui` compiles the client into `dist-bin/plural`.
 
-`npm run dev --workspace web` serves the browser client on http://localhost:5173. Join it with the invite or the host link of a running host. `npm run build --workspace web` writes a static site to `web/dist`.
+`npm run dev --workspace app` serves the browser app on http://localhost:5733. Join it with the invite or the host link of a running host. `npm run build --workspace app` writes a static site to `app/dist`, which works from the root of an address or under a path: `VITE_ACCOUNTS_URL` names the accounts service it signs in to, `VITE_DAEMON_URL` another address of the daemon, and `VITE_REMOTE=true` turns on controlling a computer from elsewhere. The hosted one is built by Vercel with the project's root directory set to `app` (`app/vercel.json`).
 
 ## Organizations on this computer
 
@@ -102,10 +101,9 @@ src/plural/
 └── cli/        plural-host entry point
 client/         @plural/client, the TypeScript protocol client. `client/src/commands.ts` lists every slash command once, for both clients: add a command there, and for a `local` one TypeScript then asks each client that has it for a handler
 engine/         @plural/engine, what a client on a computer needs to start and talk to plural-host: the host process, the agent and provider catalog, credentials, saved sessions, settings, the tunnel and team hosting. Imported as `@plural/engine/<module>` by the terminal client and the desktop app
-app/            the shared UI (React): `npm run dev --workspace app` runs it in a browser; the desktop app runs the same pages
+app/            the shared UI (React): the web app and the pages the desktop app runs
 desktop/        the desktop app's Electron shell: `npm run dev --workspace desktop`; it starts the repository's `.venv/bin/plural-host` while developing
 tui/            the terminal client
-web/            the browser client: screens, components, hooks and lib in web/src
 ```
 
 Layers are enforced with `import-linter`: `core` and `protocol` do no I/O, `agent` knows nothing about transports or storage, `relay` knows nothing about sessions, policy or content.

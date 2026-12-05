@@ -1,6 +1,6 @@
 // The computers this browser controls (ADR 0020): its own key, the computers it was paired with, and a pairing
 // link on its way through sign-in. Browser only: a device is a page that holds a key the computer paired.
-// The storage names are the web client's own (web/src/lib/computers.ts), so a paired computer survives the move (A4).
+// The storage names are the first web client's, so a computer paired there stays paired.
 import { base64url, type PairedComputer } from "@plural/client";
 import { signingKey } from "./keystore";
 

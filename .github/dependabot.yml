@@ -12,7 +12,7 @@ updates:
       python-minor-patch:
         update-types: [minor, patch]
 
-  # Node workspaces (client, tui, web). One root lockfile, so one entry at /.
+  # Node workspaces (app, client, desktop, engine, tui). One root lockfile, so one entry at /.
   - package-ecosystem: npm
     directory: /
     schedule:
