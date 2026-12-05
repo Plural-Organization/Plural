@@ -24,6 +24,7 @@ from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
+from plural.agent.tools.extra.colleagues import AskColleagueTool
 from plural.agent.tools.extra.people import AskUserTool, TeammateTool
 from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
@@ -39,6 +40,7 @@ from plural.host.attachments import AttachmentVault
 from plural.host.board_desk import InboxDesk, InboxPreview
 from plural.host.briefing import BriefingService
 from plural.host.chat_import import ChatDesk
+from plural.host.colleagues import HubColleagues
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
 from plural.host.conflicts import ConflictBoard
 from plural.host.extras import extra_for
@@ -356,6 +358,11 @@ async def _assemble(
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
+    # In the inbox of a colleague, found among the organizations of the account this computer is in.
+    tools.register(
+        AskColleagueTool(HubColleagues(HubClient(AccountStore(state_dir))), room),
+        exposure=Exposure.DEFERRED,
+    )
     if settings.team:
         # A team session can ask the team's other sessions, each on its own repository.
         from plural.host.team import TeamStore
