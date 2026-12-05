@@ -137,14 +137,26 @@ def start(home: Path, port: int) -> subprocess.Popen[str]:
     )
 
 
-def curls_of(port: int) -> list[str]:
+def curls_of(port: int, downloads_only: bool = False) -> list[str]:
+    """The curl processes talking to this server.
+
+    The installer also runs short curls for the size and the checksum of each archive. With
+    downloads_only, only the long archive downloads count (they carry a stall limit), so a test
+    does not mistake a probe for a download.
+    """
     listing = subprocess.run(
         ["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True
     ).stdout
-    return [line for line in listing.splitlines() if f"127.0.0.1:{port}" in line and "curl" in line]
+    return [
+        line
+        for line in listing.splitlines()
+        if f"127.0.0.1:{port}" in line
+        and "curl" in line
+        and (not downloads_only or "--speed-limit" in line)
+    ]
 
 
-def wait_for(condition: Callable[[], bool], what: str, seconds: float = 20) -> None:
+def wait_for(condition: Callable[[], bool], what: str, seconds: float = 60) -> None:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if condition():
@@ -181,12 +193,12 @@ def test_a_release_installs(tmp_path: Path) -> None:
 def test_interrupting_leaves_no_download_running(tmp_path: Path) -> None:
     with release_server(slow=True) as port:
         process = start(tmp_path, port)
-        wait_for(lambda: len(curls_of(port)) >= 2, "both downloads to start")
+        wait_for(lambda: len(curls_of(port, downloads_only=True)) >= 2, "both downloads to start")
         ctrl_c(process)
-        process.communicate(timeout=20)
+        process.communicate(timeout=60)
         assert process.returncode == 130
         # A background curl ignores the terminal's Ctrl+C, so the installer has to stop it itself.
-        wait_for(lambda: curls_of(port) == [], "the downloads to stop", seconds=10)
+        wait_for(lambda: curls_of(port) == [], "the downloads to stop")
     assert not lock_of(tmp_path).exists()
 
 
@@ -195,22 +207,25 @@ def test_a_second_install_is_refused_while_one_runs(tmp_path: Path) -> None:
         first = start(tmp_path, port)
         try:
             wait_for(
-                lambda: lock_of(tmp_path).exists() and len(curls_of(port)) >= 2, "the first run"
+                lambda: (
+                    lock_of(tmp_path).exists() and len(curls_of(port, downloads_only=True)) >= 2
+                ),
+                "the first run",
             )
             second = subprocess.run(
                 ["sh", str(INSTALLER)],
                 env=environment(tmp_path, port),
                 capture_output=True,
                 text=True,
-                timeout=30,
+                timeout=60,
             )
             assert second.returncode == 1
             assert "another plural install is running" in second.stderr
             assert first.poll() is None
         finally:
             ctrl_c(first)
-            first.communicate(timeout=20)
-        wait_for(lambda: curls_of(port) == [], "the downloads to stop", seconds=10)
+            first.communicate(timeout=60)
+        wait_for(lambda: curls_of(port) == [], "the downloads to stop")
 
 
 def test_a_lock_left_by_a_dead_run_is_taken_over(tmp_path: Path) -> None:

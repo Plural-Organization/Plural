@@ -25,25 +25,28 @@ from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
 from plural.agent.tools.extra.people import AskUserTool, TeammateTool
+from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.policy.engine import Policy
-from plural.host.account import AccountStore
+from plural.host.account import AccountError, AccountStore
 from plural.host.actor import SessionActor
 from plural.host.agent_run import AgentRun
 from plural.host.approval_registry import ApprovalRegistry
 from plural.host.attachments import AttachmentVault
-from plural.host.board_desk import InboxDesk
+from plural.host.board_desk import InboxDesk, InboxPreview
 from plural.host.briefing import BriefingService
 from plural.host.chat_import import ChatDesk
-from plural.host.config import HostSettings
+from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
 from plural.host.conflicts import ConflictBoard
 from plural.host.extras import extra_for
 from plural.host.gateway import Gateway
 from plural.host.handover import HandedAway, HandoverDesk
-from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, SkillsUpdated
+from plural.host.hub import HubClient, HubPresence, open_hub_presence
+from plural.host.hub_admission import HubAdmission
+from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, RelayStateChanged, SkillsUpdated
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
@@ -70,6 +73,7 @@ from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
 from plural.protocol.events import HostHandedOver
 from plural.protocol.models import HOST_PARTICIPANT_ID, Participant, Role
+from plural.security.accounts_key import AccountsKey
 from plural.security.keys import load_or_create_host_key
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
@@ -101,6 +105,8 @@ class Host:
     import_url: str | None = None
     chat_link: McpLink | None = None
     plugins: PluginHost | None = None
+    # How a shared room is shown on the hub; None for a private one.
+    shown: HubPresence | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
@@ -302,6 +308,7 @@ async def _assemble(
         workspace=workspace.root,
         home=Path.home(),
         logs=state_dir / "logs",
+        cache=state_dir / "mcp-tools.json",
         on_change=lambda: inbox.put(McpUpdated()),
         builtin=(
             {BROWSER_SERVER: browser_spec(settings.browser, state_dir / "browser")}
@@ -345,6 +352,7 @@ async def _assemble(
     desk = InboxDesk(inbox)
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
+    tools.register(PreviewTool(InboxPreview(inbox)))
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
@@ -427,6 +435,13 @@ async def _assemble(
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
     team = await _team_admission(settings, store, clock, room, profile) if profile else None
     board = ConflictBoard(workspace.root) if settings.team else None
+    hub_client = HubClient(AccountStore(state_dir))
+    shown = await open_hub_presence(settings, room, store, lambda: actor.state, client=hub_client)
+    hub = (
+        await _hub_admission(settings, store, clock, room, shown, hub_client)
+        if shown is not None
+        else None
+    )
     agent_run = AgentRun(loop, inbox)
     redactor = Redactor.from_environment(
         os.environ,
@@ -462,6 +477,8 @@ async def _assemble(
         host=host,
         max_attachment_bytes=settings.max_attachment_bytes,
         max_image_bytes=settings.max_image_bytes,
+        max_document_bytes=settings.max_document_bytes,
+        max_inline_text_bytes=settings.max_inline_text_bytes,
         prompt_mode=settings.prompt_mode,
         chat_mode=settings.chat_mode,
         admission=settings.admission,
@@ -477,6 +494,7 @@ async def _assemble(
         max_pending_joins=settings.max_pending_joins,
         max_participants=settings.max_participants,
         team=team,
+        hub=hub,
         conflicts=board,
         briefing=briefing,
         ledger=ledger,
@@ -499,6 +517,7 @@ async def _assemble(
             preview=actor.preview,
             entitlement=AccountStore(state_dir).certificate,
             on_displaced=lambda: inbox.put(HostDisplaced()),
+            on_status=lambda ok, why, retry: inbox.put(RelayStateChanged(ok, why, retry)),
         )
         if settings.relay_url
         else DirectTransport(host=settings.bind_host, port=settings.port)
@@ -522,6 +541,7 @@ async def _assemble(
         import_url=import_url,
         chat_link=chat_link,
         plugins=plugins,
+        shown=shown,
         displaced=displaced,
     )
 
@@ -568,21 +588,50 @@ async def _team_admission(
     profile: TeamProfile,
 ) -> TeamAdmission:
     directory = DirectoryClient(TeamStore(settings.state_dir, settings.team_id), profile)
-    banned: list[str] = []
-    try:
-        stored: object = json.loads(await store.meta("team_banned") or "[]")
-    except ValueError:
-        stored = None
-    if isinstance(stored, list):
-        banned = [str(entry) for entry in cast("list[object]", stored) if isinstance(entry, str)]
     return TeamAdmission(
         team_id=profile.team_id,
         team_key=profile.team_key,
         members=directory.members,
         urls=(settings.room_url(room),),
         clock=clock,
-        banned=banned,
+        banned=await _meta_names(store, "team_banned"),
         roster_ttl_s=settings.team_roster_ttl_s,
+    )
+
+
+async def _meta_names(store: SqliteEventStore, key: str) -> list[str]:
+    """A JSON list of names kept in the session's meta."""
+    try:
+        stored: object = json.loads(await store.meta(key) or "[]")
+    except ValueError:
+        return []
+    if not isinstance(stored, list):
+        return []
+    return [entry for entry in cast("list[object]", stored) if isinstance(entry, str)]
+
+
+async def _hub_admission(
+    settings: HostSettings,
+    store: SqliteEventStore,
+    clock: SystemClock,
+    room: str,
+    shown: HubPresence,
+    client: HubClient,
+) -> HubAdmission:
+    try:
+        held = await asyncio.to_thread(AccountStore(settings.state_dir).load)
+    except AccountError:
+        held = None
+    # Passes are signed by the service this computer is signed in to.
+    accounts = held.accounts if held is not None else DEFAULT_ACCOUNTS_URL
+    return HubAdmission(
+        room=room,
+        channel=lambda: shown.channel,
+        client=client,
+        key=AccountsKey(accounts),
+        clock=clock,
+        urls=(settings.room_url(room),),
+        banned=await _meta_names(store, "hub_banned"),
     )
 
 

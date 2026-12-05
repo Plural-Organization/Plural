@@ -1,0 +1,39 @@
+{
+  "name": "@plural/app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Plural's UI, the same in the desktop app and in the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.0.0",
+    "@fontsource/geist-mono": "^5.3.0",
+    "@fontsource-variable/inter": "^5.2.0",
+    "@heroui/react": "^3.2.8",
+    "@heroui/styles": "^3.2.8",
+    "@plural/client": "*",
+    "class-variance-authority": "^0.7.1",
+    "lucide-react": "^0.564.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "simple-icons": "^16.38.1",
+    "sucrase": "^3.35.1",
+    "tailwind-merge": "^3.4.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "5.6.3",
+    "vite": "^8.3.5",
+    "vitest": "^5.0.5"
+  }
+}

@@ -131,6 +131,12 @@ class PreviewProxy:
         self._port = port
         self._grants.clear()
 
+    def revoke(self, participant_id: str) -> None:
+        """Ends the links handed to one participant."""
+        self._grants = {
+            secret: holder for secret, holder in self._grants.items() if holder != participant_id
+        }
+
     def grant(self, participant_id: str) -> str:
         for secret, holder in self._grants.items():
             if holder == participant_id:

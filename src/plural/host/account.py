@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from plural.host.relay_http import ConnectFailed, urlopen
 from plural.protocol.models import Model
 from plural.protocol.relay import USER_AGENT
+from plural.security.identity import Identity
 from plural.security.keys import load_or_create_host_key
 from plural.security.tokens import TokenSigner
 
@@ -87,6 +88,10 @@ class AccountStore:
 
     def signer(self) -> TokenSigner:
         return TokenSigner(load_or_create_host_key(self._dir / "host_key"))
+
+    def identity(self) -> Identity:
+        """The key the certificate names, for signing requests."""
+        return Identity(load_or_create_host_key(self._dir / "host_key"))
 
     def load(self) -> Entitlement | None:
         try:

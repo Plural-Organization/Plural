@@ -1,0 +1,13 @@
+// The choices a room offers its host that more than one screen words. Typed against the protocol, so a new mode
+// in the protocol is a compile error here until it has words.
+import type { BriefingSharing } from "@plural/client";
+
+/** Who may ask this session what it is doing (a briefing), in the order the menu shows them. */
+export const BRIEFING_CHOICES: { id: BriefingSharing; label: string }[] = [
+  { id: "off", label: "Nobody can ask" },
+  { id: "ask", label: "I decide each time" },
+  { id: "team", label: "My team gets them at once" },
+];
+
+const COVERED: Record<BriefingSharing, true> = { off: true, ask: true, team: true };
+export const BRIEFING_IDS = Object.keys(COVERED) as BriefingSharing[];

@@ -1,7 +1,10 @@
 import asyncio
+import http.client
 import json
 import os
+import socket
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import AsyncGenerator, Callable
@@ -12,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.e2e.support import free_port
 
@@ -21,6 +23,7 @@ from plural.bridge.service import BridgeService
 from plural.daemon.app import create_app
 from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.rooms import Rooms
+from plural.daemon.serve import DaemonServer
 from plural.daemon.terminal import TerminalUnavailable
 from plural.host.account import AccountStore, Entitlement
 from plural.host.team import TeamError, TeamProfile, TeamStore
@@ -153,6 +156,7 @@ class Daemon:
     teams: TeamStore
     relays: "RelayTeams"
     confirm: Confirm
+    socket: Path | None = None
 
     def host_arguments(self) -> list[list[str]]:
         """The arguments each host was started with, oldest first."""
@@ -171,6 +175,36 @@ class Daemon:
             account=account, nonce=nonce, iat=self.now, exp=self.now + timedelta(seconds=expires)
         )
         return sign(self.accounts, claims)
+
+    async def local(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, dict[str, Any]]:
+        """A request on the socket, as an app on this computer makes it."""
+        assert self.socket is not None
+        sock_file = self.socket
+
+        def run() -> tuple[int, dict[str, Any]]:
+            connection = UnixConnection(sock_file)
+            try:
+                data = json.dumps(body).encode() if body is not None else None
+                connection.request(
+                    method,
+                    path,
+                    body=data,
+                    headers={"Content-Type": "application/json", **(headers or {})},
+                )
+                response = connection.getresponse()
+                raw = response.read()
+                return response.status, json.loads(raw) if raw else {}
+            finally:
+                connection.close()
+
+        return await asyncio.to_thread(run)
 
     async def call(
         self,
@@ -214,9 +248,21 @@ class Daemon:
         return await asyncio.to_thread(run)
 
 
+class UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path: Path) -> None:
+        super().__init__("localhost", timeout=10)
+        self._path = path
+
+    def connect(self) -> None:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(10)
+        sock.connect(os.fspath(self._path))
+        self.sock = sock
+
+
 @asynccontextmanager
 async def running_daemon(
-    tmp_path: Path, *, linked: bool = True, limit: int = 5
+    tmp_path: Path, *, linked: bool = True, limit: int = 5, local_socket: bool = False
 ) -> AsyncGenerator[Daemon]:
     accounts = Ed25519PrivateKey.generate()
     now = datetime.now(UTC)
@@ -263,7 +309,10 @@ async def running_daemon(
         clock=lambda: now,
         confirm=confirm,
     )
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    # A socket path is short (104 bytes on a Mac), which a test's temporary path is not.
+    socket_dir = tempfile.TemporaryDirectory(prefix="pl-") if local_socket else None
+    socket_file = Path(socket_dir.name) / "daemon.sock" if socket_dir is not None else None
+    server = DaemonServer(app, port=port, socket_path=socket_file)
     task = asyncio.create_task(server.serve())
     async with asyncio.timeout(10):
         while not (server.started and key.ready):
@@ -281,10 +330,13 @@ async def running_daemon(
             teams,
             relays,
             confirm,
+            socket_file,
         )
     finally:
-        server.should_exit = True
+        server.stop()
         await task
+        if socket_dir is not None:
+            socket_dir.cleanup()
 
 
 async def test_anyone_may_ask_whether_a_daemon_is_here_and_nothing_else(tmp_path: Path) -> None:
@@ -912,6 +964,36 @@ async def test_a_team_room_starts_on_its_team_and_ignores_a_relay(tmp_path: Path
         assert (status, body["error"]["code"]) == (400, "unknown_team")
 
 
+async def test_a_room_is_shared_only_when_both_the_visibility_and_the_channel_say_so(
+    tmp_path: Path,
+) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        folder = await picked(daemon, tmp_path / "project", "a")
+
+        async def start(nonce: str, **extra: Any) -> int:
+            body = {"folder": folder, **extra}
+            ticket = daemon.ticket(nonce=nonce)
+            status, _, _ = await daemon.call("POST", "/v1/rooms", ticket=ticket, body=body)
+            return status
+
+        assert await start("b") == 201
+        assert "--channel" not in daemon.host_arguments()[-1]
+        assert await start("c", visibility="shared", channel="ch_1") == 201
+        arguments = daemon.host_arguments()[-1]
+        assert arguments[arguments.index("--channel") + 1] == "ch_1"
+
+        refused: list[dict[str, Any]] = [
+            {"channel": "ch_1"},
+            {"visibility": "shared"},
+            {"visibility": "private", "channel": "ch_1"},
+            {"visibility": "shared", "channel": "--local"},
+            {"visibility": "shared", "channel": "ch_1", "local": True},
+        ]
+        for index, extra in enumerate(refused):
+            assert await start(f"r{index}", **extra) == 400, extra
+        assert len(daemon.host_arguments()) == 2
+
+
 async def keep_session(
     state: Path, room: str, *, workspace: Path | None, team: str | None = None, title: str = "Fix"
 ) -> None:
@@ -951,6 +1033,7 @@ async def test_the_sessions_a_computer_keeps_are_offered_and_one_is_continued(
         assert by_room["r_kept1"]["title"] == "Login loop"
         assert (by_room["r_kept1"]["folder"], by_room["r_kept1"]["available"]) == ("project", True)
         assert by_room["r_kept1"]["running"] is False
+        assert by_room["r_kept1"]["shared"] is False
         assert by_room["r_gone1"]["available"] is False
         # What the page gets is a folder's name, never its path.
         assert str(tmp_path) not in json.dumps(listing)
@@ -970,6 +1053,32 @@ async def test_the_sessions_a_computer_keeps_are_offered_and_one_is_continued(
             "POST", "/v1/sessions/r_kept1/resume", ticket=daemon.ticket(nonce="d")
         )
         assert (status, again["room"]) == (200, "r_kept1")
+        assert len(daemon.host_arguments()) == 1
+
+
+async def test_a_saved_session_is_shared_by_continuing_it_in_a_channel(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=project, title="Login loop")
+    shared = {"visibility": "shared", "channel": "ch_1"}
+    async with running_daemon(tmp_path) as daemon:
+
+        async def resume(nonce: str, body: dict[str, str]) -> tuple[int, Any]:
+            ticket = daemon.ticket(nonce=nonce)
+            path = "/v1/sessions/r_kept1/resume"
+            status, reply, _ = await daemon.call("POST", path, ticket=ticket, body=body)
+            return status, reply
+
+        assert (await resume("a", {"channel": "ch_1"}))[0] == 400
+        status, room = await resume("b", shared)
+        assert status == 201, room
+        arguments = daemon.host_arguments()[-1]
+        assert arguments[arguments.index("--channel") + 1] == "ch_1"
+        assert arguments[arguments.index("--title") + 1] == "Login loop"
+        # A host already running cannot be told to share: nothing is quietly ignored.
+        status, reply = await resume("c", shared)
+        assert (status, reply["error"]["code"]) == (409, "room_running")
         assert len(daemon.host_arguments()) == 1
 
 

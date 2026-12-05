@@ -6,6 +6,7 @@ export type {
   ClientInfo,
   ProposalDecision,
   TeamProof,
+  HubProof,
 } from "./commands";
 export type {
   ApprovalRequested,
@@ -25,6 +26,8 @@ export type {
   BoardShape,
   BoardStroke,
   BoardView,
+  BriefingSharing,
+  PreviewView,
   ChatEntry,
   ChatMode,
   AccessRequestView,

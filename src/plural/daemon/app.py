@@ -1,12 +1,13 @@
 import asyncio
+import getpass
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -18,6 +19,8 @@ from plural.agent_setup import AgentSetup, AgentSetupError, Choice
 from plural.bridge.config import ConfigError as BridgeConfigError
 from plural.bridge.platform import PlatformError
 from plural.bridge.service import BridgeService
+from plural.daemon import hub as hub_routes
+from plural.daemon.channel import is_local
 from plural.daemon.confirm import Confirm, SystemConfirm
 from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.guard import LoopbackGuard
@@ -48,7 +51,20 @@ TICKET_WINDOW = timedelta(minutes=5)
 TeamFetch = Callable[[str, Identity, str, Callable[[bytes], str]], Awaitable[list[TeamProfile]]]
 
 
-class StartRoom(BaseModel):
+class Sharing(BaseModel):
+    # `shared` shows the room in `channel` on the hub. A private room never reaches it, and one
+    # field without the other is refused rather than guessed.
+    visibility: Literal["private", "shared"] = "private"
+    channel: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
+
+    @model_validator(mode="after")
+    def _shared_names_a_channel(self) -> Self:
+        if (self.visibility == "shared") != (self.channel is not None):
+            raise ValueError("a shared room names a channel and a private one does not")
+        return self
+
+
+class StartRoom(Sharing):
     folder: str
     title: str | None = None
     agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
@@ -56,6 +72,15 @@ class StartRoom(BaseModel):
     relay: str | None = None
     # One of this computer's teams to show the room to; the room then uses that team's relay.
     team: str | None = None
+    # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
+    # on this computer (a helper's private worker), never for a page.
+    local: bool = False
+
+    @model_validator(mode="after")
+    def _local_stays_private(self) -> Self:
+        if self.local and self.channel is not None:
+            raise ValueError("a room that stays here is not shared")
+        return self
 
 
 class BridgeSave(BaseModel):
@@ -71,6 +96,10 @@ class TakeOver(BaseModel):
     folder: str
     # This person's own link to the room whose host was offered to them, with their token.
     link: str = Field(min_length=20, max_length=2000)
+
+
+class RegisterFolder(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
 
 
 class SetAgent(BaseModel):
@@ -139,7 +168,14 @@ class Daemon:
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
     def authorize(self, request: Request) -> str:
-        """Checks the ticket and that it names this computer's account. Returns the email."""
+        """Checks the ticket and that it names this computer's account. Returns the email.
+
+        The person at this computer, on the socket only they can open (ADR 0022), needs neither a
+        ticket nor an account: the answer is the linked email, or an empty one.
+        """
+        if is_local(request.scope):
+            linked = linked_account(self._accounts)
+            return linked[1] if linked else ""
         scheme, _, ticket = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not ticket:
             raise Problem(401, "no_ticket", "sign in on the web client first")
@@ -167,11 +203,29 @@ class Daemon:
             raise Problem(401, "ticket_used", "that ticket was already used")
         return email
 
+    def authorize_account(self, request: Request) -> str:
+        """Like `authorize`, for what only an account may do (remote control): on the socket too,
+        a computer that is not linked has none, and the email is the linked one."""
+        email = self.authorize(request)
+        if not email:
+            raise Problem(409, "not_linked", "run `plural login` on this computer")
+        return email
+
+    def person(self, request: Request) -> str:
+        """The name a room started for this request carries."""
+        if is_local(request.scope):
+            linked = linked_account(self._accounts)
+            return linked[1].split("@")[0] if linked else _computer_user()
+        return self.authorize(request).split("@")[0]
+
     async def status(self, _: Request) -> Response:
         linked = linked_account(self._accounts)
         return JSONResponse({"daemon": True, "version": __version__, "linked": linked is not None})
 
     async def account(self, request: Request) -> Response:
+        if is_local(request.scope):
+            linked = linked_account(self._accounts)
+            return JSONResponse({"email": linked[1] if linked else None})
         return JSONResponse({"email": self.authorize(request)})
 
     async def pick_folder(self, request: Request) -> Response:
@@ -185,9 +239,27 @@ class Daemon:
         folder_id, path = picked
         return JSONResponse({"folder": folder_id, "name": path.name})
 
+    async def register_folder(self, request: Request) -> Response:
+        """A folder the app chose itself, in its own dialog, named by its path: it gets an id like
+        one picked here. Only the apps on this computer may name a path (ADR 0022); a page never."""
+        _require_local(request)
+        body = await _body(request, RegisterFolder)
+        path = Path(body.path)
+        if not path.is_absolute():
+            raise Problem(400, "bad_folder", "a folder is named by its whole path")
+        if not await asyncio.to_thread(path.is_dir):
+            raise Problem(400, "bad_folder", "that is not a folder on this computer")
+        folder_id, resolved = self._folders.remember(path)
+        # The path as the daemon names it, symlinks resolved: the one the app's lists use.
+        return JSONResponse({"folder": folder_id, "name": resolved.name, "path": str(resolved)})
+
     async def start_room(self, request: Request) -> Response:
-        email = self.authorize(request)
+        name = self.person(request)
         body = await _body(request, StartRoom)
+        if body.local:
+            _require_local(request)
+            if body.team is not None or body.relay is not None:
+                raise Problem(400, "bad_request", "a room that stays here has no team and no relay")
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
@@ -200,21 +272,23 @@ class Daemon:
         room = await self._operations.start(
             folder,
             body.title,
-            name=email.split("@")[0],
+            name=name,
             choice=choice,
             team=team,
             relay=relay,
+            local=body.local,
+            channel=body.channel,
         )
         return JSONResponse(room, 201)
 
     async def take_over_room(self, request: Request) -> Response:
         """Start a host here that takes over a room whose host was offered to this person."""
-        email = self.authorize(request)
+        name = self.person(request)
         body = await _body(request, TakeOver)
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
-        room = await self._operations.take_over(folder, body.link, name=email.split("@")[0])
+        room = await self._operations.take_over(folder, body.link, name=name)
         return JSONResponse(room, 201)
 
     def _relay(self, asked: str | None) -> str:
@@ -228,6 +302,12 @@ class Daemon:
         except AgentSetupError as error:
             raise Problem(400, "bad_relay", str(error)) from error
         return store.relay()
+
+    async def hub(self, request: Request) -> Response:
+        """The app's requests to the hub, signed as this computer's account. A web page asks the
+        hub itself, with its own session."""
+        _require_local(request)
+        return await hub_routes.forward(self._accounts, request)
 
     async def list_teams(self, request: Request) -> Response:
         """This computer's teams, after asking the relays for the account's (ADR 0016)."""
@@ -390,33 +470,64 @@ class Daemon:
             raise Problem(404, "no_bridge", str(error)) from error
         return Response(status_code=204)
 
-    def _project(self, folder: Path) -> dict[str, str]:
-        """A folder as the page knows it: an id to start a room in it again, and its name."""
-        folder_id, path = self._folders.remember(folder)
-        return {"id": folder_id, "name": path.name}
+    def _project_for(self, request: Request) -> Callable[[Path], dict[str, str]]:
+        """A folder as the asker knows it: an id to start a room in it again, and its name. The
+        person at this computer also gets the whole path; a page never does."""
+        local = is_local(request.scope)
+
+        def project(folder: Path) -> dict[str, str]:
+            folder_id, path = self._folders.remember(folder)
+            named = {"id": folder_id, "name": path.name}
+            return {**named, "path": str(path)} if local else named
+
+        return project
 
     async def list_sessions(self, request: Request) -> Response:
         """The sessions this computer keeps, newest first, to offer to continue."""
         self.authorize(request)
-        sessions = await self._operations.sessions(project=self._project)
+        sessions = await self._operations.sessions(
+            project=self._project_for(request), detail=is_local(request.scope)
+        )
         return JSONResponse({"sessions": sessions})
 
     async def resume_session(self, request: Request) -> Response:
-        """Continue a saved session: the same history, in the folder it worked in."""
-        email = self.authorize(request)
+        """Continue a saved session: the same history, in the folder it worked in. A body may
+        share it in a channel from now on, its past included."""
+        name = self.person(request)
+        sharing = await _body(request, Sharing) if await request.body() else Sharing()
         room, started = await self._operations.resume(
-            str(request.path_params["room"]), name=email.split("@")[0]
+            str(request.path_params["room"]), name=name, channel=sharing.channel
         )
         return JSONResponse(room, 201 if started else 200)
 
     async def list_rooms(self, request: Request) -> Response:
         self.authorize(request)
-        return JSONResponse({"rooms": await self._operations.running(project=self._project)})
+        rooms = await self._operations.running(project=self._project_for(request))
+        return JSONResponse({"rooms": rooms})
+
+    async def delete_session(self, request: Request) -> Response:
+        """Removes a saved session and its history from this computer."""
+        _require_local(request)
+        await self._operations.delete_session(str(request.path_params["room"]))
+        return Response(status_code=204)
 
     async def stop_room(self, request: Request) -> Response:
         self.authorize(request)
         await self._operations.stop(str(request.path_params["room"]))
         return Response(status_code=204)
+
+
+def _require_local(request: Request) -> None:
+    if not is_local(request.scope):
+        raise Problem(403, "local_only", "only the apps on this computer may do this")
+
+
+def _computer_user() -> str:
+    """The name of the person at a computer that is not linked to an account."""
+    try:
+        return getpass.getuser()[:40] or "host"
+    except (KeyError, OSError):
+        return "host"
 
 
 async def _body[T: BaseModel](request: Request, model: type[T]) -> T:
@@ -452,6 +563,7 @@ def create_app(
     teams: TeamStore | None = None,
     bridges: BridgeService | None = None,
     fetch_teams: TeamFetch = account_teams,
+    team_relay: str = DEFAULT_RELAY_URL,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     confirm: Confirm | None = None,
     remote_poll_s: float = POLL_S,
@@ -477,6 +589,7 @@ def create_app(
         bridges,
         clock=clock,
         fetch_teams=fetch_teams,
+        team_relay=team_relay,
     )
     remote_store = RemoteStore(state, clock=clock)
 
@@ -504,13 +617,14 @@ def create_app(
         link=link,
         signer=accounts.signer,
         relay=relay,
-        authorize=daemon.authorize,
+        authorize=daemon.authorize_account,
     )
 
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncGenerator[None]:
         key.start()
         bridges.start()
+        await rooms.prewarm()
         remote_link = asyncio.create_task(link.serve())
         try:
             yield
@@ -528,7 +642,9 @@ def create_app(
             Route("/v1/status", _guarded(daemon.status)),
             Route("/v1/account", _guarded(daemon.account)),
             Route("/v1/folders/pick", _guarded(daemon.pick_folder), methods=["POST"]),
+            Route("/v1/folders", _guarded(daemon.register_folder), methods=["POST"]),
             Route("/v1/sessions", _guarded(daemon.list_sessions)),
+            Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),
             Route("/v1/rooms", _guarded(daemon.start_room), methods=["POST"]),
@@ -537,6 +653,7 @@ def create_app(
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),
             Route("/v1/settings", _guarded(daemon.settings)),
             Route("/v1/teams", _guarded(daemon.list_teams)),
+            Route("/v1/hub/{path:path}", _guarded(daemon.hub), methods=hub_routes.METHODS),
             Route("/v1/bridges", _guarded(daemon.list_bridges)),
             Route("/v1/bridges/{provider}", _guarded(daemon.save_bridge), methods=["PUT"]),
             Route("/v1/bridges/{provider}", _guarded(daemon.remove_bridge), methods=["DELETE"]),

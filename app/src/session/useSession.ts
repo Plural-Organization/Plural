@@ -1,0 +1,492 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  absorb,
+  CommandRejected,
+  emptyFeed,
+  label,
+  mentionsMe,
+  Projection,
+  SessionClient,
+  withNotice,
+  type Command,
+  type ConnectionStatus,
+  type Feed,
+  type JoinLink,
+  type PluginAsked,
+  type SkillHit,
+  type TraceFound,
+  type Tone,
+} from "@plural/client";
+import { alertMention, alertNotice } from "../lib/alert";
+import { clientInfo } from "../platform";
+import { forgetRoom, rememberRoom } from "../lib/saved";
+import { passFor } from "../state/hub";
+import { joined } from "../state/joined";
+import { attachLive } from "../state/mission";
+import { peopleIn, track, trackCommand } from "../lib/analytics";
+
+// What a closed session view knew, kept for the room so that opening it again (after the host was
+// stopped to make room for another, or the view was remounted) resumes from the last event
+// instead of replaying the whole history and rebuilding the feed from scratch.
+interface Parked {
+  projection: Projection;
+  feed: Feed;
+  promptFiles: Record<string, string[]>;
+  attachNotes: Record<string, string>;
+  replied: boolean;
+}
+const PARKED_LIMIT = 12;
+const parked = new Map<string, Parked>();
+
+/** What a room's closed view knew, to show while its host starts again. */
+export function peekParked(room: string): { feed: Feed; meId: string | null } | null {
+  const known = parked.get(room);
+  return known === undefined ? null : { feed: known.feed, meId: known.projection.meId };
+}
+
+/** Forgets what a room's closed view knew: the session was deleted or left. */
+export function forgetParked(room: string): void {
+  parked.delete(room);
+}
+
+export interface Invite {
+  link: string;
+  role: string;
+  expiresAt: string | null;
+  reusable: boolean;
+}
+
+export interface SessionView {
+  projection: Projection;
+  feed: Feed;
+  connection: ConnectionStatus;
+  /** Why the host last refused to let this page in. */
+  refusal: string | null;
+  invite: Invite | null;
+  // Pictures on the board and on messages, as object URLs, by attachment id. Kept while the
+  // session is open and freed when it closes.
+  pictures: Record<string, string>;
+  // Pictures the host would not hand out (not a picture, or gone), by attachment id.
+  missing: Record<string, true>;
+  // The files each prompt carried, by prompt id.
+  promptFiles: Record<string, string[]>;
+  // The feed's "X attached Y" notes, by note id: which attachment each one names.
+  attachNotes: Record<string, string>;
+  // Questions plugin commands asked this person, oldest first.
+  asks: PluginAsked[];
+  // The trace on screen, null while it is closed: one run's spans, and the whole session's.
+  trace: Trace | null;
+  // The last skills.sh search, for the details panel.
+  skillHits: { query: string; hits: SkillHit[] } | null;
+  // The last copy of this session the host made, for the host's app to open.
+  forked: Forked | null;
+}
+
+export interface Forked {
+  room: string;
+  title: string;
+  beforePromptId: string | null;
+}
+
+export interface Trace {
+  run: TraceFound | null;
+  session: TraceFound | null;
+  // Asked and not answered yet: the panel is open and shows that it is loading.
+  waiting: boolean;
+  // What the panel opened on.
+  tab: TraceTab;
+}
+
+export type TraceTab = "run" | "session";
+
+export interface Session extends SessionView {
+  send: (command: Command) => void;
+  /** Like send, but the caller hears whether the host took it; nothing goes to the feed. */
+  request: (command: Command) => Promise<void>;
+  fetchPicture: (attachmentId: string) => void;
+  /** A picture this app already has the bytes of (one the person just attached), so the message
+   * shows it at once; the session takes over the object URL and frees it when it closes. */
+  adoptPicture: (attachmentId: string, url: string) => void;
+  // This participant's own address of the server the host shares, which the host hands out.
+  openPreview: (previewId: string) => Promise<string>;
+  /** This person's own link to the room, token included, for starting a host that takes the room over; null before they are in. */
+  address: () => string | null;
+  // Presence that may fail quietly: a host from an older release does not know it.
+  sendPresence: (command: Command) => boolean;
+  notify: (tone: Tone, text: string) => void;
+  clearInvite: () => void;
+  openTrace: (tab?: TraceTab) => void;
+  closeTrace: () => void;
+  answer: (askId: string, value: string | null) => void;
+  close: () => void;
+}
+
+export class SessionStore {
+  private view: SessionView = { projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
+  private readonly asked = new Set<string>();
+  private replied = false;
+  private joined = false;
+  private readonly listeners = new Set<() => void>();
+  private client: SessionClient | null = null;
+  private token: string | null;
+  private readonly previewRequests = new Map<string, { resolve: (url: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+
+  private clearPreviewRequests(): void {
+    for (const request of this.previewRequests.values()) {
+      clearTimeout(request.timer);
+      request.reject(new Error("preview connection closed or changed"));
+    }
+    this.previewRequests.clear();
+  }
+
+  constructor(
+    private readonly link: JoinLink,
+    private readonly name: string,
+    private readonly onFatal: (reason: string) => void,
+  ) {
+    this.token = link.token;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  readonly snapshot = (): SessionView => this.view;
+
+  start(): () => void {
+    const link = { ...this.link, token: this.token, invite: this.token === null ? this.link.invite : null };
+    const before = parked.get(this.link.room);
+    parked.delete(this.link.room);
+    // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
+    const channel = joined().find((item) => item.room === this.link.room)?.channel;
+    const client = new SessionClient(link, { name: this.name, client: clientInfo(), ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
+    this.client = client;
+    if (before) this.replied = before.replied;
+    this.update({
+      projection: client.projection,
+      feed: before ? before.feed : emptyFeed(),
+      connection: client.status,
+      refusal: null,
+      invite: null,
+      asks: [],
+      ...(before ? { promptFiles: before.promptFiles, attachNotes: before.attachNotes } : {}),
+    });
+    const off = client.onStatus((connection) => {
+      if (connection !== "online") {
+        this.clearPreviewRequests();
+        // A picture fetch may have been lost with the socket. The feed asks again after the reconnect; that
+        // retry is not a duplicate request.
+        this.asked.clear();
+      }
+      this.update({ connection, refusal: client.refusal });
+    });
+    let alive = true;
+    void (async () => {
+      try {
+        for await (const event of client.events()) {
+          if (!alive) {
+            return;
+          }
+          if (event.type === "session.welcome") {
+            this.token = event.token;
+            rememberRoom(this.link, event.token, this.name);
+            if (!this.joined && event.participant.role !== "host") {
+              this.joined = true;
+              track("room_joined", { role: event.participant.role, via: "link" });
+            }
+          }
+          if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
+            const author = client.projection.state.participants[event.author_id];
+            alertMention(author ? label(client.projection.state, author) : "someone", event.to !== null);
+          }
+          if (event.type === "host.handover_offered" && event.participant_id === client.projection.meId) {
+            // The host's seat is offered to this person: a notice they cannot miss, in the room and in the tab.
+            alertNotice("The host is offered to you");
+          }
+          if (client.projection.me?.role === "host") {
+            if (event.type === "participant.joined" && event.participant.id !== client.projection.meId) {
+              alertNotice(`${label(client.projection.state, event.participant)} joined`);
+              track("guest_joined", { people: peopleIn(client.projection) });
+            } else if (event.type === "join.requested" || event.type === "access.requested" || event.type === "briefing.requested" || event.type === "approval.requested" || event.type === "proposal.created") {
+              alertNotice("A request needs your attention");
+            }
+          }
+          if (event.type === "plugin.asked") {
+            this.update({ asks: [...this.view.asks, event] });
+            continue;
+          }
+          if (event.type === "trace.found") {
+            // An answer opens the trace; a run's answer and the session's each keep their place.
+            // An answer that comes after the panel was closed stays closed.
+            const shown = this.view.trace;
+            if (shown !== null) this.update({ trace: event.run_id === null ? { ...shown, session: event, waiting: false } : { ...shown, run: event, waiting: false } });
+            continue;
+          }
+          if (event.type === "plugin.notified") {
+            this.notify("accent", `/${event.command}: ${event.text}`);
+            continue;
+          }
+          if (event.type === "preview.changed") this.clearPreviewRequests();
+          if (event.type === "preview.opened") {
+            const request = this.previewRequests.get(event.preview_id);
+            if (request) {
+              clearTimeout(request.timer);
+              this.previewRequests.delete(event.preview_id);
+              try {
+                request.resolve(previewUrl(this.link.url, event.path));
+              } catch (error) {
+                request.reject(error instanceof Error ? error : new Error(String(error)));
+              }
+            }
+            continue;
+          }
+          if (event.type === "attachment.data") {
+            if (this.view.pictures[event.attachment_id] !== undefined) continue;
+            const bytes = Uint8Array.from(atob(event.content_b64), (char) => char.charCodeAt(0));
+            const url = URL.createObjectURL(new Blob([bytes], { type: event.media_type }));
+            this.update({ pictures: { ...this.view.pictures, [event.attachment_id]: url } });
+            continue;
+          }
+          if (event.type === "prompt.accepted" && event.attachments.length > 0) {
+            this.update({ promptFiles: { ...this.view.promptFiles, [event.prompt_id]: event.attachments } });
+          }
+          if (event.type === "session.snapshot") {
+            // A host from 0.3.0 on names each prompt's files in its history.
+            const carried: Record<string, string[]> = {};
+            for (const entry of event.state.transcript as (typeof event.state.transcript[number] & { attachments?: string[] })[]) {
+              if (entry.kind === "prompt" && entry.attachments !== undefined && entry.attachments.length > 0) carried[entry.id] = entry.attachments;
+            }
+            this.update({ promptFiles: { ...carried, ...this.view.promptFiles } });
+          }
+          if (event.type === "session.forked") {
+            this.update({ forked: { room: event.room, title: event.title, beforePromptId: event.before_prompt_id ?? null } });
+            continue;
+          }
+          if (event.type === "skills.found") {
+            this.update({ skillHits: { query: event.query, hits: event.hits } });
+            continue;
+          }
+          // Counted once, by the host's app: the agent's first reply this app saw in the session.
+          if (event.type === "message.ended" && event.text.trim() !== "" && !this.replied && client.projection.me?.role === "host") {
+            this.replied = true;
+            if (firstReply(this.link.room)) track("agent_replied");
+          }
+          if (event.type === "invite.created") {
+            this.update({ invite: { link: event.link, role: event.role, expiresAt: event.expires_at, reusable: event.reusable } });
+          }
+          const feed = absorb(this.view.feed, event, client.projection);
+          const note = feed.items.at(-1);
+          if (event.type === "attachment.added" && note?.kind === "notice") {
+            this.update({ feed, attachNotes: { ...this.view.attachNotes, [note.id]: event.attachment.id } });
+          } else {
+            this.update({ feed });
+          }
+        }
+      } catch (error) {
+        if (alive) {
+          this.fail(error);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+      off();
+      this.clearPreviewRequests();
+      client.close();
+      if (client.projection.ready && !this.fatal) {
+        parked.set(this.link.room, { projection: client.projection, feed: this.view.feed, promptFiles: this.view.promptFiles, attachNotes: this.view.attachNotes, replied: this.replied });
+        const oldest = parked.keys().next().value;
+        if (parked.size > PARKED_LIMIT && oldest !== undefined) parked.delete(oldest);
+      }
+      // The pictures go with the session: nothing keeps their bytes once it closes.
+      Object.values(this.view.pictures).forEach((url) => URL.revokeObjectURL(url));
+      this.asked.clear();
+      this.view = { ...this.view, pictures: {}, missing: {} };
+    };
+  }
+
+  readonly send = (command: Command): void => {
+    if (this.client === null) {
+      this.notify("warn", "not connected yet");
+      return;
+    }
+    const projection = this.client.projection;
+    this.client
+      .send(command)
+      .then(() => trackCommand(command, projection))
+      .catch((error: unknown) => this.notify("danger", messageOf(error)));
+  };
+
+  readonly request = (command: Command): Promise<void> => {
+    if (this.client === null) return Promise.reject(new Error("not connected yet"));
+    const projection = this.client.projection;
+    return this.client.send(command).then(
+      () => trackCommand(command, projection),
+      (error: unknown) => {
+        throw new Error(messageOf(error));
+      },
+    );
+  };
+
+  private presence = true;
+
+  readonly sendPresence = (command: Command): boolean => {
+    if (this.client === null || !this.presence || this.view.connection !== "online") {
+      return false;
+    }
+    this.client.send(command).catch((error: unknown) => {
+      // Commands are checked before they leave, so "invalid" here means the host does not know the command.
+      if (error instanceof CommandRejected && error.error.code === "invalid") {
+        this.presence = false;
+      }
+    });
+    return true;
+  };
+
+  // Each picture is asked for once; a failed ask may be retried after a reconnect.
+  readonly fetchPicture = (attachmentId: string): void => {
+    if (this.client === null || this.asked.has(attachmentId) || this.view.pictures[attachmentId] || this.view.connection !== "online") {
+      return;
+    }
+    this.asked.add(attachmentId);
+    this.client.send({ type: "attachment.fetch", attachment_id: attachmentId }).catch((error: unknown) => {
+      // A refusal is final (not a picture, or gone); a dropped connection may be asked again.
+      if (error instanceof CommandRejected) this.update({ missing: { ...this.view.missing, [attachmentId]: true } });
+      else this.asked.delete(attachmentId);
+    });
+  };
+
+  readonly adoptPicture = (attachmentId: string, url: string): void => {
+    const known = this.view.pictures[attachmentId];
+    if (known === url) return;
+    if (known !== undefined) URL.revokeObjectURL(known);
+    this.asked.add(attachmentId);
+    this.update({ pictures: { ...this.view.pictures, [attachmentId]: url } });
+  };
+
+  readonly openPreview = (previewId: string): Promise<string> => {
+    const client = this.client;
+    if (!client || this.view.connection !== "online") return Promise.reject(new Error("preview is offline"));
+    this.previewRequests.get(previewId)?.reject(new Error("preview asked again"));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.previewRequests.delete(previewId);
+        reject(new Error("the host did not answer about the preview"));
+      }, 15000);
+      this.previewRequests.set(previewId, { resolve, reject, timer });
+      client.send({ type: "preview.open", preview_id: previewId }).catch((error: unknown) => {
+        clearTimeout(timer);
+        this.previewRequests.delete(previewId);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      });
+    });
+  };
+
+  readonly notify = (tone: Tone, text: string): void => this.update({ feed: withNotice(this.view.feed, tone, text) });
+
+  readonly clearInvite = (): void => this.update({ invite: null });
+
+  // The panel opens at once and fills in when the host answers.
+  readonly openTrace = (tab: TraceTab = "run"): void => {
+    this.update({ trace: { run: null, session: null, waiting: true, tab } });
+    this.send({ type: "trace.get", run_id: null, everything: tab === "session" });
+  };
+
+  readonly closeTrace = (): void => this.update({ trace: null });
+
+  readonly answer = (askId: string, value: string | null): void => {
+    this.update({ asks: this.view.asks.filter((ask) => ask.ask_id !== askId) });
+    this.client?.send({ type: "plugin.answer", ask_id: askId, value }).catch(() => undefined);
+  };
+
+  readonly close = (): void => this.client?.close();
+
+  readonly address = (): string | null => this.client?.address ?? null;
+
+  private update(changes: Partial<SessionView>): void {
+    this.view = { ...this.view, ...changes };
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private fatal = false;
+
+  private fail(error: unknown): void {
+    this.fatal = true;
+    if (error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
+      forgetRoom(this.link.room);
+    }
+    this.onFatal(error instanceof CommandRejected ? describe(error, false) : messageOf(error));
+  }
+}
+
+// The host answers with a path on the relay the session runs on, next to the room's own address.
+export function previewUrl(roomUrl: string, path: string): string {
+  const base = new URL(roomUrl.replace(/[^/]*$/, ""));
+  base.protocol = base.protocol === "wss:" ? "https:" : "http:";
+  const url = new URL(path, base);
+  // The path comes from the host. Anything but a page on the relay itself (another site, a
+  // javascript: or data: address) would run in this window's frame, so it is refused.
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.origin !== base.origin || url.origin === window.location.origin) {
+    throw new Error("the host sent a preview address outside its relay");
+  }
+  return url.toString();
+}
+
+export function useSession(link: JoinLink, name: string, onFatal: (reason: string) => void): Session {
+  const [store] = useState(() => new SessionStore(link, name, onFatal));
+  const view = useSyncExternalStore(store.subscribe, store.snapshot);
+  useEffect(() => {
+    const stop = store.start();
+    // Mission control and the tray read this session through the same connection.
+    const detach = attachLive(link.room, store);
+    return () => {
+      detach();
+      stop();
+    };
+  }, [store]);
+  return { ...view, send: store.send, request: store.request, fetchPicture: store.fetchPicture, adoptPicture: store.adoptPicture, openPreview: store.openPreview, sendPresence: store.sendPresence, notify: store.notify, clearInvite: store.clearInvite, openTrace: store.openTrace, closeTrace: store.closeTrace, answer: store.answer, close: store.close, address: store.address };
+}
+
+// The sessions whose first reply was counted, on this computer only, so reopening one counts nothing.
+const REPLIED = "plural.desktop.replied";
+
+function firstReply(room: string): boolean {
+  try {
+    const seen = JSON.parse(localStorage.getItem(REPLIED) ?? "[]") as unknown;
+    const rooms = Array.isArray(seen) ? seen.filter((item): item is string => typeof item === "string") : [];
+    if (rooms.includes(room)) return false;
+    localStorage.setItem(REPLIED, JSON.stringify([room, ...rooms].slice(0, 500)));
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof CommandRejected) {
+    // An older host does not know a newer command and answers with its validation dump.
+    if (error.error.code === "invalid" && error.error.message.includes("does not match any of the expected tags")) {
+      return "The host runs an older Plural that does not have this yet. Run the host from a newer version.";
+    }
+    return error.error.message;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+function describe(error: CommandRejected, viaTeam: boolean): string {
+  // Someone joining through a team holds no invite; the host says what is really wrong.
+  if (viaTeam && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
+    return error.error.message;
+  }
+  switch (error.error.code) {
+    case "unauthorized":
+      return "This link no longer works. Invites are single-use and expire after an hour, so ask the host for a new one.";
+    case "forbidden":
+      return "The host removed you from this room.";
+    case "version_mismatch":
+      return "The host runs a different version of Plural. Update one side and try again.";
+    default:
+      return error.error.message;
+  }
+}

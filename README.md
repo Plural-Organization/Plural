@@ -20,7 +20,7 @@
 **one agent. one host. everyone in the room.**
 
 - **a shared live session** — the host runs the agent on their machine with their own credentials. teammates join from a terminal or the [web app](https://plrl.host/app) and watch every reply, tool call and diff as it happens.
-- **teams on your account** — create a team in the web app or the terminal, invite people, and see its live sessions on every device you sign in on.
+- **teams on your account** — create a team in the desktop app or the terminal, invite people, and see its live sessions on every computer you sign in on.
 - **two ways to prompt** — in `open` mode everyone talks to the agent directly. in `review` mode the host approves each prompt first. switch any time.
 - **you approve what matters** — write and exec actions always wait for the host, and a run started by a guest can never be waved through by a rule.
 - **see who is doing what** — participants, who is typing, a prompt queue, and an attribution on every turn.
@@ -48,7 +48,7 @@ macos and linux, arm64 and x64. windows through wsl. the script downloads two ch
 plural login    # approves this computer, and starts the background daemon
 ```
 
-the page finds the daemon, and you start a room in a folder you pick, with the agent you choose, for a team or for people you invite.
+the page finds the daemon, and you start a room in a folder you pick, with the agent you choose, and invite people to it.
 
 **from the terminal.** start in the project you want the agent to work on:
 
@@ -77,7 +77,7 @@ for contributors and self-hosters, in this repo: [sessions in Telegram and Disco
 
 ## analytics
 
-The web client on plrl.host counts visits and a fixed list of actions with PostHog (EU): starting and joining rooms, sending a message, answering a request. No cookies, no screen recording, and never message text, file names, commands, names, room ids or links. The list is in [`web/src/lib/analytics.ts`](web/src/lib/analytics.ts). A copy served from any other address, the terminal client and the host send nothing. Download totals come from GitHub releases once a day.
+The web app on plrl.host asks first. If you agree, it counts a fixed list of actions with PostHog (EU), such as opening the app, sending a message or joining a room, under your account id when you are signed in and a random id of the browser when you are not. No cookies, no screen recording, and never message text, file names, commands, names, room ids or links. The list is in [`app/src/lib/analytics-schema.ts`](app/src/lib/analytics-schema.ts). Nothing is sent before you agree, when the browser asks not to be tracked, or from a copy served at any other address. The desktop app asks the same way; the terminal client and the host send nothing. Download totals come from GitHub releases once a day.
 
 ## acknowledgements
 

@@ -1,0 +1,117 @@
+// How the app looks, chosen in Settings → Appearance and kept in this window's storage: light or
+// dark, the accent colour, and the wallpaper behind new sessions (one of ours or the person's own).
+import { useSyncExternalStore } from "react";
+import { trackSetting } from "~/lib/analytics";
+
+export type Mode = "system" | "light" | "dark";
+
+export interface Accent {
+  id: string;
+  name: string;
+  /** The primary colour in light and in dark mode. */
+  light: string;
+  dark: string;
+}
+
+export const ACCENTS: Accent[] = [
+  { id: "blue", name: "Blue", light: "oklch(0.488 0.217 264)", dark: "oklch(0.571 0.21 264)" },
+  { id: "violet", name: "Violet", light: "oklch(0.52 0.22 293)", dark: "oklch(0.62 0.2 293)" },
+  { id: "pink", name: "Pink", light: "oklch(0.58 0.22 350)", dark: "oklch(0.68 0.19 350)" },
+  { id: "orange", name: "Ember", light: "oklch(0.62 0.19 45)", dark: "oklch(0.7 0.17 50)" },
+  { id: "emerald", name: "Emerald", light: "oklch(0.56 0.14 162)", dark: "oklch(0.68 0.14 162)" },
+  { id: "mono", name: "Mono", light: "oklch(0.22 0.005 286)", dark: "oklch(0.93 0.004 286)" },
+];
+
+export interface Appearance {
+  mode: Mode;
+  accent: string;
+  /** A wallpaper id, "custom" for the person's own picture, or "none". */
+  wallpaper: string;
+  /** How much the wallpaper is darkened under the text, 0 to 1. */
+  dim: number;
+  halftone: boolean;
+  /** Show the wallpaper behind sessions with messages too, not only empty ones. */
+  behindChats: boolean;
+  /** The person's own picture, downscaled, as a data URL. */
+  custom: string | null;
+}
+
+const KEY = "plural.desktop.appearance";
+export const DEFAULT_APPEARANCE: Appearance = { mode: "system", accent: "blue", wallpaper: "nightfall", dim: 0.28, halftone: true, behindChats: false, custom: null };
+
+function load(): Appearance {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Appearance>;
+    const legacy = localStorage.getItem("plural.desktop.theme");
+    return { ...DEFAULT_APPEARANCE, ...(legacy === "light" || legacy === "dark" ? { mode: legacy } : {}), ...saved };
+  } catch {
+    return DEFAULT_APPEARANCE;
+  }
+}
+
+let current = load();
+const listeners = new Set<() => void>();
+const media = window.matchMedia("(prefers-color-scheme: dark)");
+
+export function isDark(appearance: Appearance = current): boolean {
+  return appearance.mode === "dark" || (appearance.mode === "system" && media.matches);
+}
+
+export function applyAppearance(appearance: Appearance = current): void {
+  const root = document.documentElement;
+  const dark = isDark(appearance);
+  root.classList.toggle("dark", dark);
+  const accent = ACCENTS.find((item) => item.id === appearance.accent) ?? ACCENTS[0]!;
+  root.style.setProperty("--primary", dark ? accent.dark : accent.light);
+  root.style.setProperty("--primary-foreground", accent.id === "mono" && dark ? "oklch(0.16 0.004 286)" : "white");
+}
+
+media.addEventListener("change", () => {
+  applyAppearance();
+  listeners.forEach((listener) => listener());
+});
+
+export function setAppearance(change: Partial<Appearance>): void {
+  // The custom picture's key says a picture was chosen; the picture itself never leaves.
+  trackSetting(...Object.keys(change).filter((key) => change[key as keyof Appearance] !== current[key as keyof Appearance]));
+  current = { ...current, ...change };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(current));
+  } catch {
+    // A picture too large for storage still shows until the window closes.
+  }
+  applyAppearance();
+  listeners.forEach((listener) => listener());
+}
+
+export function useAppearance(): Appearance {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => current,
+  );
+}
+
+/** A picture the person picked, shrunk to fit a window so it keeps in storage. */
+export function shrinkPicture(file: File, maxWidth = 2200): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      const scale = Math.min(1, maxWidth / image.width);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(image.width * scale);
+      canvas.height = Math.round(image.height * scale);
+      canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.86));
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("That file is not a picture this app can read."));
+    };
+    image.src = url;
+  });
+}

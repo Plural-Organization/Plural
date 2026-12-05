@@ -1,0 +1,55 @@
+import { contextBridge, ipcRenderer } from "electron";
+
+// The only doors from the page to this computer: pick a folder, start or stop a hosted session,
+// list the saved ones, and the clipboard.
+contextBridge.exposeInMainWorld("plural", {
+  daemon: (request: unknown) => ipcRenderer.invoke("plural:daemon", request),
+  agentConfigured: (provider: string, model: string | null) => ipcRenderer.send("plural:agent-configured", provider, model),
+  whoami: () => ipcRenderer.invoke("plural:whoami"),
+  pickFolder: () => ipcRenderer.invoke("plural:pick-folder"),
+  mcpRegistry: (query: string, cursor: string | null) => ipcRenderer.invoke("plural:mcp-registry", query, cursor),
+  gitStatus: (room: string) => ipcRenderer.invoke("plural:git-status", room),
+  gitDiff: (room: string, path: string) => ipcRenderer.invoke("plural:git-diff", room, path),
+  gitDiscardFile: (room: string, path: string) => ipcRenderer.invoke("plural:git-discard-file", room, path),
+  gitDiscardHunk: (room: string, path: string, hunk: string) => ipcRenderer.invoke("plural:git-discard-hunk", room, path, hunk),
+  gitStage: (room: string, paths: string[]) => ipcRenderer.invoke("plural:git-stage", room, paths),
+  gitUnstage: (room: string, paths: string[]) => ipcRenderer.invoke("plural:git-unstage", room, paths),
+  gitCommit: (room: string, message: string, all: boolean) => ipcRenderer.invoke("plural:git-commit", room, message, all),
+  copy: (text: string) => ipcRenderer.invoke("plural:copy", text),
+  paste: () => ipcRenderer.invoke("plural:paste"),
+  reveal: (folder: string) => ipcRenderer.invoke("plural:reveal", folder),
+  openUrl: (url: string) => ipcRenderer.invoke("plural:open-url", url),
+  engine: () => ipcRenderer.invoke("plural:engine"),
+  teams: () => ipcRenderer.invoke("plural:teams"),
+  useTeam: (id: string) => ipcRenderer.invoke("plural:team-use", id),
+  teamCreate: (name: string, member: string) => ipcRenderer.invoke("plural:team-create", name, member),
+  teamJoin: (code: string, member: string, relay: string | null) => ipcRenderer.invoke("plural:team-join", code, member, relay),
+  teamInvite: () => ipcRenderer.invoke("plural:team-invite"),
+  teamMembers: () => ipcRenderer.invoke("plural:team-members"),
+  teamLeave: () => ipcRenderer.invoke("plural:team-leave"),
+  installEngine: () => ipcRenderer.invoke("plural:install-engine"),
+  login: () => ipcRenderer.invoke("plural:login"),
+  loginCancel: () => ipcRenderer.invoke("plural:login-cancel"),
+  logout: () => ipcRenderer.invoke("plural:logout"),
+  onLogin: (listener: (event: unknown) => void) => {
+    const handler = (_event: unknown, event: unknown) => listener(event);
+    ipcRenderer.on("plural:login-event", handler);
+    return () => ipcRenderer.removeListener("plural:login-event", handler);
+  },
+  voice: () => ipcRenderer.invoke("plural:voice"),
+  transcribe: (audio: Uint8Array, lang: string) => ipcRenderer.invoke("plural:transcribe", audio, lang),
+  saveImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-save", name, data),
+  openImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-open", name, data),
+  setTray: (payload: unknown) => ipcRenderer.send("plural:tray", payload),
+  analytics: () => ipcRenderer.invoke("plural:analytics"),
+  setAnalytics: (on: boolean) => ipcRenderer.invoke("plural:analytics-consent", on),
+  analyticsHeard: (answer: string | null) => ipcRenderer.invoke("plural:analytics-heard", answer),
+  analyticsFirstRun: () => ipcRenderer.invoke("plural:analytics-first-run"),
+  // Checked in the main process against the events it knows; anything else is dropped there.
+  track: (name: string, properties?: Record<string, string | number | boolean>) => ipcRenderer.send("plural:track", name, properties ?? {}),
+  onMenu: (listener: (action: string, detail?: unknown) => void) => {
+    const handler = (_event: unknown, action: string, detail?: unknown) => listener(action, detail);
+    ipcRenderer.on("plural:menu", handler);
+    return () => ipcRenderer.removeListener("plural:menu", handler);
+  },
+});

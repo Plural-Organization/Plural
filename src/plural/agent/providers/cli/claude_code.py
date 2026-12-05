@@ -67,12 +67,12 @@ def _input(
         images: list[dict[str, Any]] = []
         for image in message.images:
             count += 1
-            label = f"image {count}"
+            label = f"{'document' if image.document else 'image'} {count}"
             dumped.setdefault("images", []).append(label)
             images.append({"type": "text", "text": f"[{label}]"})
             images.append(
                 {
-                    "type": "image",
+                    "type": "document" if image.document else "image",
                     "source": {
                         "type": "base64",
                         "media_type": image.media_type,
@@ -235,6 +235,7 @@ class ClaudeCodeProvider(CliProvider):
         "claude-sonnet-4-5-20250929",
     )
     hint = "Uses the installed Claude Code CLI; sign in with claude auth login"
+    supports_documents = True
 
     def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
         super().__init__(model=model, workspace=workspace, cli=cli)

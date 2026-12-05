@@ -3,8 +3,8 @@ import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { forgetJoined, loadJoined, rejoinLink, rememberJoined } from "../src/joined";
-import { UsageError } from "../src/options";
-import { ago, inFolder, resolveSession, type SessionInfo } from "../src/sessions";
+import { UsageError } from "@plural/engine/options";
+import { ago, inFolder, resolveSession, type SessionInfo } from "@plural/engine/sessions";
 
 function entry(room: string, title: string, workspace: string | null, updated = "2026-10-28T12:00:00Z"): SessionInfo {
   return { room, title, workspace, host_name: "vlad", created_at: updated, updated_at: updated, prompts: 1, people: 1 };

@@ -43,6 +43,18 @@ class TeamError(Exception):
     pass
 
 
+class NotInTeam(TeamError):
+    """The relay does not count this computer in the team any more, or the team is gone there."""
+
+
+class RelayUnreachable(TeamError):
+    """The relay did not answer at all: this machine may be offline, or the relay is gone."""
+
+
+# What the relay says when it no longer knows this computer in a team (relay/directory.py).
+NOT_IN_TEAM = frozenset({"you are not a member of this team", "this team is gone"})
+
+
 class TeamProfile(Model):
     relay: str
     team_id: str
@@ -286,12 +298,16 @@ def _call(method: str, url: str, body: bytes | None, headers: dict[str, str]) ->
             if is_tunnel_host(host) and error.code in TUNNEL_GONE:
                 raise TeamError(closed_tunnel(host)) from error
             message = f"the relay answered {error.code}"
+        if error.code in (401, 404) and message in NOT_IN_TEAM:
+            raise NotInTeam(str(message)) from error
         raise TeamError(str(message)) from error
     except (URLError, TimeoutError, OSError) as error:
         host = urlsplit(url).netloc
         if isinstance(getattr(error, "reason", error), ConnectFailed | TimeoutError):
-            raise TeamError(f"the relay at {host} did not answer, try again in a moment") from error
-        raise TeamError(f"cannot reach the relay at {host}") from error
+            raise RelayUnreachable(
+                f"the relay at {host} did not answer, try again in a moment"
+            ) from error
+        raise RelayUnreachable(f"cannot reach the relay at {host}") from error
     return json.loads(payload) if payload else None
 
 

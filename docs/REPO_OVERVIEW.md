@@ -72,7 +72,8 @@ ANTHROPIC_API_KEY=sk-ant-… plural
   (>=22), входит в монорепо через `package.json` (`workspaces`).
 - `client/` — npm-workspace клиентской части (возможно, библиотека протокола
   или SDK для клиента).
-- `web/` — npm-workspace веб-части проекта.
+- `app/` — npm-workspace общего интерфейса: веб-приложение и страницы desktop.
+- `desktop/`, `engine/` — оболочка Electron и то, что клиенту на компьютере нужно для `plural-host`.
 - `deploy/` — материалы по деплою relay-сервера.
 - `docs/` — документация: `usage.md`, `configuration.md`, `protocol.md`
   (wire-протокол), `threat-model.md` (модель угроз), `adr/` (architecture
@@ -82,7 +83,7 @@ ANTHROPIC_API_KEY=sk-ant-… plural
   установочного скрипта/бинарников.
 - `pyproject.toml` — конфигурация Python-пакета `plural-agent`
   (Python >= 3.12, сборка через `hatchling`).
-- `package.json` (корневой) — монорепо npm workspaces: `client`, `tui`, `web`.
+- `package.json` (корневой) — монорепо npm workspaces: `app`, `client`, `desktop`, `engine`, `tui`.
 
 ## Технологии
 
@@ -92,7 +93,7 @@ ANTHROPIC_API_KEY=sk-ant-… plural
 `websockets`. Для разработки: `pytest`, `pytest-asyncio`, `hypothesis`,
 `import-linter`, `pyright`, `ruff`, `pip-audit`, `coverage`.
 
-**Node.js (client/tui/web):** монорепо на npm workspaces, Node >= 22.
+**Node.js (app/client/desktop/engine/tui):** монорепо на npm workspaces, Node >= 22.
 
 ## Безопасность и доверие
 

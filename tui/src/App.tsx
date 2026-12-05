@@ -17,6 +17,8 @@ import {
   findInFeed,
   findPerson,
   matchPreview,
+  parsePreviewInput,
+  PREVIEW_TITLE_CHARS,
   nextPermissionMode,
   parseChat,
   inMentionMode,
@@ -39,7 +41,7 @@ import {
   type Session,
 } from "@plural/client";
 import { COMMANDS, pluginHints, shortcutCommand, skillHints, type AskTarget } from "./commands";
-import { listSessions, resolveSession } from "./sessions";
+import { listSessions, resolveSession } from "@plural/engine/sessions";
 import { parseAsk } from "./lib/ask";
 import { feedId, FeedRow, PinnedPrompt, pinId } from "./components/Cards";
 import { onCodeCopy } from "./code";
@@ -49,7 +51,7 @@ import { Inbox, type InboxItem } from "./components/Inbox";
 import { ExtrasDialog } from "./components/ExtrasDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { SetupDialog } from "./components/SetupDialog";
-import { type ExtraStatus } from "./extras";
+import { type ExtraStatus } from "@plural/engine/extras";
 import { Splash } from "./components/Splash";
 import { Sidebar, SIDEBAR_WIDTH } from "./components/Sidebar";
 import { preview, Toast, TOAST_MS, type ToastMessage } from "./components/Toast";
@@ -68,17 +70,17 @@ import type { UpdateState, Updater } from "./update";
 import { describeConflict, type SpaceRow, type Summary } from "./spaces";
 import { explain } from "./failure";
 import { absorb, emptyFeed, lastReply, withBanner, withBriefing, withNotice, type Feed, type FeedItem, type Tone } from "./feed";
-import type { AgentControl } from "./control";
-import type { Keys } from "./credentials";
-import type { AgentChoice, PresetId } from "./presets";
+import type { AgentControl } from "@plural/engine/control";
+import type { Keys } from "@plural/engine/credentials";
+import type { AgentChoice, PresetId } from "@plural/engine/presets";
 import type { Tab } from "./settingsModel";
 import { copyToClipboard, IMAGE_LIMIT_BYTES, pasteImage } from "./lib/clipboard";
 import { imageKind, readImageFile } from "./lib/image-paste";
 import { createSyntaxStyle } from "./syntax";
 import { toolRuns } from "./steps";
 import { doneText, firstVerb } from "./verbs";
-import { DEFAULT_SETTINGS, type Settings } from "./settings";
-import { setTheme, theme } from "./theme";
+import { DEFAULT_SETTINGS, type Settings } from "@plural/engine/settings";
+import { setTheme, theme } from "@plural/engine/theme";
 import * as sound from "./lib/sound";
 
 export interface AppProps {
@@ -1346,18 +1348,19 @@ export function App({
         return true;
       }
       case "preview": {
-        const [value, ...title] = rest;
-        const port = Number(value);
+        const [value, ...words] = rest;
+        const parsed = value === undefined || value === "off" ? null : parsePreviewInput(value);
+        const title = words.join(" ").slice(0, PREVIEW_TITLE_CHARS);
         if (!isHost) {
-          warn("preview", "only the host shares a local server");
+          warn("preview", "only the host shares the preview");
         } else if (value === "off") {
           send({ type: "preview.set", port: null });
-          notify("dim", "the local preview is no longer shared");
-        } else if (value !== undefined && /^\d+$/.test(value) && port >= 1 && port <= 65535) {
-          send({ type: "preview.set", port, title: title.join(" ") || `localhost:${port}` });
-          notify("accent", `localhost:${port} opens in the canvas of everyone on the web`);
+          notify("dim", "the preview is no longer shared");
+        } else if (parsed?.ok) {
+          send({ ...parsed.command, ...(title ? { title } : {}) });
+          notify("accent", parsed.external ? `${parsed.label} opens in everyone's preview, loaded by each browser` : `${parsed.label} opens in the canvas of everyone on the web`);
         } else {
-          warn("preview", "usage: /preview <port> [title] or /preview off");
+          warn("preview", "usage: /preview <port|url> [title] or /preview off");
         }
         return true;
       }

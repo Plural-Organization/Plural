@@ -364,7 +364,7 @@
       "type": "object"
     },
     "AttachmentData": {
-      "description": "The picture of a board image, sent only to the person who asked for it.",
+      "description": "A picture someone asked for with attachment.fetch, sent only to them.",
       "properties": {
         "attachment_id": {
           "type": "string"
@@ -1671,6 +1671,7 @@
               "proposal.rejected": "#/$defs/ProposalRejected",
               "question.answered": "#/$defs/QuestionAnswered",
               "question.asked": "#/$defs/QuestionAsked",
+              "relay.status": "#/$defs/RelayStatus",
               "run.ended": "#/$defs/RunEnded",
               "run.started": "#/$defs/RunStarted",
               "session.chat_mode_changed": "#/$defs/ChatModeChanged",
@@ -1793,6 +1794,9 @@
             },
             {
               "$ref": "#/$defs/ParticipantTyping"
+            },
+            {
+              "$ref": "#/$defs/RelayStatus"
             },
             {
               "$ref": "#/$defs/ParticipantSelected"
@@ -3336,25 +3340,59 @@
       "type": "object"
     },
     "PreviewView": {
+      "description": "What the shared preview shows: the host's own server by `port` and `path`, which guests reach\nthrough the relay, or a site by `url`, which each viewer's browser loads itself.",
       "properties": {
+        "by_agent": {
+          "default": false,
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
+        "path": {
+          "default": "/",
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
         "port": {
-          "maximum": 65535,
-          "minimum": 1,
-          "type": "integer"
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "title": {
           "maxLength": 80,
           "minLength": 1,
           "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
         "id",
         "port",
-        "title"
+        "path",
+        "url",
+        "title",
+        "by_agent"
       ],
       "type": "object"
     },
@@ -3768,6 +3806,48 @@
         "author_id",
         "text",
         "delivery"
+      ],
+      "type": "object"
+    },
+    "RelayStatus": {
+      "description": "Whether the relay is holding this host's room. `reason` says why not, for the person.",
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "retry_in_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "relay.status",
+          "default": "relay.status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "connected",
+        "reason",
+        "retry_in_s"
       ],
       "type": "object"
     },
@@ -4789,6 +4869,13 @@
     },
     "TranscriptEntry": {
       "properties": {
+        "attachments": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "author_id": {
           "anyOf": [
             {
@@ -4868,7 +4955,8 @@
         "ok",
         "output",
         "via",
-        "display"
+        "display",
+        "attachments"
       ],
       "type": "object"
     },
@@ -5034,6 +5122,7 @@
           "proposal.rejected": "#/$defs/ProposalRejected",
           "question.answered": "#/$defs/QuestionAnswered",
           "question.asked": "#/$defs/QuestionAsked",
+          "relay.status": "#/$defs/RelayStatus",
           "run.ended": "#/$defs/RunEnded",
           "run.started": "#/$defs/RunStarted",
           "session.chat_mode_changed": "#/$defs/ChatModeChanged",
@@ -5156,6 +5245,9 @@
         },
         {
           "$ref": "#/$defs/ParticipantTyping"
+        },
+        {
+          "$ref": "#/$defs/RelayStatus"
         },
         {
           "$ref": "#/$defs/ParticipantSelected"

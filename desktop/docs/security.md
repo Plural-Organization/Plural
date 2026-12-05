@@ -1,0 +1,82 @@
+# Security
+
+Plural Code puts other people, an AI agent and web pages next to your files. This page says what runs where, what can reach what, and which checks stand in between.
+
+## What runs where
+
+| Part | Runs on | Can touch |
+| --- | --- | --- |
+| The agent and its tools | The host's computer, inside `plural-host`, in the session's project folder | What the engine's sandbox and the session's permission mode allow, and what the host approves |
+| `plural-host` processes | The host's computer, started by the app's main process | The project folder, `~/.plural` (settings, keys, sessions) |
+| The app's main process | Your computer | Starts engine processes, runs git in hosted folders, reads the clipboard on ask, holds the voice keys |
+| The app's page (renderer) | Your computer, sandboxed | Only the methods `window.plural` exposes |
+| Guests | Their own computers | Their prompts reach the host's agent. They never touch the host's files directly |
+| A lent agent | The guest's computer, in the folder the guest picked | That folder only. Only the report goes back to the room |
+| The relay | Plural's server | Forwards room traffic for shared sessions. Sessions on "this computer only" do not use it |
+
+A session someone else hosts runs on their computer. Joining one runs nothing on yours, except a task you take for an agent you lend.
+
+## The approval model
+
+The host decides what the agent may do.
+
+- The **permission mode** (ask before changes, accept edits, plan mode, auto mode, danger mode) sets what the agent does without asking. Only the host changes it.
+- Anything outside it waits for the host: allow once, allow for the session, reject, or block. Each request shows the tool and its target, and long ones must be opened in the session before they can be allowed, including from the menu bar.
+- An approval to open a folder outside the project grants read access only.
+- **Rules** in session details list what is allowed and refused without asking, and the host can remove them.
+- Guests cannot answer approvals. A guest's prompt can be held for the host's review, and a new guest can be made to knock before joining.
+- Teammates' lent agents and the team's other sessions are separate tools (`teammate`, `ask_session`) with their own policy in the Crew tab: ask me, allow, or off.
+
+## The window
+
+The `BrowserWindow` runs with `contextIsolation: true`, `sandbox: true` and `nodeIntegration: false`. The page reaches the computer only through `electron/preload.ts`, and every handler in `electron/main.ts` checks its arguments:
+
+- **Navigation.** The window never navigates away from the app. Links open in the system browser, and only `http(s)` ones. New windows are always denied.
+- **Opening links.** `plural:open-url` opens only `https://` addresses on `t.me`, `plrl.host`, `docs.plrl.host`, `github.com` and `skills.sh`.
+- **Revealing folders.** `plural:reveal` shows an existing absolute folder in Finder without opening anything in it.
+- **Deleting a session** accepts only a room id of the exact form `r_` plus 26 characters.
+- **The clipboard** is read only when the join dialog opens, to offer a link you just copied, and at most 4096 characters.
+- **Content Security Policy.** The built page allows scripts from the app itself only (`script-src 'self'`, no inline script), frames from `http:` and `https:` only, no plugins (`object-src 'none'`), and no `<base>` (`base-uri 'none'`). A `javascript:` address therefore cannot run with access to `window.plural`.
+- **User-Agent.** The relay serves Plural clients only, so the app sends `plural/<version> (desktop)` for its requests.
+
+## The preview frame
+
+The preview shows a page from the host's dev server, or a site on the internet the host (or the agent, with the host's approval) opened. Either may run any script. It is kept away from the app:
+
+- Only an `http:` or `https:` address without a user name or password, on another origin than the app's, may load in the frame; anything else loads `about:blank`. A frame on the app's own origin could reach `window.plural`.
+- The host's window loads `http://localhost:<port><path>`. Guests load the address the host hands out, a path on the relay the session runs on; they never connect to the host's computer directly.
+- A site on the internet loads from its own address in every viewer's frame. Neither the relay nor the host fetches it, so it cannot be used to reach the relay's or the host's network. Its origin always shows in the address bar, before any title, with "Everyone sees this site"; an address the agent opened says "Opened by the agent". The host approves a site the agent wants to open, since it puts a page in front of everyone.
+- The address field checks the address before it is sent (http/https only, at most 2048 characters, no user name or password), and the host checks it again.
+- The main process refuses any frame navigation that is not `http(s)` or `about:blank`.
+- The frame is sandboxed with `allow-scripts allow-forms allow-same-origin allow-popups` only: no downloads, no `alert`/`confirm`/`prompt` dialogs, no top-level navigation of the app.
+- It gets no permissions (below). Popups and links from it open in the system browser.
+
+## Microphone and other permissions
+
+Only the app's own page may use the microphone, for voice input:
+
+- The permission request handler grants `media` only to the main window's own top frame, on the app's own origin (the `file://` page, or the dev server in development), and never video.
+- Every other permission, and every request from the preview frame, is refused.
+- macOS asks for microphone and speech recognition permission in the name of Plural and of its speech helper; the usage sentences are in `package.json` (`NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`).
+- Recordings go to a temporary folder for the helper and are deleted after transcription, or to the Whisper endpoint when that is the way voice is set up.
+
+## Git path checks
+
+The Changes tab runs git in a hosted session's folder (`electron/git.ts`):
+
+- Git runs only for rooms this app hosts, in that room's folder, looked up in the main process. The page cannot name a folder.
+- Every command uses `execFile` with an argument list, never a shell string, with prompts off (`GIT_TERMINAL_PROMPT=0`) and a 30 second timeout.
+- Every path is checked to stay inside the folder: no absolute paths, no `..`, no NUL bytes, and no folder on the way that is a symbolic link (the agent could make one pointing elsewhere).
+- Discarding a hunk applies it in reverse only if it is still part of the file's current diff.
+- Nothing pushes, resets hard or cleans. Discarding asks first.
+
+## Secrets stay in the main process
+
+- **AI provider keys** are saved by `plural-host agent key` in `~/.plural/credentials.json`, shared with the terminal client. The page sends a key once to save it and never reads it back.
+- **Whisper keys** for voice are read by the main process when it transcribes; the page only gets the text.
+- **The Plural account** sign-in runs in `plural-host login`; the app gets the email, not the credentials.
+- **Join passes** that rejoin a room as the same person are stored in the window's storage, like the web client's.
+
+## Reporting a problem
+
+Report security issues privately to the Plural maintainers rather than in a public issue.

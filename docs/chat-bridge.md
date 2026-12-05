@@ -6,9 +6,8 @@ The bridge runs on the computer where your sessions run, next to them. It needs 
 
 ## Set it up
 
-Chat apps are set up on the host's computer, in any of three places. They all write the same settings, so use whichever you have open.
+Chat apps are set up on the host's computer, in either of two places. They write the same settings, so use whichever you have open.
 
-- **Web client:** Room settings → *Chat apps* (needs `plural daemon` running).
 - **Terminal client:** settings (`F2`) → *Chat apps*.
 - **Command line:** `plural bridge list`, `plural bridge set telegram`, `plural bridge test telegram`, `plural bridge remove telegram`.
 

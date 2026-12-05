@@ -1,0 +1,63 @@
+/* Mission control and the quick prompt: short, calm entrances that stay out of the way. */
+@keyframes mission-in {
+  from {
+    opacity: 0;
+    transform: scale(0.992);
+  }
+}
+
+@keyframes mission-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes mission-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes quick-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+@keyframes quick-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.mission-in {
+  animation: mission-in 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.mission-card {
+  animation: mission-card-in 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.mission-pulse {
+  animation: mission-pulse 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.quick-panel {
+  animation: quick-in 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.quick-scrim {
+  animation: quick-scrim-in 160ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mission-in,
+  .mission-card,
+  .mission-pulse,
+  .quick-panel,
+  .quick-scrim {
+    animation: none;
+  }
+}

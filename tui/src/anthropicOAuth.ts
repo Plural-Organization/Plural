@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { copyToClipboard } from "./lib/clipboard";
-import { dataDir } from "./paths";
+import { dataDir } from "@plural/engine/paths";
 
 const CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const REDIRECT_URI = "https://platform.claude.com/oauth/code/callback";

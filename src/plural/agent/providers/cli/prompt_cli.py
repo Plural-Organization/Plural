@@ -18,10 +18,11 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Final, cast
+from typing import ClassVar, Final, cast
 
 from plural.agent.providers.base import (
     LlmEvent,
+    LlmImage,
     LlmMessage,
     LlmRequest,
     ProviderActivity,
@@ -84,34 +85,68 @@ def conversation_key(request: LlmRequest) -> str:
     return sha256(f"{request.system}\0{tools}\0{first}".encode()).hexdigest()
 
 
+# A piece of a prompt: its text, or an image that goes between two pieces of text.
+Part = str | LlmImage
+
+
 def continuation_text(messages: Sequence[LlmMessage]) -> str:
     """The messages that came since the model's last answer, for a CLI that kept the rest."""
-    parts = ["<conversation_continues>"]
-    parts += [_message(message) for message in messages]
+    return join_text(continuation_parts(messages))
+
+
+def continuation_parts(messages: Sequence[LlmMessage], *, shown: int | None = None) -> list[Part]:
+    """`continuation_text` in pieces. With `shown`, the count of images the session was sent
+    before, each image follows the message it belongs to; without it, a note stands for it."""
+    parts: list[Part] = ["<conversation_continues>"]
+    parts += _messages(messages, shown)
     parts.append("</conversation_continues>")
     parts.append("Reply with one JSON object as before: text and tool_calls.")
-    return "\n".join(parts)
+    return parts
 
 
-def _message(message: LlmMessage) -> str:
-    dumped = message.model_dump(mode="json", exclude_none=True, exclude={"images"})
-    if message.images:
-        dumped["images"] = f"{len(message.images)} image(s) not shown to this model"
-    return json.dumps(dumped, ensure_ascii=False)
+def _messages(messages: Sequence[LlmMessage], shown: int | None) -> list[Part]:
+    parts: list[Part] = []
+    count = shown or 0
+    for message in messages:
+        dumped = message.model_dump(mode="json", exclude_none=True, exclude={"images"})
+        if message.images and shown is None:
+            dumped["images"] = f"{len(message.images)} image(s) not shown to this model"
+        labels = [f"image {count + n}" for n in range(1, len(message.images) + 1)]
+        if shown is not None and labels:
+            dumped["images"] = labels
+        parts.append(json.dumps(dumped, ensure_ascii=False))
+        if shown is not None:
+            for label, image in zip(labels, message.images, strict=True):
+                parts += [f"[{label}]", image]
+            count += len(labels)
+    return parts
 
 
 def prompt_text(request: LlmRequest) -> str:
     """The whole request as one prompt: instructions, system prompt, tools, then each message."""
+    return join_text(prompt_parts(request))
+
+
+def prompt_parts(request: LlmRequest, *, images: bool = False) -> list[Part]:
+    """`prompt_text` in pieces; with `images`, each image follows the message it belongs to."""
     tools = [tool.model_dump(mode="json") for tool in request.tools]
-    parts = [
+    parts: list[Part] = [
         INSTRUCTIONS,
         f"<system>\n{request.system}\n</system>",
         "<tools>\n" + json.dumps(tools, ensure_ascii=False) + "\n</tools>",
         "<conversation>",
     ]
-    parts += [_message(message) for message in request.messages]
+    parts += _messages(request.messages, 0 if images else None)
     parts.append("</conversation>")
-    return "\n".join(parts)
+    return parts
+
+
+def join_text(parts: Sequence[Part]) -> str:
+    return "\n".join(part for part in parts if isinstance(part, str))
+
+
+def image_count(parts: Sequence[Part]) -> int:
+    return sum(isinstance(part, LlmImage) for part in parts)
 
 
 def as_dict(value: object) -> dict[str, object] | None:
@@ -128,6 +163,9 @@ def int_of(data: dict[str, object] | None, *keys: str) -> int:
 
 class PromptCliProvider(CliProvider):
     """A CLI run once per request in an empty folder, its JSON answer read from its output."""
+
+    # The prompt is text only: an image is a note that it was not shown.
+    supports_images: ClassVar[bool] = False
 
     @abstractmethod
     def command(self, prompt: str, run_dir: Path) -> Call:

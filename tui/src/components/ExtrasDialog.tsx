@@ -1,9 +1,9 @@
 import { useKeyboard } from "@opentui/react";
 import { useReducer, useRef } from "react";
-import type { AgentControl } from "../control";
-import { extras, setExtras, type ExtraStatus } from "../extras";
+import type { AgentControl } from "@plural/engine/control";
+import { extras, setExtras, type ExtraStatus } from "@plural/engine/extras";
 import { friendlyError } from "../settingsModel";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 import { DIALOG_WIDTH } from "./SettingsDialog";
 
 interface Local {

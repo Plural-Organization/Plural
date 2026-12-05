@@ -1,5 +1,5 @@
 import { approvalChoices, defaultApprovalChoice, participantName as from, type AccessRequestView, type BriefingRequestView, type ApprovalView, type HandoverView, type InboxRequest, type JoinRequestView, type ProposalView, type SessionState, type PeerRequestView } from "@plural/client";
-import { colorFor, theme } from "../theme";
+import { colorFor, theme } from "@plural/engine/theme";
 
 // What waits for the host lives in @plural/client, for this client and the web one; the terminal adds a plan that is ready to start.
 export type InboxItem = InboxRequest | { kind: "plan"; id: string };

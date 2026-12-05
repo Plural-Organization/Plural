@@ -1,5 +1,5 @@
 import { useKeyboard } from "@opentui/react";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 
 interface SearchBarProps {
   query: string;

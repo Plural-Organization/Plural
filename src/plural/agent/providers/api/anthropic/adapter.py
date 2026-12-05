@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Iterable
 from typing import Final, Literal, cast
+from urllib.parse import urlparse
 
 import anthropic
 from anthropic import AsyncAnthropic, omit
@@ -10,6 +11,7 @@ from anthropic.types.beta import (
     BetaMessage,
     BetaMessageParam,
     BetaRawContentBlockDeltaEvent,
+    BetaRequestDocumentBlockParam,
     BetaTextDelta,
     BetaThinkingDelta,
     BetaToolParam,
@@ -19,6 +21,7 @@ from anthropic.types.beta import (
 from pydantic import JsonValue
 
 from plural.agent.providers.base import (
+    PDF,
     ContextOverflow,
     Effort,
     LlmEvent,
@@ -60,7 +63,15 @@ _STOP_REASONS: Final[dict[str, StopReason]] = {
 }
 
 
+def _is_anthropic(base_url: str) -> bool:
+    """Whether the address is Anthropic's own, by its host, not by a substring of the address."""
+    host = urlparse(base_url).hostname or ""
+    return host == "anthropic.com" or host.endswith(".anthropic.com")
+
+
 class AnthropicProvider:
+    """Anthropic's Messages API, or a service that speaks it."""
+
     def __init__(
         self,
         *,
@@ -79,6 +90,8 @@ class AnthropicProvider:
         self._oauth = oauth
         self._window: int | None = None
         self._window_asked = False
+        # Anthropic reads a PDF itself; a service that only speaks its API may not.
+        self.supports_documents = base_url is None or _is_anthropic(base_url)
 
     async def context_window(self) -> int | None:
         """How many tokens the model takes in, as the Models API says; asked once."""
@@ -196,7 +209,12 @@ def _blocks(message: LlmMessage) -> list[BetaContentBlockParam]:
             return blocks
 
 
-def _image(image: LlmImage) -> BetaImageBlockParam:
+def _image(image: LlmImage) -> BetaImageBlockParam | BetaRequestDocumentBlockParam:
+    if image.media_type == PDF:
+        return {
+            "type": "document",
+            "source": {"type": "base64", "media_type": PDF, "data": image.data},
+        }
     return {
         "type": "image",
         "source": {"type": "base64", "media_type": image.media_type, "data": image.data},

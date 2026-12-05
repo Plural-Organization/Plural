@@ -4,14 +4,14 @@ import type { ScrollBoxRenderable } from "@opentui/core";
 import { useEffect, useReducer, useRef } from "react";
 import type { Role } from "@plural/client";
 import { hostBridgeApi, type BridgeApi, type BridgeApp } from "../bridges";
-import type { AgentControl } from "../control";
-import { missingFor, type ExtraStatus } from "../extras";
+import type { AgentControl } from "@plural/engine/control";
+import { missingFor, type ExtraStatus } from "@plural/engine/extras";
 import { beginOAuth, clearOAuth, exchangeCode, hasOAuth, openOAuth, saveOAuth, type OAuthAttempt } from "../anthropicOAuth";
-import type { Keys } from "../credentials";
-import { presetOf, problemWith, toConfig, type AgentChoice, type PresetId } from "../presets";
-import type { Settings } from "../settings";
+import type { Keys } from "@plural/engine/credentials";
+import { presetOf, problemWith, toConfig, type AgentChoice, type PresetId } from "@plural/engine/presets";
+import type { Settings } from "@plural/engine/settings";
 import { actionFor, stepFor } from "../setup";
-import { relayProblem, type ShareMode } from "../share";
+import { relayProblem, type ShareMode } from "@plural/engine/share";
 import {
   friendlyError,
   maskKey,
@@ -27,7 +27,7 @@ import {
   type Row,
   type Tab,
 } from "../settingsModel";
-import { THEME_NAMES, theme, type ThemeName } from "../theme";
+import { THEME_NAMES, theme, type ThemeName } from "@plural/engine/theme";
 import type { UpdateState } from "../update";
 
 export const DIALOG_WIDTH = 84;

@@ -286,6 +286,7 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                 text=event.text,
                 via=event.via,
                 display=event.display,
+                attachments=event.attachments,
             )
             queued = state.run is not None
             if queued:

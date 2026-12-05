@@ -93,6 +93,18 @@ class AgentRun:
     async def close(self) -> None:
         await self._loop.close()
 
+    @property
+    def sees_images(self) -> bool:
+        return self._loop.sees_images
+
+    @property
+    def sees_documents(self) -> bool:
+        return self._loop.sees_documents
+
+    @property
+    def image_limit(self) -> int | None:
+        return self._loop.image_limit
+
     def request_compaction(self) -> None:
         self._loop.request_compaction()
 

@@ -10,6 +10,13 @@ from plural.host.preview import (
     PreviewProxy,
     resource_path,
 )
+from plural.protocol.preview import (
+    LocalTarget,
+    PreviewAddressError,
+    PreviewTarget,
+    SiteTarget,
+    preview_target,
+)
 
 
 @pytest.mark.parametrize(
@@ -201,3 +208,51 @@ async def test_a_burst_of_requests_waits_instead_of_failing() -> None:
         )
     assert [reply.status for reply in replies] == [200] * (MAX_CONCURRENT * 3)
     assert served == MAX_CONCURRENT * 3
+
+
+@pytest.mark.parametrize(
+    ("raw", "target"),
+    [
+        ("http://localhost:3000/docs?x=1#top", LocalTarget(3000, "/docs?x=1")),
+        ("http://LOCALHOST:5173", LocalTarget(5173)),
+        ("http://127.0.0.1:8080/a b".replace(" ", "%20"), LocalTarget(8080, "/a%20b")),
+        ("http://[::1]:4000/", LocalTarget(4000)),
+        ("http://app.localhost:4000/x", LocalTarget(4000, "/x")),
+        ("http://0.0.0.0", LocalTarget(80)),
+        ("https://Example.com", SiteTarget("https://example.com/", "example.com")),
+        (
+            "http://example.com:8080/p?q=1#f",
+            SiteTarget("http://example.com:8080/p?q=1#f", "example.com"),
+        ),
+        ("https://еxample.com/", SiteTarget("https://xn--xample-2of.com/", "xn--xample-2of.com")),
+    ],
+)
+def test_a_preview_address_is_the_hosts_server_or_a_site(raw: str, target: PreviewTarget) -> None:
+    assert preview_target(raw) == target
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "javascript:alert(1)",
+        "JavaScript://example.com/%0aalert(1)",
+        "data:text/html,hi",
+        "file:///etc/passwd",
+        "ftp://example.com",
+        "//example.com",
+        "example.com",
+        "http:example.com",
+        "https://user@example.com",
+        "https://user:pw@example.com",
+        "https://localhost:3000",
+        "http://example.com:99999",
+        "http://exa mple.com",
+        "http://example.com/\n",
+        "http://example.com\\@evil.com",
+        "https://example.com/" + "a" * 2048,
+    ],
+)
+def test_a_preview_address_is_refused(raw: str) -> None:
+    with pytest.raises(PreviewAddressError):
+        preview_target(raw)

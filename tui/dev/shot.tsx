@@ -2,8 +2,8 @@
 // bun dev/shot.tsx out.html [width] [height] [theme] [keys], where keys is text to type, "esc", "tab", "f2" or "enter", separated by commas.
 import { testRender } from "@opentui/react/test-utils";
 import { App } from "../src/App";
-import { DEFAULT_SETTINGS } from "../src/settings";
-import type { ThemeName } from "../src/theme";
+import { DEFAULT_SETTINGS } from "@plural/engine/settings";
+import type { ThemeName } from "@plural/engine/theme";
 import { demoSession } from "./scene";
 
 const [out = "shot.html", width = "140", height = "46", themeName, keys = "", team = "0"] = process.argv.slice(2);

@@ -5,7 +5,7 @@ import { historyView, leave, MAX_HISTORY, newer, NOT_BROWSING, older, remember, 
 import { suggestions as suggest, visibleSuggestionWindow, type AskTarget, type CommandHint } from "../commands";
 import { imagePath } from "../lib/image-paste";
 import { expandPastes, pasteLabel, shouldCollapse } from "../lib/paste";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 
 export type Delivery = { state: "sending" } | { state: "sent" } | { state: "failed"; reason: string; restored: boolean };
 

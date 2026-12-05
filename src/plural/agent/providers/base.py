@@ -26,11 +26,19 @@ class ToolSchema(Model):
 
 
 ImageType = Literal["image/png", "image/jpeg", "image/gif", "image/webp"]
+DocumentType = Literal["application/pdf"]
+PDF: Final[DocumentType] = "application/pdf"
 
 
 class LlmImage(Model):
-    media_type: ImageType
+    """A picture, or a PDF for a model that reads documents, sent beside a message's text."""
+
+    media_type: ImageType | DocumentType
     data: str
+
+    @property
+    def document(self) -> bool:
+        return self.media_type == PDF
 
 
 class LlmMessage(Model):

@@ -10,11 +10,14 @@ from plural.agent.mcp import (
     McpError,
     McpHub,
     ServerSpec,
+    ToolInfo,
     browser_spec,
     disabled_builtins,
     importable,
     read_config,
+    read_tool_cache,
     tool_name,
+    write_tool_cache,
 )
 from plural.agent.tools.base import ToolError
 from plural.protocol.models import McpStatus, SkillScope, ToolRisk
@@ -200,5 +203,79 @@ async def test_secrets_in_the_config_are_known_for_redaction(tmp_path: Path) -> 
     )
     try:
         assert "Bearer sk-very-secret" in hub.secrets()
+    finally:
+        await hub.close()
+
+
+def cached_hub(tmp_path: Path) -> McpHub:
+    workspace = tmp_path / "ws"
+    workspace.mkdir(exist_ok=True)
+    (workspace / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"echo": {"command": sys.executable, "args": [ECHO]}}})
+    )
+    return McpHub(
+        workspace=workspace,
+        home=tmp_path / "home",
+        logs=tmp_path / "logs",
+        cache=tmp_path / "data" / "mcp-tools.json",
+    )
+
+
+async def test_a_server_with_saved_tools_starts_on_its_first_call(tmp_path: Path) -> None:
+    first = cached_hub(tmp_path)
+    first.start()
+    try:
+        assert await settled(first, "echo") is McpStatus.READY
+    finally:
+        await first.close()
+    saved = read_tool_cache(tmp_path / "data" / "mcp-tools.json")
+    assert {tool.name for infos in saved.values() for tool in infos} == {"echo", "add"}
+
+    second = cached_hub(tmp_path)
+    second.start()
+    try:
+        views = {view.name: view for view in second.views()}
+        # Offered at once, with nothing started.
+        assert views["echo"].status is McpStatus.READY
+        assert views["echo"].tools == 2
+        assert second._servers["echo"].task is None  # pyright: ignore[reportPrivateUsage]
+        tools = {tool.name: tool for tool in second.tools()}
+        assert set(tools) == {"mcp__echo__echo", "mcp__echo__add"}
+        prepared = tools["mcp__echo__echo"].prepare({"text": "hi"})
+        assert prepared.risk is ToolRisk.EXEC
+        result = await prepared.execute(None)  # pyright: ignore[reportArgumentType]
+        assert result.content == "echo: hi"
+        assert second._servers["echo"].task is not None  # pyright: ignore[reportPrivateUsage]
+    finally:
+        await second.close()
+
+
+async def test_a_real_start_refreshes_the_saved_tools(tmp_path: Path) -> None:
+    cache = tmp_path / "data" / "mcp-tools.json"
+    hub = cached_hub(tmp_path)
+    spec = read_config(tmp_path / "ws" / ".mcp.json")["echo"]
+    write_tool_cache(cache, {spec.digest(): [ToolInfo("old", None, {})]})
+    hub.start()
+    try:
+        assert {tool.name for tool in hub.tools()} == {"mcp__echo__old"}
+        tool = next(iter(hub.tools()))
+        with pytest.raises(ToolError):  # the server has no such tool: it is started to find out
+            await tool.prepare({}).execute(None)  # pyright: ignore[reportArgumentType]
+        assert {t.name for t in hub.tools()} == {"mcp__echo__echo", "mcp__echo__add"}
+    finally:
+        await hub.close()
+    assert {t.name for t in read_tool_cache(cache)[spec.digest()]} == {"echo", "add"}
+
+
+async def test_a_changed_config_does_not_use_the_saved_tools(tmp_path: Path) -> None:
+    hub = cached_hub(tmp_path)
+    write_tool_cache(
+        tmp_path / "data" / "mcp-tools.json",
+        {ServerSpec(command="other").digest(): [ToolInfo("old", None, {})]},
+    )
+    hub.start()
+    try:
+        assert hub._servers["echo"].task is not None  # pyright: ignore[reportPrivateUsage]
+        assert await settled(hub, "echo") is McpStatus.READY
     finally:
         await hub.close()

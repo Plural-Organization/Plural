@@ -6,7 +6,120 @@ JSON over WebSocket. Every frame is an `Envelope` (`src/plural/protocol/envelope
 - Commands: `src/plural/protocol/commands.py` (discriminated by `type`).
 - Events: `src/plural/protocol/events.py`; durable events carry `seq`, transient ones do not.
 - Unknown fields are ignored, unknown `type` is rejected with `invalid`.
-- JSON Schema for clients: `uv run python scripts/gen_schema.py` → `web/src/protocol/schema.json`.
+- JSON Schema for clients: `uv run python scripts/gen_schema.py` → `client/src/protocol/*.schema.json`;
+  `npm run gen --workspace client` generates the TypeScript types beside them.
+
+## Hub control plane v1
+
+The Hub contract is HTTPS JSON under `/v1`; organization events will use resumable SSE at
+`/v1/events` (ADR 0024). Implemented so far:
+
+- `GET|POST /v1/orgs` — list or create organizations;
+- `PATCH /v1/orgs/{organization}` — rename or set the logo (owner). Only the fields sent change and
+  `logo: null` removes it. A logo is a `data:` URL of a PNG, JPEG or WebP, base64, at most 48,000
+  characters, returned in the organization record;
+- `GET /v1/orgs/{organization}/members` and `PATCH|DELETE /v1/orgs/{organization}/members/{account}` —
+  list, change a role or billing role, remove or leave;
+- `GET|POST /v1/orgs/{organization}/channels` — list or create channels;
+- `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, or archive
+  it (owner or admin);
+- `GET|POST /v1/orgs/{organization}/invites` and `DELETE /v1/orgs/{organization}/invites/{invite}` —
+  list (without codes), create and revoke invites (owner or admin);
+- `POST /v1/invites/{code}/accept` — join;
+- `GET /v1/channels/{channel}/rooms` — list shared-room records;
+- `PUT /v1/channels/{channel}/rooms/{room}` — share a room (idempotent);
+- `PATCH|DELETE /v1/channels/{channel}/rooms/{room}` — change a shared room, or take it off the hub.
+
+Organization rules:
+
+- There is exactly one `owner`. Making another member `owner` transfers ownership and leaves the
+  former owner an admin; the owner cannot leave or be demoted otherwise (`owner_required`).
+- Only the owner changes roles and creates admin invites. An admin invites and removes plain members
+  and sets billing roles of plain members and of themselves. Anyone else may only leave.
+- An invite has a use limit (`max_uses`, default 1) and a lifetime (`expires_in_days`, default 7).
+  A member accepting one again changes nothing. The member records the `invite_id` they came by.
+- Removing a member archives their shared rooms and revokes the invites they created. A demotion
+  revokes the invites the new role could not create. There is no ban list: someone who still holds
+  another valid invite can join again.
+- Only the first organization an account creates has the 14-day trial; it starts when a second member
+  joins or the first shared room is published. Entitlements are computed on every read.
+- A contributor seat is `inactive` until its holder publishes a shared room.
+- Over a limit (for example after the trial), everything stays readable and rooms can be archived, but
+  publishing is refused with `over_limit`. Archived channels and rooms are read-only; archiving a
+  channel archives its rooms. A contributor who became a guest can still archive their own rooms.
+
+Shared rooms:
+
+- `PUT` is the explicit step that shares a room. A host reports status and card changes with `PATCH`,
+  which never creates one, so a heartbeat cannot bring back a room that was made private.
+- The room's owner changes it; a status or card change comes from the authenticated machine that hosts
+  it. An owner or admin of the organization may archive or delete another member's room, nothing else.
+- `owner_account_id`, sent alone by the current owner, hands the room to a member with a contributor
+  seat. The new owner then names their own computer in `host_machine`.
+- `DELETE` removes the record: the owner making the room private again, or a manager deleting it.
+  Sharing it again takes another `PUT`.
+- A seat becomes active when its holder shares a room or reports one `running`. A lone `offline` from
+  the hosting machine is accepted without a seat and over the limits.
+
+Joining a shared room (ADR 0025; no app offers it yet):
+
+- A room's `url` is where clients open it, or `null` when it cannot be joined from outside the host's
+  computer. The host sends it in `PUT` or `PATCH`. The hub takes only `<relay>/<room id>` for a relay
+  it is configured with (`422 unknown_relay`).
+- `POST /v1/channels/{channel}/rooms/{room}/pass` with `{key}`, the device's public key, answers a
+  member with `{room_pass, url, expires_at}`. It refuses someone who is not a member (`404`), an
+  archived channel or room, and a room without a `url` (`409 room_unreachable`). Being over a limit
+  does not refuse it.
+- A pass is `base64url(claims).base64url(signature)`, signed with the key of
+  `/.well-known/entitlement-key`, for 60 seconds. Claims: `v`, `aud: "room"`, `room`, `channel`,
+  `account`, `name`, `holder` (the key sent), `iat`, `exp`. It is neither a certificate nor a ticket.
+- `POST /v1/channels/{channel}/rooms/{room}/access` with `{accounts}` (1–100) answers
+  `{accounts}`: those of them who may still be in the room. Only the room's owner from the machine
+  hosting it may ask (`403 wrong_machine`).
+- A client asks for a pass only when it has no token for the room, for the public key of its own
+  device key, and signs the join with that key. A browser asks the hub with its session; the desktop
+  app asks through the daemon (below). In `client/`, `hubProof` builds `session.hello.hub` and
+  `SessionOptions.hub` sends it.
+
+How the desktop app reaches the hub:
+
+- Its page has no account session, so it asks the daemon: `/v1/hub/<path>` stands for the hub's
+  `/v1/<path>`, signed as the computer's account. The socket only; a page gets `403 local_only`.
+- Only what a person does in the app is forwarded (`daemon/hub.py`): organizations, members,
+  channels, invites, a channel's rooms (read, change, remove) and the room pass. Sharing a room and
+  asking who may stay in it are the host's own requests; anything not listed is `400 bad_request`.
+- The body, `Idempotency-Key` and the page `?cursor=` go along. A hub refusal keeps its status and
+  code, an answer with no body is `204`, and a hub that cannot be reached is `502 hub_unreachable`.
+- In `client/`, `createHub(daemonHubTransport(transport))` makes the same calls a browser makes with
+  `fetchHubTransport`.
+
+How a host shares a room:
+
+- Only `plural-host host --channel <id>` (the daemon's `POST /v1/rooms`, or `POST
+  /v1/sessions/{room}/resume` for a saved session, with `visibility: "shared"` and `channel`) shares
+  one. The environment cannot, and a private room makes no hub request at all.
+- A host takes its channel when it starts, so a session that is running is stopped before it is
+  shared (`409 room_running` otherwise). A saved session continued into a channel sends its title.
+  A room id belongs to one channel: the hub refuses it in another (`room_conflict`).
+- The hub is the accounts service the computer is signed in to; requests are signed as in ADR 0024.
+- The host `PUT`s once, remembers the channel in the session and then reports status, repository name
+  and title with `PATCH`: on change, every 30 seconds, and `offline` on the way out. A resumed session
+  only `PATCH`es. A refusal that waiting cannot fix (removed, archived, handed over, another machine)
+  makes the host forget the channel; the room is private from then on.
+- A fork of a shared room is private. A room taken over by another host is not reported by it yet.
+- `url` is sent only when the host has a relay address reachable from outside (no IP that is not
+  global, no single-label or `.local`-like name), so a direct host and a development relay publish
+  none. On `unknown_relay` the room is listed without one and the host says so.
+
+Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`; pass `limit`
+(1–100, default 100) and `cursor` to page. There is no
+Hub write model for a private room: write models reject unknown fields, so `visibility: "private"`
+is an error rather than an accidental publication.
+
+Python models are in `protocol/hub.py`; `hub.schema.json` and generated `hub.ts` are the public wire
+types. `client/src/hub` is the transport-independent TypeScript client. `fake_hub` is the public
+in-memory contract implementation; it authenticates only through the conspicuous
+`X-Plural-Fake-Account` test header and must never be used as production auth.
 
 Relay framing (`src/plural/protocol/relay.py`): host opens `/host/{room}` with `relay.open` (public key + signature over room id, and optionally `entitlement`, a certificate from an accounts service; a relay run with `--accounts-url` checks it against the service's public key, logs the result and still opens the room unless it is also run with `--require-account`, which closes the socket with 4402, 4403 or 4503 and a human reason instead, and any other relay ignores it; see ADR 0013 and 0017); guests connect to `/{room}`; relay wraps guest frames into `relay.frame{conn,data}` and reports `relay.closed`. HTTP to `/p/{room}/…` (any method, body up to 1 MB) goes to the room's host as `relay.http{id,method,path,headers,body}` and comes back as `relay.http.reply` parts (status and headers in the first, base64 `body`, `end` on the last); a request for a top-level page (`Sec-Fetch-Dest: document`) is refused, and a request elsewhere whose `Referer` is under `/p/{room}/{secret}/` is redirected there with 307.
 
@@ -50,6 +163,8 @@ Whose agent answers guests: `session.set_guest_agent` (host only, `host` or `own
 
 Team members: `session.hello` may carry `team` (`certificate`, `ts`, `nonce`, `proof`) instead of a token, an invite or the link. See ADR 0007.
 
+Hub members (ADR 0025): `session.hello` may carry `hub` (`room_pass`, `url`, `ts`, `nonce`, `proof`) instead. `proof` is a signature by the pass's `holder` key over `plural-room-join`, `url`, the room, `ts` and `nonce`, joined by newlines. The host checks it, asks the hub whether the account may be in the room and only then sends `session.welcome` and the ack, so the ack of this hello, and of a later one with the token it issued, waits for that answer. `unauthorized` and `forbidden` are final; `conflict` means the host cannot check right now. The participant is `p_hub_<account>` on every device, with the name from the pass, and starts as a viewer without approval. The host asks again every 30 seconds while such people are connected: whoever is left out of the answer is revoked. A hub that has answered before and falls silent is waited out for five minutes, then these people are disconnected with their tokens kept. A room no longer shown on the hub revokes all of them. As viewers they get `forbidden` for `preview.open` of the host's own server (a link they hold ends when they are made viewers), their `briefing.request` waits for the host whatever the sharing mode and role, and one the host revokes is refused for the rest of the session.
+
 Team chat: `chat.send` (host and participants) takes `text` (at most 2000 characters), `to` (a participant id for a private message, otherwise the whole room) and `mentions` (participant ids, at most 20, deduplicated by the host). The host appends the durable `chat.posted` event (`message_id`, `author_id`, `text`, `to`, `mentions`) and keeps the last 200 in `SessionState.chat`. A private message (`to` set) is delivered only to its author and its addressee: the host filters live events, `history.get`, the replay after `session.hello.since` and the chat in `session.snapshot.state` per connection, so sequence numbers seen by a client can have gaps. The recipient must exist, differ from the author and not be a viewer. `chat.posted.agent_sees` is set by the host for a message to the whole room posted in `mention` mode. Those messages, and only those, enter the agent's context: before its next run, as one note (`<chat>` with a `<message author="…">` per message) ahead of the prompt, rebuilt the same way on replay (`host/history.py`). A guest's message in that note makes the run guest-originated. Other chat events never enter the agent's context.
 
 Presence: `presence.typing` (host and participants) announces that the sender is composing a prompt. The host broadcasts the transient `participant.typing`, never stores it, repeats nothing while the state is unchanged, ends it when the prompt is accepted, the sender leaves or six seconds pass without a refresh, and lists who is typing in `session.snapshot.typing`.
@@ -60,7 +175,9 @@ Handover (ADR 0019): `host.handover_offer` (host only) appends `host.handover_of
 
 Approvers: `approver.set { participant_id, enabled }` (host only, the person must be a participant) appends `approver.changed`; `SessionState.approvers` lists who may answer tool calls besides the host. `approval.respond` comes from the host or an approver; an approver may answer only `once` or `reject`, never a folder request, never a call their own prompt started (`forbidden`). Role changes to viewer and revocations drop the person from the list.
 
-Local preview: `preview.set` (host only, `port` 1-65535 or null, `title`) appends `preview.changed`, except null while nothing is shared; `SessionState.preview` (`id`, `port`, `title`) names the one loopback HTTP server the host shares, and the host clears it on start. `preview.open` (`preview_id`) answers the sender alone with a transient `preview.opened` (`preview_id`, `path`): their own link `p/{room}/{secret}/`, relative to the relay's address, which works while they are online and until the preview changes; a stale `preview_id` is `not_found`. The host passes requests under it to `http://localhost:<port>` with `Host`, `Origin` and `Referer` set to that address, refuses any path part that starts with a dot (`.env`, `.git`, `.npmrc`; any case; `.well-known` aside) and dev server endpoints under `/__*` and `/@fs`, answers up to 16 MB uncompressed, keeps redirects and cookies under the link, drops framing and site-wide headers, and puts a loader in HTML that runs the bridge the client posts in. Clients show the page in a frame with its scripts running; only the relay carries previews. Every preview on one relay shares its address, so pages from different sessions opened in one browser can read each other's storage and set cookies for each other: open previews only from people you trust.
+Preview: `preview.set` (host only) takes `port` (1-65535), or `url` (absolute `http`/`https`, at most 2048 characters, no user name or password; `javascript:`, `data:`, `file:` and every other scheme are `invalid`), or neither to stop, plus an optional `title` (up to 80 characters; the address by default). Both at once is `invalid`. A `url` on the host's own computer (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`, `0.0.0.0`) must be `http` and is that port and its path and query: `http://localhost:3000/docs?x=1` shares port 3000 at `/docs?x=1`. Any other `url` is a site; its host is kept in its ASCII (`xn--`) form. It appends `preview.changed`, except stopping while nothing is shared; `SessionState.preview` is a `PreviewView` (`id`, `port`, `path`, `url`, `title`, `by_agent`): either `port` and `path` (`/` by default) with `url` null, or `url` with `port` null. `by_agent` is true when the agent's `preview` tool set it. The host clears it on start. A client that knows only `port` reads a preview from an older host as `path` `/`, `url` null, `by_agent` false. `preview.open` (`preview_id`) answers the sender alone with a transient `preview.opened` (`preview_id`, `path`). For the host's server, `path` is their own link `p/{room}/{secret}/` followed by the preview's path, relative to the relay's address, which works while they are online and until the preview changes. For a site, `path` is the site's absolute `url`, so a client that resolves `path` against the relay opens the site itself; clients that know `url` load it without asking. A stale `preview_id` is `not_found`. The host passes requests under a link to `http://localhost:<port>` with `Host`, `Origin` and `Referer` set to that address, refuses any path part that starts with a dot (`.env`, `.git`, `.npmrc`; any case; `.well-known` aside) and dev server endpoints under `/__*` and `/@fs`, answers up to 16 MB uncompressed, keeps redirects and cookies under the link, drops framing and site-wide headers, and puts a loader in HTML that runs the bridge the client posts in. Only the host's port goes through the relay: a site is never fetched by the relay or the host, each viewer's browser loads it directly, and clients send it no bridge, no names and read no messages from it. Clients show the page in a frame with its scripts running. Every preview on one relay shares its address, so pages from different sessions opened in one browser can read each other's storage and set cookies for each other: open previews only from people you trust.
+
+The agent's `preview` tool (`url` or `port`, optional `title`) sets the same preview with `by_agent` true. Its policy subject is `localhost:<port><path>` for the host's computer, allowed by default like a file read, and the full `url` for a site, which asks the host by default, since it puts a page in front of everyone.
 
 Remote control (ADR 0020) is not part of a room. A computer connects to `/computer/{machine}`, is sent `computer.challenge` and answers `computer.open` (`key`, `certificate`, `signature` over `plural-computer:{machine}:{nonce}`); the relay answers `computer.ready`. A device connects to `/computer/{machine}/device`, sends `computer.connect` with a `remote` ticket and receives `computer.ready`, or is closed with 4401 (ticket), 4404 (no such computer of this account), 4429 or 4503. The relay then carries text between them, as `relay.frame` on the computer's side. The ends send `remote.hello` (`device`, `ephemeral`), `remote.welcome` (`ephemeral`, `signature`) and `remote.proof` (`signature`, and `pair` with `name` and `mac` when pairing), and from there only `remote.sealed`, whose content is `accepted` or `refused`, then `request` (`id`, `op`, `args`) and `response` (`id`, `result` or `error`). The messages are in `protocol/remote.py` and the operations in `daemon/remote/commands.py`.
 

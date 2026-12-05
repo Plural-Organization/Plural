@@ -61,7 +61,7 @@ export function exitCode(output: string): number | null {
 }
 
 export function bodyOf(output: string): string {
-  return output.replace(EXIT, "").replace(/\s+$/, "");
+  return output.replace(EXIT, "").trimEnd();
 }
 
 export function bodyLines(output: string): string[] {
@@ -105,7 +105,9 @@ export function metaOf(facts: ToolFacts): string {
     case "search":
       return lines.length === 0 ? "no matches" : count(lines.length, "match", "matches");
     case "agent": {
-      const footer = /\[[^\]·]+ · (\w+) model · (\d+) tool calls · (\d+) tokens\]\s*$/.exec(facts.output);
+      // The footer is the last line (`agent.py` writes it after a blank line); matching only that line keeps the pattern anchored.
+      const text = facts.output.trimEnd();
+      const footer = /^\[[^\]·]+ · (\w+) model · (\d+) tool calls · (\d+) tokens\]$/.exec(text.slice(text.lastIndexOf("\n") + 1));
       if (!footer) {
         return "";
       }

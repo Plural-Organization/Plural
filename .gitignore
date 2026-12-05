@@ -61,10 +61,9 @@ session*.jsonl
 
 # Web
 node_modules/
-web/dist/
+# Left behind in a checkout that built the old web client.
+/web/
 dist-bin/
-web/.vite/
-web/src/protocol/types.ts
 npm-debug.log*
 yarn-error.log*
 pnpm-debug.log*
@@ -87,3 +86,7 @@ CLAUDE.local.md
 
 # Eval runs
 /benchmarks/results/
+
+# Desktop app
+desktop/dist-electron/
+desktop/release/

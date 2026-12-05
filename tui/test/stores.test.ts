@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ControlLink, type ControlResult } from "../src/control";
-import { credentialsPath, loadKeys, parseKeys, saveKeys } from "../src/credentials";
-import { DEFAULT_CHOICE, presetOf, presets, problemWith, toConfig } from "../src/presets";
-import { DEFAULT_SETTINGS, loadSettings, parseSettings, saveSettings } from "../src/settings";
+import { ControlLink, type ControlResult } from "@plural/engine/control";
+import { credentialsPath, loadKeys, parseKeys, saveKeys } from "@plural/engine/credentials";
+import { DEFAULT_CHOICE, presetOf, presets, problemWith, toConfig } from "@plural/engine/presets";
+import { DEFAULT_SETTINGS, loadSettings, parseSettings, saveSettings } from "@plural/engine/settings";
 import { friendlyError, maskKey, nextConnection, nextModel, nextPreset, nextPresetInConnection, switchConnection, switchPreset } from "../src/settingsModel";
 
 describe("credentials", () => {

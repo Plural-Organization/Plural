@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { hostBridgeApi, type BridgeApp, type Runner } from "../src/bridges";
 import { appsRows, type ModelState } from "../src/settingsModel";
-import { DEFAULT_SETTINGS } from "../src/settings";
-import { DEFAULT_CHOICE } from "../src/presets";
+import { DEFAULT_SETTINGS } from "@plural/engine/settings";
+import { DEFAULT_CHOICE } from "@plural/engine/presets";
 
 const telegram = (over: Partial<BridgeApp> = {}): BridgeApp => ({
   id: "telegram",

@@ -232,6 +232,7 @@ export interface EventsSchema {
     | JoinRefused
     | PromptDequeued
     | ParticipantTyping
+    | RelayStatus
     | ParticipantSelected
     | ParticipantCursor
     | BoardOpened
@@ -736,6 +737,18 @@ export interface ParticipantTyping {
   typing: boolean;
 }
 /**
+ * Whether the relay is holding this host's room. `reason` says why not, for the person.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "RelayStatus".
+ */
+export interface RelayStatus {
+  connected: boolean;
+  reason: string | null;
+  retry_in_s: number | null;
+  type: "relay.status";
+}
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "ParticipantSelected".
  */
@@ -831,7 +844,7 @@ export interface BoardMoved {
   type: "board.moved";
 }
 /**
- * The picture of a board image, sent only to the person who asked for it.
+ * A picture someone asked for with attachment.fetch, sent only to them.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "AttachmentData".
@@ -851,13 +864,19 @@ export interface PreviewChanged {
   type: "preview.changed";
 }
 /**
+ * What the shared preview shows: the host's own server by `port` and `path`, which guests reach
+ * through the relay, or a site by `url`, which each viewer's browser loads itself.
+ *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PreviewView".
  */
 export interface PreviewView {
+  by_agent: boolean;
   id: string;
-  port: number;
+  path: string;
+  port: number | null;
   title: string;
+  url: string | null;
 }
 /**
  * The requester's own link to the shared server, relative to the relay the session runs on.
@@ -1760,6 +1779,7 @@ export interface RunView {
  * via the `definition` "TranscriptEntry".
  */
 export interface TranscriptEntry {
+  attachments: string[];
   author_id: string | null;
   display: string | null;
   id: string;
@@ -1840,6 +1860,7 @@ export interface EventRecord {
     | JoinRefused
     | PromptDequeued
     | ParticipantTyping
+    | RelayStatus
     | ParticipantSelected
     | ParticipantCursor
     | BoardOpened

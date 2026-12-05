@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from plural.agent.loop.events import AgentEvent
 from plural.agent.providers.base import LLMProvider
+from plural.host.hub_admission import HubAnswer
 from plural.host.transport.base import Connection
 from plural.protocol.commands import BoardDraw, BoardErase, BoardMove, BoardOpen, BriefingImport
 from plural.protocol.envelope import Envelope
@@ -12,8 +13,10 @@ from plural.protocol.models import (
     ApprovalView,
     BriefingRequestView,
     DelegationOutcome,
+    PreviewView,
     QuestionItem,
 )
+from plural.protocol.preview import PreviewTarget
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +59,15 @@ class HostDisplaced:
 
 
 @dataclass(frozen=True, slots=True)
+class RelayStateChanged:
+    """The relay shut this host out or took it back in: the room is told why."""
+
+    connected: bool
+    reason: str | None = None
+    retry_in_s: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class JoinExpired:
     request_id: str
 
@@ -93,6 +105,17 @@ class TeamSweep:
 
 
 @dataclass(frozen=True, slots=True)
+class HubSweep:
+    """Time to ask the hub again about the people it let in."""
+
+
+@dataclass(frozen=True, slots=True)
+class HubAnswered:
+    asked: frozenset[str]
+    answer: HubAnswer
+
+
+@dataclass(frozen=True, slots=True)
 class BriefingReady:
     request: BriefingRequestView
     text: str
@@ -120,6 +143,15 @@ class BoardRequest:
 
     command: BoardOpen | BoardDraw | BoardMove | BoardErase
     reply: "asyncio.Future[str]"
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewRequest:
+    """The agent points the shared preview at a server or a site; the reply is the new preview."""
+
+    target: PreviewTarget
+    title: str | None
+    reply: "asyncio.Future[PreviewView]"
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +254,7 @@ InboxMessage = (
     | ApprovalExpired
     | HandoverLapsed
     | HostDisplaced
+    | RelayStateChanged
     | TypingExpired
     | JoinExpired
     | Reconfigure
@@ -230,8 +263,11 @@ InboxMessage = (
     | BriefingReady
     | ChatAccepted
     | TeamSweep
+    | HubSweep
+    | HubAnswered
     | SkillsReply
     | BoardRequest
+    | PreviewRequest
     | PluginReply
     | PluginPrompt
     | PluginShow

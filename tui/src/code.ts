@@ -9,7 +9,7 @@ import {
   type TextChunk,
 } from "@opentui/core";
 import { highlightLines } from "./lib/highlight";
-import { theme } from "./theme";
+import { theme } from "@plural/engine/theme";
 
 function tintFor(line: string, language: string | undefined): RGBA | undefined {
   if (language !== "diff" && language !== "patch") {

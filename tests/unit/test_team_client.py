@@ -177,3 +177,42 @@ def test_a_team_is_kept_when_its_tunnel_answers_the_machine_is_offline_or_it_is_
     _answer(monkeypatch, outcome)
     assert CliRunner().invoke(app, ["team", "status"]).exit_code == 0
     assert home.load() is not None
+
+
+@pytest.mark.parametrize(
+    ("relay", "left"),
+    [("wss://gone.trycloudflare.com", True), ("wss://relay.example.com", False)],
+)
+def test_leaving_a_team_whose_relay_does_not_answer_forgets_it_only_on_a_tunnel(
+    monkeypatch: pytest.MonkeyPatch, home: TeamStore, relay: str, left: bool
+) -> None:
+    home.save(_profile(relay))
+
+    async def unreachable(*_: object) -> None:
+        raise team.RelayUnreachable("the relay at gone did not answer, try again in a moment")
+
+    # The tunnel's name is gone from DNS, so the relay looks offline rather than closed.
+    def unknown(_relay: str) -> str:
+        return "unknown"
+
+    monkeypatch.setattr(team, "relay_state", unknown)
+    monkeypatch.setattr(team.DirectoryClient, "remove", unreachable)
+    result = CliRunner().invoke(app, ["team", "leave"])
+    if left:
+        assert result.exit_code == 0, result.output
+        assert "removed from this computer only" in result.output
+        assert home.load() is None
+    else:
+        assert result.exit_code == 1
+        assert "did not answer" in result.output
+        kept = home.load()
+        assert kept is not None
+        assert kept.relay == relay
+
+
+def test_a_relay_that_never_answers_is_unreachable_not_a_plain_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _answer(monkeypatch, URLError("nodename nor servname provided"))
+    with pytest.raises(team.RelayUnreachable):
+        team._call("GET", "https://gone.trycloudflare.com/teams/t_1", None, {})  # pyright: ignore[reportPrivateUsage]

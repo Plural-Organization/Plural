@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { dataDir } from "./paths";
+import { dataDir } from "@plural/engine/paths";
 
 export interface JoinedRoom {
   room: string;
