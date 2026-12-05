@@ -2612,7 +2612,8 @@
     "Origin": {
       "enum": [
         "direct",
-        "proposal"
+        "proposal",
+        "inbox"
       ],
       "type": "string"
     },

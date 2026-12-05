@@ -1,0 +1,68 @@
+"""A colleague's inbox item runs as a guest's prompt, whoever says go (ADR 0026)."""
+
+import pytest
+
+from plural.agent.loop.messages import UserTurn, attribute
+from plural.core.policy.engine import Policy, ToolInvocation, evaluate
+from plural.core.policy.rules import PolicyAction, RuleSet
+from plural.core.provenance import direct, from_inbox, is_guest_originated
+from plural.protocol.models import (
+    Actor,
+    ActorKind,
+    Origin,
+    PermissionMode,
+    Provenance,
+    Role,
+    ToolRisk,
+)
+
+INBOX = from_inbox("p_inbox_a_col", Role.VIEWER)
+# What a mistake could build: the host as the initiator of an item that came from the inbox.
+HOST_SAID_GO = Provenance(initiator_id="p_host", initiator_role=Role.HOST, origin=Origin.INBOX)
+
+
+def bash(command: str) -> ToolInvocation:
+    return ToolInvocation(name="bash", risk=ToolRisk.EXEC, subject=command)
+
+
+EDIT = ToolInvocation(name="edit", risk=ToolRisk.WRITE, subject="src/app.py")
+
+
+@pytest.mark.parametrize("provenance", [INBOX, HOST_SAID_GO])
+def test_an_inbox_item_is_guest_originated_whoever_started_it(provenance: Provenance) -> None:
+    assert is_guest_originated(provenance)
+    assert not is_guest_originated(direct("p_host", Role.HOST))
+
+
+@pytest.mark.parametrize("provenance", [INBOX, HOST_SAID_GO])
+@pytest.mark.parametrize("mode", [PermissionMode.DEFAULT, PermissionMode.AUTO])
+def test_a_colleagues_task_never_gets_automatic_write_or_exec(
+    provenance: Provenance, mode: PermissionMode
+) -> None:
+    host = direct("p_host", Role.HOST)
+    calls = (bash("git status"), bash("make test"), EDIT)
+    # Without rules the item is asked about like anything that is not read-only.
+    for call in calls:
+        assert evaluate(Policy(mode=mode), call, provenance).action is PolicyAction.ASK, call
+
+    # With rules that allow every command and edit, the host's own prompt runs freely and the
+    # colleague's still asks: the rule does not apply to a run an item started.
+    rules = RuleSet.from_mapping({"bash": {"*": "allow"}, "edit": {"*": "allow"}})
+    policy = Policy(mode=mode, rules=rules)
+    for call in calls:
+        assert evaluate(policy, call, host).action is PolicyAction.ALLOW, call
+        decision = evaluate(policy, call, provenance)
+        assert decision.action is PolicyAction.ASK, call
+        assert decision.reason == "guest-originated turn"
+
+
+def test_the_agent_is_told_whose_item_it_is() -> None:
+    turn = UserTurn(
+        id="pm_1",
+        author=Actor(id="p_inbox_a_col", kind=ActorKind.HUMAN, name="Aigerim"),
+        provenance=INBOX,
+        text="how does the account handler work?",
+    )
+    told = attribute(turn)
+    assert told.startswith("[Aigerim, a colleague, in the host's inbox")
+    assert told.endswith("how does the account handler work?")

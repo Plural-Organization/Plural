@@ -125,6 +125,9 @@ def settled(messages: Iterable[Message]) -> list[Message]:
 def attribute(turn: UserTurn) -> str:
     if turn.provenance.origin is Origin.PROPOSAL:
         return f"[{turn.author.name}, proposal approved by host]\n{turn.text}"
+    if turn.provenance.origin is Origin.INBOX:
+        who = f"{turn.author.name}, a colleague, in the host's inbox; the host chose to start it"
+        return f"[{who}]\n{turn.text}"
     return f"[{turn.author.name}]\n{turn.text}"
 
 

@@ -528,6 +528,22 @@ class PeerAsk(Model):
     from_repo: str | None = Field(default=None, max_length=80)
 
 
+class InboxStart(Model):
+    """The host puts a colleague's inbox item to work in this room (ADR 0026).
+
+    The prompt runs as a guest's: under the room's policy, with the host's approvals, and never with
+    the host's own authority. `item_id` makes a second start of the same item a conflict.
+    """
+
+    type: Literal["inbox.start"] = "inbox.start"
+    item_id: str = Field(min_length=1, max_length=64)
+    from_account: str = Field(min_length=1, max_length=64)
+    from_name: str = Field(min_length=1, max_length=80)
+    text: str = Field(min_length=1, max_length=8000)
+    # After the current run unless the host says otherwise.
+    delivery: Delivery = Delivery.FOLLOW_UP
+
+
 class PeerDecide(Model):
     type: Literal["peer.decide"] = "peer.decide"
     request_id: str = Field(min_length=1, max_length=64)
@@ -591,6 +607,7 @@ Command = Annotated[
     | DelegationFinish
     | PeerAsk
     | PeerDecide
+    | InboxStart
     | TypingSet
     | SelectionSet
     | CursorSet
