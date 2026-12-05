@@ -139,6 +139,9 @@ describe("the shared client and the list agree", () => {
     () => hub.updateRoom("ch_1", "r_1", { title: "t" }),
     () => hub.roomPass("ch_1", "r_1", "k"),
     () => hub.removeRoom("ch_1", "r_1"),
+    () => hub.inbox(),
+    () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-4"),
+    () => hub.actOnInboxItem("itm_1", { verb: "accept" }, "idempotency-5"),
   ];
   const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders") || request.path.startsWith("/v1/remote");
 

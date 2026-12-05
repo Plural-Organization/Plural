@@ -59,6 +59,8 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "preview": {"*": "ask", "localhost:*": "allow"},
         "teammate": {"*": "ask"},
         "ask_session": {"*": "ask"},
+        # What is written to a colleague leaves this computer for the hub: the host reads it first.
+        "ask_colleague": {"*": "ask"},
         "skill_install": {"*": "ask"},
         "write": {"*": "ask"},
         "edit": {"*": "ask"},
