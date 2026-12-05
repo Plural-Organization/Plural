@@ -117,7 +117,7 @@ export type Delivery = "now" | "steer" | "follow_up";
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "Origin".
  */
-export type Origin = "direct" | "proposal";
+export type Origin = "direct" | "proposal" | "inbox";
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "RunEndReason".

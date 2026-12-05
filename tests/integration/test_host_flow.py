@@ -17,6 +17,7 @@ from plural.protocol.commands import (
     ClientInfo,
     Command,
     FileAttach,
+    InboxStart,
     ParticipantRevoke,
     PromptSubmit,
     ProposalDecide,
@@ -261,3 +262,68 @@ async def test_a_pasted_image_reaches_the_model_beside_the_prompt(
     finally:
         task.cancel()
         await plural_host.close()
+
+
+async def test_an_inbox_item_starts_as_a_guests_prompt_and_asks_before_the_tool(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+
+    start = InboxStart(
+        item_id="itm_1", from_account="a_col", from_name="Aigerim", text="check the notes"
+    )
+    send(host, owner, start)
+    await eventually(lambda: owner.first(ApprovalRequested))
+    requested = owner.first(ApprovalRequested)
+    assert requested is not None
+    assert requested.approval.provenance.origin is Origin.INBOX
+    assert requested.approval.provenance.initiator_id == "p_inbox_a_col"
+    assert requested.approval.provenance.initiator_role is Role.VIEWER
+    accepted = owner.first(PromptAccepted)
+    assert accepted is not None
+    assert accepted.provenance.origin is Origin.INBOX
+    assert owner.first(ToolEnded) is None, "nothing ran before the host answered"
+
+    send(
+        host,
+        owner,
+        ApprovalRespond(approval_id=requested.approval.id, decision=ApprovalDecision.ONCE),
+    )
+    await eventually(lambda: owner.first(RunEnded))
+    tool = owner.first(ToolEnded)
+    assert tool is not None
+    assert "hello from notes" in tool.output
+
+
+async def test_an_inbox_item_is_started_only_once(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    start = InboxStart(item_id="itm_1", from_account="a_col", from_name="Aigerim", text="hello")
+
+    first = send(host, owner, start)
+    await eventually(lambda: owner.ack_for(first))
+    again = send(host, owner, start)
+    await eventually(lambda: owner.ack_for(again))
+    ack = owner.ack_for(again)
+    assert ack is not None
+    assert ack.error is not None
+    assert ack.error.code is ErrorCode.CONFLICT
+
+
+async def test_a_guest_cannot_start_an_inbox_item(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    invite = host.invites.create(Role.PARTICIPANT, 600)
+    guest = MemoryConnection("c_guest")
+    await connect(host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Alia"))
+
+    attempt = send(
+        host,
+        guest,
+        InboxStart(item_id="itm_1", from_account="a_col", from_name="Aigerim", text="do it"),
+    )
+    await eventually(lambda: guest.ack_for(attempt))
+    ack = guest.ack_for(attempt)
+    assert ack is not None
+    assert ack.error is not None
+    assert ack.error.code is ErrorCode.FORBIDDEN
+    assert owner.first(PromptAccepted) is None

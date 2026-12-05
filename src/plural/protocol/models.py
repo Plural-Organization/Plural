@@ -28,6 +28,8 @@ class ActorKind(StrEnum):
 class Origin(StrEnum):
     DIRECT = "direct"
     PROPOSAL = "proposal"
+    # A colleague's item from the host's inbox that the host put to work (ADR 0026).
+    INBOX = "inbox"
 
 
 class PromptMode(StrEnum):

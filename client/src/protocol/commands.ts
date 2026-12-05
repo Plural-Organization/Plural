@@ -139,6 +139,7 @@ export interface CommandsSchema {
     | DelegationFinish
     | PeerAsk
     | PeerDecide
+    | InboxStart
     | TypingSet
     | SelectionSet
     | CursorSet
@@ -709,6 +710,23 @@ export interface PeerDecide {
   allow: boolean;
   request_id: string;
   type?: "peer.decide";
+}
+/**
+ * The host puts a colleague's inbox item to work in this room (ADR 0026).
+ *
+ * The prompt runs as a guest's: under the room's policy, with the host's approvals, and never with
+ * the host's own authority. `item_id` makes a second start of the same item a conflict.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "InboxStart".
+ */
+export interface InboxStart {
+  delivery?: "now" | "steer" | "follow_up";
+  from_account: string;
+  from_name: string;
+  item_id: string;
+  text: string;
+  type?: "inbox.start";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

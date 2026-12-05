@@ -41,6 +41,7 @@ from plural.protocol.commands import (
     HostHandoverOffer,
     HostHandoverReady,
     ImportLink,
+    InboxStart,
     InviteCreate,
     JoinDecide,
     LinkRevoke,
@@ -156,6 +157,8 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         # A teammate's session comes in through the team, as a viewer; the actor checks that.
         PeerAsk: EVERYONE,
         PeerDecide: HOST_ONLY,
+        # The host says go; the prompt still runs as a guest's (core/provenance.py).
+        InboxStart: HOST_ONLY,
         # Lending an agent is for guests: the host's own agent is the one asking.
         HelperSet: frozenset({Role.PARTICIPANT}),
         DelegationAccept: frozenset({Role.PARTICIPANT}),
