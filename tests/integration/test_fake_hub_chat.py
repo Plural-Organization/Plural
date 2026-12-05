@@ -73,9 +73,11 @@ def test_invisible_reads_as_offline_to_colleagues_and_a_quiet_app_goes_offline()
 def test_a_nickname_is_per_organization() -> None:
     hub, org, _ = org_with_two()
     other = hub.org("a_bob", "side")
-    assert (
-        hub.send("a_bob", "PUT", f"/v1/orgs/{org}/me/name", {"name": "Bek"}).json()["name"] == "Bek"
-    )
+    mine = f"/v1/orgs/{org}/me/profile"
+    changed = hub.send("a_bob", "PATCH", mine, {"name": "Bek", "about": "here for the API"}).json()
+    assert (changed["name"], changed["about"]) == ("Bek", "here for the API")
+    assert hub.send("a_bob", "PATCH", mine, {"name": None}).status_code == 422
+    assert hub.send("a_bob", "PATCH", mine, {}).status_code == 422
     assert hub.members("a_own", org)["a_bob"]["name"] == "Bek"
     assert hub.members("a_bob", other)["a_bob"]["name"] == "a_bob"
 
@@ -216,3 +218,63 @@ def test_a_waiting_ask_answers_as_soon_as_something_happens() -> None:
     assert not waiting.is_alive()
     assert answer["page"]["items"][0]["message"]["body"] == "ping"
     assert answer["took"] < 3
+
+
+PNG = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+    "+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+
+
+def test_a_picture_or_a_voice_message_is_uploaded_then_sent_once() -> None:
+    hub, _, channel = org_with_two()
+    upload = f"/v1/channels/{channel}/attachments"
+    picture = hub.send(
+        "a_own",
+        "POST",
+        upload,
+        {"kind": "image", "name": "a.png", "mime": "image/png", "data": PNG},
+    )
+    assert picture.status_code == 201
+    image = picture.json()
+    assert (image["kind"], image["size"]) == ("image", 70)
+    voice = hub.send(
+        "a_own",
+        "POST",
+        upload,
+        {
+            "kind": "audio",
+            "name": "voice.webm",
+            "mime": "audio/webm",
+            "data": "AAAA",
+            "duration_s": 3.5,
+            "waveform": [10, 80, 40],
+        },
+    ).json()
+
+    sent = say(hub, "a_own", channel, "", attachments=[image["id"], voice["id"]])
+    assert sent.status_code == 201
+    assert [item["kind"] for item in sent.json()["attachments"]] == ["image", "audio"]
+    assert code(say(hub, "a_own", channel, "again", attachments=[image["id"]])) == "attachment_sent"
+    assert code(say(hub, "a_bob", channel, "", attachments=[voice["id"]])) in (
+        "bad_attachment",
+        "attachment_sent",
+    )
+    assert say(hub, "a_own", channel, "").status_code == 422
+
+    shown = hub.send("a_bob", "GET", f"/v1/attachments/{image['id']}").json()
+    assert (shown["mime"], shown["data"]) == ("image/png", PNG)
+    assert hub.send("a_eve", "GET", f"/v1/attachments/{image['id']}").status_code == 404
+    bad = {"kind": "file", "name": "x", "mime": "text/plain", "data": "!!!!"}
+    assert code(hub.send("a_own", "POST", upload, bad)) == "bad_attachment"
+
+
+def test_a_profile_takes_a_banner_picture_and_a_theme() -> None:
+    hub = Hub()
+    hub.org("a_own")
+    banner = f"data:image/png;base64,{PNG}"
+    body = {"banner_image": banner, "theme": ["#112233", "#445566"]}
+    changed = hub.send("a_own", "PATCH", "/v1/me/profile", body).json()
+    assert (changed["banner_image"], changed["theme"]) == (banner, ["#112233", "#445566"])
+    bad = {"theme": ["#112233"]}
+    assert hub.send("a_own", "PATCH", "/v1/me/profile", bad).status_code == 422

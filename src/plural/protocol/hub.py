@@ -11,6 +11,11 @@ DisplayName = Annotated[str, Field(min_length=1, max_length=80)]
 Cursor = Annotated[str, Field(min_length=1, max_length=512)]
 # Where clients open a room (ADR 0025). The hub takes only addresses on its own relays.
 RoomUrl = Annotated[str, Field(max_length=300, pattern=r"^wss?://[^\s?#]+$")]
+HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+# A small picture the app has already cut to a square: about 256 px, a few tens of kilobytes.
+AvatarImage = Annotated[
+    str, Field(max_length=200_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+]
 
 
 class HubWrite(BaseModel):
@@ -82,6 +87,10 @@ class OrgMember(Model):
     seat_status: SeatStatus
     joined_at: AwareDatetime
     invite_id: ResourceId | None = None
+    # How the person shows in this organization only, over their profile (ADR 0026).
+    pronouns: str | None = Field(default=None, max_length=40)
+    about: str | None = Field(default=None, max_length=190)
+    avatar: AvatarImage | None = None
 
 
 class OrganizationView(Model):
@@ -297,10 +306,11 @@ class HubProblem(Model):
 # Profiles, presence, channel chat and topics (ADR 0026). A person has one profile across Plural;
 # the name they go by inside an organization is their membership's `name`.
 
-HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
-# A small picture the app has already cut to a square: about 256 px, a few tens of kilobytes.
-AvatarImage = Annotated[
-    str, Field(max_length=200_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+# Two colours a profile card is painted with, top to bottom.
+Theme = Annotated[tuple[HexColor, ...], Field(min_length=2, max_length=2)]
+# A banner picture the app has already cut to 5:2, about 960 px wide.
+BannerImage = Annotated[
+    str, Field(max_length=400_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 ]
 Emoji = Annotated[str, Field(min_length=1, max_length=32)]
 MessageBody = Annotated[str, Field(min_length=1, max_length=4000)]
@@ -330,6 +340,9 @@ class Profile(Model):
     avatar: AvatarImage | None = None
     # The colour of the card's banner and of the avatar when there is no picture.
     banner_color: HexColor = "#743ed8"
+    banner_image: BannerImage | None = None
+    # Two colours the card is painted with, top to bottom; none keeps the app's own.
+    theme: Theme | None = None
     pronouns: str | None = Field(default=None, max_length=40)
     about: str | None = Field(default=None, max_length=190)
     # What others see: `invisible` reads as `offline` to everyone but the person.
@@ -345,6 +358,8 @@ class ProfileUpdate(HubWrite):
     display_name: DisplayName | None = None
     avatar: AvatarImage | None = None
     banner_color: HexColor | None = None
+    banner_image: BannerImage | None = None
+    theme: Theme | None = None
     pronouns: str | None = Field(default=None, max_length=40)
     about: str | None = Field(default=None, max_length=190)
     custom_status: CustomStatus | None = None
@@ -364,10 +379,22 @@ class PresenceUpdate(HubWrite):
     presence: Literal["online", "idle", "dnd", "invisible"]
 
 
-class Nickname(HubWrite):
-    """The name a person goes by in one organization."""
+class OrgProfileUpdate(HubWrite):
+    """How a person shows in one organization. Only the fields sent change; all but `name`
+    clear with null, and then the profile's own shows."""
 
-    name: DisplayName
+    name: DisplayName | None = None
+    pronouns: str | None = Field(default=None, max_length=40)
+    about: str | None = Field(default=None, max_length=190)
+    avatar: AvatarImage | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "OrgProfileUpdate":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("name cannot be cleared")
+        return self
 
 
 class ProfilePage(Model):
@@ -378,6 +405,49 @@ class ProfilePage(Model):
 class Reaction(Model):
     emoji: Emoji
     accounts: tuple[ResourceId, ...] = Field(max_length=100)
+
+
+AttachmentKind = Literal["image", "audio", "file"]
+# What a single attachment may hold: 5 MB, so that it comes back under the app's reply limit.
+ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024
+
+
+class Attachment(Model):
+    """A picture, a voice message or a file, uploaded to a channel and then sent in a message."""
+
+    id: ResourceId
+    channel_id: ResourceId
+    kind: AttachmentKind
+    name: str = Field(min_length=1, max_length=200)
+    mime: str = Field(min_length=3, max_length=100, pattern=r"^[a-z]+/[A-Za-z0-9.+-]+$")
+    size: int = Field(ge=1, le=ATTACHMENT_MAX_BYTES)
+    width: int | None = Field(default=None, ge=1, le=20_000)
+    height: int | None = Field(default=None, ge=1, le=20_000)
+    # A voice message: its length and its loudness, 0 to 100, in up to 64 steps.
+    duration_s: float | None = Field(default=None, ge=0, le=1800)
+    waveform: tuple[int, ...] | None = Field(default=None, max_length=64)
+
+
+class AttachmentUpload(HubWrite):
+    kind: AttachmentKind
+    name: str = Field(min_length=1, max_length=200)
+    mime: str = Field(min_length=3, max_length=100, pattern=r"^[a-z]+/[A-Za-z0-9.+-]+$")
+    # Base64 of the bytes.
+    data: str = Field(min_length=4, max_length=(ATTACHMENT_MAX_BYTES * 4) // 3 + 4)
+    width: int | None = Field(default=None, ge=1, le=20_000)
+    height: int | None = Field(default=None, ge=1, le=20_000)
+    duration_s: float | None = Field(default=None, ge=0, le=1800)
+    waveform: tuple[Annotated[int, Field(ge=0, le=100)], ...] | None = Field(
+        default=None, max_length=64
+    )
+
+
+class AttachmentData(Model):
+    """An attachment's bytes, for the app to show."""
+
+    id: ResourceId
+    mime: str
+    data: str
 
 
 class ChatMessage(Model):
@@ -392,6 +462,7 @@ class ChatMessage(Model):
     reply_to: ResourceId | None = None
     mentions: tuple[ResourceId, ...] = Field(default=(), max_length=50)
     reactions: tuple[Reaction, ...] = Field(default=(), max_length=20)
+    attachments: tuple[Attachment, ...] = Field(default=(), max_length=10)
     # The topic started from this message, shown under it in the channel.
     thread_id: ResourceId | None = None
     created_at: AwareDatetime
@@ -400,9 +471,18 @@ class ChatMessage(Model):
 
 
 class MessageCreate(HubWrite):
-    body: MessageBody
+    """Text, attachments uploaded to the same channel, or both."""
+
+    body: str = Field(default="", max_length=4000)
     reply_to: ResourceId | None = None
     mentions: tuple[ResourceId, ...] = Field(default=(), max_length=50)
+    attachments: tuple[ResourceId, ...] = Field(default=(), max_length=10)
+
+    @model_validator(mode="after")
+    def says_something(self) -> "MessageCreate":
+        if not self.body.strip() and not self.attachments:
+            raise ValueError("a message needs text or an attachment")
+        return self
 
 
 class MessageEdit(HubWrite):
@@ -546,7 +626,10 @@ class HubContract(BaseModel):
     profile_update: ProfileUpdate
     profile_page: ProfilePage
     presence_update: PresenceUpdate
-    nickname: Nickname
+    org_profile_update: OrgProfileUpdate
+    attachment: Attachment
+    attachment_upload: AttachmentUpload
+    attachment_data: AttachmentData
     chat_message: ChatMessage
     message_create: MessageCreate
     message_edit: MessageEdit

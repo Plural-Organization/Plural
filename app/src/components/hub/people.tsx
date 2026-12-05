@@ -45,11 +45,11 @@ export function PresenceDot({ presence, size = 10, className }: { presence: Pres
 }
 
 /** A picture, or the person's orb with their initial. */
-export function PersonAvatar({ profile, account, name, size = 32, presence, className }: { profile: Profile | undefined; account: string; /** The name it stands for here, a nickname if there is one. */ name?: string; size?: number; presence?: Presence | null; className?: string }) {
+export function PersonAvatar({ profile, account, name, size = 32, presence, ring, className }: { profile: Profile | undefined; account: string; /** The name it stands for here, a nickname if there is one. */ name?: string; size?: number; presence?: Presence | null; /** A ring round it in this colour, as on a card. */ ring?: string; className?: string }) {
   const initial = [...(name || profile?.display_name || account).trim()][0]?.toUpperCase() ?? "?";
   const dot = Math.max(8, Math.round(size * 0.32));
   return (
-    <span className={cn("relative inline-flex shrink-0", className)} style={{ width: size, height: size }}>
+    <span className={cn("relative inline-flex shrink-0", className)} style={{ width: size, height: size, ...(ring ? { boxShadow: `0 0 0 ${Math.round(size / 14)}px ${ring}`, ["--ring-bg" as string]: ring } : {}) }}>
       {profile?.avatar ? (
         <img src={profile.avatar} alt="" className="size-full rounded-full object-cover" />
       ) : (
@@ -66,17 +66,35 @@ function since(iso: string): string {
   return new Intl.DateTimeFormat(lang(), { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
 }
 
-/** The card: banner, avatar, names, status, about and how long they have been here. */
-export function ProfileCard({ profile, member, account, mine, onEdit }: { profile: Profile | undefined; member: OrgMember | undefined; account: string; mine: boolean; onEdit?: () => void }) {
+/** How a person shows in an organization: their profile with what they set for it on top. */
+export function asShown(profile: Profile | undefined, member: OrgMember | undefined): Profile | undefined {
+  if (profile === undefined || member === undefined) return profile;
+  return { ...profile, avatar: member.avatar ?? profile.avatar ?? null, pronouns: member.pronouns ?? profile.pronouns ?? null, about: member.about ?? profile.about ?? null };
+}
+
+function light(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** The card: banner, avatar, names, status, about and how long they have been here. A theme paints it. */
+export function ProfileCard({ profile, member, account, mine, onEdit, large = false }: { profile: Profile | undefined; member: OrgMember | undefined; account: string; mine: boolean; onEdit?: () => void; large?: boolean }) {
   const display = profile?.display_name ?? account;
   const nick = member?.name && member.name !== display ? member.name : null;
   const status = profile?.custom_status;
+  const theme = profile?.theme ?? null;
+  const dark = theme !== null && (light(theme[0]) + light(theme[1])) / 2 < 0.5;
+  const ring = theme !== null ? theme[0] : "var(--color-popover)";
+  const label = "text-2xs font-semibold tracking-wide uppercase opacity-70";
   return (
-    <div className="w-[18.5rem] overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]">
-      <div className="h-[3.75rem]" style={{ background: profile?.banner_color ?? "#743ed8" }} />
+    <div
+      className={cn("overflow-hidden rounded-xl border text-popover-foreground shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]", large ? "w-[22rem]" : "w-[18.5rem]", theme === null && "bg-popover", theme !== null && (dark ? "text-white" : "text-zinc-900"))}
+      style={theme !== null ? { background: `linear-gradient(180deg, ${theme[0]}, ${theme[1]})`, borderColor: "transparent" } : undefined}
+    >
+      <div className={cn("bg-cover bg-center", large ? "h-[7.5rem]" : "h-[3.75rem]")} style={{ backgroundColor: profile?.banner_color ?? "#743ed8", backgroundImage: profile?.banner_image ? `url("${profile.banner_image}")` : undefined }} />
       <div className="relative px-4 pb-4">
-        <div className="-mt-9 flex items-end justify-between">
-          <PersonAvatar profile={profile} account={account} name={nick ?? display} size={72} presence={profile?.presence ?? "offline"} className="rounded-full ring-[5px] ring-popover [--ring-bg:var(--color-popover)]" />
+        <div className={cn("flex items-end justify-between", large ? "-mt-12" : "-mt-9")}>
+          <PersonAvatar profile={profile} account={account} name={nick ?? display} size={large ? 92 : 72} presence={profile?.presence ?? "offline"} className="rounded-full" ring={ring} />
           {mine && onEdit ? (
             <Button size="xs" variant="secondary" onClick={onEdit}>
               <PencilIcon /> {t("Edit profile")}
@@ -84,28 +102,28 @@ export function ProfileCard({ profile, member, account, mine, onEdit }: { profil
           ) : null}
         </div>
         {status?.text || status?.emoji ? (
-          <p className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-muted/60 px-2.5 py-1 text-xs">
+          <p className={cn("mt-2 inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs", theme === null ? "bg-muted/60" : dark ? "bg-black/25" : "bg-white/50")}>
             {status.emoji ? <span>{status.emoji}</span> : null}
             <span className="truncate">{status.text}</span>
           </p>
         ) : null}
-        <div className="mt-2 rounded-lg bg-muted/40 p-3">
-          <p className="truncate text-lg leading-tight font-semibold">{nick ?? display}</p>
-          <p className="truncate text-xs text-muted-foreground">
+        <div className={cn("mt-2 rounded-lg p-3", theme === null ? "bg-muted/40" : dark ? "bg-black/30" : "bg-white/55")}>
+          <p className={cn("truncate leading-tight font-semibold", large ? "text-xl" : "text-lg")}>{nick ?? display}</p>
+          <p className="truncate text-xs opacity-75">
             {[nick ? display : null, profile?.pronouns].filter(Boolean).join(" · ") || t(PRESENCE_LABEL[profile?.presence ?? "offline"])}
           </p>
           {profile?.about ? (
             <>
-              <p className="mt-3 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{t("About me")}</p>
+              <p className={cn("mt-3", label)}>{t("About me")}</p>
               <p className="mt-1 text-sm whitespace-pre-wrap">{profile.about}</p>
             </>
           ) : null}
           {member ? (
             <>
-              <p className="mt-3 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{t("Member since")}</p>
+              <p className={cn("mt-3", label)}>{t("Member since")}</p>
               <p className="mt-1 text-xs">{since(member.joined_at)}</p>
-              <p className="mt-3 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">{t("Role")}</p>
-              <span className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-background/60 px-2 py-0.5 text-xs">
+              <p className={cn("mt-3", label)}>{t("Role")}</p>
+              <span className={cn("mt-1 inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs", theme === null ? "bg-background/60" : dark ? "bg-black/25" : "bg-white/60")}>
                 <span className={cn("size-2 rounded-full", member.role === "owner" ? "bg-warning" : member.role === "admin" ? "bg-destructive" : "bg-muted-foreground")} />
                 {t(member.role === "owner" ? "Owner" : member.role === "admin" ? "Admin" : "Member")}
               </span>

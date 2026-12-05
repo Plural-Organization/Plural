@@ -49,9 +49,11 @@ export interface ForwardOptions {
 
 /** The routes the page may use are checked here; the main process's own calls go through `send`. */
 export async function forward(asked: unknown, options: ForwardOptions = {}): Promise<ForwardReply> {
-  const parsed = parse(asked);
+  const named = typeof asked === "object" && asked !== null ? (asked as { method?: unknown; path?: unknown }) : {};
+  const route = typeof named.method === "string" && typeof named.path === "string" ? routeOf(named.method, named.path) : null;
+  // A body is checked against its route's limit: a picture or a voice message is larger than a setting.
+  const parsed = parse(asked, route?.maxBytes ?? MAX_REQUEST_BYTES);
   if ("status" in parsed) return parsed;
-  const route = routeOf(parsed.method, parsed.path);
   if (route === null) return refused("not_allowed", "The app may not ask the engine for that.");
   return send(parsed, { ...options, timeoutMs: Math.min(route.timeoutMs, options.timeoutMs ?? route.timeoutMs) }, route.timeoutMs);
 }
@@ -63,7 +65,7 @@ interface Parsed {
   idempotencyKey: string | null;
 }
 
-function parse(asked: unknown): Parsed | ForwardReply {
+function parse(asked: unknown, limit = MAX_REQUEST_BYTES): Parsed | ForwardReply {
   if (typeof asked !== "object" || asked === null) return refused("bad_request", "That is not a request.");
   const { method, path, body, idempotencyKey } = asked as { method?: unknown; path?: unknown; body?: unknown; idempotencyKey?: unknown };
   if (typeof method !== "string" || typeof path !== "string") return refused("bad_request", "That is not a request.");
@@ -74,7 +76,7 @@ function parse(asked: unknown): Parsed | ForwardReply {
     } catch {
       return refused("bad_request", "That body is not JSON.");
     }
-    if (payload !== null && Buffer.byteLength(payload) > MAX_REQUEST_BYTES) return refused("too_large", "That request is too large.");
+    if (payload !== null && Buffer.byteLength(payload) > limit) return refused("too_large", "That request is too large.");
   }
   // The one header a request may ask for, and only in the shape the hub accepts.
   if (idempotencyKey !== undefined && !(typeof idempotencyKey === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(idempotencyKey))) return refused("bad_request", "That is not a request.");

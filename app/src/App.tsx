@@ -13,7 +13,8 @@ import { OrgSidebar } from "./components/OrgSidebar";
 import { useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { useOrgChat } from "./state/chat";
 import { ChannelChat } from "./components/hub/ChannelChat";
-import { ProfileDialog } from "./components/hub/ProfileDialog";
+import { ProfileStudio } from "./components/hub/ProfileStudio";
+import { asShown } from "./components/hub/people";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
 import { useStoredWidth } from "./components/ResizeHandle";
@@ -308,6 +309,11 @@ export function App() {
   }, [chat, channelIds]);
   const chatChannel = chatAt === null ? undefined : organization.data?.channels.find((channel) => channel.id === chatAt.channel);
   const myMember = organization.data?.members.find((member) => member.account_id === view?.me.account_id);
+  // Each person as this organization sees them: what they set for it over their profile.
+  const shownProfiles = useMemo(
+    () => Object.fromEntries(Object.entries(chatState.profiles).map(([account, profile]) => [account, asShown(profile, organization.data?.members.find((member) => member.account_id === account))!])),
+    [chatState.profiles, organization.data?.members],
+  );
   const chooseOrganization = (id: string | null) => {
     setChatAt(null);
     setOrgId(id);
@@ -693,7 +699,7 @@ export function App() {
                 people={{
                   me: view.me.account_id,
                   members: organization.data?.members ?? [],
-                  profiles: chatState.profiles,
+                  profiles: shownProfiles,
                   manages: view.me.role === "owner" || view.me.role === "admin",
                   onEditProfile: () => setEditingProfile(true),
                 }}
@@ -703,13 +709,14 @@ export function App() {
         ) : null}
       </main>
       {editingProfile && chat !== null && chatState.me !== null ? (
-        <ProfileDialog
+        <ProfileStudio
           me={chatState.me}
           member={myMember}
+          organization={view?.organization.name ?? null}
           onClose={() => setEditingProfile(false)}
-          onSave={async (change, nickname) => {
-            if (Object.keys(change).length > 0) await chat.updateProfile(change);
-            if (nickname !== null) await chat.setNickname(nickname);
+          onSave={async (profile, org) => {
+            if (Object.keys(profile).length > 0) await chat.updateProfile(profile);
+            if (Object.keys(org).length > 0) await chat.updateOrgProfile(org);
           }}
         />
       ) : null}

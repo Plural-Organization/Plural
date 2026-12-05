@@ -1,5 +1,228 @@
 {
   "$defs": {
+    "Attachment": {
+      "description": "A picture, a voice message or a file, uploaded to a channel and then sent in a message.",
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "maximum": 1800,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "height": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "audio",
+            "file"
+          ],
+          "type": "string"
+        },
+        "mime": {
+          "maxLength": 100,
+          "minLength": 3,
+          "pattern": "^[a-z]+/[A-Za-z0-9.+-]+$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "size": {
+          "maximum": 5242880,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "waveform": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "width": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "channel_id",
+        "kind",
+        "name",
+        "mime",
+        "size",
+        "width",
+        "height",
+        "duration_s",
+        "waveform"
+      ],
+      "type": "object"
+    },
+    "AttachmentData": {
+      "description": "An attachment's bytes, for the app to show.",
+      "properties": {
+        "data": {
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "mime",
+        "data"
+      ],
+      "type": "object"
+    },
+    "AttachmentUpload": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "maxLength": 6990510,
+          "minLength": 4,
+          "type": "string"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "maximum": 1800,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "height": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "audio",
+            "file"
+          ],
+          "type": "string"
+        },
+        "mime": {
+          "maxLength": 100,
+          "minLength": 3,
+          "pattern": "^[a-z]+/[A-Za-z0-9.+-]+$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "waveform": {
+          "anyOf": [
+            {
+              "items": {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "width": {
+          "anyOf": [
+            {
+              "maximum": 20000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "mime",
+        "data"
+      ],
+      "type": "object"
+    },
     "BillingRole": {
       "enum": [
         "guest",
@@ -179,6 +402,14 @@
     "ChatMessage": {
       "description": "One message in a channel's chat, or in one of its topics (`topic_id`).",
       "properties": {
+        "attachments": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
         "author_account_id": {
           "maxLength": 64,
           "minLength": 3,
@@ -300,6 +531,7 @@
         "reply_to",
         "mentions",
         "reactions",
+        "attachments",
         "thread_id",
         "created_at",
         "edited_at",
@@ -622,10 +854,22 @@
     },
     "MessageCreate": {
       "additionalProperties": false,
+      "description": "Text, attachments uploaded to the same channel, or both.",
       "properties": {
+        "attachments": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
         "body": {
+          "default": "",
           "maxLength": 4000,
-          "minLength": 1,
           "type": "string"
         },
         "mentions": {
@@ -654,9 +898,6 @@
           "default": null
         }
       },
-      "required": [
-        "body"
-      ],
       "type": "object"
     },
     "MessageEdit": {
@@ -717,21 +958,6 @@
       "required": [
         "items",
         "before"
-      ],
-      "type": "object"
-    },
-    "Nickname": {
-      "additionalProperties": false,
-      "description": "The name a person goes by in one organization.",
-      "properties": {
-        "name": {
-          "maxLength": 80,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
       ],
       "type": "object"
     },
@@ -801,11 +1027,36 @@
     },
     "OrgMember": {
       "properties": {
+        "about": {
+          "anyOf": [
+            {
+              "maxLength": 190,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "account_id": {
           "maxLength": 64,
           "minLength": 3,
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
+        },
+        "avatar": {
+          "anyOf": [
+            {
+              "maxLength": 200000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "billing_role": {
           "$ref": "#/$defs/BillingRole"
@@ -839,6 +1090,18 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "pronouns": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "role": {
           "$ref": "#/$defs/OrgRole"
         },
@@ -854,7 +1117,10 @@
         "billing_role",
         "seat_status",
         "joined_at",
-        "invite_id"
+        "invite_id",
+        "pronouns",
+        "about",
+        "avatar"
       ],
       "type": "object"
     },
@@ -894,6 +1160,63 @@
         "enterprise"
       ],
       "type": "string"
+    },
+    "OrgProfileUpdate": {
+      "additionalProperties": false,
+      "description": "How a person shows in one organization. Only the fields sent change; all but `name`\nclear with null, and then the profile's own shows.",
+      "properties": {
+        "about": {
+          "anyOf": [
+            {
+              "maxLength": 190,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "avatar": {
+          "anyOf": [
+            {
+              "maxLength": 200000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pronouns": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
     },
     "OrgRole": {
       "enum": [
@@ -1164,6 +1487,19 @@
           "pattern": "^#[0-9a-fA-F]{6}$",
           "type": "string"
         },
+        "banner_image": {
+          "anyOf": [
+            {
+              "maxLength": 400000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "custom_status": {
           "anyOf": [
             {
@@ -1196,6 +1532,23 @@
           ],
           "default": null
         },
+        "theme": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "updated_at": {
           "format": "date-time",
           "type": "string"
@@ -1206,6 +1559,8 @@
         "display_name",
         "avatar",
         "banner_color",
+        "banner_image",
+        "theme",
         "pronouns",
         "about",
         "presence",
@@ -1301,6 +1656,19 @@
           ],
           "default": null
         },
+        "banner_image": {
+          "anyOf": [
+            {
+              "maxLength": 400000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "custom_status": {
           "anyOf": [
             {
@@ -1330,6 +1698,23 @@
             {
               "maxLength": 40,
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "theme": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
             },
             {
               "type": "null"
@@ -2009,6 +2394,15 @@
   },
   "description": "Schema root that keeps every Hub type reachable by the TS generator.",
   "properties": {
+    "attachment": {
+      "$ref": "#/$defs/Attachment"
+    },
+    "attachment_data": {
+      "$ref": "#/$defs/AttachmentData"
+    },
+    "attachment_upload": {
+      "$ref": "#/$defs/AttachmentUpload"
+    },
     "channel": {
       "$ref": "#/$defs/Channel"
     },
@@ -2060,8 +2454,8 @@
     "message_page": {
       "$ref": "#/$defs/MessagePage"
     },
-    "nickname": {
-      "$ref": "#/$defs/Nickname"
+    "org_profile_update": {
+      "$ref": "#/$defs/OrgProfileUpdate"
     },
     "organization": {
       "$ref": "#/$defs/Organization"
@@ -2163,7 +2557,10 @@
     "profile_update",
     "profile_page",
     "presence_update",
-    "nickname",
+    "org_profile_update",
+    "attachment",
+    "attachment_upload",
+    "attachment_data",
     "chat_message",
     "message_create",
     "message_edit",

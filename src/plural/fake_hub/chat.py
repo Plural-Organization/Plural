@@ -8,6 +8,8 @@ organization, the last `KEEP` of them; a client that falls further behind is tol
 """
 
 import asyncio
+import base64
+import binascii
 import re
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -17,6 +19,10 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from plural.protocol.hub import (
+    ATTACHMENT_MAX_BYTES,
+    Attachment,
+    AttachmentData,
+    AttachmentUpload,
     Channel,
     ChannelEvent,
     ChatMessage,
@@ -27,8 +33,8 @@ from plural.protocol.hub import (
     MessageEdit,
     MessageEvent,
     MessagePage,
-    Nickname,
     OrgMember,
+    OrgProfileUpdate,
     OrgRole,
     Presence,
     PresenceUpdate,
@@ -74,6 +80,9 @@ class Chat:
         # The messages of a channel's chat (topic None) or of one topic, oldest first.
         self.threads: dict[tuple[str, str | None], list[str]] = {}
         self.topics: dict[str, Topic] = {}
+        # Uploaded bytes, who uploaded them, and whether a message took them yet.
+        self.files: dict[str, tuple[Attachment, bytes, str]] = {}
+        self.sent_files: set[str] = set()
         self.log: dict[str, list[tuple[int, HubEvent]]] = {}
         # The newest event of each organization no longer kept.
         self.dropped: dict[str, int] = {}
@@ -203,8 +212,18 @@ class Chat:
         thread = self.threads.setdefault((channel.id, topic.id if topic else None), [])
         if asked.reply_to is not None and asked.reply_to not in thread:
             raise self._error(422, "bad_reply", "that message is not in this chat")
+        files: list[Attachment] = []
+        for attachment_id in dict.fromkeys(asked.attachments):
+            found = self.files.get(attachment_id)
+            if found is None or found[0].channel_id != channel.id or found[2] != account:
+                raise self._error(422, "bad_attachment", "attach what you uploaded to this channel")
+            if attachment_id in self.sent_files:
+                raise self._error(409, "attachment_sent", "that attachment is in a message already")
+            files.append(found[0])
+        self.sent_files.update(item.id for item in files)
         message = ChatMessage(
             id=self.hub._id("msg"),
+            attachments=tuple(files),
             channel_id=channel.id,
             topic_id=topic.id if topic else None,
             author_account_id=account,
@@ -277,15 +296,48 @@ class Chat:
         )
         return self.hub._json(ProfilePage(items=items[:100]))
 
-    async def set_nickname(self, request: Request) -> Response:
+    async def org_profile(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
         organization_id = str(request.path_params["organization"])
         member = self.hub._member(organization_id, account)
-        asked = await self.hub._body(request, Nickname)
-        changed = member.model_copy(update={"name": asked.name})
+        asked = await self.hub._body(request, OrgProfileUpdate)
+        changed = member.model_copy(update=asked.model_dump(include=asked.model_fields_set))
         self.hub.members[(organization_id, account)] = changed
         self._emit(organization_id, MemberEvent(member=changed))
         return self.hub._json(changed)
+
+    # -- attachments -----------------------------------------------------------------------------
+
+    async def upload(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self._open_channel(str(request.path_params["channel"]), account)
+        asked = await self.hub._body(request, AttachmentUpload)
+        try:
+            data = base64.b64decode(asked.data, validate=True)
+        except (binascii.Error, ValueError):
+            raise self._error(422, "bad_attachment", "data is not base64") from None
+        if not 0 < len(data) <= ATTACHMENT_MAX_BYTES:
+            raise self._error(413, "too_large", "an attachment holds at most 5 MB")
+        attachment = Attachment(
+            id=self.hub._id("att"),
+            channel_id=channel.id,
+            size=len(data),
+            **asked.model_dump(exclude={"data"}),
+        )
+        self.files[attachment.id] = (attachment, data, account)
+        return self.hub._json(attachment, 201)
+
+    async def attachment(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        found = self.files.get(str(request.path_params["attachment"]))
+        if found is None:
+            raise self._error(404, "not_found", "attachment not found")
+        self._channel(found[0].channel_id, account)
+        return self.hub._json(
+            AttachmentData(
+                id=found[0].id, mime=found[0].mime, data=base64.b64encode(found[1]).decode()
+            )
+        )
 
     # -- channel chat ----------------------------------------------------------------------------
 
@@ -326,7 +378,13 @@ class Chat:
             raise self._error(403, "forbidden", "only the author or an admin deletes a message")
         if message.deleted_at is None:
             changed = message.model_copy(
-                update={"body": "", "reactions": (), "mentions": (), "deleted_at": self._now()}
+                update={
+                    "body": "",
+                    "reactions": (),
+                    "mentions": (),
+                    "attachments": (),
+                    "deleted_at": self._now(),
+                }
             )
             self.messages[message.id] = changed
             self._emit(channel.organization_id, MessageEvent(message=changed))
@@ -509,7 +567,9 @@ class Chat:
             Route("/v1/me/profile", self.update_profile, methods=["PATCH"]),
             Route("/v1/me/presence", self.set_presence, methods=["PUT"]),
             Route("/v1/orgs/{organization}/profiles", self.org_profiles, methods=["GET"]),
-            Route("/v1/orgs/{organization}/me/name", self.set_nickname, methods=["PUT"]),
+            Route("/v1/orgs/{organization}/me/profile", self.org_profile, methods=["PATCH"]),
+            Route("/v1/channels/{channel}/attachments", self.upload, methods=["POST"]),
+            Route("/v1/attachments/{attachment}", self.attachment, methods=["GET"]),
             Route("/v1/orgs/{organization}/events", self.events, methods=["GET"]),
             Route("/v1/channels/{channel}/messages", self.channel_messages, methods=["GET"]),
             Route("/v1/channels/{channel}/messages", self.post_channel_message, methods=["POST"]),

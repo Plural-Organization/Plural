@@ -14,6 +14,8 @@ export interface Route {
   timeoutMs: number;
   /** The query it takes, whole (`?cursor=…` for a collection of the hub); none when absent. */
   query?: RegExp;
+  /** The largest body it takes, when larger than the usual 64 KB. */
+  maxBytes?: number;
 }
 
 const SECONDS = 1000;
@@ -55,10 +57,14 @@ export const ROUTES: readonly Route[] = [
   route("POST", "/v1/hub/channels/{id}/rooms/{id2}/pass"),
   // Profiles, presence, chat and topics (ADR 0026).
   route("GET", "/v1/hub/me/profile"),
-  route("PATCH", "/v1/hub/me/profile"),
+  // A profile carries its pictures: the avatar and the banner.
+  { ...route("PATCH", "/v1/hub/me/profile"), maxBytes: 1024 * 1024 },
   route("PUT", "/v1/hub/me/presence"),
   route("GET", "/v1/hub/orgs/{id}/profiles"),
-  route("PUT", "/v1/hub/orgs/{id}/me/name"),
+  { ...route("PATCH", "/v1/hub/orgs/{id}/me/profile"), maxBytes: 512 * 1024 },
+  // A picture, a voice message or a file: at most 5 MB, sent as base64.
+  { ...route("POST", "/v1/hub/channels/{id}/attachments", 2 * MINUTES), maxBytes: 7 * 1024 * 1024 + 64 * 1024 },
+  route("GET", "/v1/hub/attachments/{id}", 2 * MINUTES),
   // The hub holds this open for up to 30 seconds while nothing happens.
   { ...route("GET", "/v1/hub/orgs/{id}/events", 45 * SECONDS), query: /^\?after=[0-9]{1,12}(&wait=[0-9]{1,2})?$/ },
   history("/v1/hub/channels/{id}/messages"),

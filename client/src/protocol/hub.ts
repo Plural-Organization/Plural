@@ -45,6 +45,9 @@ export type Presence = "online" | "idle" | "dnd" | "invisible" | "offline";
  * Schema root that keeps every Hub type reachable by the TS generator.
  */
 export interface HubSchema {
+  attachment: Attachment;
+  attachment_data: AttachmentData;
+  attachment_upload: AttachmentUpload;
   channel: Channel;
   channel_create: ChannelCreate;
   channel_page: ChannelPage;
@@ -62,7 +65,7 @@ export interface HubSchema {
   message_create: MessageCreate;
   message_edit: MessageEdit;
   message_page: MessagePage;
-  nickname: Nickname;
+  org_profile_update: OrgProfileUpdate;
   organization: Organization;
   organization_create: OrganizationCreate;
   organization_page: OrganizationPage;
@@ -86,6 +89,49 @@ export interface HubSchema {
   topic_page: TopicPage;
   topic_update: TopicUpdate;
   typing: Typing;
+}
+/**
+ * A picture, a voice message or a file, uploaded to a channel and then sent in a message.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Attachment".
+ */
+export interface Attachment {
+  channel_id: string;
+  duration_s: number | null;
+  height: number | null;
+  id: string;
+  kind: "image" | "audio" | "file";
+  mime: string;
+  name: string;
+  size: number;
+  waveform: number[] | null;
+  width: number | null;
+}
+/**
+ * An attachment's bytes, for the app to show.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "AttachmentData".
+ */
+export interface AttachmentData {
+  data: string;
+  id: string;
+  mime: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "AttachmentUpload".
+ */
+export interface AttachmentUpload {
+  data: string;
+  duration_s?: number | null;
+  height?: number | null;
+  kind: "image" | "audio" | "file";
+  mime: string;
+  name: string;
+  waveform?: number[] | null;
+  width?: number | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -136,6 +182,32 @@ export interface ChannelUpdate {
  * via the `definition` "ChatMessage".
  */
 export interface ChatMessage {
+  /**
+   * @maxItems 10
+   */
+  attachments:
+    | []
+    | [Attachment]
+    | [Attachment, Attachment]
+    | [Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment
+      ];
   author_account_id: string;
   body: string;
   channel_id: string;
@@ -419,10 +491,12 @@ export interface Profile {
   account_id: string;
   avatar: string | null;
   banner_color: string;
+  banner_image: string | null;
   custom_status: CustomStatus | null;
   display_name: string;
   presence: "online" | "idle" | "dnd" | "invisible" | "offline";
   pronouns: string | null;
+  theme: [string, string] | null;
   updated_at: string;
 }
 /**
@@ -447,12 +521,15 @@ export interface MemberEvent {
  * via the `definition` "OrgMember".
  */
 export interface OrgMember {
+  about: string | null;
   account_id: string;
+  avatar: string | null;
   billing_role: BillingRole;
   invite_id: string | null;
   joined_at: string;
   name: string;
   organization_id: string;
+  pronouns: string | null;
   role: OrgRole;
   seat_status: SeatStatus;
 }
@@ -547,11 +624,28 @@ export interface MemberUpdate {
   role?: OrgRole | null;
 }
 /**
+ * Text, attachments uploaded to the same channel, or both.
+ *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "MessageCreate".
  */
 export interface MessageCreate {
-  body: string;
+  /**
+   * @maxItems 10
+   */
+  attachments?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string];
+  body?: string;
   /**
    * @maxItems 50
    */
@@ -579,13 +673,17 @@ export interface MessagePage {
   items: ChatMessage[];
 }
 /**
- * The name a person goes by in one organization.
+ * How a person shows in one organization. Only the fields sent change; all but `name`
+ * clear with null, and then the profile's own shows.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "Nickname".
+ * via the `definition` "OrgProfileUpdate".
  */
-export interface Nickname {
-  name: string;
+export interface OrgProfileUpdate {
+  about?: string | null;
+  avatar?: string | null;
+  name?: string | null;
+  pronouns?: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -690,9 +788,11 @@ export interface ProfileUpdate {
   about?: string | null;
   avatar?: string | null;
   banner_color?: string | null;
+  banner_image?: string | null;
   custom_status?: CustomStatus | null;
   display_name?: string | null;
   pronouns?: string | null;
+  theme?: [string, string] | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

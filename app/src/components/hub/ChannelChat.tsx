@@ -1,13 +1,16 @@
 // A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
-import { ArchiveIcon, ArchiveRestoreIcon, CornerUpLeftIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatMessage, HubChannel, OrgMember, Profile, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
+import { prepare, record, type Pending, type Recording } from "~/state/attachments";
 import { threadOf, typers, type ChatSnapshot, type OrgChat } from "~/state/chat";
+import { hub } from "~/state/hub";
+import { Attachments, PendingTray, RecordingBar } from "./Attachments";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -154,7 +157,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
         <div className="ms-[3.25rem] mb-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground before:absolute before:start-[1.95rem] before:top-2.5 before:h-2 before:w-6 before:rounded-tl-md before:border-s-2 before:border-t-2 before:border-muted-foreground/40">
           <PersonAvatar profile={people.profiles[replied.author_account_id]} account={replied.author_account_id} name={nameOf(replied.author_account_id, people.members, people.profiles)} size={16} />
           <span className="shrink-0 font-medium text-foreground/80">{nameOf(replied.author_account_id, people.members, people.profiles)}</span>
-          <span className="truncate">{replied.deleted_at ? t("Message deleted") : replied.body}</span>
+          <span className="truncate">{replied.deleted_at ? t("Message deleted") : replied.body || (replied.attachments.some((item) => item.kind === "audio") ? t("Voice message") : t("Attachment"))}</span>
         </div>
       ) : null}
       <div className="flex gap-3">
@@ -184,10 +187,15 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
           ) : gone ? (
             <p className="text-sm text-muted-foreground italic">{t("Message deleted")}</p>
           ) : (
-            <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
-              <Body text={message.body} people={people} />
-              {message.edited_at ? <span className="ms-1 text-2xs text-muted-foreground" title={when(message.edited_at)}>({t("edited")})</span> : null}
-            </p>
+            <>
+              {message.body ? (
+                <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
+                  <Body text={message.body} people={people} />
+                  {message.edited_at ? <span className="ms-1 text-2xs text-muted-foreground" title={when(message.edited_at)}>({t("edited")})</span> : null}
+                </p>
+              ) : null}
+              {message.attachments.length > 0 ? <Attachments items={message.attachments} /> : null}
+            </>
           )}
           {message.reactions.length > 0 ? (
             <div className="mt-1 flex flex-wrap gap-1">
@@ -249,7 +257,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
               </MenuTrigger>
               <MenuPopup align="end" className="min-w-44">
                 {mine ? (
-                  <MenuItem onClick={() => setEditing(true)}>
+                  <MenuItem disabled={!message.body} onClick={() => setEditing(true)}>
                     <PencilIcon /> {t("Edit message")}
                   </MenuItem>
                 ) : null}
@@ -360,8 +368,11 @@ function Typing({ names }: { names: string[] }) {
   );
 }
 
-function Composer({ placeholder, people, replying, onCancelReply, onSend, onTyping, disabled }: { placeholder: string; people: ChatPeople; replying: ChatMessage | null; onCancelReply: () => void; onSend: (body: string, mentions: string[]) => Promise<void>; onTyping: () => void; disabled?: string | null }) {
+function Composer({ placeholder, people, replying, onCancelReply, onSend, onTyping, disabled, dropped }: { placeholder: string; people: ChatPeople; replying: ChatMessage | null; onCancelReply: () => void; onSend: (body: string, mentions: string[], pending: Pending[]) => Promise<void>; onTyping: () => void; disabled?: string | null; dropped: File[] }) {
   const [text, setText] = useState("");
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [recording, setRecording] = useState<Recording | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [caret, setCaret] = useState(0);
@@ -374,6 +385,30 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
     if (replying) field.current?.focus();
   }, [replying]);
 
+  const add = async (files: Iterable<File>) => {
+    for (const file of files) {
+      try {
+        const ready = await prepare(file);
+        setPending((now) => (now.length >= 10 ? now : [...now, ready]));
+      } catch (error) {
+        setProblem(reason(error));
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (dropped.length > 0) void add(dropped);
+  }, [dropped]);
+
+  const startRecording = async () => {
+    setProblem(null);
+    try {
+      setRecording(await record());
+    } catch (error) {
+      setProblem(error instanceof DOMException && error.name === "NotAllowedError" ? t("Plural may not use the microphone. Allow it in System Settings.") : reason(error));
+    }
+  };
+
   const mention = (member: OrgMember) => {
     const start = caret - (asking?.[1]?.length ?? 0) - 1;
     const next = `${text.slice(0, start)}@${member.name} ${text.slice(caret)}`;
@@ -383,15 +418,18 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
     requestAnimationFrame(() => field.current?.setSelectionRange(at, at));
   };
 
-  const send = async () => {
+  const send = async (extra: Pending[] = []) => {
     const body = text.trim();
-    if (body === "" || busy) return;
+    const files = [...pending, ...extra];
+    if ((body === "" && files.length === 0) || busy) return;
     const mentions = people.members.filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![^\\s@,.!?:;])`, "i").test(body)).map((member) => member.account_id);
     setBusy(true);
     setProblem(null);
     try {
-      await onSend(body, mentions);
+      await onSend(body, mentions, files);
       setText("");
+      for (const item of files) if (item.preview) URL.revokeObjectURL(item.preview);
+      setPending([]);
     } catch (error) {
       setProblem(reason(error));
     } finally {
@@ -415,6 +453,7 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
         </div>
       ) : null}
       <div className="overflow-hidden rounded-xl border bg-muted/40 focus-within:ring-2 focus-within:ring-ring/40">
+        <PendingTray items={pending} onRemove={(gone) => setPending((now) => now.filter((item) => item.key !== gone))} />
         {replying ? (
           <div className="flex items-center gap-2 border-b bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">{t("Replying to {name}", { name: nameOf(replying.author_account_id, people.members, people.profiles) })}</span>
@@ -423,7 +462,37 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
             </button>
           </div>
         ) : null}
+        {recording !== null ? (
+          <RecordingBar
+            recording={recording}
+            onCancel={() => {
+              recording.cancel();
+              setRecording(null);
+            }}
+            onDone={() => {
+              setRecording(null);
+              void recording.stop().then(
+                (voice) => send([voice]),
+                (error: unknown) => setProblem(reason(error)),
+              );
+            }}
+          />
+        ) : (
         <div className="flex items-end gap-2 px-3 py-2">
+          <Button size="icon-sm" variant="ghost" className="-ms-1" aria-label={t("Attach files")} title={t("Attach files")} disabled={Boolean(disabled)} onClick={() => picker.current?.click()}>
+            <PaperclipIcon />
+          </Button>
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = [...(event.target.files ?? [])];
+              event.target.value = "";
+              void add(files);
+            }}
+          />
           <textarea
             ref={field}
             rows={1}
@@ -437,6 +506,12 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
               if (event.target.value.trim() !== "") onTyping();
             }}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+            onPaste={(event) => {
+              const files = [...event.clipboardData.files];
+              if (files.length === 0) return;
+              event.preventDefault();
+              void add(files);
+            }}
             onKeyDown={(event) => {
               if (suggestions.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
@@ -456,10 +531,17 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
             }}
             className="field-sizing-content max-h-48 min-h-6 flex-1 resize-none bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           />
-          <Button size="icon-sm" variant="ghost" aria-label={t("Send")} disabled={busy || text.trim() === "" || Boolean(disabled)} onClick={() => void send()}>
-            {busy ? <Spinner size="sm" /> : <SendHorizontalIcon />}
-          </Button>
+          {text.trim() === "" && pending.length === 0 && !busy ? (
+            <Button size="icon-sm" variant="ghost" aria-label={t("Record a voice message")} title={t("Record a voice message")} disabled={Boolean(disabled)} onClick={() => void startRecording()}>
+              <MicIcon />
+            </Button>
+          ) : (
+            <Button size="icon-sm" variant="ghost" aria-label={t("Send")} disabled={busy || Boolean(disabled)} onClick={() => void send()}>
+              {busy ? <Spinner size="sm" /> : <SendHorizontalIcon />}
+            </Button>
+          )}
         </div>
+        )}
       </div>
       {problem !== null ? <p role="alert" className="mt-1 text-xs text-destructive-foreground">{problem}</p> : null}
     </div>
@@ -472,6 +554,8 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
   const [replying, setReplying] = useState<ChatMessage | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [dropped, setDropped] = useState<File[]>([]);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     void chat.open(thread);
@@ -498,7 +582,30 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      onDragOver={(event) => {
+        if (disabled || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(event) => {
+        if (disabled) return;
+        event.preventDefault();
+        setDragging(false);
+        setDropped([...event.dataTransfer.files]);
+      }}
+    >
+      {dragging ? (
+        <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-background/85 backdrop-blur-sm">
+          <PaperclipIcon className="size-8 text-primary" />
+          <p className="text-sm font-semibold">{t("Drop to attach")}</p>
+          <p className="text-xs text-muted-foreground">{t("Pictures, voice messages and files up to 5 MB")}</p>
+        </div>
+      ) : null}
       {problem !== null ? (
         <p role="alert" className="mx-4 mt-2 flex items-center gap-2 rounded-lg bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground">
           <span className="flex-1">{problem}</span>
@@ -512,11 +619,13 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
         placeholder={placeholder}
         people={people}
         replying={replying}
+        dropped={dropped}
         disabled={disabled ?? null}
         onCancelReply={() => setReplying(null)}
         onTyping={() => chat.typed(channel, topic)}
-        onSend={async (body, mentions) => {
-          await chat.send(channel, topic, { body, replyTo: replying?.id ?? null, mentions });
+        onSend={async (body, mentions, files) => {
+          const uploaded = await Promise.all(files.map((item) => hub().upload(channel, item.file)));
+          await chat.send(channel, topic, { body, replyTo: replying?.id ?? null, mentions, attachments: uploaded.map((item) => item.id) });
           setReplying(null);
         }}
       />

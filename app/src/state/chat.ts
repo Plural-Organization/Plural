@@ -1,7 +1,7 @@
 // An organization's chat as this page knows it (ADR 0026): profiles, the channels' messages and
 // topics, who is typing. One long-polled event stream keeps it live; a chat is loaded when opened.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { ChatMessage, ChosenPresence, HubEventPage, NewMessage, Profile, ProfileChange, Topic } from "@plural/client";
+import type { ChatMessage, ChosenPresence, HubEventPage, NewMessage, OrgProfileChange, Profile, ProfileChange, Topic } from "@plural/client";
 import { hub } from "./hub";
 
 /** A chat is a channel's own (`channel`) or a topic's (`t:topic`). */
@@ -260,8 +260,8 @@ export class OrgChat {
     this.set({ me, profiles: { ...this.state.profiles, [me.account_id]: { ...me, presence: this.state.profiles[me.account_id]?.presence ?? me.presence } } });
   }
 
-  async setNickname(name: string): Promise<void> {
-    await hub().setNickname(this.organization, name);
+  async updateOrgProfile(change: OrgProfileChange): Promise<void> {
+    await hub().updateOrgProfile(this.organization, change);
     this.onRoster();
   }
 }

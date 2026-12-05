@@ -48,6 +48,12 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("GET", "/v1/hub/channels/ch_1/topics?before=1")).toBeNull();
   });
 
+  test("an attachment and a profile with its pictures may be larger than other requests", () => {
+    expect(routeOf("POST", "/v1/hub/channels/ch_1/attachments")?.maxBytes).toBeGreaterThan(5 * 1024 * 1024 * 4 / 3);
+    expect(routeOf("PATCH", "/v1/hub/me/profile")?.maxBytes).toBeGreaterThan(600_000);
+    expect(routeOf("POST", "/v1/hub/channels/ch_1/messages")?.maxBytes).toBeUndefined();
+  });
+
   test("the hub routes here are the ones the daemon forwards", () => {
     const daemon = readFileSync(new URL("../../src/plural/daemon/hub.py", import.meta.url), "utf8");
     const forwarded = [...daemon.matchAll(/^ {4}\("([A-Z]+)", "([^"]+)"\),$/gm)].map(([, method, path]) => `${method} /v1/hub/${path!.replaceAll("{id}", "x_1")}`);
@@ -154,7 +160,9 @@ describe("the shared client and the list agree", () => {
     () => hub.updateProfile({ about: "hi" }),
     () => hub.setPresence("dnd"),
     () => hub.profiles("org_1"),
-    () => hub.setNickname("org_1", "Bek"),
+    () => hub.updateOrgProfile("org_1", { name: "Bek" }),
+    () => hub.upload("ch_1", { kind: "image", name: "a.png", mime: "image/png", data: "AAAA" }),
+    () => hub.attachment("att_1"),
     () => hub.events("org_1", "12", 25),
     () => hub.messages("ch_1", "50"),
     () => hub.send("ch_1", { body: "hi" }, "idempotency-4"),

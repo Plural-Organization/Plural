@@ -1,6 +1,8 @@
 import type {
   BillingRole,
   Channel,
+  Attachment,
+  AttachmentData,
   ChatMessage,
   CustomStatus,
   HubEventPage,
@@ -66,15 +68,40 @@ export interface ProfileChange {
   displayName?: string;
   avatar?: string | null;
   bannerColor?: string;
+  bannerImage?: string | null;
+  /** Two colours for the card, top to bottom; null keeps the app's own. */
+  theme?: [string, string] | null;
   pronouns?: string | null;
   about?: string | null;
   customStatus?: CustomStatus | null;
+}
+
+/** How a person shows in one organization; null clears a field back to the profile's own. */
+export interface OrgProfileChange {
+  name?: string;
+  pronouns?: string | null;
+  about?: string | null;
+  avatar?: string | null;
+}
+
+export interface NewAttachment {
+  kind: "image" | "audio" | "file";
+  name: string;
+  mime: string;
+  /** Base64 of the bytes. */
+  data: string;
+  width?: number;
+  height?: number;
+  durationS?: number;
+  waveform?: number[];
 }
 
 export interface NewMessage {
   body: string;
   replyTo?: string | null;
   mentions?: string[];
+  /** Ids from `upload` to the same channel. */
+  attachments?: string[];
 }
 
 export interface NewTopic {
@@ -321,6 +348,8 @@ export function createHub(transport: HubTransport) {
       if (change.displayName !== undefined) body["display_name"] = change.displayName;
       if (change.avatar !== undefined) body["avatar"] = change.avatar;
       if (change.bannerColor !== undefined) body["banner_color"] = change.bannerColor;
+      if (change.bannerImage !== undefined) body["banner_image"] = change.bannerImage;
+      if (change.theme !== undefined) body["theme"] = change.theme;
       if (change.pronouns !== undefined) body["pronouns"] = change.pronouns;
       if (change.about !== undefined) body["about"] = change.about;
       if (change.customStatus !== undefined) body["custom_status"] = change.customStatus;
@@ -340,13 +369,35 @@ export function createHub(transport: HubTransport) {
       return page.items;
     },
 
-    /** The name this person goes by in one organization. */
-    setNickname(organization: string, name: string): Promise<OrgMember> {
+    /** How this person shows in one organization: the name they go by there, and more. */
+    updateOrgProfile(organization: string, change: OrgProfileChange): Promise<OrgMember> {
       return answer(transport, {
-        method: "PUT",
-        path: `/v1/orgs/${part(organization)}/me/name`,
-        body: { name },
+        method: "PATCH",
+        path: `/v1/orgs/${part(organization)}/me/profile`,
+        body: change,
       });
+    },
+
+    /** Puts a picture, a voice message or a file on the hub, for a message to the channel. */
+    upload(channel: string, file: NewAttachment): Promise<Attachment> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/attachments`,
+        body: {
+          kind: file.kind,
+          name: file.name,
+          mime: file.mime,
+          data: file.data,
+          ...(file.width ? { width: file.width } : {}),
+          ...(file.height ? { height: file.height } : {}),
+          ...(file.durationS !== undefined ? { duration_s: file.durationS } : {}),
+          ...(file.waveform ? { waveform: file.waveform } : {}),
+        },
+      });
+    },
+
+    attachment(id: string): Promise<AttachmentData> {
+      return answer(transport, { method: "GET", path: `/v1/attachments/${part(id)}` });
     },
 
     /**
@@ -446,5 +497,6 @@ function wire(message: NewMessage): Record<string, unknown> {
     body: message.body,
     ...(message.replyTo ? { reply_to: message.replyTo } : {}),
     ...(message.mentions?.length ? { mentions: message.mentions } : {}),
+    ...(message.attachments?.length ? { attachments: message.attachments } : {}),
   };
 }

@@ -4,7 +4,9 @@ export {
   createHub,
   type ChannelChange,
   type ChosenPresence,
+  type NewAttachment,
   type NewMessage,
+  type OrgProfileChange,
   type NewTopic,
   type ProfileChange,
   type MemberChange,
@@ -25,6 +27,7 @@ export {
 export type {
   BillingRole,
   Channel as HubChannel,
+  Attachment,
   ChannelEvent,
   ChatMessage,
   CustomStatus,
