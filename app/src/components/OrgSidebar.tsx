@@ -1,6 +1,6 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { DoorOpenIcon, EllipsisIcon, HashIcon, PanelLeftCloseIcon, PlusIcon, UserPlusIcon } from "lucide-react";
-import type { OrganizationView, SharedRoom } from "@plural/client";
+import { CheckIcon, DoorOpenIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon } from "lucide-react";
+import type { ChosenPresence, OrganizationView, Profile, SharedRoom, Topic } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason, type Account } from "~/platform";
@@ -8,7 +8,8 @@ import type { Organized, Polled, WayIn } from "~/state/hub";
 import { ResizeHandle } from "./ResizeHandle";
 import { SidebarFooter } from "./SidebarFooter";
 import { Button } from "./ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { PersonAvatar, PRESENCE_DOT, PRESENCE_LABEL } from "./hub/people";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { Skeleton } from "./ui/skeleton";
 
 const DOT: Record<SharedRoom["status"], string> = {
@@ -18,6 +19,41 @@ const DOT: Record<SharedRoom["status"], string> = {
   offline: "bg-muted-foreground/40",
   archived: "bg-muted-foreground/40",
 };
+
+/** Who this person is here, how they show, and the way to their profile and the settings. */
+function UserPanel({ me, nickname, onPresence, onEditProfile, onSettings }: { me: Profile | null; nickname: string; onPresence: (presence: ChosenPresence) => void; onEditProfile: () => void; onSettings: () => void }) {
+  const presence = me?.presence ?? "offline";
+  const status = me?.custom_status;
+  return (
+    <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border bg-sidebar-row-hover/40 p-2">
+      <Menu>
+        <MenuTrigger render={<button type="button" className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-[var(--control-radius)] px-1.5 text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring" />} aria-label={t("Set your status")}>
+          <PersonAvatar profile={me ?? undefined} account={me?.account_id ?? nickname} name={nickname} size={32} presence={presence} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm leading-tight font-semibold">{nickname || me?.display_name}</span>
+            <span className="block truncate text-2xs leading-tight text-sidebar-muted-foreground">{status?.text || status?.emoji ? `${status.emoji ?? ""} ${status.text ?? ""}`.trim() : t(PRESENCE_LABEL[presence])}</span>
+          </span>
+        </MenuTrigger>
+        <MenuPopup side="top" align="start" className="min-w-56">
+          {(["online", "idle", "dnd", "invisible"] as const).map((choice) => (
+            <MenuItem key={choice} onClick={() => onPresence(choice)}>
+              <span className={cn("size-2.5 rounded-full", choice === "invisible" ? "shadow-[inset_0_0_0_2px_var(--color-muted-foreground)]" : PRESENCE_DOT[choice])} />
+              <span className="flex-1">{t(PRESENCE_LABEL[choice])}</span>
+              {presence === choice ? <CheckIcon className="size-3.5" /> : null}
+            </MenuItem>
+          ))}
+          <MenuSeparator />
+          <MenuItem onClick={onEditProfile}>
+            <PencilIcon /> {t("Edit profile")}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      <Button size="icon-sm" variant="ghost" title={t("Settings")} aria-label={t("Settings")} onClick={onSettings}>
+        <Settings2Icon />
+      </Button>
+    </div>
+  );
+}
 
 export function OrgSidebar({
   view,
@@ -36,6 +72,14 @@ export function OrgSidebar({
   onNewChannel,
   onInvite,
   onShare,
+  chatAt,
+  topics,
+  unread,
+  me,
+  onChannel,
+  onTopic,
+  onPresence,
+  onEditProfile,
 }: {
   view: OrganizationView;
   organization: Polled<Organized>;
@@ -54,6 +98,15 @@ export function OrgSidebar({
   onNewChannel: () => void;
   onInvite: () => void;
   onShare: (channel: string) => void;
+  /** The chat on screen, if any. */
+  chatAt: { channel: string; topic: string | null } | null;
+  topics: Record<string, Topic[]>;
+  unread: Record<string, true>;
+  me: Profile | null;
+  onChannel: (channel: string) => void;
+  onTopic: (channel: string, topic: string) => void;
+  onPresence: (presence: ChosenPresence) => void;
+  onEditProfile: () => void;
 }) {
   const manages = view.me.role === "owner" || view.me.role === "admin";
   const { data, error } = organization;
@@ -98,14 +151,32 @@ export function OrgSidebar({
         {data?.channels.length === 0 ? <p className="px-3 py-1 text-xs text-sidebar-muted-foreground">{t("No channels yet")}</p> : null}
         {data?.channels.map((channel) => (
           <div key={channel.id} className="mb-1">
-            <div className="group/channel flex h-8 items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-sm hover:bg-sidebar-row-hover">
-              <HashIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
-              <span className="min-w-0 flex-1 truncate font-medium" title={channel.description ?? channel.name}>{channel.name}</span>
+            <div data-active={(chatAt?.channel === channel.id && chatAt.topic === null) || undefined} className="group/channel relative flex h-8 items-center gap-2 rounded-[var(--control-radius)] px-(--sidebar-row-content-inset) text-sm hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected">
+              {unread[channel.id] ? <span aria-hidden className="absolute -start-2 top-1/2 h-2 w-1 -translate-y-1/2 rounded-e-full bg-foreground" /> : null}
+              <button type="button" onClick={() => onChannel(channel.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:underline" title={channel.description ?? channel.name}>
+                <HashIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+                <span className={cn("min-w-0 flex-1 truncate font-medium", unread[channel.id] ? "text-sidebar-foreground font-semibold" : "text-sidebar-foreground/80")}>{channel.name}</span>
+              </button>
               <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100" title={t("Share a new room here")} aria-label={t("Share a new room here")} onClick={() => onShare(channel.id)}>
                 <PlusIcon />
               </Button>
             </div>
             <div className="flex flex-col gap-px">
+              {(topics[channel.id] ?? [])
+                .filter((topic) => topic.archived_at == null)
+                .slice(0, 5)
+                .map((topic) => (
+                  <button
+                    key={topic.id}
+                    type="button"
+                    data-active={chatAt?.topic === topic.id || undefined}
+                    onClick={() => onTopic(channel.id, topic.id)}
+                    className="relative flex h-7 w-full min-w-0 items-center gap-2 rounded-[var(--control-radius)] ps-9 pe-2 text-left text-sm text-sidebar-foreground/75 before:absolute before:start-[1.1rem] before:-top-1 before:h-[1.15rem] before:w-3 before:rounded-bl-md before:border-b before:border-s before:border-sidebar-muted-foreground/40 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
+                  >
+                    <MessagesSquareIcon className="size-3.5 shrink-0 opacity-70" />
+                    <span className={cn("min-w-0 flex-1 truncate", unread[`t:${topic.id}`] && "font-semibold text-sidebar-foreground")}>{topic.title}</span>
+                  </button>
+                ))}
               {data.rooms[channel.id]?.map((room) => {
                 const way = wayIn(room);
                 return (
@@ -146,7 +217,11 @@ export function OrgSidebar({
           </div>
         ))}
       </div>
-      <SidebarFooter account={account} name={name} onSettings={onSettings} />
+      {me !== null ? (
+        <UserPanel me={me} nickname={view.me.name} onPresence={onPresence} onEditProfile={onEditProfile} onSettings={() => onSettings()} />
+      ) : (
+        <SidebarFooter account={account} name={name} onSettings={onSettings} />
+      )}
     </aside>
   );
 }

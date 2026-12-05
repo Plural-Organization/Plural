@@ -11,6 +11,9 @@ import { HubDialogs, type HubAsk } from "./components/HubDialogs";
 import { OrgRail } from "./components/OrgRail";
 import { OrgSidebar } from "./components/OrgSidebar";
 import { useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { useOrgChat } from "./state/chat";
+import { ChannelChat } from "./components/hub/ChannelChat";
+import { ProfileDialog } from "./components/hub/ProfileDialog";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
 import { useStoredWidth } from "./components/ResizeHandle";
@@ -294,7 +297,19 @@ export function App() {
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const organization = useOrganization(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
+  // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
+  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const { chat, state: chatState } = useOrgChat(view?.organization.id ?? null, organization.refresh);
+  const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
+  useEffect(() => {
+    if (chat === null || channelIds === "") return;
+    for (const channel of channelIds.split(",")) void chat.loadTopics(channel).catch(() => undefined);
+  }, [chat, channelIds]);
+  const chatChannel = chatAt === null ? undefined : organization.data?.channels.find((channel) => channel.id === chatAt.channel);
+  const myMember = organization.data?.members.find((member) => member.account_id === view?.me.account_id);
   const chooseOrganization = (id: string | null) => {
+    setChatAt(null);
     setOrgId(id);
     try {
       if (id === null) localStorage.removeItem(ORG_KEY);
@@ -305,6 +320,7 @@ export function App() {
   };
   const way = (room: SharedRoom) => wayIn(room, view?.me.account_id ?? "", hosted, sessions);
   const openShared = (channel: string, room: SharedRoom) => {
+    setChatAt(null);
     const found = way(room);
     if (found.kind === "here" || found.kind === "resume") void open(found.folder, room.id);
     else if (found.kind === "join") {
@@ -501,6 +517,22 @@ export function App() {
           onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
           onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
           onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
+          chatAt={chatAt}
+          topics={chatState.topics}
+          unread={chatState.unread}
+          me={chatState.me}
+          onChannel={(channel) => {
+            setSettings(null);
+            setMission(false);
+            setChatAt({ channel, topic: null });
+          }}
+          onTopic={(channel, topic) => {
+            setSettings(null);
+            setMission(false);
+            setChatAt({ channel, topic });
+          }}
+          onPresence={(presence) => void chat?.setPresence(presence).catch((error: unknown) => setProblem(reason(error)))}
+          onEditProfile={() => setEditingProfile(true)}
         />
       ) : (
       <AppSidebar
@@ -649,7 +681,38 @@ export function App() {
             onSettings={(section) => setSettings(section)}
           />
         )}
+        {chat !== null && view !== null && chatAt !== null && chatChannel !== undefined && settings === null && !mission ? (
+          <div className="absolute inset-0 z-20 flex flex-col bg-background">
+            <ErrorBoundary>
+              <ChannelChat
+                chat={chat}
+                state={chatState}
+                channel={chatChannel}
+                topic={chatAt.topic}
+                onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
+                people={{
+                  me: view.me.account_id,
+                  members: organization.data?.members ?? [],
+                  profiles: chatState.profiles,
+                  manages: view.me.role === "owner" || view.me.role === "admin",
+                  onEditProfile: () => setEditingProfile(true),
+                }}
+              />
+            </ErrorBoundary>
+          </div>
+        ) : null}
       </main>
+      {editingProfile && chat !== null && chatState.me !== null ? (
+        <ProfileDialog
+          me={chatState.me}
+          member={myMember}
+          onClose={() => setEditingProfile(false)}
+          onSave={async (change, nickname) => {
+            if (Object.keys(change).length > 0) await chat.updateProfile(change);
+            if (nickname !== null) await chat.setNickname(nickname);
+          }}
+        />
+      ) : null}
       <HubDialogs
         ask={asking}
         name={me?.name || savedName()}

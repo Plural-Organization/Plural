@@ -1,0 +1,807 @@
+// A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
+// open topic sits beside it, and the people of the organization down the right edge, by status.
+import { Popover } from "@base-ui/react/popover";
+import { ArchiveIcon, ArchiveRestoreIcon, CornerUpLeftIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ChatMessage, HubChannel, OrgMember, Profile, Topic } from "@plural/client";
+import { lang, t } from "~/i18n";
+import { cn } from "~/lib/utils";
+import { reason } from "~/platform";
+import { threadOf, typers, type ChatSnapshot, type OrgChat } from "~/state/chat";
+import { Button } from "../ui/button";
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { Spinner } from "../ui/spinner";
+import { nameOf, PersonAvatar, PersonPopover } from "./people";
+
+const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "✅", "🙏", "😮", "😢", "🚀", "💯"];
+// Messages of one author closer than this read as one group.
+const GROUP_MS = 7 * 60_000;
+
+export interface ChatPeople {
+  me: string;
+  members: readonly OrgMember[];
+  profiles: Record<string, Profile>;
+  manages: boolean;
+  onEditProfile: () => void;
+}
+
+const messages = (count: number) => (count === 1 ? t("1 message") : t("{count} messages", { count }));
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+function when(iso: string): string {
+  const at = new Date(iso);
+  const time = new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit" }).format(at);
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86_400_000);
+  if (sameDay(at, today)) return t("Today at {time}", { time });
+  if (sameDay(at, yesterday)) return t("Yesterday at {time}", { time });
+  return `${new Intl.DateTimeFormat(lang(), { day: "numeric", month: "short", year: "numeric" }).format(at)} ${time}`;
+}
+
+const clock = (iso: string) => new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+const day = (iso: string) => new Intl.DateTimeFormat(lang(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(iso));
+
+/** The text with each `@name` of a member marked, the ones naming this person brighter. */
+function Body({ text, people }: { text: string; people: ChatPeople }) {
+  const names = new Map(people.members.map((member) => [member.name.toLowerCase(), member.account_id]));
+  const parts = text.split(/(@[^\s@,.!?:;]+)/g);
+  return (
+    <>
+      {parts.map((part, index) => {
+        const account = part.startsWith("@") ? names.get(part.slice(1).toLowerCase()) : undefined;
+        if (account === undefined) return <Fragment key={index}>{part}</Fragment>;
+        return (
+          <span key={index} className={cn("rounded px-0.5 font-medium", account === people.me ? "bg-warning/25 text-foreground" : "bg-primary/15 text-primary")}>
+            {part}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+function EmojiPicker({ onPick, children }: { onPick: (emoji: string) => void; children: React.ReactElement }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger render={children} />
+      <Popover.Portal>
+        <Popover.Positioner side="top" align="end" sideOffset={6} className="z-[130]">
+          <Popover.Popup className="dropdown-glass grid grid-cols-6 gap-0.5 rounded-xl p-1.5 shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none">
+            {QUICK.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="flex size-8 items-center justify-center rounded-lg text-lg outline-none hover:bg-accent focus-visible:bg-accent"
+                onClick={() => {
+                  setOpen(false);
+                  onPick(emoji);
+                }}
+              >
+                {emoji}
+              </button>
+            ))}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+interface Actions {
+  onReply: (message: ChatMessage) => void;
+  onTopic: ((message: ChatMessage) => void) | null;
+  onOpenTopic: (topic: string) => void;
+  onEdit: (message: ChatMessage, body: string) => Promise<void>;
+  onDelete: (message: ChatMessage) => void;
+  onReact: (message: ChatMessage, emoji: string, on: boolean) => void;
+}
+
+function Editor({ initial, onSave, onCancel }: { initial: string; onSave: (body: string) => Promise<void>; onCancel: () => void }) {
+  const [text, setText] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const body = text.trim();
+    if (body === "" || busy) return;
+    if (body === initial) return onCancel();
+    setBusy(true);
+    try {
+      await onSave(body);
+      onCancel();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-1">
+      <textarea
+        autoFocus
+        rows={Math.min(8, text.split("\n").length)}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onCancel();
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            void save();
+          }
+        }}
+        className="w-full resize-none rounded-lg border bg-muted/40 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <p className="mt-1 text-2xs text-muted-foreground">{t("Escape to cancel · Enter to save")}</p>
+    </div>
+  );
+}
+
+function Row({ message, previous, people, byId, topicOf, actions }: { message: ChatMessage; previous: ChatMessage | undefined; people: ChatPeople; byId: Map<string, ChatMessage>; topicOf: (id: string) => Topic | undefined; actions: Actions }) {
+  const [editing, setEditing] = useState(false);
+  const mine = message.author_account_id === people.me;
+  const gone = message.deleted_at != null;
+  const replied = message.reply_to ? byId.get(message.reply_to) : undefined;
+  const grouped = previous !== undefined && !message.reply_to && previous.author_account_id === message.author_account_id && previous.deleted_at == null && new Date(message.created_at).getTime() - new Date(previous.created_at).getTime() < GROUP_MS && sameDay(new Date(previous.created_at), new Date(message.created_at));
+  const author = nameOf(message.author_account_id, people.members, people.profiles);
+  const profile = people.profiles[message.author_account_id];
+  const member = people.members.find((item) => item.account_id === message.author_account_id);
+  const mentionsMe = message.mentions?.includes(people.me) ?? false;
+  const topic = message.thread_id ? topicOf(message.thread_id) : undefined;
+  const card = { profile, member, account: message.author_account_id, mine, onEdit: people.onEditProfile };
+  return (
+    <div data-message={message.id} className={cn("group/msg relative px-4 py-0.5 hover:bg-muted/40", !grouped && "mt-3", mentionsMe && "border-s-2 border-warning bg-warning/8 hover:bg-warning/12")}>
+      {replied !== undefined ? (
+        <div className="ms-[3.25rem] mb-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground before:absolute before:start-[1.95rem] before:top-2.5 before:h-2 before:w-6 before:rounded-tl-md before:border-s-2 before:border-t-2 before:border-muted-foreground/40">
+          <PersonAvatar profile={people.profiles[replied.author_account_id]} account={replied.author_account_id} name={nameOf(replied.author_account_id, people.members, people.profiles)} size={16} />
+          <span className="shrink-0 font-medium text-foreground/80">{nameOf(replied.author_account_id, people.members, people.profiles)}</span>
+          <span className="truncate">{replied.deleted_at ? t("Message deleted") : replied.body}</span>
+        </div>
+      ) : null}
+      <div className="flex gap-3">
+        <div className="w-10 shrink-0">
+          {grouped ? (
+            <span className="block pt-1 text-end text-2xs text-muted-foreground opacity-0 group-hover/msg:opacity-100">{clock(message.created_at)}</span>
+          ) : (
+            <PersonPopover
+              {...card}
+              trigger={
+                <button type="button" className="mt-0.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={author}>
+                  <PersonAvatar profile={profile} account={message.author_account_id} name={author} size={40} />
+                </button>
+              }
+            />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          {!grouped ? (
+            <div className="flex items-baseline gap-2">
+              <PersonPopover trigger={<button type="button" className="truncate text-sm font-semibold hover:underline">{author}</button>} {...card} />
+              <span className="text-2xs text-muted-foreground">{when(message.created_at)}</span>
+            </div>
+          ) : null}
+          {editing ? (
+            <Editor initial={message.body} onSave={(body) => actions.onEdit(message, body)} onCancel={() => setEditing(false)} />
+          ) : gone ? (
+            <p className="text-sm text-muted-foreground italic">{t("Message deleted")}</p>
+          ) : (
+            <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
+              <Body text={message.body} people={people} />
+              {message.edited_at ? <span className="ms-1 text-2xs text-muted-foreground" title={when(message.edited_at)}>({t("edited")})</span> : null}
+            </p>
+          )}
+          {message.reactions.length > 0 ? (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {message.reactions.map((reaction) => {
+                const on = reaction.accounts.includes(people.me);
+                return (
+                  <button
+                    key={reaction.emoji}
+                    type="button"
+                    title={reaction.accounts.map((account) => nameOf(account, people.members, people.profiles)).join(", ")}
+                    onClick={() => actions.onReact(message, reaction.emoji, !on)}
+                    className={cn("flex h-6 items-center gap-1 rounded-md border px-1.5 text-xs tabular-nums transition-colors", on ? "border-primary/60 bg-primary/15 text-primary" : "border-transparent bg-muted/70 hover:border-border")}
+                  >
+                    <span>{reaction.emoji}</span>
+                    {reaction.accounts.length}
+                  </button>
+                );
+              })}
+              <EmojiPicker onPick={(emoji) => actions.onReact(message, emoji, true)}>
+                <button type="button" aria-label={t("Add a reaction")} className="flex h-6 items-center rounded-md bg-muted/70 px-1.5 text-muted-foreground opacity-0 group-hover/msg:opacity-100 hover:text-foreground">
+                  <SmilePlusIcon className="size-3.5" />
+                </button>
+              </EmojiPicker>
+            </div>
+          ) : null}
+          {message.thread_id ? (
+            <button type="button" onClick={() => actions.onOpenTopic(message.thread_id!)} className="mt-1 flex max-w-md items-center gap-2 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-start text-xs hover:bg-muted/60">
+              <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate font-semibold">{topic?.title ?? t("Topic")}</span>
+              {topic ? <span className="shrink-0 text-primary">{messages(topic.message_count)}</span> : null}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {!gone && !editing ? (
+        <div className="absolute end-4 -top-3 z-10 hidden items-center rounded-lg border bg-popover p-0.5 shadow-sm group-hover/msg:flex has-data-popup-open:flex">
+          {QUICK.slice(0, 3).map((emoji) => (
+            <button key={emoji} type="button" title={emoji} onClick={() => actions.onReact(message, emoji, !(message.reactions.find((item) => item.emoji === emoji)?.accounts.includes(people.me) ?? false))} className="flex size-7 items-center justify-center rounded-md text-sm hover:bg-accent">
+              {emoji}
+            </button>
+          ))}
+          <EmojiPicker onPick={(emoji) => actions.onReact(message, emoji, true)}>
+            <Button size="icon-xs" variant="ghost" title={t("Add a reaction")} aria-label={t("Add a reaction")}>
+              <SmilePlusIcon />
+            </Button>
+          </EmojiPicker>
+          <Button size="icon-xs" variant="ghost" title={t("Reply")} aria-label={t("Reply")} onClick={() => actions.onReply(message)}>
+            <CornerUpLeftIcon />
+          </Button>
+          {actions.onTopic && !message.thread_id ? (
+            <Button size="icon-xs" variant="ghost" title={t("Start a topic")} aria-label={t("Start a topic")} onClick={() => actions.onTopic!(message)}>
+              <MessagesSquareIcon />
+            </Button>
+          ) : null}
+          {mine || people.manages ? (
+            <Menu>
+              <MenuTrigger render={<Button size="icon-xs" variant="ghost" />} aria-label={t("More")}>
+                <EllipsisIcon />
+              </MenuTrigger>
+              <MenuPopup align="end" className="min-w-44">
+                {mine ? (
+                  <MenuItem onClick={() => setEditing(true)}>
+                    <PencilIcon /> {t("Edit message")}
+                  </MenuItem>
+                ) : null}
+                <MenuItem onClick={() => actions.onReply(message)}>
+                  <CornerUpLeftIcon /> {t("Reply")}
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem variant="destructive" onClick={() => actions.onDelete(message)}>
+                  <Trash2Icon /> {t("Delete message")}
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Messages({ chat, state, thread, people, topicOf, actions, intro }: { chat: OrgChat; state: ChatSnapshot; thread: string; people: ChatPeople; topicOf: (id: string) => Topic | undefined; actions: Actions; intro: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const height = useRef(0);
+  const loaded = state.threads[thread];
+  const items = loaded?.items ?? [];
+  const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+
+  // New messages keep the view at the bottom if it was there; an older page keeps the place read.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el === null) return;
+    if (pinned.current) el.scrollTop = el.scrollHeight;
+    else if (el.scrollHeight > height.current && el.scrollTop < 40) el.scrollTop += el.scrollHeight - height.current;
+    height.current = el.scrollHeight;
+  }, [items]);
+
+  useEffect(() => {
+    pinned.current = true;
+  }, [thread]);
+
+  useEffect(() => {
+    const el = top.current;
+    if (el === null) return;
+    const seen = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) void chat.older(thread);
+    }, { root: box.current });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [chat, thread]);
+
+  return (
+    <div
+      ref={box}
+      onScroll={(event) => {
+        const el = event.currentTarget;
+        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+      }}
+      className="min-h-0 flex-1 overflow-y-auto pb-4"
+    >
+      <div ref={top} />
+      {loaded === undefined || (loaded.loading && items.length === 0) ? (
+        <div className="flex justify-center py-8">
+          <Spinner />
+        </div>
+      ) : null}
+      {loaded !== undefined && loaded.before === null && !loaded.loading ? intro : null}
+      {loaded?.loading && items.length > 0 ? (
+        <div className="flex justify-center py-2">
+          <Spinner size="sm" />
+        </div>
+      ) : null}
+      {items.map((message, index) => {
+        const previous = items[index - 1];
+        const newDay = previous === undefined || !sameDay(new Date(previous.created_at), new Date(message.created_at));
+        return (
+          <Fragment key={message.id}>
+            {newDay ? (
+              <div className="mx-4 mt-5 mb-1 flex items-center gap-2 text-2xs font-semibold text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                {day(message.created_at)}
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            ) : null}
+            <Row message={message} previous={newDay ? undefined : previous} people={people} byId={byId} topicOf={topicOf} actions={actions} />
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+function Typing({ names }: { names: string[] }) {
+  const text = names.length === 0 ? "" : names.length === 1 ? t("{name} is typing…", { name: names[0]! }) : names.length === 2 ? t("{a} and {b} are typing…", { a: names[0]!, b: names[1]! }) : t("Several people are typing…");
+  return (
+    <p aria-live="polite" className="flex h-5 items-center gap-1.5 px-4 text-2xs text-muted-foreground">
+      {text ? (
+        <>
+          <span className="flex gap-0.5">
+            {[0, 1, 2].map((dot) => (
+              <span key={dot} className="size-1 animate-bounce rounded-full bg-muted-foreground" style={{ animationDelay: `${dot * 120}ms` }} />
+            ))}
+          </span>
+          <span className="font-medium">{text}</span>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+function Composer({ placeholder, people, replying, onCancelReply, onSend, onTyping, disabled }: { placeholder: string; people: ChatPeople; replying: ChatMessage | null; onCancelReply: () => void; onSend: (body: string, mentions: string[]) => Promise<void>; onTyping: () => void; disabled?: string | null }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [caret, setCaret] = useState(0);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const asking = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
+  const suggestions = asking ? people.members.filter((member) => member.name.toLowerCase().startsWith(asking[1]!.toLowerCase())).slice(0, 6) : [];
+  const [chosen, setChosen] = useState(0);
+
+  useEffect(() => {
+    if (replying) field.current?.focus();
+  }, [replying]);
+
+  const mention = (member: OrgMember) => {
+    const start = caret - (asking?.[1]?.length ?? 0) - 1;
+    const next = `${text.slice(0, start)}@${member.name} ${text.slice(caret)}`;
+    setText(next);
+    const at = start + member.name.length + 2;
+    setCaret(at);
+    requestAnimationFrame(() => field.current?.setSelectionRange(at, at));
+  };
+
+  const send = async () => {
+    const body = text.trim();
+    if (body === "" || busy) return;
+    const mentions = people.members.filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![^\\s@,.!?:;])`, "i").test(body)).map((member) => member.account_id);
+    setBusy(true);
+    setProblem(null);
+    try {
+      await onSend(body, mentions);
+      setText("");
+    } catch (error) {
+      setProblem(reason(error));
+    } finally {
+      setBusy(false);
+      field.current?.focus();
+    }
+  };
+
+  return (
+    <div className="relative px-4">
+      {suggestions.length > 0 ? (
+        <div className="dropdown-glass absolute inset-x-4 bottom-full mb-2 overflow-hidden rounded-xl p-1 shadow-lg">
+          <p className="px-2 py-1 text-2xs font-semibold text-muted-foreground uppercase">{t("Members")}</p>
+          {suggestions.map((member, index) => (
+            <button key={member.account_id} type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => mention(member)} className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm", index === chosen % suggestions.length ? "bg-accent" : "hover:bg-accent/60")}>
+              <PersonAvatar profile={people.profiles[member.account_id]} account={member.account_id} name={member.name} size={20} />
+              <span className="font-medium">{member.name}</span>
+              <span className="truncate text-xs text-muted-foreground">{people.profiles[member.account_id]?.display_name}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="overflow-hidden rounded-xl border bg-muted/40 focus-within:ring-2 focus-within:ring-ring/40">
+        {replying ? (
+          <div className="flex items-center gap-2 border-b bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">{t("Replying to {name}", { name: nameOf(replying.author_account_id, people.members, people.profiles) })}</span>
+            <button type="button" aria-label={t("Cancel reply")} onClick={onCancelReply} className="rounded-full p-0.5 hover:bg-accent hover:text-foreground">
+              <XIcon className="size-3.5" />
+            </button>
+          </div>
+        ) : null}
+        <div className="flex items-end gap-2 px-3 py-2">
+          <textarea
+            ref={field}
+            rows={1}
+            value={text}
+            disabled={Boolean(disabled)}
+            placeholder={disabled ?? placeholder}
+            onChange={(event) => {
+              setText(event.target.value);
+              setCaret(event.target.selectionStart);
+              setChosen(0);
+              if (event.target.value.trim() !== "") onTyping();
+            }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+            onKeyDown={(event) => {
+              if (suggestions.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                event.preventDefault();
+                setChosen((at) => (at + (event.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
+                return;
+              }
+              if (suggestions.length > 0 && (event.key === "Enter" || event.key === "Tab")) {
+                event.preventDefault();
+                mention(suggestions[chosen % suggestions.length]!);
+                return;
+              }
+              if (event.key === "Escape" && replying) onCancelReply();
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void send();
+              }
+            }}
+            className="field-sizing-content max-h-48 min-h-6 flex-1 resize-none bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+          />
+          <Button size="icon-sm" variant="ghost" aria-label={t("Send")} disabled={busy || text.trim() === "" || Boolean(disabled)} onClick={() => void send()}>
+            {busy ? <Spinner size="sm" /> : <SendHorizontalIcon />}
+          </Button>
+        </div>
+      </div>
+      {problem !== null ? <p role="alert" className="mt-1 text-xs text-destructive-foreground">{problem}</p> : null}
+    </div>
+  );
+}
+
+/** One chat with its composer: the channel's, or a topic's. */
+function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, onOpenTopic, placeholder, intro, disabled }: { chat: OrgChat; state: ChatSnapshot; channel: string; topic: string | null; people: ChatPeople; topicOf: (id: string) => Topic | undefined; onStartTopic: ((message: ChatMessage) => void) | null; onOpenTopic: (topic: string) => void; placeholder: string; intro: ReactNode; disabled?: string | null }) {
+  const thread = threadOf(channel, topic);
+  const [replying, setReplying] = useState<ChatMessage | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    void chat.open(thread);
+    chat.look(thread, true);
+    setReplying(null);
+    return () => chat.look(thread, false);
+  }, [chat, thread]);
+
+  const typing = typers(state, thread, now);
+  useEffect(() => {
+    if (Object.keys(state.typing[thread] ?? {}).length === 0) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [state.typing, thread]);
+
+  const failed = (error: unknown) => setProblem(reason(error));
+  const actions: Actions = {
+    onReply: setReplying,
+    onTopic: onStartTopic,
+    onOpenTopic,
+    onEdit: (message, body) => chat.edit(message.id, body),
+    onDelete: (message) => void chat.remove(message).catch(failed),
+    onReact: (message, emoji, on) => void chat.react(message.id, emoji, on).catch(failed),
+  };
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {problem !== null ? (
+        <p role="alert" className="mx-4 mt-2 flex items-center gap-2 rounded-lg bg-error-surface px-3 py-1.5 text-xs text-destructive-foreground">
+          <span className="flex-1">{problem}</span>
+          <button type="button" className="underline" onClick={() => setProblem(null)}>
+            {t("Dismiss")}
+          </button>
+        </p>
+      ) : null}
+      <Messages chat={chat} state={state} thread={thread} people={people} topicOf={topicOf} actions={actions} intro={intro} />
+      <Composer
+        placeholder={placeholder}
+        people={people}
+        replying={replying}
+        disabled={disabled ?? null}
+        onCancelReply={() => setReplying(null)}
+        onTyping={() => chat.typed(channel, topic)}
+        onSend={async (body, mentions) => {
+          await chat.send(channel, topic, { body, replyTo: replying?.id ?? null, mentions });
+          setReplying(null);
+        }}
+      />
+      <Typing names={typing.map((account) => nameOf(account, people.members, people.profiles))} />
+    </div>
+  );
+}
+
+function NewTopicDialog({ from, onCreate, onClose }: { from: ChatMessage | null; onCreate: (title: string, body: string | null) => Promise<void>; onClose: () => void }) {
+  const [title, setTitle] = useState(() => (from ? from.body.split("\n")[0]!.slice(0, 60) : ""));
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const create = async () => {
+    if (title.trim() === "" || busy) return;
+    setBusy(true);
+    try {
+      await onCreate(title.trim(), body.trim() || null);
+      onClose();
+    } catch (error) {
+      setProblem(reason(error));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogPopup className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("Start a topic")}</DialogTitle>
+          <DialogDescription>{from ? t("A topic keeps a conversation about this message in its own chat.") : t("A topic is a conversation of its own inside the channel.")}</DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void create();
+          }}
+        >
+          <DialogPanel className="flex flex-col gap-3">
+            {from ? <p className="line-clamp-3 rounded-lg border-s-2 border-primary bg-muted/40 px-3 py-2 text-xs whitespace-pre-wrap">{from.body}</p> : null}
+            <label className="flex flex-col gap-1.5 text-xs font-medium">
+              {t("Topic name")}
+              <Input autoFocus maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} />
+            </label>
+            <label className="flex flex-col gap-1.5 text-xs font-medium">
+              {t("First message (optional)")}
+              <Input maxLength={4000} value={body} onChange={(event) => setBody(event.target.value)} />
+            </label>
+            {problem !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem}</p> : null}
+          </DialogPanel>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+              {t("Cancel")}
+            </Button>
+            <Button type="submit" disabled={busy || title.trim() === ""}>
+              {busy ? <Spinner size="sm" /> : null}
+              {t("Create topic")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function TopicList({ topics, active, onOpen, onNew }: { topics: Topic[] | undefined; active: string | null; onOpen: (topic: string) => void; onNew: () => void }) {
+  const [archived, setArchived] = useState(false);
+  const shown = (topics ?? []).filter((topic) => (topic.archived_at != null) === archived);
+  return (
+    <div className="dropdown-glass flex max-h-[28rem] w-[22rem] flex-col rounded-xl shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]">
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <MessagesSquareIcon className="size-4 text-muted-foreground" />
+        <p className="flex-1 text-sm font-semibold">{t("Topics")}</p>
+        <Button size="xs" onClick={onNew}>
+          <PlusIcon /> {t("New topic")}
+        </Button>
+      </div>
+      <div className="flex gap-1 px-3 pt-2">
+        {[false, true].map((value) => (
+          <button key={String(value)} type="button" onClick={() => setArchived(value)} className={cn("rounded-md px-2 py-0.5 text-xs", archived === value ? "bg-accent font-medium" : "text-muted-foreground hover:bg-accent/60")}>
+            {value ? t("Archived") : t("Active")}
+          </button>
+        ))}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        {topics === undefined ? (
+          <div className="flex justify-center py-6">
+            <Spinner />
+          </div>
+        ) : shown.length === 0 ? (
+          <p className="px-3 py-6 text-center text-xs text-muted-foreground">{archived ? t("No archived topics") : t("No topics yet. Start one from any message.")}</p>
+        ) : (
+          shown.map((topic) => (
+            <button key={topic.id} type="button" onClick={() => onOpen(topic.id)} className={cn("flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 text-start hover:bg-accent/70", active === topic.id && "bg-accent")}>
+              <span className="w-full truncate text-sm font-medium">{topic.title}</span>
+              <span className="text-2xs text-muted-foreground">
+                {messages(topic.message_count)} · {when(topic.last_message_at ?? topic.created_at)}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+const ONLINE = new Set(["online", "idle", "dnd"]);
+
+function MemberList({ people }: { people: ChatPeople }) {
+  const presence = (account: string) => people.profiles[account]?.presence ?? "offline";
+  const sorted = [...people.members].sort((a, b) => a.name.localeCompare(b.name));
+  const groups = [
+    { label: t("Online"), items: sorted.filter((member) => ONLINE.has(presence(member.account_id))) },
+    { label: t("Offline"), items: sorted.filter((member) => !ONLINE.has(presence(member.account_id))) },
+  ];
+  return (
+    <aside aria-label={t("Members")} className="hidden w-60 shrink-0 overflow-y-auto border-s bg-sidebar/40 px-2 py-3 [--ring-bg:var(--color-background)] lg:block">
+      {groups.map((group) =>
+        group.items.length === 0 ? null : (
+          <section key={group.label} className="mb-4">
+            <p className="px-2 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+              {group.label} — {group.items.length}
+            </p>
+            {group.items.map((member) => {
+              const profile = people.profiles[member.account_id];
+              const away = !ONLINE.has(presence(member.account_id));
+              return (
+                <PersonPopover
+                  key={member.account_id}
+                  side="left"
+                  profile={profile}
+                  member={member}
+                  account={member.account_id}
+                  mine={member.account_id === people.me}
+                  onEdit={people.onEditProfile}
+                  trigger={
+                    <button type="button" className={cn("flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-start hover:bg-accent/60", away && "opacity-45 hover:opacity-100")}>
+                      <PersonAvatar profile={profile} account={member.account_id} name={member.name} size={32} presence={presence(member.account_id)} />
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block truncate text-sm font-medium", member.role === "owner" && "text-warning")}>{member.name}</span>
+                        {profile?.custom_status?.text || profile?.custom_status?.emoji ? (
+                          <span className="block truncate text-2xs text-muted-foreground">
+                            {profile.custom_status.emoji} {profile.custom_status.text}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  }
+                />
+              );
+            })}
+          </section>
+        ),
+      )}
+    </aside>
+  );
+}
+
+export function ChannelChat({ chat, state, channel, topic, people, onTopic }: { chat: OrgChat; state: ChatSnapshot; channel: HubChannel; topic: string | null; people: ChatPeople; onTopic: (topic: string | null) => void }) {
+  const [members, setMembers] = useState(true);
+  const [starting, setStarting] = useState<{ from: ChatMessage | null } | null>(null);
+  const [listing, setListing] = useState(false);
+  const topics = state.topics[channel.id];
+
+  useEffect(() => {
+    void chat.loadTopics(channel.id).catch(() => undefined);
+  }, [chat, channel.id]);
+
+  const topicOf = (id: string) => topics?.find((item) => item.id === id);
+  const open = topic === null ? undefined : topicOf(topic);
+  const archived = channel.archived_at !== null ? t("This channel is archived") : null;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-4">
+        <HashIcon className="size-5 shrink-0 text-muted-foreground" />
+        <h1 className="shrink-0 text-sm font-semibold">{channel.name}</h1>
+        {channel.description ? (
+          <>
+            <span className="h-4 w-px bg-border" />
+            <p className="min-w-0 truncate text-xs text-muted-foreground">{channel.description}</p>
+          </>
+        ) : null}
+        <span className="flex-1" />
+        {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
+        <div className="no-drag flex items-center gap-0.5">
+          <Popover.Root open={listing} onOpenChange={setListing}>
+            <Popover.Trigger render={<Button size="icon-sm" variant={listing ? "secondary" : "ghost"} title={t("Topics")} aria-label={t("Topics")} />}>
+              <MessagesSquareIcon />
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-[130]">
+                <Popover.Popup className="outline-none">
+                  <TopicList
+                    topics={topics}
+                    active={topic}
+                    onOpen={(id) => {
+                      setListing(false);
+                      onTopic(id);
+                    }}
+                    onNew={() => {
+                      setListing(false);
+                      setStarting({ from: null });
+                    }}
+                  />
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
+          <Button size="icon-sm" variant={members ? "secondary" : "ghost"} title={t("Member list")} aria-label={t("Member list")} aria-pressed={members} onClick={() => setMembers((shown) => !shown)}>
+            <UsersIcon />
+          </Button>
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <ChatPane
+          chat={chat}
+          state={state}
+          channel={channel.id}
+          topic={null}
+          people={people}
+          topicOf={topicOf}
+          onStartTopic={archived ? null : (message) => setStarting({ from: message })}
+          onOpenTopic={onTopic}
+          placeholder={t("Message #{channel}", { channel: channel.name })}
+          disabled={archived}
+          intro={
+            <div className="px-4 pt-10 pb-4">
+              <span className="flex size-16 items-center justify-center rounded-full bg-muted">
+                <HashIcon className="size-9" />
+              </span>
+              <h2 className="mt-3 text-2xl font-bold">{t("Welcome to #{channel}!", { channel: channel.name })}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{t("This is the start of the #{channel} channel.", { channel: channel.name })}</p>
+            </div>
+          }
+        />
+        {topic !== null ? (
+          <section aria-label={open?.title ?? t("Topic")} className="flex w-[min(26rem,45%)] shrink-0 flex-col border-s [--ring-bg:var(--color-background)]">
+            <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
+              <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
+              <p className="min-w-0 flex-1 truncate text-sm font-semibold">{open?.title ?? t("Topic")}</p>
+              {open && (open.created_by === people.me || people.manages) ? (
+                <Button size="icon-xs" variant="ghost" title={open.archived_at ? t("Reopen topic") : t("Archive topic")} aria-label={open.archived_at ? t("Reopen topic") : t("Archive topic")} onClick={() => void chat.archiveTopic(open, open.archived_at == null)}>
+                  {open.archived_at ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                </Button>
+              ) : null}
+              <Button size="icon-xs" variant="ghost" title={t("Close topic")} aria-label={t("Close topic")} onClick={() => onTopic(null)}>
+                <XIcon />
+              </Button>
+            </div>
+            <ChatPane
+              chat={chat}
+              state={state}
+              channel={channel.id}
+              topic={topic}
+              people={people}
+              topicOf={topicOf}
+              onStartTopic={null}
+              onOpenTopic={onTopic}
+              placeholder={t("Message {topic}", { topic: open?.title ?? t("Topic") })}
+              disabled={open?.archived_at ? t("This topic is archived") : archived}
+              intro={
+                <div className="px-4 pt-6 pb-2">
+                  <span className="flex size-10 items-center justify-center rounded-full bg-muted">
+                    <MessagesSquareIcon className="size-5" />
+                  </span>
+                  <h2 className="mt-2 text-lg font-bold">{open?.title}</h2>
+                  {open ? <p className="text-xs text-muted-foreground">{t("Started by {name}", { name: nameOf(open.created_by, people.members, people.profiles) })}</p> : null}
+                </div>
+              }
+            />
+          </section>
+        ) : members ? (
+          <MemberList people={people} />
+        ) : null}
+      </div>
+      {starting !== null ? (
+        <NewTopicDialog
+          from={starting.from}
+          onClose={() => setStarting(null)}
+          onCreate={async (title, body) => {
+            const made = await chat.startTopic(channel.id, title, starting.from?.id ?? null, body);
+            onTopic(made.id);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
