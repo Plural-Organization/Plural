@@ -304,6 +304,140 @@ class RoomAccess(Model):
     accounts: tuple[ResourceId, ...] = Field(max_length=100)
 
 
+class InboxKind(StrEnum):
+    MESSAGE = "message"
+    ASK = "ask"
+    TASK = "task"
+    REVIEW = "review"
+
+
+class InboxState(StrEnum):
+    NEW = "new"
+    SEEN = "seen"
+    SNOOZED = "snoozed"
+    ACCEPTED = "accepted"
+    ANSWERED = "answered"
+    DECLINED = "declined"
+    DONE = "done"
+    WITHDRAWN = "withdrawn"
+
+
+class InboxVerb(StrEnum):
+    """What a person does with an item (ADR 0026). Only the addressee acts, except `withdraw`."""
+
+    SEEN = "seen"
+    SNOOZE = "snooze"
+    ACCEPT = "accept"
+    ANSWER = "answer"
+    DECLINE = "decline"
+    PASS_ON = "pass_on"
+    DONE = "done"
+    WITHDRAW = "withdraw"
+
+
+InboxText = Annotated[str, Field(min_length=1, max_length=8_000)]
+QuoteText = Annotated[str, Field(min_length=1, max_length=4_000)]
+
+
+class RoomRef(Model):
+    """A shared room of the sender. A private room cannot be named, only quoted."""
+
+    type: Literal["room"] = "room"
+    channel_id: ResourceId
+    room_id: ResourceId
+
+
+class BranchRef(Model):
+    type: Literal["branch"] = "branch"
+    repo: str = Field(min_length=1, max_length=200)
+    branch: str = Field(min_length=1, max_length=200)
+
+
+class CardRef(Model):
+    """The card of a shared room as it was when the item was sent (ADR 0021)."""
+
+    type: Literal["card"] = "card"
+    room_id: ResourceId
+    text: QuoteText
+
+
+class QuoteRef(Model):
+    """A piece the sender picked by hand. The host redacts secrets before it is sent."""
+
+    type: Literal["quote"] = "quote"
+    text: QuoteText
+    source: str | None = Field(default=None, max_length=200)
+
+
+InboxAttachment = Annotated[RoomRef | BranchRef | CardRef | QuoteRef, Field(discriminator="type")]
+
+
+class InboxItem(Model):
+    id: ResourceId
+    organization_id: ResourceId
+    from_account: ResourceId
+    from_room: ResourceId | None = None
+    to_account: ResourceId
+    to_room: ResourceId | None = None
+    kind: InboxKind
+    text: InboxText
+    attachments: tuple[InboxAttachment, ...] = Field(default=(), max_length=8)
+    state: InboxState
+    snoozed_until: AwareDatetime | None = None
+    # What the addressee answered, or the reason they declined.
+    result: InboxText | None = None
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+
+
+class InboxItemCreate(HubWrite):
+    """The sender is whoever signed the request: it is never taken from the body."""
+
+    organization_id: ResourceId
+    to_account: ResourceId
+    to_room: ResourceId | None = None
+    from_room: ResourceId | None = None
+    kind: InboxKind
+    text: InboxText
+    attachments: tuple[InboxAttachment, ...] = Field(default=(), max_length=8)
+
+
+class InboxAction(HubWrite):
+    verb: InboxVerb
+    # `answer`: the reply. `decline`: the reason, optional. `done`: the outcome, optional.
+    text: InboxText | None = None
+    snooze_until: AwareDatetime | None = None
+    pass_to_account: ResourceId | None = None
+
+    @model_validator(mode="after")
+    def fits_the_verb(self) -> "InboxAction":
+        wanted = {
+            InboxVerb.SNOOZE: "snooze_until",
+            InboxVerb.ANSWER: "text",
+            InboxVerb.PASS_ON: "pass_to_account",
+        }.get(self.verb)
+        if wanted is not None and getattr(self, wanted) is None:
+            raise ValueError(f"{self.verb.value} needs {wanted}")
+        allowed = {"verb"}
+        if wanted is not None:
+            allowed.add(wanted)
+        if self.verb in (InboxVerb.DECLINE, InboxVerb.DONE, InboxVerb.ANSWER, InboxVerb.PASS_ON):
+            allowed.add("text")
+        stray = {
+            name
+            for name in self.model_fields_set
+            if name not in allowed and getattr(self, name) is not None
+        }
+        if stray:
+            raise ValueError(f"{self.verb.value} does not take {', '.join(sorted(stray))}")
+        return self
+
+
+class InboxPage(Model):
+    items: tuple[InboxItem, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
 class HubProblemDetail(Model):
     code: str = Field(min_length=1, max_length=80)
     message: str = Field(min_length=1, max_length=500)
@@ -340,4 +474,8 @@ class HubContract(BaseModel):
     room_pass: RoomPass
     room_access_request: RoomAccessRequest
     room_access: RoomAccess
+    inbox_item: InboxItem
+    inbox_item_create: InboxItemCreate
+    inbox_action: InboxAction
+    inbox_page: InboxPage
     problem: HubProblem

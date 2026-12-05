@@ -7,6 +7,58 @@
       ],
       "type": "string"
     },
+    "BranchRef": {
+      "properties": {
+        "branch": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "repo": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "branch",
+          "default": "branch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "repo",
+        "branch"
+      ],
+      "type": "object"
+    },
+    "CardRef": {
+      "description": "The card of a shared room as it was when the item was sent (ADR 0021).",
+      "properties": {
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "card",
+          "default": "card",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "room_id",
+        "text"
+      ],
+      "type": "object"
+    },
     "Channel": {
       "properties": {
         "archived_at": {
@@ -188,6 +240,360 @@
         "message"
       ],
       "type": "object"
+    },
+    "InboxAction": {
+      "additionalProperties": false,
+      "properties": {
+        "pass_to_account": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "snooze_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verb": {
+          "$ref": "#/$defs/InboxVerb"
+        }
+      },
+      "required": [
+        "verb"
+      ],
+      "type": "object"
+    },
+    "InboxItem": {
+      "properties": {
+        "attachments": {
+          "default": [],
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "branch": "#/$defs/BranchRef",
+                "card": "#/$defs/CardRef",
+                "quote": "#/$defs/QuoteRef",
+                "room": "#/$defs/RoomRef"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/RoomRef"
+              },
+              {
+                "$ref": "#/$defs/BranchRef"
+              },
+              {
+                "$ref": "#/$defs/CardRef"
+              },
+              {
+                "$ref": "#/$defs/QuoteRef"
+              }
+            ]
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "from_account": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "from_room": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/InboxKind"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "snoozed_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/InboxState"
+        },
+        "text": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "to_account": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "to_room": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "from_account",
+        "from_room",
+        "to_account",
+        "to_room",
+        "kind",
+        "text",
+        "attachments",
+        "state",
+        "snoozed_until",
+        "result",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "InboxItemCreate": {
+      "additionalProperties": false,
+      "description": "The sender is whoever signed the request: it is never taken from the body.",
+      "properties": {
+        "attachments": {
+          "default": [],
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "branch": "#/$defs/BranchRef",
+                "card": "#/$defs/CardRef",
+                "quote": "#/$defs/QuoteRef",
+                "room": "#/$defs/RoomRef"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/RoomRef"
+              },
+              {
+                "$ref": "#/$defs/BranchRef"
+              },
+              {
+                "$ref": "#/$defs/CardRef"
+              },
+              {
+                "$ref": "#/$defs/QuoteRef"
+              }
+            ]
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "from_room": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "$ref": "#/$defs/InboxKind"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "to_account": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "to_room": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "organization_id",
+        "to_account",
+        "kind",
+        "text"
+      ],
+      "type": "object"
+    },
+    "InboxKind": {
+      "enum": [
+        "message",
+        "ask",
+        "task",
+        "review"
+      ],
+      "type": "string"
+    },
+    "InboxPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/InboxItem"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "InboxState": {
+      "enum": [
+        "new",
+        "seen",
+        "snoozed",
+        "accepted",
+        "answered",
+        "declined",
+        "done",
+        "withdrawn"
+      ],
+      "type": "string"
+    },
+    "InboxVerb": {
+      "description": "What a person does with an item (ADR 0026). Only the addressee acts, except `withdraw`.",
+      "enum": [
+        "seen",
+        "snooze",
+        "accept",
+        "answer",
+        "decline",
+        "pass_on",
+        "done",
+        "withdraw"
+      ],
+      "type": "string"
     },
     "InviteAccept": {
       "additionalProperties": false,
@@ -745,6 +1151,39 @@
       ],
       "type": "object"
     },
+    "QuoteRef": {
+      "description": "A piece the sender picked by hand. The host redacts secrets before it is sent.",
+      "properties": {
+        "source": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "quote",
+          "default": "quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text",
+        "source"
+      ],
+      "type": "object"
+    },
     "RoomAccess": {
       "properties": {
         "accounts": {
@@ -819,6 +1258,34 @@
       },
       "required": [
         "key"
+      ],
+      "type": "object"
+    },
+    "RoomRef": {
+      "description": "A shared room of the sender. A private room cannot be named, only quoted.",
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "type": {
+          "const": "room",
+          "default": "room",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "channel_id",
+        "room_id"
       ],
       "type": "object"
     },
@@ -1112,6 +1579,18 @@
     "channel_update": {
       "$ref": "#/$defs/ChannelUpdate"
     },
+    "inbox_action": {
+      "$ref": "#/$defs/InboxAction"
+    },
+    "inbox_item": {
+      "$ref": "#/$defs/InboxItem"
+    },
+    "inbox_item_create": {
+      "$ref": "#/$defs/InboxItemCreate"
+    },
+    "inbox_page": {
+      "$ref": "#/$defs/InboxPage"
+    },
     "invite": {
       "$ref": "#/$defs/OrganizationInvite"
     },
@@ -1201,6 +1680,10 @@
     "room_pass",
     "room_access_request",
     "room_access",
+    "inbox_item",
+    "inbox_item_create",
+    "inbox_action",
+    "inbox_page",
     "problem"
   ],
   "type": "object"

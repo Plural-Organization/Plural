@@ -1,0 +1,247 @@
+"""The inbox between colleagues on the public fake (ADR 0026).
+
+It keeps the rules a real hub must keep: only members of one organization write to each other, only
+the addressee acts on an item, a private room is never named, and the limits hold.
+"""
+
+from datetime import timedelta
+
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
+
+from plural.fake_hub.app import FakeHub, FakeHubError
+from plural.protocol.hub import (
+    CardRef,
+    InboxAction,
+    InboxItem,
+    InboxItemCreate,
+    InboxKind,
+    InboxPage,
+    InboxState,
+    InboxVerb,
+    RoomRef,
+)
+
+PER_DAY = 60
+OPEN_PER_PAIR = 20
+OPEN_PER_ADDRESSEE = 300
+OPEN = frozenset({InboxState.NEW, InboxState.SEEN, InboxState.SNOOZED})
+
+
+def _not_found() -> FakeHubError:
+    return FakeHubError(404, "not_found", "organization not found")
+
+
+class FakeInbox:
+    def __init__(self, hub: FakeHub) -> None:
+        self.hub = hub
+        self.items: dict[str, InboxItem] = {}
+
+    def _view(self, item: InboxItem) -> InboxItem:
+        """A snoozed item comes back as new when its time is up, without anyone writing."""
+        until = item.snoozed_until
+        if item.state == InboxState.SNOOZED and until is not None and until <= self.hub.clock():
+            return item.model_copy(update={"state": InboxState.NEW, "snoozed_until": None})
+        return item
+
+    def _shared_rooms(self, organization_id: str) -> set[str]:
+        channels = {
+            c.id for c in self.hub.channels.values() if c.organization_id == organization_id
+        }
+        return {r.id for r in self.hub.rooms.values() if r.channel_id in channels}
+
+    def _check_attachments(self, made: InboxItemCreate) -> None:
+        shared = self._shared_rooms(made.organization_id)
+        for attachment in made.attachments:
+            if isinstance(attachment, (RoomRef, CardRef)) and attachment.room_id not in shared:
+                raise FakeHubError(
+                    422, "private_room", "only a room shared in this organization can be attached"
+                )
+
+    def _check_limits(self, made: InboxItemCreate, sender: str) -> None:
+        now = self.hub.clock()
+        pair = [
+            self._view(i)
+            for i in self.items.values()
+            if i.organization_id == made.organization_id
+            and i.from_account == sender
+            and i.to_account == made.to_account
+        ]
+        if sum(i.created_at > now - timedelta(days=1) for i in pair) >= PER_DAY:
+            raise FakeHubError(429, "daily_limit", "too many items to this person today")
+        if sum(i.state in OPEN for i in pair) >= OPEN_PER_PAIR:
+            raise FakeHubError(429, "open_limit", "this person has too many of your items open")
+        waiting = sum(
+            self._view(i).state in OPEN
+            for i in self.items.values()
+            if i.to_account == made.to_account
+        )
+        if waiting >= OPEN_PER_ADDRESSEE:
+            raise FakeHubError(429, "inbox_full", "this person cannot take more items now")
+
+    def _add(self, **fields: object) -> InboxItem:
+        now = self.hub.clock()
+        item = InboxItem.model_validate(
+            {
+                "id": self.hub._id("itm"),  # pyright: ignore[reportPrivateUsage]
+                "state": InboxState.NEW,
+                "created_at": now,
+                "updated_at": now,
+                **fields,
+            }
+        )
+        self.items[item.id] = item
+        return item
+
+    async def _required_key(self, request: Request) -> None:
+        if request.headers.get("idempotency-key") is None:
+            raise FakeHubError(400, "idempotency_key_required", "send an Idempotency-Key")
+
+    async def create(self, request: Request) -> Response:
+        hub = self.hub
+        account, _, _ = await hub._identity(request)  # pyright: ignore[reportPrivateUsage]
+        await self._required_key(request)
+        token, replay = await hub._idempotent(request, account)  # pyright: ignore[reportPrivateUsage]
+        if replay is not None:
+            return replay
+        made = await hub._body(request, InboxItemCreate)  # pyright: ignore[reportPrivateUsage]
+        hub._member(made.organization_id, account)  # pyright: ignore[reportPrivateUsage]
+        hub._member(made.organization_id, made.to_account)  # pyright: ignore[reportPrivateUsage]
+        if made.to_account == account:
+            raise _not_found()
+        self._check_attachments(made)
+        self._check_limits(made, account)
+        item = self._add(
+            organization_id=made.organization_id,
+            from_account=account,
+            from_room=made.from_room,
+            to_account=made.to_account,
+            to_room=made.to_room,
+            kind=made.kind,
+            text=made.text,
+            attachments=made.attachments,
+        )
+        return hub._remember(token, item, 201)  # pyright: ignore[reportPrivateUsage]
+
+    async def mine(self, request: Request) -> Response:
+        hub = self.hub
+        account, _, _ = await hub._identity(request)  # pyright: ignore[reportPrivateUsage]
+        wanted = request.query_params.get("state")
+        try:
+            state = None if wanted is None else InboxState(wanted)
+        except ValueError:
+            raise FakeHubError(400, "bad_state", "that is not a state of an item") from None
+        seen = [self._view(i) for i in self.items.values() if i.to_account == account]
+        records = [(i.id, i) for i in seen if state is None or i.state == state]
+        page, cursor = hub._page(request, records)  # pyright: ignore[reportPrivateUsage]
+        return hub._json(InboxPage(items=page, next_cursor=cursor))  # pyright: ignore[reportPrivateUsage]
+
+    def _tell_sender(self, item: InboxItem, text: str) -> None:
+        self._add(
+            organization_id=item.organization_id,
+            from_account=item.to_account,
+            to_account=item.from_account,
+            kind=InboxKind.MESSAGE,
+            text=text,
+            attachments=(),
+        )
+
+    def _bad_state(self, item: InboxItem) -> FakeHubError:
+        return FakeHubError(409, "bad_state", f"an item that is {item.state.value} cannot do that")
+
+    def _apply(self, item: InboxItem, account: str, act: InboxAction) -> InboxItem:
+        """The item after the action; raises when the action does not fit it."""
+        now = self.hub.clock()
+        verb = act.verb
+        if verb == InboxVerb.WITHDRAW:
+            if item.from_account != account:
+                raise _not_found()
+            if item.state not in (InboxState.NEW, InboxState.SEEN):
+                raise self._bad_state(item)
+            return item.model_copy(update={"state": InboxState.WITHDRAWN, "updated_at": now})
+        if item.to_account != account:
+            raise _not_found()
+        if verb == InboxVerb.SEEN and item.state == InboxState.SEEN:
+            return item
+        if verb == InboxVerb.DONE:
+            if item.state != InboxState.ACCEPTED:
+                raise self._bad_state(item)
+            return self._finish(item, InboxState.DONE, act.text or "Done")
+        if verb == InboxVerb.ANSWER:
+            if item.state not in OPEN and item.state != InboxState.ACCEPTED:
+                raise self._bad_state(item)
+            return self._finish(item, InboxState.ANSWERED, act.text or "")
+        if item.state not in OPEN:
+            raise self._bad_state(item)
+        change: dict[str, object] = {"updated_at": now}
+        if verb == InboxVerb.SEEN:
+            change["state"] = InboxState.SEEN
+        elif verb == InboxVerb.SNOOZE:
+            if act.snooze_until is None or act.snooze_until <= now:
+                raise FakeHubError(422, "bad_time", "snooze until a time that has not come")
+            change.update(state=InboxState.SNOOZED, snoozed_until=act.snooze_until)
+        elif verb == InboxVerb.ACCEPT:
+            change.update(state=InboxState.ACCEPTED, snoozed_until=None)
+        elif verb == InboxVerb.DECLINE:
+            return self._finish(item, InboxState.DECLINED, act.text or "Declined")
+        elif verb == InboxVerb.PASS_ON:
+            return self._pass_on(item, act)
+        return item.model_copy(update=change)
+
+    def _finish(self, item: InboxItem, state: InboxState, text: str) -> InboxItem:
+        done = item.model_copy(
+            update={
+                "state": state,
+                "result": text,
+                "snoozed_until": None,
+                "updated_at": self.hub.clock(),
+            }
+        )
+        self._tell_sender(item, text)
+        return done
+
+    def _pass_on(self, item: InboxItem, act: InboxAction) -> InboxItem:
+        target = act.pass_to_account
+        assert target is not None
+        self.hub._member(item.organization_id, target)  # pyright: ignore[reportPrivateUsage]
+        if target in (item.to_account, item.from_account):
+            raise FakeHubError(422, "bad_target", "pass it to someone else")
+        self._add(
+            organization_id=item.organization_id,
+            from_account=item.from_account,
+            from_room=item.from_room,
+            to_account=target,
+            kind=item.kind,
+            text=item.text,
+            attachments=item.attachments,
+        )
+        return item.model_copy(
+            update={
+                "state": InboxState.DECLINED,
+                "result": act.text or "Passed on",
+                "updated_at": self.hub.clock(),
+            }
+        )
+
+    async def act(self, request: Request) -> Response:
+        hub = self.hub
+        account, _, _ = await hub._identity(request)  # pyright: ignore[reportPrivateUsage]
+        await self._required_key(request)
+        token, replay = await hub._idempotent(request, account)  # pyright: ignore[reportPrivateUsage]
+        if replay is not None:
+            return replay
+        found = self.items.get(str(request.path_params["item"]))
+        act = await hub._body(request, InboxAction)  # pyright: ignore[reportPrivateUsage]
+        if found is None or account not in (found.to_account, found.from_account):
+            raise _not_found()
+        item = self._view(found)
+        self.items[item.id] = self._apply(item, account, act)
+        return hub._remember(token, self.items[item.id], 200)  # pyright: ignore[reportPrivateUsage]
+
+    def routes(self) -> list[Route]:
+        return [
+            Route("/v1/inbox", self.mine, methods=["GET"]),
+            Route("/v1/inbox/items", self.create, methods=["POST"]),
+            Route("/v1/inbox/items/{item}/actions", self.act, methods=["POST"]),
+        ]
