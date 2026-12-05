@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.serialization import (
     load_pem_private_key,
 )
 
-from plural.protocol.commands import TeamProof
+from plural.protocol.commands import HubProof, TeamProof
 from plural.protocol.team import MemberClaims
 from plural.security.keys import load_or_create_host_key
 from plural.security.tokens import b64decode, b64encode
@@ -208,3 +208,26 @@ def build_team_proof(
 def verify_team_proof(proof: TeamProof, claims: MemberClaims, room: str) -> bool:
     message = join_message(proof.url, room, proof.ts, proof.nonce)
     return verify_signature(claims.key, message, proof.proof)
+
+
+def room_join_message(url: str, room: str, timestamp: int, nonce: str) -> bytes:
+    return f"plural-room-join\n{url}\n{room}\n{timestamp}\n{nonce}".encode()
+
+
+def build_hub_proof(
+    holder: Identity,
+    room_pass: str,
+    url: str,
+    room: str,
+    *,
+    timestamp: int,
+    nonce: str,
+) -> HubProof:
+    """`holder` is the key the pass was asked for."""
+    return HubProof(
+        room_pass=room_pass,
+        url=url,
+        ts=timestamp,
+        nonce=nonce,
+        proof=holder.sign(room_join_message(url, room, timestamp, nonce)),
+    )

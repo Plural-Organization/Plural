@@ -15,6 +15,12 @@ class Clock:
         return self.now
 
 
+def _env(home: Path) -> dict[str, str]:
+    # The backend runs `bash -lc`, which reads $HOME/.profile. Point HOME at an empty directory so a
+    # developer's profile (and whatever it prints to stderr) cannot leak into the output under test.
+    return {"PATH": "/usr/bin:/bin", "HOME": str(home)}
+
+
 def test_complete_lines_are_batched_and_partial_ones_wait() -> None:
     clock = Clock()
     sent: list[str] = []
@@ -65,7 +71,7 @@ async def test_the_local_backend_streams_chunks_and_returns_everything(tmp_path:
     result = await LocalBackend().run(
         "printf 'héllo\\n'; sleep 0.1; printf 'wörld\\n'",
         cwd=tmp_path,
-        env={"PATH": "/usr/bin:/bin"},
+        env=_env(tmp_path),
         timeout=10,
         on_output=chunks.append,
     )
@@ -79,7 +85,7 @@ async def test_a_multibyte_character_split_across_reads_is_kept_whole(tmp_path: 
     chunks: list[str] = []
     command = "printf '\\xe2\\x82'; sleep 0.1; printf '\\xac\\n'"
     result = await LocalBackend().run(
-        command, cwd=tmp_path, env={"PATH": "/usr/bin:/bin"}, timeout=10, on_output=chunks.append
+        command, cwd=tmp_path, env=_env(tmp_path), timeout=10, on_output=chunks.append
     )
     assert result.output == "€\n"
     assert "".join(chunks) == "€\n"
@@ -89,7 +95,7 @@ async def test_a_timeout_still_reports_a_timeout(tmp_path: Path) -> None:
     result = await LocalBackend().run(
         "printf 'start\\n'; sleep 5",
         cwd=tmp_path,
-        env={"PATH": "/usr/bin:/bin"},
+        env=_env(tmp_path),
         timeout=0.3,
     )
     assert result.timed_out
@@ -102,7 +108,7 @@ async def test_the_local_backend_keeps_only_a_bounded_output_tail(
     result = await LocalBackend().run(
         "printf '0123456789ab'",
         cwd=tmp_path,
-        env={"PATH": "/usr/bin:/bin"},
+        env=_env(tmp_path),
         timeout=10,
     )
     assert result.output == "456789ab"

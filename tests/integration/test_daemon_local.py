@@ -1,0 +1,351 @@
+"""The socket only the person at this computer can open (ADR 0022), next to the loopback port."""
+
+import asyncio
+import getpass
+import json
+import stat
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from tests.integration.test_daemon import WEB, keep_session, running_daemon
+from tests.integration.test_hub_host import ROOM, serving, sign_in
+
+from plural.host.account import AccountStore
+from plural.host.hub import HubClient
+from plural.protocol.hub import RoomStatus, SharedRoomPublish
+from plural.security.identity import Identity
+from plural.security.tokens import b64decode
+from plural.storage.session_lock import SessionLock
+from plural.storage.sessions import session_path
+
+
+async def test_the_person_at_the_computer_needs_no_ticket(tmp_path: Path) -> None:
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        assert await daemon.local("GET", "/v1/rooms") == (200, {"rooms": []})
+        assert await daemon.local("GET", "/v1/sessions") == (200, {"sessions": []})
+        status, settings = await daemon.local("GET", "/v1/settings")
+        assert status == 200
+        assert "relay" in settings
+        assert await daemon.local("GET", "/v1/account") == (200, {"email": "alia@example.com"})
+
+
+async def test_the_web_port_does_not_become_the_socket_by_asking(tmp_path: Path) -> None:
+    claims: list[dict[str, str]] = [{}, {"X-Plural-Channel": "local"}, {"plural.channel": "local"}]
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        for headers in claims:
+            # A web page's request, as before: no ticket, no way in.
+            status, body, _ = await daemon.call("GET", "/v1/rooms", headers=headers)
+            assert (status, body["error"]["code"]) == (401, "no_ticket")
+            status, body, _ = await daemon.call("GET", "/v1/rooms", origin=None, headers=headers)
+            assert (status, body["error"]["code"]) == (403, "no_origin")
+
+
+async def test_the_socket_is_private_to_the_user(tmp_path: Path) -> None:
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        assert daemon.socket is not None
+        assert stat.S_ISSOCK(daemon.socket.stat().st_mode)
+        assert stat.S_IMODE(daemon.socket.stat().st_mode) == 0o600
+        assert stat.S_IMODE(daemon.socket.parent.stat().st_mode) & 0o077 == 0
+
+
+async def test_stopping_the_daemon_removes_the_socket(tmp_path: Path) -> None:
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        assert daemon.socket is not None
+        socket_file = daemon.socket
+        assert socket_file.exists()
+    assert not socket_file.exists()
+
+
+async def test_a_computer_that_is_not_linked_serves_its_own_apps_only(tmp_path: Path) -> None:
+    async with running_daemon(tmp_path, linked=False, local_socket=True) as daemon:
+        assert await daemon.local("GET", "/v1/rooms") == (200, {"rooms": []})
+        assert await daemon.local("GET", "/v1/account") == (200, {"email": None})
+        status, body, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket())
+        assert (status, body["error"]["code"]) == (409, "not_linked")
+        # What needs an account still does, on the socket too.
+        status, body = await daemon.local("GET", "/v1/remote")
+        assert (status, body["error"]["code"]) == (409, "not_linked")
+
+
+async def test_a_room_started_on_the_socket_carries_the_persons_name(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        daemon.picker.answer = project
+        status, picked = await daemon.local("POST", "/v1/folders/pick")
+        assert status == 200
+        status, room = await daemon.local(
+            "POST", "/v1/rooms", {"folder": picked["folder"], "title": "Spike"}
+        )
+        assert status == 201, room
+        async with asyncio.timeout(10):
+            while not daemon.host_arguments():
+                await asyncio.sleep(0.02)
+        (arguments,) = daemon.host_arguments()
+        assert arguments[arguments.index("--name") + 1] == "alia"
+        status, _ = await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
+        assert status == 204
+
+
+async def test_a_room_started_without_an_account_is_named_for_the_computer_user(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, linked=False, local_socket=True) as daemon:
+        daemon.picker.answer = project
+        _, picked = await daemon.local("POST", "/v1/folders/pick")
+        status, room = await daemon.local("POST", "/v1/rooms", {"folder": picked["folder"]})
+        assert status == 201, room
+        async with asyncio.timeout(10):
+            while not daemon.host_arguments():
+                await asyncio.sleep(0.02)
+        (arguments,) = daemon.host_arguments()
+        assert arguments[arguments.index("--name") + 1] == getpass.getuser()[:40]
+        await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
+
+
+async def test_the_app_names_a_folder_it_chose_itself_and_gets_an_id(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, first = await daemon.local("POST", "/v1/folders", {"path": str(project)})
+        assert (status, first["name"]) == (200, "project")
+        assert first["path"] == str(project.resolve())
+        # The same folder is the same id, as when it is picked in the daemon's dialog.
+        assert await daemon.local("POST", "/v1/folders", {"path": str(project)}) == (200, first)
+        status, room = await daemon.local("POST", "/v1/rooms", {"folder": first["folder"]})
+        assert status == 201, room
+        await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
+
+
+async def test_a_path_that_is_not_a_folder_here_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("x")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        for path in ("project", "~/project", str(tmp_path / "file"), str(tmp_path / "missing")):
+            status, body = await daemon.local("POST", "/v1/folders", {"path": path})
+            assert (status, body["error"]["code"]) == (400, "bad_folder"), path
+        status, body = await daemon.local("POST", "/v1/folders", {})
+        assert (status, body["error"]["code"]) == (400, "bad_request")
+
+
+async def test_a_page_never_names_a_folder_by_its_path(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        # Not even with a good ticket: the path of a folder is for the apps on this computer.
+        status, body, _ = await daemon.call(
+            "POST", "/v1/folders", ticket=daemon.ticket(), body={"path": str(project)}
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+
+
+async def test_the_app_deletes_a_saved_session_and_the_page_cannot(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=None)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, body, _ = await daemon.call(
+            "DELETE", "/v1/sessions/r_kept1", ticket=daemon.ticket(nonce="a")
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+        assert session_path(state, "r_kept1").exists()
+
+        assert await daemon.local("DELETE", "/v1/sessions/r_kept1") == (204, {})
+        assert not session_path(state, "r_kept1").exists()
+        _, listing = await daemon.local("GET", "/v1/sessions")
+        assert listing == {"sessions": []}
+        # Deleting what is already gone is not a failure: a session with no prompt has no history.
+        assert await daemon.local("DELETE", "/v1/sessions/r_kept1") == (204, {})
+        status, body = await daemon.local("DELETE", "/v1/sessions/not-a-session")
+        assert (status, body["error"]["code"]) == (400, "bad_session")
+
+
+async def test_a_session_a_host_still_serves_is_not_deleted(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=None)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        # A host in a terminal holds the session's lock.
+        lock = SessionLock.take(session_path(state, "r_kept1"))
+        try:
+            status, body = await daemon.local("DELETE", "/v1/sessions/r_kept1")
+            assert (status, body["error"]["code"]) == (409, "session_busy")
+            assert session_path(state, "r_kept1").exists()
+        finally:
+            lock.release()
+
+
+async def test_the_app_sees_where_a_session_worked_and_a_page_does_not(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=project, title="Login loop")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        _, here = await daemon.local("GET", "/v1/sessions")
+        (row,) = here["sessions"]
+        assert row["workspace"] == str(project)
+        assert row["project"]["path"] == str(project.resolve())
+        assert {"host_name", "created_at", "forked_from", "forked_before"} <= row.keys()
+
+        _, web, _ = await daemon.call("GET", "/v1/sessions", ticket=daemon.ticket(nonce="a"))
+        (shown,) = web["sessions"]
+        assert not {"workspace", "host_name", "created_at", "forked_from"} & shown.keys()
+        assert "path" not in shown["project"]
+        assert str(tmp_path) not in json.dumps(web)
+
+
+async def test_a_running_room_names_its_folder_to_the_app_alone(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        daemon.picker.answer = project
+        _, picked = await daemon.local("POST", "/v1/folders/pick")
+        status, started = await daemon.local("POST", "/v1/rooms", {"folder": picked["folder"]})
+        assert status == 201, started
+        _, here = await daemon.local("GET", "/v1/rooms")
+        assert here["rooms"][0]["project"]["path"] == str(project.resolve())
+        _, web, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="a"))
+        assert "path" not in web["rooms"][0]["project"]
+        assert str(tmp_path) not in json.dumps(web)
+        await daemon.local("DELETE", f"/v1/rooms/{started['room']}")
+
+
+async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        daemon.picker.answer = project
+        _, picked = await daemon.local("POST", "/v1/folders/pick")
+        # A page never asks for one, not even with a good ticket.
+        status, body, _ = await daemon.call(
+            "POST",
+            "/v1/rooms",
+            ticket=daemon.ticket(),
+            body={"folder": picked["folder"], "local": True},
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+        assert daemon.host_arguments() == []
+        # It has no team and no relay to name.
+        for extra in ({"relay": "wss://r.example"}, {"team": "t_1"}):
+            status, body = await daemon.local(
+                "POST", "/v1/rooms", {"folder": picked["folder"], "local": True, **extra}
+            )
+            assert (status, body["error"]["code"]) == (400, "bad_request")
+        status, room = await daemon.local(
+            "POST", "/v1/rooms", {"folder": picked["folder"], "local": True}
+        )
+        assert status == 201, room
+        async with asyncio.timeout(10):
+            while not daemon.host_arguments():
+                await asyncio.sleep(0.02)
+        (arguments,) = daemon.host_arguments()
+        assert "--local" in arguments
+        # Each such room listens on a port of its own.
+        assert int(arguments[arguments.index("--port") + 1]) > 0
+        assert "--relay" not in arguments
+        assert "--team-id" not in arguments
+        await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
+
+
+async def test_a_folder_named_through_a_symlink_has_one_path_everywhere(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=link, title="Through a link")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        _, here = await daemon.local("GET", "/v1/sessions")
+        (row,) = here["sessions"]
+        _, picked = await daemon.local("POST", "/v1/folders", {"path": str(link)})
+        # The session says where it was recorded; the project and a named folder give the real path.
+        assert row["workspace"] == str(link)
+        assert row["project"]["path"] == picked["path"] == str(real.resolve())
+        assert row["project"]["id"] == picked["folder"]
+
+
+async def test_the_app_runs_an_organization_through_its_computers_account(
+    tmp_path: Path,
+) -> None:
+    with serving() as hub:
+        async with running_daemon(tmp_path, local_socket=True) as daemon:
+            AccountStore(tmp_path / "state").clear()  # the daemon came linked elsewhere
+            sign_in(tmp_path / "state", hub.url)
+            once = {"Idempotency-Key": "create-once"}
+            status, made = await daemon.local(
+                "POST", "/v1/hub/orgs", {"name": "Beta"}, headers=once
+            )
+            assert status == 200, made
+            org = made["organization"]["id"]
+            _, again = await daemon.local("POST", "/v1/hub/orgs", {"name": "Beta"}, headers=once)
+            assert again["organization"]["id"] == org
+
+            # The query goes along, and the hub's proof still holds: it covers the path alone.
+            status, page = await daemon.local("GET", "/v1/hub/orgs?cursor=0")
+            assert (status, [view["organization"]["id"] for view in page["items"]]) == (200, [org])
+
+            channels = f"/v1/hub/orgs/{org}/channels"
+            _, channel = await daemon.local("POST", channels, {"name": "backend"})
+            _, renamed = await daemon.local("PATCH", f"{channels}/{channel['id']}", {"name": "api"})
+            assert renamed["name"] == "api"
+            _, invite = await daemon.local("POST", f"/v1/hub/orgs/{org}/invites", {})
+            revoke = f"/v1/hub/orgs/{org}/invites/{invite['id']}"
+            assert await daemon.local("DELETE", revoke) == (204, {})
+            status, refused = await daemon.local(
+                "POST", f"/v1/hub/invites/{invite['code']}/accept", {"name": "Me"}
+            )
+            assert (status, refused["error"]["code"]) == (404, "invalid_invite")
+
+            # Only what a person does in the app: nothing else, however it is spelled.
+            for method, path in (
+                ("GET", "/v1/hub/entitlement/key"),
+                ("GET", "/v1/hub/orgs/%2E%2E/members"),
+                ("POST", f"/v1/hub/channels/{channel['id']}/rooms/{ROOM}/access"),
+            ):
+                status, refused = await daemon.local(method, path, {})
+                assert (status, refused["error"]["code"]) == (400, "bad_request"), path
+            status, refused = await daemon.local("POST", "/v1/hub/orgs", None)
+            assert status == 422, refused  # an empty body is the hub's to refuse
+
+            status, body, _ = await daemon.call(
+                "GET", "/v1/hub/orgs", origin=WEB, ticket=daemon.ticket()
+            )
+            assert (status, body["error"]["code"]) == (403, "local_only")
+
+
+async def test_the_app_gets_a_room_pass_through_its_computers_account(tmp_path: Path) -> None:
+    with serving(relays=("wss://relay.test",)) as hub:
+        url = f"wss://relay.test/{ROOM}"
+        path = f"/v1/hub/channels/{hub.channel}/rooms/{ROOM}/pass"
+        device = Identity(Ed25519PrivateKey.generate()).public_b64
+        async with running_daemon(tmp_path, local_socket=True) as daemon:
+            AccountStore(tmp_path / "state").clear()  # the daemon came linked elsewhere
+            sign_in(tmp_path / "state", hub.url)
+            computer = HubClient(AccountStore(tmp_path / "state"))
+            publication = SharedRoomPublish(
+                host_machine=computer.machine, status=RoomStatus.IDLE, url=url
+            )
+            await computer.request("PUT", f"/v1/channels/{hub.channel}/rooms/{ROOM}", publication)
+            status, given = await daemon.local("POST", path, {"key": device})
+            assert status == 200, given
+            assert given["url"] == url
+            claims = json.loads(b64decode(given["room_pass"].split(".")[0]))
+            assert (claims["holder"], claims["room"]) == (device, ROOM)
+
+            status, refused = await daemon.local(
+                "POST", f"/v1/hub/channels/{hub.channel}/rooms/r_missing/pass", {"key": device}
+            )
+            assert (status, refused["error"]["code"]) == (404, "not_found")
+            status, refused = await daemon.local(
+                "POST", f"/v1/hub/channels/ch_1%3Fx/rooms/{ROOM}/pass", {"key": device}
+            )
+            assert (status, refused["error"]["code"]) == (400, "bad_request")
+            status, refused = await daemon.local("POST", path, {"key": "short"})
+            assert (status, refused["error"]["code"]) == (422, "invalid_body")  # the hub's own
+
+            # Not for a web page, whatever ticket it has.
+            status, body, _ = await daemon.call(
+                "POST", path, origin=WEB, ticket=daemon.ticket(), body={"key": device}
+            )
+            assert (status, body["error"]["code"]) == (403, "local_only")

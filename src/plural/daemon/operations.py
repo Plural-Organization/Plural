@@ -11,7 +11,15 @@ from plural.daemon.rooms import RoomError, Rooms
 from plural.host.control import AgentConfig
 from plural.host.team import TeamError, TeamStore
 from plural.storage.running import running_rooms
-from plural.storage.sessions import ROOM_ID, list_sessions, read_session, session_path
+from plural.storage.session_lock import SessionBusy
+from plural.storage.sessions import (
+    ROOM_ID,
+    UNTITLED,
+    delete_session,
+    list_sessions,
+    read_session,
+    session_path,
+)
 
 MAX_SESSIONS_LISTED = 50
 # Names the folder a session works in for whoever asked, without saying its path.
@@ -79,12 +87,18 @@ class Operations:
         return None if info is None else info.workspace
 
     async def sessions(
-        self, *, only: Callable[[str], bool] | None = None, project: Project | None = None
+        self,
+        *,
+        only: Callable[[str], bool] | None = None,
+        project: Project | None = None,
+        detail: bool = False,
     ) -> list[dict[str, object]]:
         """The saved sessions, newest first; with `only`, those whose folder passes. With
-        `project`, each whose folder is still there says which one, as `project` names it."""
+        `project`, each whose folder is still there says which one, as `project` names it. With
+        `detail`, each also says where it worked, when it began and what it was forked from: for
+        the person at this computer, not for a page or a paired device."""
         running = {item["room"] for item in await self.running()}
-        found = await asyncio.to_thread(self._sessions_view, running, only)
+        found = await asyncio.to_thread(self._sessions_view, running, only, detail)
         if project is not None:
             # Naming a folder may change what the namer holds: done here, on the event loop.
             for row, workspace in found:
@@ -93,7 +107,7 @@ class Operations:
         return [row for row, _ in found]
 
     def _sessions_view(
-        self, running: set[object], only: Callable[[str], bool] | None
+        self, running: set[object], only: Callable[[str], bool] | None, detail: bool
     ) -> list[tuple[dict[str, object], str | None]]:
         found = [
             info
@@ -112,6 +126,18 @@ class Operations:
                     "team": info.team,
                     "updated_at": info.updated_at.isoformat(),
                     "running": info.room in running,
+                    "shared": info.shared,
+                    **(
+                        {
+                            "workspace": info.workspace,
+                            "host_name": info.host_name,
+                            "created_at": info.created_at.isoformat(),
+                            "forked_from": info.forked_from,
+                            "forked_before": info.forked_before,
+                        }
+                        if detail
+                        else {}
+                    ),
                 },
                 info.workspace,
             )
@@ -127,8 +153,11 @@ class Operations:
         choice: Choice,
         team: str | None = None,
         relay: str | None = None,
+        local: bool = False,
+        channel: str | None = None,
     ) -> dict[str, object]:
-        """A new room. `relay` is for a room of no team; a team room goes through the team's."""
+        """A new room. `relay` is for a room of no team; a team room goes through the team's. A
+        `local` room stays on this computer and has neither."""
         config = self.agent_config(choice)
         team = self.known_team(team)
         try:
@@ -139,6 +168,8 @@ class Operations:
                 agent=config,
                 relay=None if team is not None else relay,
                 team=team,
+                local=local,
+                channel=channel,
             )
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
@@ -160,13 +191,18 @@ class Operations:
             raise Problem(409, error.code, str(error)) from error
         return room.public()
 
-    async def resume(self, room: str, *, name: str) -> tuple[dict[str, object], bool]:
+    async def resume(
+        self, room: str, *, name: str, channel: str | None = None
+    ) -> tuple[dict[str, object], bool]:
         """Continue a saved session: the same history, in the folder it worked in. The flag says
-        whether a host had to be started: one that already serves it is handed back instead."""
+        whether a host had to be started: one that already serves it is handed back instead.
+        `channel` shares it there; a host already running cannot be told, so it is refused."""
         if ROOM_ID.fullmatch(room) is None:
             raise Problem(400, "bad_session", "that is not a session id")
         for item in await self.running():
             if item["room"] == room:
+                if channel is not None:
+                    raise Problem(409, "room_running", "stop the session before sharing it")
                 return item, False
         info = await asyncio.to_thread(read_session, session_path(self._state, room))
         if info is None:
@@ -176,15 +212,18 @@ class Operations:
             raise Problem(409, "folder_missing", "the folder of this session is gone")
         config = self.agent_config(self.agent.store.current())
         team = self.known_team(info.team)
+        # The channel lists the room by name; a session without one of its own stays unnamed.
+        title = info.title[:80] if channel and info.title != UNTITLED else None
         try:
             started = await self.rooms.start(
                 folder,
-                None,
+                title,
                 name=name,
                 agent=config,
                 relay=None if team is not None else (self.agent.store.relay() or None),
                 team=team,
                 resume=room,
+                channel=channel,
             )
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
@@ -203,6 +242,19 @@ class Operations:
     async def stop(self, room: str) -> None:
         if not await self.rooms.stop(room):
             raise Problem(404, "no_room", "no such room")
+
+    async def delete_session(self, room: str) -> None:
+        """Removes a saved session from this computer, ending it first when this daemon hosts it.
+        A session that has no history left is already gone: that is not a failure."""
+        if ROOM_ID.fullmatch(room) is None:
+            raise Problem(400, "bad_session", "that is not a session id")
+        await self.rooms.stop(room)
+        try:
+            await asyncio.to_thread(delete_session, self._state, room)
+        except SessionBusy as error:
+            raise Problem(
+                409, "session_busy", "a host on this computer still serves it: stop that host first"
+            ) from error
 
     def agent_config(self, choice: Choice) -> AgentConfig:
         try:

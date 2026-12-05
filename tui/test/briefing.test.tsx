@@ -4,7 +4,7 @@ import { testRender } from "@opentui/react/test-utils";
 import { TeamWatcher, type Session, type SessionCard } from "@plural/client";
 import { App } from "../src/App";
 import { Shell } from "../src/Shell";
-import { DEFAULT_SETTINGS } from "../src/settings";
+import { DEFAULT_SETTINGS } from "@plural/engine/settings";
 import { fetchSessions, type Team } from "../src/team";
 import { ALIA, FakeSession, HOST } from "./support/fake-session";
 

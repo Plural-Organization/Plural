@@ -1,5 +1,5 @@
 import { contextMeter, label, PERMISSION_LABELS, type ConnectionStatus, type Participant, type PermissionMode, type SessionState } from "@plural/client";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 import { Spinner } from "./Spinner";
 
 const MARKS: Record<PermissionMode, string> = { default: "⏵", accept_edits: "⏵⏵", plan: "⏸", auto: "⏵⏵⏵", danger: "⚠" };

@@ -1,0 +1,94 @@
+// Sessions this person joined on someone else's computer. Each keeps the link it came in with; the
+// pass the host hands back on welcome lives in lib/saved, so a rejoin is the same person again.
+import { useSyncExternalStore } from "react";
+import type { JoinLink } from "@plural/client";
+import { forgetRoom, linkOf, savedRooms } from "~/lib/saved";
+
+export interface Joined {
+  room: string;
+  /** The link as pasted, already read. */
+  link: JoinLink;
+  /** The host's name once the room said it, and what to call the session in the sidebar. */
+  host: string | null;
+  /** The name this person goes by in that room. */
+  name: string;
+  joinedAt: number;
+  seenAt: number;
+  /** The hub channel it was opened from: without a token, the way in is a pass for this channel (ADR 0025). */
+  channel?: string;
+  /** What the hub lists the room as. */
+  title?: string;
+}
+
+const KEY = "plural.desktop.joined";
+const LIMIT = 12;
+
+function load(): Joined[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((item): item is Joined => typeof item?.room === "string" && typeof item?.link?.url === "string").map((item) => ({ ...item, name: typeof item.name === "string" ? item.name : "" })) : [];
+  } catch {
+    return [];
+  }
+}
+
+let current = load();
+const listeners = new Set<() => void>();
+
+function save(next: Joined[]): void {
+  current = next;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // Still listed until the window closes.
+  }
+  listeners.forEach((listener) => listener());
+}
+
+export function joined(): Joined[] {
+  return current;
+}
+
+export function addJoined(link: JoinLink, name: string, channel?: string, title?: string): Joined {
+  const now = Date.now();
+  const before = current.find((item) => item.room === link.room);
+  // Rejoining with the same pass keeps the link that works; a fresh invite, or a new address
+  // (a tunnel's changes when its host starts again), replaces it.
+  const keep = before !== undefined && before.link.url === link.url && !link.invite && !link.token && !link.join;
+  const entry: Joined = { room: link.room, link: keep ? before.link : link, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now };
+  // A link with a pass of its own is a way in by itself; the channel remembered for the room does not ride along.
+  const from = channel ?? (link.invite || link.token || link.join ? undefined : before?.channel);
+  if (from !== undefined) entry.channel = from;
+  const called = title ?? before?.title;
+  if (called !== undefined) entry.title = called;
+  save([entry, ...current.filter((item) => item.room !== link.room)].slice(0, LIMIT));
+  return entry;
+}
+
+export function updateJoined(room: string, change: Partial<Pick<Joined, "host" | "seenAt">>): void {
+  const found = current.find((item) => item.room === room);
+  if (found === undefined || Object.entries(change).every(([key, value]) => found[key as keyof Joined] === value)) return;
+  save(current.map((item) => (item.room === room ? { ...item, ...change } : item)));
+}
+
+export function leaveJoined(room: string): void {
+  forgetRoom(room);
+  save(current.filter((item) => item.room !== room));
+}
+
+/** How to connect now: with the pass from the last welcome if this computer has one. */
+export function connectLink(entry: Joined): JoinLink {
+  const saved = savedRooms().find((item) => item.room === entry.room);
+  // A pass saved at another address belongs to a tunnel that has since closed.
+  return saved && saved.url === entry.link.url ? linkOf(saved) : entry.link;
+}
+
+export function useJoined(): Joined[] {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => current,
+  );
+}

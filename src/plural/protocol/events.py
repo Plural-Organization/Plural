@@ -317,6 +317,15 @@ class ParticipantTyping(TransientEvent):
     typing: bool
 
 
+class RelayStatus(TransientEvent):
+    """Whether the relay is holding this host's room. `reason` says why not, for the person."""
+
+    type: Literal["relay.status"] = "relay.status"
+    connected: bool
+    reason: str | None = None
+    retry_in_s: float | None = None
+
+
 class ParticipantSelected(TransientEvent):
     type: Literal["participant.selected"] = "participant.selected"
     participant_id: str
@@ -360,7 +369,7 @@ class PreviewOpened(TransientEvent):
 
 
 class AttachmentData(TransientEvent):
-    """The picture of a board image, sent only to the person who asked for it."""
+    """A picture someone asked for with attachment.fetch, sent only to them."""
 
     type: Literal["attachment.data"] = "attachment.data"
     attachment_id: str
@@ -729,6 +738,7 @@ Event = Annotated[
     | JoinRefused
     | PromptDequeued
     | ParticipantTyping
+    | RelayStatus
     | ParticipantSelected
     | ParticipantCursor
     | BoardOpened

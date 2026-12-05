@@ -1,5 +1,5 @@
 import type { Command } from "@plural/client";
-import { UsageError, type SessionOptions } from "./options";
+import { UsageError, type SessionOptions } from "@plural/engine/options";
 
 const TOOLS: Record<string, string> = {
   bash: "bash",

@@ -2,16 +2,16 @@ import { decodePasteBytes } from "@opentui/core";
 import { useKeyboard, usePaste } from "@opentui/react";
 import { useReducer, useRef, type ReactNode } from "react";
 import { beginOAuth, exchangeCode, hasOAuth, openOAuth, saveOAuth, type OAuthAttempt } from "../anthropicOAuth";
-import type { AgentControl } from "../control";
-import type { Keys } from "../credentials";
-import { setExtras } from "../extras";
+import type { AgentControl } from "@plural/engine/control";
+import type { Keys } from "@plural/engine/credentials";
+import { setExtras } from "@plural/engine/extras";
 import { truncate } from "../lib/wrap";
-import { presets, toConfig, type AgentChoice, type Preset } from "../presets";
-import type { Settings } from "../settings";
+import { presets, toConfig, type AgentChoice, type Preset } from "@plural/engine/presets";
+import type { Settings } from "@plural/engine/settings";
 import { friendlyError, maskKey } from "../settingsModel";
 import { actionFor, checklist, choiceFor, flat, listing, MORE, readiness, stepFor, type Mark, type Readiness, type Step } from "../setup";
-import { theme } from "../theme";
-import { setTools } from "../tools";
+import { theme } from "@plural/engine/theme";
+import { setTools } from "@plural/engine/tools";
 
 export interface SetupDialogProps {
   width: number;

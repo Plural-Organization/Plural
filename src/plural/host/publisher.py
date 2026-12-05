@@ -31,6 +31,9 @@ class Publisher:
     def is_online(self, participant_id: str) -> bool:
         return any(pid == participant_id for _, pid in self._bound.values())
 
+    def connections_of(self, participant_id: str) -> list[Connection]:
+        return [connection for connection, pid in self._bound.values() if pid == participant_id]
+
     def publish(self, record: EventRecord) -> None:
         envelope = encode_record(record, room=self._room)
         for connection, participant_id in self._bound.values():

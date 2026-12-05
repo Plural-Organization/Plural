@@ -5,7 +5,7 @@ import { codeBlockRenderer } from "../code";
 import type { FeedItem, Tone } from "../feed";
 import { bodyLines, displayName, kindOf, lastLine, metaOf, oneLine } from "../lib/tools";
 import { truncate } from "../lib/wrap";
-import { colorFor, theme } from "../theme";
+import { colorFor, theme } from "@plural/engine/theme";
 import { collapseText } from "@plural/client";
 import type { Run } from "../steps";
 import { DiffView } from "./DiffView";

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { App, type AppProps } from "./App";
 import type { AskTarget } from "./commands";
 import { buildSpaces, OWN, ownConflicts, type Phase, type Summary, type Visit } from "./spaces";
-import { DEFAULT_SETTINGS, type Settings } from "./settings";
+import { DEFAULT_SETTINGS, type Settings } from "@plural/engine/settings";
 import { createTeamInvite, type Team } from "./team";
 
 export interface ShellProps {

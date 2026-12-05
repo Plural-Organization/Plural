@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseLink, SessionClient } from "@plural/client";
-import { startLocalHost, type HostHandle } from "../src/host-process";
-import { listSessions, resolveSession } from "../src/sessions";
+import { startLocalHost, type HostHandle } from "@plural/engine/host-process";
+import { listSessions, resolveSession } from "@plural/engine/sessions";
 
 const saved: Record<string, string | undefined> = {};
 let workspace = "";

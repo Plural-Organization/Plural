@@ -1,0 +1,106 @@
+{
+  "name": "@plural/desktop",
+  "productName": "Plural",
+  "version": "0.2.30",
+  "private": true,
+  "description": "Plural Code: the desktop app for Plural's shared coding-agent sessions",
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build --config ../app/vite.config.ts --outDir ../desktop/dist --emptyOutDir && node scripts/build-electron.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@plural/app": "*",
+    "@plural/client": "*",
+    "@plural/engine": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "electron": "44.10.1",
+    "electron-builder": "26.18.1",
+    "esbuild": "^0.25.0",
+    "typescript": "5.6.3",
+    "vite": "^8.3.5"
+  },
+  "build": {
+    "appId": "host.plrl.desktop",
+    "productName": "Plural",
+    "copyright": "Plural",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json",
+      "!node_modules/**",
+      "!dist-electron/plural-speech"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Plural-Code-${arch}.${ext}",
+      "icon": "build/icon.icns",
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "darkModeSupport": true,
+      "hardenedRuntime": false,
+      "extraResources": [
+        {
+          "from": "dist-electron/plural-speech",
+          "to": "plural-speech"
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Plural records your voice for the prompt box.",
+        "NSSpeechRecognitionUsageDescription": "Plural turns what you say into text in the prompt box."
+      }
+    },
+    "dmg": {
+      "title": "Plural",
+      "icon": "build/icon.icns",
+      "background": "build/background.png",
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "iconSize": 96,
+      "contents": [
+        {
+          "x": 140,
+          "y": 172,
+          "type": "file"
+        },
+        {
+          "x": 400,
+          "y": 172,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
+  },
+  "license": "GPL-3.0-only"
+}

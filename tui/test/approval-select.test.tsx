@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { App } from "../src/App";
 import { approvalChoices, type ApprovalView } from "@plural/client";
-import { DEFAULT_SETTINGS } from "../src/settings";
+import { DEFAULT_SETTINGS } from "@plural/engine/settings";
 import { CALL, FakeSession, GUEST, HOST } from "./support/fake-session";
 
 const APPROVAL_DECISIONS = approvalChoices({ folder: null } as unknown as ApprovalView).map((choice) => choice.decision);

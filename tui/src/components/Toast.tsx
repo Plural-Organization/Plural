@@ -1,4 +1,4 @@
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 
 export interface ToastMessage {
   id: number;

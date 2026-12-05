@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MAX_HISTORY } from "@plural/client";
-import { dataDir } from "./paths";
+import { dataDir } from "@plural/engine/paths";
 
 // The prompts this person sent, kept on this computer for the up key in the next session, as a shell keeps its history.
 // One list for every room, newest first; readable by its owner only, since a prompt can hold anything.

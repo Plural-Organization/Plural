@@ -1,5 +1,7 @@
 import asyncio
 import json
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -109,6 +111,15 @@ def test_a_session_says_which_team_it_was_shown_to(data: Path, tmp_path: Path) -
     }
 
 
+def test_a_session_says_whether_its_host_shares_it(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a",))
+    assert list_sessions(data)[0].shared is False
+    for channel, shared in (("ch_1", True), ("", False)):
+        with closing(sqlite3.connect(session_path(data, "r_AAAA1"))) as db, db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('hub_channel', ?)", (channel,))
+        assert list_sessions(data)[0].shared is shared
+
+
 def test_a_chosen_title_wins_and_a_long_prompt_is_cut(data: Path, tmp_path: Path) -> None:
     build(data, "r_AAAA1", when=START, prompts=("x" * 200,))
     assert list_sessions(data)[0].title == "x" * 79 + "…"
@@ -188,6 +199,23 @@ def test_the_sessions_json_names_the_session_a_fork_came_from(data: Path) -> Non
     found = {entry["room"]: entry for entry in listed}
     assert found["r_CCCC3"]["forked_from"] == "r_AAAA1"
     assert found["r_AAAA1"]["forked_from"] is None
+
+
+def test_a_fork_names_the_prompt_it_was_cut_before_and_can_be_forked_again(data: Path) -> None:
+    build(data, "r_AAAA1", when=START, prompts=("a", "b"))
+    fork_session(data, "r_AAAA1", "r_CCCC3", before_prompt_id="p_b", now=START + timedelta(hours=2))
+    fork_session(data, "r_CCCC3", "r_DDDD4", now=START + timedelta(hours=3))
+    listed = json.loads(runner.invoke(app, ["sessions", "--json"]).output)
+    found = {entry["room"]: entry for entry in listed}
+    assert (found["r_CCCC3"]["forked_from"], found["r_CCCC3"]["forked_before"]) == (
+        "r_AAAA1",
+        "p_b",
+    )
+    assert (found["r_DDDD4"]["forked_from"], found["r_DDDD4"]["forked_before"]) == (
+        "r_CCCC3",
+        None,
+    )
+    assert found["r_AAAA1"]["forked_before"] is None
 
 
 def test_the_sessions_table_names_the_title_and_the_full_id(data: Path) -> None:

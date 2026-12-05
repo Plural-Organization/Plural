@@ -128,14 +128,22 @@ def attribute(turn: UserTurn) -> str:
     return f"[{turn.author.name}]\n{turn.text}"
 
 
-def to_llm(messages: Iterable[Message]) -> tuple[LlmMessage, ...]:
-    return tuple(_convert(message) for message in messages)
+def to_llm(messages: Iterable[Message], *, documents: bool = True) -> tuple[LlmMessage, ...]:
+    """The conversation for a model; without `documents`, each PDF is a note that it was left
+    out, for a model that cannot read one (the session may have moved to it from one that can)."""
+    return tuple(_convert(message, documents) for message in messages)
 
 
-def _convert(message: Message) -> LlmMessage:
+def _convert(message: Message, documents: bool = True) -> LlmMessage:
     match message:
         case UserTurn():
-            return LlmMessage(role="user", content=attribute(message), images=message.images)
+            content = attribute(message)
+            images = message.images
+            if not documents and any(image.document for image in images):
+                left = sum(image.document for image in images)
+                images = tuple(image for image in images if not image.document)
+                content = f"{content}\n\n[{left} PDF(s) left out: this model cannot read PDFs]"
+            return LlmMessage(role="user", content=content, images=images)
         case SummaryTurn():
             return LlmMessage(role="user", content=summary_message(message.text))
         case NotesTurn():

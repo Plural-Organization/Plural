@@ -12,7 +12,7 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("css", css);

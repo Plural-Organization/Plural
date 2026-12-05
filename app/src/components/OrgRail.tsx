@@ -1,0 +1,57 @@
+// The organizations down the left edge: one's own private rooms first, then each organization (ADR 0021).
+import { PlusIcon } from "lucide-react";
+import type { Organization, OrganizationView } from "@plural/client";
+import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
+import { LogoMark } from "./LogoMark";
+import { Tip } from "./ui/tip";
+
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? "").join("").toUpperCase();
+
+/** An organization's logo, or its initials. Only a picture held in the record itself is shown. */
+export function OrgFace({ name, logo }: { name: string; logo?: Organization["logo"] }) {
+  return logo?.startsWith("data:image/") ? <img src={logo} alt="" draggable={false} className="size-full object-cover" /> : <>{initials(name)}</>;
+}
+
+/** The bar at the edge says which one is open. */
+function Tile({ label, selected, onClick, className, children }: { label: string; selected: boolean; onClick: () => void; className?: string; children: React.ReactNode }) {
+  return (
+    <div className="group/tile relative flex w-full shrink-0 justify-center">
+      <span aria-hidden className={cn("absolute start-0 top-1/2 w-1 -translate-y-1/2 rounded-e-full bg-sidebar-foreground transition-all duration-200", selected ? "h-8" : "h-0 group-hover/tile:h-5")} />
+      <Tip label={label} side="right">
+        <button
+          type="button"
+          aria-label={label}
+          aria-current={selected || undefined}
+          onClick={onClick}
+          className={cn(
+            "no-drag flex size-[41px] shrink-0 items-center rounded-xl justify-center overflow-hidden text-sm font-semibold outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring",
+            selected ? "bg-primary text-primary-foreground" : "bg-foreground/8 text-sidebar-foreground hover:bg-primary hover:text-primary-foreground",
+            className,
+          )}
+        >
+          {children}
+        </button>
+      </Tip>
+    </div>
+  );
+}
+
+export function OrgRail({ organizations, selected, onSelect, onAdd }: { organizations: OrganizationView[]; selected: string | null; onSelect: (id: string | null) => void; onAdd: () => void }) {
+  return (
+    <nav aria-label={t("Organizations")} className="drag-region flex min-h-0 w-[4.5rem] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-[4.375rem] [scrollbar-width:none]">
+      <Tile label={t("My sessions")} selected={selected === null} onClick={() => onSelect(null)}>
+        <LogoMark className="size-5" />
+      </Tile>
+      <span className="h-px w-8 shrink-0 bg-sidebar-border" />
+      {organizations.map(({ organization }) => (
+        <Tile key={organization.id} label={organization.name} selected={selected === organization.id} onClick={() => onSelect(organization.id)}>
+          <OrgFace name={organization.name} logo={organization.logo} />
+        </Tile>
+      ))}
+      <Tile label={t("Create or join an organization")} selected={false} onClick={onAdd}>
+        <PlusIcon className="size-5" />
+      </Tile>
+    </nav>
+  );
+}

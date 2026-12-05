@@ -59,6 +59,14 @@ def test_redaction() -> None:
         (".ssh/config", True),
         ("src/main.py", False),
         (".git/config", True),
+        (".env.production", True),
+        ("server.pem", True),
+        # A template beside a real .env holds placeholders, not secrets.
+        (".env.example", False),
+        ("app/.env.sample", False),
+        (".env.local.template", False),
+        ("config.json", False),
+        (".ssh/.env.example", True),
     ],
 )
 def test_denied_paths(path: str, denied: bool) -> None:

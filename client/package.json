@@ -6,7 +6,7 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "scripts": {
-    "gen": "json2ts -i src/protocol/events.schema.json -o src/protocol/events.ts --unreachableDefinitions --no-additionalProperties && json2ts -i src/protocol/commands.schema.json -o src/protocol/commands.ts --unreachableDefinitions --no-additionalProperties",
+    "gen": "json2ts -i src/protocol/events.schema.json -o src/protocol/events.ts --unreachableDefinitions --no-additionalProperties && json2ts -i src/protocol/commands.schema.json -o src/protocol/commands.ts --unreachableDefinitions --no-additionalProperties && json2ts -i src/protocol/hub.schema.json -o src/protocol/hub.ts --unreachableDefinitions --no-additionalProperties",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

@@ -2,8 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { listSessions } from "../src/sessions";
-import pkg from "../package.json" with { type: "json" };
+import { listSessions } from "@plural/engine/sessions";
 
 const SCRIPT = resolve(import.meta.dir, "../../install.sh");
 
@@ -71,7 +70,7 @@ describe("a host that does not know the command", () => {
     const saved = process.env["PLURAL_HOST_CMD"];
     process.env["PLURAL_HOST_CMD"] = fake;
     try {
-      await expect(listSessions()).rejects.toThrow(`older than this plural ${pkg.version}`);
+      await expect(listSessions()).rejects.toThrow("older than this app");
       await expect(listSessions()).rejects.toThrow(/plural update/);
     } finally {
       if (saved === undefined) delete process.env["PLURAL_HOST_CMD"];

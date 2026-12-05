@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import type { JoinedRoom } from "../src/joined";
 import { Picker, rowsFor, type Pick } from "../src/picker";
-import type { SessionInfo } from "../src/sessions";
+import type { SessionInfo } from "@plural/engine/sessions";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
 const open: Setup[] = [];

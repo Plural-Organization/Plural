@@ -4,7 +4,6 @@ import os
 import secrets
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol, Self
@@ -27,6 +26,7 @@ from plural.protocol.team import (
     key_proof_message,
     normalize_code,
 )
+from plural.relay.limits import TeamLimits
 from plural.security.identity import (
     CertSigner,
     CertVerifier,
@@ -86,17 +86,6 @@ class DirectoryError(Exception):
         super().__init__(message)
         self.status = status
         self.message = message
-
-
-@dataclass(frozen=True, slots=True)
-class TeamLimits:
-    max_teams: int = 500
-    max_teams_per_owner: int = 3
-    max_members: int = 50
-    certificate_ttl_s: int = 30 * 86_400
-    clock_skew_s: int = 60
-    # Devices of one account in one team: a browser or computer each.
-    max_keys_per_member: int = 20
 
 
 class AccountCheck(Protocol):

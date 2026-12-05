@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chunks } from "../src/code";
 import { highlightLines } from "../src/lib/highlight";
-import { theme } from "../src/theme";
+import { theme } from "@plural/engine/theme";
 
 describe("highlighting", () => {
   test("keywords, strings and comments get their own colours", () => {

@@ -162,6 +162,7 @@ export interface CommandsSchema {
 export interface SessionHello {
   client: ClientInfo;
   handovers?: number;
+  hub?: HubProof | null;
   invite?: string | null;
   join?: string | null;
   name?: string | null;
@@ -177,6 +178,20 @@ export interface SessionHello {
 export interface ClientInfo {
   kind: string;
   version: string;
+}
+/**
+ * How a member of an organization joins a shared room (ADR 0025): the hub's pass and a
+ * signature by the key it names.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "HubProof".
+ */
+export interface HubProof {
+  nonce: string;
+  proof: string;
+  room_pass: string;
+  ts: number;
+  url: string;
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
@@ -788,7 +803,8 @@ export interface BoardMove {
   type?: "board.move";
 }
 /**
- * Asks for the picture of an image on the board; only those are handed out.
+ * Asks for a picture: one on the board, one a prompt or proposal of this session carried, or
+ * one the asker attached. Only pictures are handed out, never other files.
  *
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "AttachmentFetch".
@@ -798,15 +814,19 @@ export interface AttachmentFetch {
   type?: "attachment.fetch";
 }
 /**
- * The host explicitly shares one loopback HTTP server; None disables it.
+ * The host shares one loopback HTTP server by `port`, or a page by `url`; neither stops it.
+ *
+ * A `url` is absolute http(s), without a user name or password; one on the host's own computer
+ * (`http://localhost:3000/docs`) is that port and path. The title defaults to the address.
  *
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PreviewSet".
  */
 export interface PreviewSet {
   port?: number | null;
-  title?: string;
+  title?: string | null;
   type?: "preview.set";
+  url?: string | null;
 }
 /**
  * Asks for this participant's own link to the shared server, answered with `preview.opened`.
@@ -863,12 +883,17 @@ export interface PolicyRemove {
   type?: "policy.remove";
 }
 /**
+ * Attaches a file. One too big for a WebSocket frame comes in `parts`, in order, each with
+ * the sha256 of the whole file; the room hears of it once the last part is in.
+ *
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "FileAttach".
  */
 export interface FileAttach {
   content_b64: string;
   name: string;
+  part?: number;
+  parts?: number;
   sha256: string;
   type?: "file.attach";
 }

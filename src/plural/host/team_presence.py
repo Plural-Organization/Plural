@@ -3,13 +3,13 @@ import secrets
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import structlog
 from pydantic import ValidationError
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 
-from plural.host.bootstrap import Host
 from plural.host.config import HostSettings
 from plural.host.conflicts import ConflictBoard
 from plural.host.repo import RepoFacts, repo_facts
@@ -25,6 +25,10 @@ from plural.protocol.team import (
     SessionStatus,
 )
 from plural.security.identity import authorization
+
+if TYPE_CHECKING:
+    # Only a type: the host is assembled from modules that import this one.
+    from plural.host.bootstrap import Host
 
 log = structlog.get_logger(__name__)
 
@@ -102,7 +106,7 @@ def presence_url(relay: str, team_id: str) -> str:
 class TeamPresence:
     def __init__(
         self,
-        host: Host,
+        host: "Host",
         settings: HostSettings,
         store: TeamStore,
         *,

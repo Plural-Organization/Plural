@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { App } from "../src/App";
-import { DEFAULT_SETTINGS } from "../src/settings";
-import { theme } from "../src/theme";
+import { DEFAULT_SETTINGS } from "@plural/engine/settings";
+import { theme } from "@plural/engine/theme";
 import { ALIA, FakeSession, HOST } from "./support/fake-session";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;

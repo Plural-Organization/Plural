@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { daemonAnswers, ensureDaemon, forwardStarting, sendStarting } from "../src/daemon-start";
+
+// A stand-in for `plural-host daemon`: it answers /v1/status on the socket it is told, and writes down
+// how it was called. A socket path is short (104 bytes on a Mac), so the folder is right under the temporary one.
+const FAKE = `
+const http = require("node:http");
+const fs = require("node:fs");
+fs.appendFileSync(process.env.FAKE_ARGS, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.env.FAKE_FAIL) { console.error(process.env.FAKE_FAIL); process.exit(3); }
+const socket = process.argv[process.argv.indexOf("--socket") + 1];
+http.createServer((req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ daemon: true, version: "0", linked: false })); })
+  .listen(socket, () => fs.chmodSync(socket, 0o600));
+setTimeout(() => process.exit(0), 20000);
+`;
+
+let folder = "";
+let socket = "";
+let script = "";
+let args = "";
+const pids: number[] = [];
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "pl-"));
+  socket = join(folder, "daemon.sock");
+  script = join(folder, "fake.js");
+  args = join(folder, "args.jsonl");
+  writeFileSync(script, FAKE);
+  writeFileSync(args, "");
+});
+
+afterEach(() => {
+  for (const pid of pids.splice(0)) {
+    try {
+      process.kill(pid);
+    } catch {
+      // Already gone.
+    }
+  }
+  rmSync(folder, { recursive: true, force: true });
+});
+
+const run = (env: Record<string, string> = {}, extra = {}) =>
+  ensureDaemon({
+    socket,
+    command: [process.execPath, script],
+    log: join(folder, "daemon.log"),
+    portTaken: async () => false,
+    waitMs: 5000,
+    spawn: ((command: string, argv: string[], options: Parameters<typeof spawn>[2]) => {
+      const child = spawn(command, argv, { ...options, env: { ...process.env, FAKE_ARGS: args, ...env } });
+      if (child.pid !== undefined) pids.push(child.pid);
+      return child;
+    }) as typeof spawn,
+    ...extra,
+  });
+
+const calls = (): string[][] =>
+  readFileSync(args, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as string[]);
+
+describe("making sure the daemon is there", () => {
+  test("it starts one when nothing answers, with the port and the socket it wants", async () => {
+    expect(await daemonAnswers(socket)).toBe(false);
+    expect(await run()).toBeNull();
+    expect(await daemonAnswers(socket)).toBe(true);
+    expect(calls()).toEqual([["daemon", "--port", "47831", "--socket", socket]]);
+  });
+
+  test("it starts nothing when one already answers", async () => {
+    expect(await run()).toBeNull();
+    expect(await run()).toBeNull();
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("it takes another port when an older daemon holds the usual one", async () => {
+    expect(await run({}, { portTaken: async () => true })).toBeNull();
+    const [argv] = calls();
+    expect(argv![0]).toBe("daemon");
+    expect(argv![2]).not.toBe("47831");
+    expect(Number(argv![2])).toBeGreaterThan(0);
+  });
+
+  test("a socket a dead daemon left behind does not count as an answer", async () => {
+    writeFileSync(socket, "", { mode: 0o600 });
+    chmodSync(socket, 0o600);
+    expect(await daemonAnswers(socket)).toBe(false);
+  });
+
+  test("an engine that stops at once says what it said", async () => {
+    const problem = await run({ FAKE_FAIL: "no such account" });
+    expect(problem).toContain("did not start: no such account");
+  });
+
+  test("an engine that never answers is a problem after the wait", async () => {
+    const problem = await run({}, { command: [process.execPath, "-e", "setTimeout(() => {}, 4000)"], waitMs: 400, spawn: undefined });
+    expect(problem).toBe("Plural's engine did not start in time.");
+  });
+
+  test("an engine that is not installed is a problem, not a crash", async () => {
+    const problem = await run({}, { command: ["/nonexistent/plural-host"], waitMs: 1000, spawn: undefined });
+    expect(problem).toContain("stopped right after it started");
+  });
+});
+
+describe("a call that arrives when no daemon is there", () => {
+  const options = () => ({
+    socket,
+    command: [process.execPath, script],
+    log: join(folder, "daemon.log"),
+    portTaken: async () => false,
+    waitMs: 5000,
+    spawn: ((command: string, argv: string[], spawnOptions: Parameters<typeof spawn>[2]) => {
+      const child = spawn(command, argv, { ...spawnOptions, env: { ...process.env, FAKE_ARGS: args } });
+      if (child.pid !== undefined) pids.push(child.pid);
+      return child;
+    }) as typeof spawn,
+  });
+
+  test("starts the daemon and goes through", async () => {
+    const reply = await forwardStarting({ method: "GET", path: "/v1/status" }, options());
+    expect(reply).toEqual({ status: 200, body: { daemon: true, version: "0", linked: false } });
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("calls that arrive together start it once", async () => {
+    const replies = await Promise.all([1, 2, 3, 4].map(() => forwardStarting({ method: "GET", path: "/v1/status" }, options())));
+    expect(replies.map((reply) => reply.status)).toEqual([200, 200, 200, 200]);
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("the main process's own call starts it too, and may name any route of the daemon", async () => {
+    const reply = await sendStarting({ method: "GET", path: "/v1/status" }, options());
+    expect(reply.status).toBe(200);
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("a call the page may not make starts nothing", async () => {
+    const reply = await forwardStarting({ method: "POST", path: "/v1/folders", body: { path: "/" } }, options());
+    expect(reply.status).toBe(0);
+    expect(calls()).toHaveLength(0);
+  });
+
+  test("an engine that cannot start is said once, to every caller", async () => {
+    const failing = { ...options(), spawn: undefined, command: [process.execPath, "-e", "console.error('boom'); process.exit(2)"] };
+    const reply = await forwardStarting({ method: "GET", path: "/v1/status" }, failing);
+    expect(reply.status).toBe(0);
+    expect((reply.body as { error: { message: string } }).error.message).toContain("boom");
+  });
+});

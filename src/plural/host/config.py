@@ -44,6 +44,8 @@ class HostSettings(BaseSettings):
     team: bool = False
     # Which of this computer's teams a team session shows to; None is the one in team.json.
     team_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    # The hub channel this room is shared in. None: the room is private (ADR 0023).
+    channel: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
     team_roster_ttl_s: float = Field(default=30, gt=0)
     preset: str | None = None
     provider: Adapter | None = None
@@ -67,9 +69,14 @@ class HostSettings(BaseSettings):
     approval_timeout_s: float = Field(default=120, gt=0)
     token_ttl_s: int = Field(default=86_400, gt=0, le=86_400)
     invite_ttl_s: int = Field(default=3600, gt=0, le=86_400)
-    max_attachment_bytes: int = Field(default=1_048_576, gt=0)
-    # base64 grows an upload by a third, and a WebSocket frame holds at most 4 MB
-    max_image_bytes: int = Field(default=2_500_000, gt=0, le=2_900_000)
+    # A text file of any kind; one larger than max_inline_text_bytes reaches the model cut short.
+    max_attachment_bytes: int = Field(default=10_000_000, gt=0)
+    max_inline_text_bytes: int = Field(default=256_000, gt=0)
+    # Anthropic takes an image of at most 5 MB as base64, which grows it by a third. The apps
+    # shrink a larger picture to fit; a big upload comes in parts, as a WebSocket frame holds 4 MB.
+    max_image_bytes: int = Field(default=3_750_000, gt=0, le=3_750_000)
+    # A PDF goes to a model that reads one as it is; Anthropic takes 32 MB in one request.
+    max_document_bytes: int = Field(default=20_000_000, gt=0, le=24_000_000)
     typing_ttl_s: float = Field(default=6, gt=0)
     join_timeout_s: float = Field(default=120, gt=0)
     max_pending_joins: int = Field(default=5, gt=0)

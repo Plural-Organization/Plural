@@ -1,6 +1,6 @@
 import { Button, Chip, Dropdown, Label } from "@heroui/react";
 import { ArrowsLeftRight, DotsThree, Link as LinkIcon, UserPlus } from "@phosphor-icons/react";
-import { label, type Command, type Participant, type Projection } from "@plural/client";
+import { canHandOver as mayHandOver, label, type Command, type Participant, type Projection } from "@plural/client";
 import { cx } from "../../lib/cx";
 import { PersonAvatar } from "../PersonAvatar";
 import { Section } from "./Section";
@@ -54,8 +54,7 @@ function PersonMenu({ person, canHandOver, send, onHandover, children }: { perso
 
 export function People({ projection, isHost, send, onInvite, onHandover }: PeopleProps) {
   const state = projection.state;
-  // The seat can go to someone who is here and may write, while no other offer stands.
-  const canHandOver = (person: Participant) => isHost && state.handover === null && person.role === "participant" && person.connected;
+  const canHandOver = (person: Participant) => mayHandOver(state, person, isHost);
   return (
     <Section title="in the room" tour="people">
       <ul className={styles.people}>

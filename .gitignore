@@ -87,3 +87,7 @@ CLAUDE.local.md
 
 # Eval runs
 /benchmarks/results/
+
+# Desktop app
+desktop/dist-electron/
+desktop/release/

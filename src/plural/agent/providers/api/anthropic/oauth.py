@@ -79,6 +79,8 @@ def _refresh(refresh_token: str) -> OAuthCredentials:
 
 
 class AnthropicOAuthProvider:
+    supports_documents = True
+
     def __init__(
         self,
         *,

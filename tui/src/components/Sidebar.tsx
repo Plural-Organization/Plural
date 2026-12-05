@@ -1,6 +1,6 @@
 import { label, participantName, type Participant, type Projection } from "@plural/client";
 import { useState, type ReactNode } from "react";
-import { colorFor, theme } from "../theme";
+import { colorFor, theme } from "@plural/engine/theme";
 import { briefAgent } from "../lib/agent";
 import { truncate } from "../lib/wrap";
 import type { SpaceRow } from "../spaces";

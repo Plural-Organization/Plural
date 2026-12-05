@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import type { ToolCallView } from "@plural/client";
 import { App } from "../src/App";
-import { DEFAULT_SETTINGS, type Settings } from "../src/settings";
+import { DEFAULT_SETTINGS, type Settings } from "@plural/engine/settings";
 import { ALIA, CALL, FakeSession, GUEST, HOST } from "./support/fake-session";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;

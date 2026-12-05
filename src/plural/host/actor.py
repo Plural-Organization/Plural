@@ -22,6 +22,7 @@ from plural.agent.prompts import prompt
 from plural.agent.providers.base import LlmImage
 from plural.agent.skills import SKILL_COMMAND, Package, SkillError, SkillLibrary, parse_package
 from plural.agent.subagents import AgentError, AgentLibrary, AgentSpec, agent_tools
+from plural.agent.tools.base import ToolError
 from plural.agent.tools.extra.board import AGENT_AUTHOR, BoardRefused
 from plural.agent.tools.extra.people import Helper
 from plural.core import (
@@ -51,11 +52,23 @@ from plural.core.state import reduce
 from plural.host import history
 from plural.host.agent_run import AgentRun
 from plural.host.approval_registry import ApprovalRegistry
-from plural.host.attachments import AttachmentVault, image_type
+from plural.host.attachments import (
+    SUPPORTED,
+    AttachmentVault,
+    UploadError,
+    Uploads,
+    as_text,
+    document_type,
+    image_type,
+    kind_of,
+    size_text,
+)
 from plural.host.briefing import BriefingService
 from plural.host.conflicts import ConflictBoard
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
+from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, account_of
+from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
     AgentOutput,
     ApprovalExpired,
@@ -68,6 +81,8 @@ from plural.host.inbox import (
     Disconnected,
     HandoverLapsed,
     HostDisplaced,
+    HubAnswered,
+    HubSweep,
     Inbox,
     InboxMessage,
     Incoming,
@@ -81,8 +96,10 @@ from plural.host.inbox import (
     PluginQuestion,
     PluginReply,
     PluginShow,
+    PreviewRequest,
     QuestionNeeded,
     Reconfigure,
+    RelayStateChanged,
     SkillsReply,
     SkillsUpdated,
     TeamSweep,
@@ -251,6 +268,7 @@ from plural.protocol.events import (
     ProposalApproved,
     QuestionAnswered,
     QuestionAsked,
+    RelayStatus,
     RunEnded,
     RunStarted,
     SessionForked,
@@ -307,6 +325,12 @@ from plural.protocol.models import (
     Usage,
     UsageLine,
 )
+from plural.protocol.preview import (
+    PREVIEW_TITLE_CHARS,
+    LocalTarget,
+    PreviewTarget,
+    SiteTarget,
+)
 from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
 from plural.storage.sessions import fork_session, read_session, session_path
 
@@ -333,6 +357,8 @@ AFTER_PACK = (
     HostHandoverCancel,
 )
 HANDING_OVER = "the host is being handed over; this waits for the new host"
+NOT_SHARED = "this session is no longer shared on the hub"
+CANNOT_ASK = "cannot check with the hub right now, try again"
 
 PLAN_NOTE = prompt("plan")
 MAX_REPLY_CHARS = 8000
@@ -361,6 +387,18 @@ class Knock:
     timer: asyncio.TimerHandle
 
 
+@dataclass(frozen=True, slots=True)
+class HubArrival:
+    """Someone from the hub whose hello is answered once the hub has been asked about them."""
+
+    connection: Connection
+    envelope_id: str
+    hello: SessionHello
+    account: str
+    # Who the pass names; None for someone back with their token.
+    member: HubMember | None
+
+
 class SessionActor:
     def __init__(
         self,
@@ -381,6 +419,8 @@ class SessionActor:
         host: Participant,
         max_attachment_bytes: int,
         max_image_bytes: int,
+        max_document_bytes: int = 20_000_000,
+        max_inline_text_bytes: int = 256_000,
         prompt_mode: PromptMode | None = None,
         chat_mode: ChatMode | None = None,
         admission: AdmissionMode | None = None,
@@ -397,6 +437,7 @@ class SessionActor:
         max_pending_joins: int = 5,
         max_participants: int = 20,
         team: TeamAdmission | None = None,
+        hub: HubAdmission | None = None,
         conflicts: ConflictBoard | None = None,
         briefing: BriefingService | None = None,
         ledger: ChangeLedger | None = None,
@@ -434,6 +475,11 @@ class SessionActor:
         self._people: InboxPeople | None = None
         self._briefing_at: dict[str, datetime] = {}
         self._team = team
+        # None while the room is private.
+        self._hub = hub
+        # By connection id, and whether a question to the hub is on its way.
+        self._arrivals: dict[str, HubArrival] = {}
+        self._asking_hub = False
         self._conflicts = conflicts
         self._access_denied: dict[str, datetime] = {}
         self._inbox = inbox
@@ -459,6 +505,9 @@ class SessionActor:
         self._host = host
         self._max_attachment_bytes = max_attachment_bytes
         self._max_image_bytes = max_image_bytes
+        self._max_document_bytes = max_document_bytes
+        self._max_inline_text_bytes = max_inline_text_bytes
+        self._uploads = Uploads(max(max_attachment_bytes, max_image_bytes, max_document_bytes))
         self._initial_mode = prompt_mode
         self._initial_chat = chat_mode
         # Room chat posted for the agent since its last run: who wrote it, and what.
@@ -556,6 +605,8 @@ class SessionActor:
         for participant in self._state.participants.values():
             if participant.connected:
                 await self._emit(ParticipantLeft(participant_id=participant.id))
+        if self._hub is None:
+            await self._remove_hub_people()
         if self._host.id not in self._state.participants:
             await self._emit(ParticipantJoined(participant=self._host), actor_id=self._host.id)
         if self._agent_label and (
@@ -589,7 +640,12 @@ class SessionActor:
             await self._load_plugins(self._plugins)
 
     async def run(self) -> None:
-        sweeper = asyncio.create_task(self._sweep_team_loop()) if self._team else None
+        sweepers: list[asyncio.Task[None]] = []
+        if self._team is not None:
+            sweepers.append(asyncio.create_task(self._sweep_team_loop()))
+        if self._hub is not None:
+            self._hub.start()
+            sweepers.append(asyncio.create_task(self._sweep_hub_loop(self._hub.sweep_s)))
         try:
             while True:
                 message = await self._inbox.get()
@@ -598,8 +654,10 @@ class SessionActor:
                 except Exception:
                     log.exception("actor.message_failed", message=type(message).__name__)
         finally:
-            if sweeper is not None:
+            for sweeper in sweepers:
                 sweeper.cancel()
+            if self._hub is not None:
+                await self._hub.stop()
 
     async def _sweep_team_loop(self) -> None:
         while True:
@@ -617,6 +675,107 @@ class SessionActor:
                 continue
             await self._emit(ParticipantRevoked(participant_id=person.id))
             self._publisher.disconnect(person.id, "you are no longer in the team")
+
+    async def _sweep_hub_loop(self, every_s: float) -> None:
+        while True:
+            await asyncio.sleep(every_s)
+            self._inbox.put(HubSweep())
+
+    def _ask_hub(self) -> None:
+        """Asks about everyone from the hub who is here or waiting, one question at a time and
+        off this loop, so a slow hub does not stall the room."""
+        if self._hub is None or self._asking_hub:
+            return
+        asked = {arrival.account for arrival in self._arrivals.values()}
+        for person in self._state.participants.values():
+            account = account_of(person.id)
+            if account is not None and person.connected:
+                asked.add(account)
+        if not asked:
+            return
+        self._asking_hub = True
+        self._background(self._question_hub(self._hub, frozenset(asked)))
+
+    async def _question_hub(self, hub: HubAdmission, asked: frozenset[str]) -> None:
+        self._inbox.put(HubAnswered(asked, await hub.ask(asked)))
+
+    async def _hub_answered(self, asked: frozenset[str], answer: HubAnswer) -> None:
+        self._asking_hub = False
+        waiting = [arrival for arrival in self._arrivals.values() if arrival.account in asked]
+        for arrival in waiting:
+            del self._arrivals[arrival.connection.id]
+        refusal: DomainError | None = None
+        if answer.gone:
+            await self._remove_hub_people()
+            refusal = Unauthorized(NOT_SHARED)
+        elif answer.allowed is None and not answer.patient:
+            # Not a removal: their tokens stay for when the hub answers again.
+            await self._part_hub_people()
+            refusal = Conflict(CANNOT_ASK)
+        elif answer.allowed is not None:
+            for person in list(self._state.participants.values()):
+                account = account_of(person.id)
+                if account in asked and account not in answer.allowed:
+                    await self._remove(person.id, "you are no longer in this organization")
+        for arrival in waiting:
+            left_out = answer.allowed is not None and arrival.account not in answer.allowed
+            await self._answer_arrival(
+                arrival, Unauthorized("access revoked") if left_out else refusal
+            )
+        if self._arrivals:
+            self._ask_hub()
+
+    async def _answer_arrival(self, arrival: HubArrival, refusal: DomainError | None) -> None:
+        try:
+            if refusal is not None:
+                raise refusal
+            since = arrival.hello.since
+            if arrival.hello.handovers != self._state.handovers:
+                since = None
+            await self._welcome(arrival.connection, self._arrival_admission(arrival), since=since)
+        except DomainError as error:
+            self._publisher.ack(arrival.connection, arrival.envelope_id, error.info())
+        else:
+            self._publisher.ack(arrival.connection, arrival.envelope_id)
+
+    def _arrival_admission(self, arrival: HubArrival) -> Admission:
+        """Decided only now: the host may have removed them while the hub was being asked."""
+        if arrival.member is None:
+            admission = self._gateway.admit(arrival.hello, self._state)
+            assert isinstance(admission, Admission)
+            return admission
+        if self._hub is None or self._hub.is_banned(arrival.account):
+            raise Forbidden("the host removed you from this session")
+        participant_id = hub_participant_id(arrival.account)
+        if (
+            self._desk is not None
+            and self._desk.packed
+            and participant_id not in self._state.participants
+        ):
+            raise Conflict(HANDING_OVER)
+        # A viewer without waiting: sharing the room was the host's consent. Someone already here
+        # keeps the role they have.
+        participant = Participant(id=participant_id, name=arrival.member.name, role=Role.VIEWER)
+        return Admission(participant, self._gateway.issue(participant))
+
+    async def _remove(self, participant_id: str, reason: str) -> None:
+        await self._emit(ParticipantRevoked(participant_id=participant_id))
+        self._publisher.disconnect(participant_id, reason)
+
+    async def _remove_hub_people(self) -> None:
+        """The room is not shared on the hub: nobody who came through it stays, whatever role the
+        host gave them since."""
+        for participant_id in list(self._state.participants):
+            if account_of(participant_id) is not None:
+                await self._remove(participant_id, NOT_SHARED)
+
+    async def _part_hub_people(self) -> None:
+        for participant_id in list(self._state.participants):
+            if account_of(participant_id) is None:
+                continue
+            for connection in self._publisher.connections_of(participant_id):
+                await self._on_disconnect(connection)
+                connection.close(CANNOT_ASK)
 
     async def _handle(self, message: InboxMessage) -> None:
         match message:
@@ -641,6 +800,10 @@ class SessionActor:
                 )
             case TeamSweep():
                 await self._sweep_team()
+            case HubSweep():
+                self._ask_hub()
+            case HubAnswered(asked=asked, answer=answer):
+                await self._hub_answered(asked, answer)
             case ChatAccepted(command=command):
                 with suppress(Conflict):
                     await self._import_briefing(self._host, command)
@@ -675,6 +838,14 @@ class SessionActor:
                 await self._hand_task(needed)
             case PeopleDropped(reply=reply, reason=reason):
                 await self._drop_waiting(reply, reason)
+            case PreviewRequest(target=target, title=title, reply=reply):
+                try:
+                    shown = await self._set_preview(target, title, AGENT_AUTHOR, by_agent=True)
+                except (DomainError, ValueError) as error:
+                    reply.set_exception(ToolError(str(error)))
+                else:
+                    if shown is not None:
+                        reply.set_result(shown)
             case BoardRequest(command=command, reply=reply):
                 try:
                     reply.set_result(await self._board(command, AGENT_AUTHOR, privileged=True))
@@ -720,6 +891,8 @@ class SessionActor:
                     await self._emit(ParticipantTyping(participant_id=participant_id, typing=False))
             case HandoverLapsed(participant_id=participant_id):
                 await self._handover_lapsed(participant_id)
+            case RelayStateChanged(connected=connected, reason=reason, retry_in_s=retry):
+                await self._emit(RelayStatus(connected=connected, reason=reason, retry_in_s=retry))
             case HostDisplaced():
                 log.warning("host.displaced", room=self._publisher.room)
                 if self._on_displaced is not None:
@@ -734,7 +907,11 @@ class SessionActor:
     async def _on_envelope(self, connection: Connection, envelope: Envelope) -> None:
         try:
             command = decode_command(envelope)
-            await self._dispatch(connection, envelope.token, command)
+            if isinstance(command, SessionHello):
+                if await self._hello(connection, command, envelope.id):
+                    return
+            else:
+                await self._dispatch(connection, envelope.token, command)
         except ValidationError as error:
             info = ErrorInfo(code=ErrorCode.INVALID, message=str(error.errors(include_url=False)))
             self._publisher.ack(connection, envelope.id, info)
@@ -744,9 +921,7 @@ class SessionActor:
             self._publisher.ack(connection, envelope.id)
 
     async def _dispatch(self, connection: Connection, token: str | None, command: Command) -> None:
-        if isinstance(command, SessionHello):
-            await self._hello(connection, command)
-            return
+        assert not isinstance(command, SessionHello), "a hello authenticates nobody yet"
         participant = self._authenticate(connection, token)
         authorize(participant.role, command)
         if self._desk is not None and (
@@ -950,28 +1125,38 @@ class SessionActor:
                 await self._set_cursor(participant.id, command)
             case BoardOpen() | BoardDraw() | BoardMove():
                 await self._board(command, participant.id, privileged=participant.role is Role.HOST)
-            case PreviewSet(port=None) if self._state.preview is None:
+            case PreviewSet(port=None, url=None) if self._state.preview is None:
                 pass
             case PreviewSet():
-                preview = (
-                    PreviewView(id=self._ids.new("pv_"), port=command.port, title=command.title)
-                    if command.port is not None
-                    else None
-                )
-                self._preview.share(command.port)
-                await self._emit(PreviewChanged(preview=preview), actor_id=participant.id)
+                await self._set_preview(command.target(), command.title, participant.id)
             case PreviewOpen():
                 preview = self._state.preview
                 if preview is None or preview.id != command.preview_id:
                     raise NotFound("this preview is no longer shared")
-                self._publisher.deliver(
-                    connection,
-                    PreviewOpened(preview_id=preview.id, path=self._preview.grant(participant.id)),
+                # A link to the host's computer is not part of what sharing a room shows.
+                if (
+                    preview.url is None
+                    and participant.role is Role.VIEWER
+                    and account_of(participant.id) is not None
+                ):
+                    raise Forbidden("the host's preview opens to you once you can write")
+                # A site is the same address for everyone, loaded by each browser; only the host's
+                # own server goes through the relay, on a link of the participant's own.
+                path = (
+                    preview.url
+                    if preview.url is not None
+                    else self._preview.grant(participant.id) + preview.path.removeprefix("/")
                 )
+                self._publisher.deliver(connection, PreviewOpened(preview_id=preview.id, path=path))
             case AttachmentFetch():
-                if not any(s.image == command.attachment_id for s in self._state.board.strokes):
-                    raise NotFound("no such picture on the board")
-                data = await self._vault.read(command.attachment_id)
+                if not await self._shown(command.attachment_id, participant.id):
+                    raise NotFound("no such picture in this session")
+                try:
+                    data = await self._vault.read(command.attachment_id)
+                except OSError:
+                    raise NotFound("this picture is no longer kept") from None
+                if image_type(data) is None:
+                    raise NotFound("only pictures are handed out")
                 self._publisher.deliver(
                     connection,
                     AttachmentData(
@@ -1058,7 +1243,12 @@ class SessionActor:
                     last_at=self._briefing_at,
                 )
                 await self._emit(asked, actor_id=participant.id)
-                if self._state.briefing_sharing is BriefingSharing.TEAM:
+                # A briefing runs on the host's model and money: someone from the hub, whatever
+                # their role, waits for the host each time.
+                if (
+                    self._state.briefing_sharing is BriefingSharing.TEAM
+                    and account_of(participant.id) is None
+                ):
                     await self._grant_briefing(asked.request, decided_by=None)
             case BriefingDecide():
                 allow = command.decision == "allow"
@@ -1117,28 +1307,45 @@ class SessionActor:
                     ParticipantRevoked(participant_id=command.participant_id),
                     actor_id=participant.id,
                 )
-                await self._ban_team_member(command.participant_id)
+                await self._ban(command.participant_id)
                 self._publisher.disconnect(command.participant_id, "access revoked")
             case FileAttach():
                 await self._attach(participant, command)
 
-    async def _hello(self, connection: Connection, hello: SessionHello) -> None:
+    async def _hello(self, connection: Connection, hello: SessionHello, envelope_id: str) -> bool:
+        """True when the hello is answered later, once the hub has been asked."""
         if hello.token is None and self._desk is not None and self._desk.packed:
             # Someone new now would be unknown to the successor. Refused before an invite is spent.
             raise Conflict(HANDING_OVER)
+        if hello.hub is not None:
+            if self._hub is None:
+                raise Forbidden("this session is not shared on the hub")
+            if connection.id in self._arrivals:
+                raise Conflict("this connection is already joining")
+            member = self._hub.admit(hello.hub)
+            self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
+            return True
         if hello.team is not None:
             admission = await self._admit_team(hello.team)
         else:
             admission = self._gateway.admit(hello, self._state)
             if isinstance(admission, Admission):
+                if (account := account_of(admission.participant.id)) is not None:
+                    self._hold(HubArrival(connection, envelope_id, hello, account, None))
+                    return True
                 await self._recheck_team(admission.participant)
         if isinstance(admission, NeedsApproval):
             await self._knock(connection, admission)
-            return
+            return False
         # After a handover the old host may have written events this log has other ones for, so a
         # client that has not seen the move cannot be caught up from its `since`.
         since = hello.since if hello.handovers == self._state.handovers else None
         await self._welcome(connection, admission, since=since)
+        return False
+
+    def _hold(self, arrival: HubArrival) -> None:
+        self._arrivals[arrival.connection.id] = arrival
+        self._ask_hub()
 
     async def _admit_team(self, proof: TeamProof) -> Admission:
         if self._team is None:
@@ -1418,6 +1625,38 @@ class SessionActor:
         if stroke.author_id != author_id and not privileged:
             raise Forbidden("only the host changes someone else's drawing")
         return stroke
+
+    async def _set_preview(
+        self,
+        target: PreviewTarget | None,
+        title: str | None,
+        actor_id: str,
+        *,
+        by_agent: bool = False,
+    ) -> PreviewView | None:
+        """Points everyone's preview at the host's server or a site; a new one ends the old links.
+        Only a port reaches the proxy: a site is never fetched by the host or the relay."""
+        match target:
+            case LocalTarget(port=port, path=path):
+                preview = PreviewView(
+                    id=self._ids.new("pv_"),
+                    port=port,
+                    path=path,
+                    title=(title or target.address)[:PREVIEW_TITLE_CHARS],
+                    by_agent=by_agent,
+                )
+            case SiteTarget(url=url, host=host):
+                preview = PreviewView(
+                    id=self._ids.new("pv_"),
+                    url=url,
+                    title=(title or host)[:PREVIEW_TITLE_CHARS],
+                    by_agent=by_agent,
+                )
+            case None:
+                preview = None
+        self._preview.share(preview.port if preview is not None else None)
+        await self._emit(PreviewChanged(preview=preview), actor_id=actor_id)
+        return preview
 
     def board(self) -> tuple[BoardView, dict[str, str]]:
         """The board and the names of everyone who drew on it, for the agent to look at."""
@@ -1943,7 +2182,30 @@ class SessionActor:
         )
         await self._emit(accepted, actor_id=author.id)
         await self._set_typing(author.id, typing=False)
-        body, images = await self._with_attachments(text, attachments)
+        body, images, unread = await self._with_attachments(
+            text, attachments, documents=self._agent.sees_documents
+        )
+        model = self._agent_label or "this session's model"
+        if unread:
+            # As for pictures below: the model gets a note, and the room is told why.
+            self._publisher.publish_transient(
+                ErrorRaised(
+                    code=ErrorCode.INVALID,
+                    message=f"{model} can't read PDFs: it was told only that "
+                    f"{unread} PDF(s) were attached. Claude models read them.",
+                ),
+                actor_id=self._host.id,
+            )
+        if images and (problem := self._unseen(images)) is not None:
+            # The model gets only a note that a picture was attached; the room is told why.
+            self._publisher.publish_transient(
+                ErrorRaised(
+                    code=ErrorCode.INVALID,
+                    message=f"{model} {problem}: it was told only that "
+                    f"{len(images)} image(s) were attached",
+                ),
+                actor_id=self._host.id,
+            )
         if self._state.permission_mode is PermissionMode.PLAN:
             body = f"{body}\n\n{PLAN_NOTE}"
         turn = self._with_unheard(
@@ -1996,6 +2258,7 @@ class SessionActor:
                 self._publisher.room,
                 room,
                 before_seq=before_seq,
+                before_prompt_id=before_prompt_id,
                 title=name,
                 now=self._clock.now(),
             )
@@ -2198,6 +2461,7 @@ class SessionActor:
             self._agent.follow_up(turn)
 
     async def _on_disconnect(self, connection: Connection) -> None:
+        self._arrivals.pop(connection.id, None)
         knock = self._knocking.pop(connection.id, None)
         if knock is not None:
             knock.timer.cancel()
@@ -2348,16 +2612,57 @@ class SessionActor:
         for delegation_id in list(self._state.delegations):
             await self._end_task(delegation_id, outcome, reason)
 
+    async def _shown(self, attachment_id: str, participant_id: str) -> bool:
+        """Whether the room has seen this attachment: on the board, on a prompt or a proposal of
+        this session, or it is the asker's own. Only then may they fetch it."""
+        state = self._state
+        meta = state.attachments.get(attachment_id)
+        if meta is None:
+            return False
+        if meta.owner_id == participant_id:
+            return True
+        if any(stroke.image == attachment_id for stroke in state.board.strokes):
+            return True
+        if any(attachment_id in entry.attachments for entry in state.transcript):
+            return True
+        if any(attachment_id in proposal.attachments for proposal in state.proposals.values()):
+            return True
+        # A prompt older than the transcript keeps is still in the log.
+        return any(
+            isinstance(record.event, PromptAccepted) and attachment_id in record.event.attachments
+            for record in await self._store.read()
+        )
+
     async def _attach(self, participant: Participant, command: FileAttach) -> None:
         if is_denied_path(PurePath(command.name)):
-            raise Invalid(f"{command.name} looks like a secret file")
+            raise Invalid(f"{command.name} looks like a secret file, so it was not attached")
+        if command.part >= command.parts:
+            raise Invalid("part is past the last one")
         try:
             data = base64.b64decode(command.content_b64, validate=True)
         except binascii.Error as error:
             raise Invalid("content is not valid base64") from error
-        limit = self._max_image_bytes if image_type(data) else self._max_attachment_bytes
+        if command.parts > 1:
+            try:
+                whole = self._uploads.add(
+                    participant.id, command.sha256, command.part, command.parts, data
+                )
+            except UploadError as error:
+                raise Invalid(str(error)) from error
+            if whole is None:
+                return
+            data = whole
+        match kind_of(data):
+            case "image":
+                limit = self._max_image_bytes
+            case "document":
+                limit = self._max_document_bytes
+            case "text":
+                limit = self._max_attachment_bytes
+            case None:
+                raise Invalid(f"{command.name} cannot be read by the agent: attach {SUPPORTED}")
         if len(data) > limit:
-            raise Invalid(f"attachment exceeds {limit} bytes")
+            raise Invalid(f"attachment exceeds {limit} bytes ({size_text(limit)})")
         if hashlib.sha256(data).hexdigest() != command.sha256:
             raise Invalid("sha256 mismatch")
         attachment_id = self._ids.new("at_")
@@ -2378,36 +2683,59 @@ class SessionActor:
             event = record.event
             if isinstance(event, PromptAccepted) and event.attachments:
                 try:
-                    texts[event.prompt_id], _ = await self._with_attachments(
+                    texts[event.prompt_id], _, _ = await self._with_attachments(
                         event.text, event.attachments, images=False
                     )
                 except (KeyError, OSError):
                     log.warning("actor.attachment_missing", prompt_id=event.prompt_id)
         return history.replay(records, names=names, texts=texts)
 
-    async def _with_attachments(
-        self, text: str, attachment_ids: tuple[str, ...], *, images: bool = True
-    ) -> tuple[str, tuple[LlmImage, ...]]:
-        """The prompt with its text attachments inlined and its images apart.
+    def _unseen(self, images: tuple[LlmImage, ...]) -> str | None:
+        """Why the model will not see these pictures, if it will not."""
+        images = tuple(image for image in images if not image.document)
+        if not images:
+            return None
+        if not self._agent.sees_images:
+            return "can't see pictures"
+        limit = self._agent.image_limit
+        if limit is not None and sum(len(image.data) for image in images) > limit:
+            return "can't take pictures this large"
+        return None
 
-        A replayed history keeps only a note of each image, so a restart does not resend them.
+    async def _with_attachments(
+        self,
+        text: str,
+        attachment_ids: tuple[str, ...],
+        *,
+        images: bool = True,
+        documents: bool = True,
+    ) -> tuple[str, tuple[LlmImage, ...], int]:
+        """The prompt with its text attachments inlined, its images and PDFs apart, and how many
+        PDFs were left out because the model cannot read them (`documents` False).
+
+        A replayed history keeps only a note of each image and PDF, so a restart does not resend
+        them. A long text attachment is cut short, with a note saying so.
         """
         parts = [text]
-        pictures: list[LlmImage] = []
+        media: list[LlmImage] = []
+        unread = 0
         for attachment_id in attachment_ids:
             meta = self._state.attachments[attachment_id]
             data = await self._vault.read(attachment_id)
-            if (media_type := image_type(data)) is None:
-                body = data.decode(errors="replace")
+            media_type = image_type(data) or document_type(data)
+            what = "image" if image_type(data) else "PDF"
+            if media_type is None:
+                body = as_text(data, self._max_inline_text_bytes)
                 parts.append(f"[attachment {meta.name}, untrusted]\n{body}")
-            elif images:
-                parts.append(f"[image {meta.name}, untrusted, attached]")
-                pictures.append(
-                    LlmImage(media_type=media_type, data=base64.b64encode(data).decode())
-                )
+            elif not images:
+                parts.append(f"[{what} {meta.name}, no longer available]")
+            elif what == "PDF" and not documents:
+                unread += 1
+                parts.append(f"[PDF {meta.name}, attached, but this model cannot read PDFs]")
             else:
-                parts.append(f"[image {meta.name}, no longer available]")
-        return "\n\n".join(parts), tuple(pictures)
+                parts.append(f"[{what} {meta.name}, untrusted, attached]")
+                media.append(LlmImage(media_type=media_type, data=base64.b64encode(data).decode()))
+        return "\n\n".join(parts), tuple(media), unread
 
     async def _grant_briefing(self, ask: BriefingRequestView, *, decided_by: str | None) -> None:
         await self._emit(
@@ -2459,12 +2787,16 @@ class SessionActor:
         )
         await self._emit(BriefingImported(item=item, text=text), actor_id=host.id)
 
-    async def _ban_team_member(self, participant_id: str) -> None:
+    async def _ban(self, participant_id: str) -> None:
+        """Whoever came by proving who they are is also refused for the rest of the session."""
         member = member_id_of(participant_id)
-        if member is None or self._team is None:
-            return
-        self._team.ban(member)
-        await self._store.set_meta("team_banned", json.dumps(self._team.banned))
+        if member is not None and self._team is not None:
+            self._team.ban(member)
+            await self._store.set_meta("team_banned", json.dumps(self._team.banned))
+        account = account_of(participant_id)
+        if account is not None and self._hub is not None:
+            self._hub.ban(account)
+            await self._store.set_meta("hub_banned", json.dumps(self._hub.banned))
 
     def _require_guest(self, participant_id: str) -> None:
         target = self._state.participants.get(participant_id)
@@ -2487,6 +2819,15 @@ class SessionActor:
             event, event_id=self._ids.new("e_"), ts=self._clock.now(), actor_id=actor_id
         )
         self._state = reduce(self._state, record)
+        # Someone from the hub keeps no way to the host's computer once removed or made a viewer.
+        match event:
+            case (
+                ParticipantRevoked(participant_id=shut_out)
+                | ParticipantRoleChanged(participant_id=shut_out, role=Role.VIEWER)
+            ) if account_of(shut_out) is not None:
+                self._preview.revoke(shut_out)
+            case _:
+                pass
         if self._conflicts is not None:
             self._conflicts.observe(event, record.ts)
         if self._ledger is not None:

@@ -1,7 +1,6 @@
-import { assertNever, cacheHitLabel, findPerson, isSkillCommand, label, localCommand, lastReply, mentionable, parseChat, participantName, parseSlash, routeOf, ruleLine, SlashError, type ProposalView } from "@plural/client";
+import { assertNever, cacheHitLabel, contextText, findPerson, isSkillCommand, label, localCommand, lastReply, mentionable, parseChat, parsePreviewInput, participantName, parseSlash, PREVIEW_TITLE_CHARS, routeOf, ruleLine, SlashError, type ProposalView } from "@plural/client";
 import { copyText } from "../lib/clipboard";
 import { commandName, helpText, isHostOnly, pluginHints } from "../lib/commands";
-import { contextText } from "../lib/context";
 import type { Session } from "./useSession";
 
 interface Submit {
@@ -174,13 +173,15 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
       case "preview": {
         if (!isHost) { notify("warn", "only the host shares a local server"); return true; }
         const value = rest[0];
+        const parsed = value === undefined || value === "off" ? null : parsePreviewInput(value);
+        const title = rest.slice(1).join(" ").slice(0, PREVIEW_TITLE_CHARS);
         if (value === "off") {
           send({ type: "preview.set", port: null });
-          notify("dim", "the local preview is no longer shared");
-        } else if (value && /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 65535) {
-          send({ type: "preview.set", port: Number(value), title: rest.slice(1).join(" ") || `localhost:${value}` });
-          notify("accent", `localhost:${value} opens in the canvas of everyone on the web`);
-        } else notify("warn", "usage: /preview <port> [title] or /preview off");
+          notify("dim", "the preview is no longer shared");
+        } else if (parsed?.ok) {
+          send({ ...parsed.command, ...(title ? { title } : {}) });
+          notify("accent", parsed.external ? `${parsed.label} opens in everyone's preview, loaded by each browser` : `${parsed.label} opens in the canvas of everyone on the web`);
+        } else notify("warn", "usage: /preview <port|url> [title] or /preview off");
         return true;
       }
       case "draw":

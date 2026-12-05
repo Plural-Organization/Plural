@@ -1,5 +1,5 @@
 import { RGBA, SyntaxStyle, type CliRenderer } from "@opentui/core";
-import { theme } from "./theme";
+import { theme } from "@plural/engine/theme";
 
 export function createSyntaxStyle(renderer: CliRenderer): SyntaxStyle {
   const color = (hex: string) => RGBA.fromHex(hex);

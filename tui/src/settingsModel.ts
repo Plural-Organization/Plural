@@ -1,11 +1,11 @@
 import type { Role } from "@plural/client";
 import type { BridgeApp, BridgeState } from "./bridges";
-import type { Keys } from "./credentials";
-import { isAgentCli, presetOf, presets, type AgentChoice, type PresetId } from "./presets";
-import type { Settings } from "./settings";
+import type { Keys } from "@plural/engine/credentials";
+import { isAgentCli, presetOf, presets, type AgentChoice, type PresetId } from "@plural/engine/presets";
+import type { Settings } from "@plural/engine/settings";
 import type { UpdateState } from "./update";
-import { relayProblem, type ShareMode } from "./share";
-import { THEMES, THEME_NAMES } from "./theme";
+import { relayProblem, type ShareMode } from "@plural/engine/share";
+import { THEMES, THEME_NAMES } from "@plural/engine/theme";
 
 export type Tab = "model" | "session" | "appearance" | "apps";
 

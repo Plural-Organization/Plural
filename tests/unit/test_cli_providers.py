@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from plural.agent.providers.base import (
+    LlmImage,
     LlmMessage,
     LlmRequest,
     ProviderError,
@@ -16,6 +17,7 @@ from plural.agent.providers.base import (
     UsageReport,
 )
 from plural.agent.providers.cli import CLI_PROVIDERS, PRESETS
+from plural.agent.providers.cli import grok as grok_module
 from plural.agent.providers.cli.answer import parse_answer, tool_call
 from plural.agent.providers.cli.copilot import CopilotCliProvider
 from plural.agent.providers.cli.gemini import GeminiCliProvider
@@ -190,6 +192,114 @@ async def test_grok_streams_its_answer_and_adds_up_each_request(tmp_path: Path) 
     assert report.usage.cache_read_tokens == 1600
     assert report.last is not None
     assert report.last.prompt_tokens == 2300
+
+
+def _read(path: str) -> str:
+    return Path(path).read_text()
+
+
+def _grok_call(tmp_path: Path) -> tuple[list[str], list[dict[str, str]] | None]:
+    argv = json.loads((tmp_path / "call.json").read_text())["argv"]
+    if "--prompt-json" not in argv:
+        return argv, None
+    return argv, json.loads(argv[argv.index("--prompt-json") + 1])
+
+
+async def test_grok_sends_each_image_once_after_its_message(tmp_path: Path) -> None:
+    cli = fake_cli(tmp_path, [{"type": "text", "data": ANSWER}])
+    grok = GrokCliProvider(workspace=tmp_path, cli=str(cli))
+    red, blue = (
+        LlmImage(media_type="image/png", data="UkVE"),
+        LlmImage(media_type="image/jpeg", data="QkxVRQ=="),
+    )
+    first = REQUEST.model_copy(
+        update={"messages": (LlmMessage(role="user", content="What is this?", images=(red,)),)}
+    )
+    try:
+        # The first request: the whole prompt as content blocks, the image after its message.
+        await run(grok, first)
+        argv, blocks = _grok_call(tmp_path)
+        assert "--prompt-file" not in argv
+        assert "--session-id" in argv
+        assert blocks is not None
+        assert [block["type"] for block in blocks] == ["text", "image", "text"]
+        assert "Be careful." in blocks[0]["text"]
+        assert '"images": ["image 1"]' in blocks[0]["text"]
+        assert blocks[0]["text"].endswith("[image 1]")
+        assert blocks[1] == {"type": "image", "data": "UkVE", "mimeType": "image/png"}
+
+        # A continuation without an image: plain text, and the first image is not sent again.
+        second = first.model_copy(
+            update={
+                "messages": (
+                    *first.messages,
+                    LlmMessage(role="assistant", content="A red square."),
+                    LlmMessage(role="user", content="And the shade?"),
+                )
+            }
+        )
+        await run(grok, second)
+        argv, blocks = _grok_call(tmp_path)
+        assert blocks is None
+        assert "--resume" in argv
+        assert "--prompt-file" in argv
+
+        # A continuation with a new image: only that one, and its label goes on.
+        third = second.model_copy(
+            update={
+                "messages": (
+                    *second.messages,
+                    LlmMessage(role="assistant", content="Bright red."),
+                    LlmMessage(role="user", content="Now this one.", images=(blue,)),
+                )
+            }
+        )
+        await run(grok, third)
+        argv, blocks = _grok_call(tmp_path)
+        assert "--resume" in argv
+        assert blocks is not None
+        images = [block for block in blocks if block["type"] == "image"]
+        assert images == [{"type": "image", "data": "QkxVRQ==", "mimeType": "image/jpeg"}]
+        assert "<conversation_continues>" in blocks[0]["text"]
+        assert '"images": ["image 2"]' in blocks[0]["text"]
+        assert "What is this?" not in blocks[0]["text"]
+    finally:
+        await grok.close()
+
+
+async def test_grok_notes_an_image_too_long_for_its_argument(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(grok_module, "PROMPT_JSON_LIMIT", 100)
+    cli = fake_cli(tmp_path, [{"type": "text", "data": ANSWER}])
+    grok = GrokCliProvider(workspace=tmp_path, cli=str(cli))
+    image = LlmImage(media_type="image/png", data="UkVE" * 100)
+    request = REQUEST.model_copy(
+        update={"messages": (LlmMessage(role="user", content="Look", images=(image,)),)}
+    )
+    try:
+        await run(grok, request)
+        argv, blocks = _grok_call(tmp_path)
+        assert blocks is None
+        prompt = _read(argv[argv.index("--prompt-file") + 1])
+        assert "1 image(s) not shown to this model" in prompt
+    finally:
+        await grok.close()
+
+
+async def test_a_text_only_cli_notes_an_image_it_cannot_show(tmp_path: Path) -> None:
+    cli = fake_cli(tmp_path, [{"type": "result", "result": ANSWER}])
+    image = LlmImage(media_type="image/png", data="UkVE")
+    request = REQUEST.model_copy(
+        update={"messages": (LlmMessage(role="user", content="Look", images=(image,)),)}
+    )
+    qwen = QwenCliProvider(workspace=tmp_path, cli=str(cli))
+    assert not qwen.supports_images
+    assert GrokCliProvider.supports_images
+    await run(qwen, request)
+    stdin = json.loads((tmp_path / "call.json").read_text())["stdin"]
+    assert "1 image(s) not shown to this model" in stdin
+    assert "UkVE" not in stdin
 
 
 async def test_a_cli_that_says_nothing_is_an_error_not_an_answer(tmp_path: Path) -> None:

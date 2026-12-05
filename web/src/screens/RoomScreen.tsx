@@ -1,7 +1,7 @@
 import { Alert, Button, Spinner } from "@heroui/react";
 import { ArrowDown } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { AGENT_HANDLE, approverRequests, inMentionMode, isApprover, label, mentionable, routeOf, status, type JoinLink, type Participant, type ProposalView } from "@plural/client";
+import { activity, AGENT_HANDLE, approverRequests, inMentionMode, isApprover, label, mentionable, routeOf, status, uploadFile, type JoinLink, type Participant, type ProposalView } from "@plural/client";
 import { Board, type Pointer } from "../components/Board";
 import { Canvas } from "../components/Canvas";
 import { Composer } from "../components/Composer";
@@ -31,11 +31,9 @@ import { useToast } from "../hooks/useToast";
 import { useTyping } from "../hooks/useTyping";
 import type { StartedRoom } from "../lib/daemon";
 import type { Team } from "../lib/team";
-import { activity } from "../lib/activity";
 import { canvasDocs } from "../lib/canvas";
 import { siteFiles } from "../lib/site";
 import { copyText } from "../lib/clipboard";
-import { upload } from "../lib/upload";
 import { cx } from "../lib/cx";
 import { pluginHints, skillHints } from "../lib/commands";
 import styles from "./RoomScreen.module.css";
@@ -412,7 +410,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
           isHost={isHost}
           pictures={session.pictures}
           fetchPicture={session.fetchPicture}
-          uploadPicture={(file, name) => upload(file, name, projection, send)}
+          uploadPicture={(file, name) => uploadFile(file, name, projection, send)}
           onNotice={(text) => session.notify("warn", text)}
           send={send}
           sendPresence={sendPresence}
@@ -438,7 +436,7 @@ export function RoomScreen({ link, name, member, active, notice = null, railTuck
             <SitePreview
               key={page.id}
               entry={page.text}
-              remote={page.previewId ? { id: page.previewId, open: session.openPreview } : undefined}
+              remote={page.previewId ? { id: page.previewId, open: session.openPreview, preview: state.preview?.id === page.previewId ? state.preview : undefined, onChange: isHost ? send : undefined } : undefined}
               site={site}
               pointers={previewPointers}
               echo={projection.meId === null ? undefined : projection.cursors.get(projection.meId)}

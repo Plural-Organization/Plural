@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { SessionState } from "@plural/client";
-import { theme } from "../theme";
+import { theme } from "@plural/engine/theme";
 import type { UpdateState } from "../update";
 import { UpdateDot } from "./UpdateDot";
 

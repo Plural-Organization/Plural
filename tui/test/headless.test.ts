@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { planAgent, envKey } from "../src/agent";
-import { emptyOptions, UsageError } from "../src/options";
+import { planAgent, envKey } from "@plural/engine/agent";
+import { emptyOptions, UsageError } from "@plural/engine/options";
 import { composePrompt, runPrint } from "../src/print";
-import { DEFAULT_SETTINGS, type Settings } from "../src/settings";
+import { DEFAULT_SETTINGS, type Settings } from "@plural/engine/settings";
 import { startupCommands, toolRule } from "../src/startup";
 import { FakeSession, HOST } from "./support/fake-session";
 

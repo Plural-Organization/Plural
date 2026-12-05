@@ -205,3 +205,52 @@ async def test_a_browser_may_ask_the_directory(relay: RelayServer) -> None:
     allowed = headers["access-control-allow-headers"].lower()
     assert "authorization" in allowed
     assert "ngrok-skip-browser-warning" in allowed
+
+
+async def test_leaving_a_team_the_relay_already_dropped_removes_it_from_this_computer(
+    relay: RelayServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = CliRunner()
+
+    async def command(home: str, *args: str) -> str:
+        monkeypatch.setenv("PLURAL_DATA_DIR", str(tmp_path / home))
+        result = await asyncio.to_thread(runner.invoke, app, ["team", *args])
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    created = await command("vlad", "create", "Backend", "--relay", relay.url, "--as", "vlad")
+    code = next(word for word in created.split() if word.startswith("tm-")).rstrip(",.")
+    await command("alia", "join", code, "--relay", relay.url, "--as", "alia")
+    await command("vlad", "kick", "alia")
+
+    left = await command("alia", "leave")
+    assert "already dropped you from Backend" in left
+    assert "removed from this computer only" in left
+    assert TeamStore(tmp_path / "alia").load() is None
+    assert TeamStore(tmp_path / "alia").profiles() == []
+    assert "Not in a team" in await command("alia", "status")
+
+
+async def test_the_owner_of_a_team_a_reset_relay_forgot_can_leave_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = RelayServer(teams=tmp_path / "relay-1" / "teams.db")
+    await first.start()
+    try:
+        vlad = Person(tmp_path, "vlad")
+        vlad.store.add(
+            await create_team(first.url, vlad.store.identity(), team="Backend", member="vlad")
+        )
+    finally:
+        await first.stop()
+    # The same address, a fresh directory: the team is gone there.
+    reset = RelayServer(port=first.port, teams=tmp_path / "relay-2" / "teams.db")
+    await reset.start()
+    try:
+        monkeypatch.setenv("PLURAL_DATA_DIR", str(tmp_path / "vlad"))
+        result = await asyncio.to_thread(CliRunner().invoke, app, ["team", "leave"])
+        assert result.exit_code == 0, result.output
+        assert "removed from this computer only" in result.output
+        assert vlad.store.load() is None
+    finally:
+        await reset.stop()

@@ -3,6 +3,8 @@ from collections.abc import Collection
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from plural.daemon.channel import is_local
+
 # What anyone on the computer may ask, with no Origin and no ticket: is a daemon here at all.
 OPEN_PATHS = frozenset({"/v1/status"})
 
@@ -15,6 +17,9 @@ class LoopbackGuard:
     and, for everything but `OPEN_PATHS`, no `Origin` at all. Answers carry CORS headers for the
     one origin that asked, and a preflight is answered here. A request that never asked for
     Private Network Access is not turned away for it: browsers differ on sending the header.
+
+    The socket is another listener (ADR 0022): a request that arrived on it is not a web page's, so
+    none of this applies to it. Which listener it was is read from the scope the server filled in.
     """
 
     def __init__(self, app: ASGIApp, *, port: int, origins: Collection[str]) -> None:
@@ -28,6 +33,9 @@ class LoopbackGuard:
             return
         if scope["type"] != "http":
             await send({"type": "websocket.close", "code": 1008})
+            return
+        if is_local(scope):
+            await self._app(scope, receive, send)
             return
         headers = {
             name.decode("latin-1").lower(): value.decode("latin-1")
