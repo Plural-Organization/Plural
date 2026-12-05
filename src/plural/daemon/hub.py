@@ -37,7 +37,35 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "channels/{id}/rooms/{id}"),
     ("DELETE", "channels/{id}/rooms/{id}"),
     ("POST", "channels/{id}/rooms/{id}/pass"),
+    # Profiles, presence, chat and topics (ADR 0026).
+    ("GET", "me/profile"),
+    ("PATCH", "me/profile"),
+    ("PUT", "me/presence"),
+    ("GET", "orgs/{id}/profiles"),
+    ("PUT", "orgs/{id}/me/name"),
+    ("GET", "orgs/{id}/events"),
+    ("GET", "channels/{id}/messages"),
+    ("POST", "channels/{id}/messages"),
+    ("POST", "channels/{id}/typing"),
+    ("GET", "channels/{id}/topics"),
+    ("POST", "channels/{id}/topics"),
+    ("PATCH", "topics/{id}"),
+    ("GET", "topics/{id}/messages"),
+    ("POST", "topics/{id}/messages"),
+    ("PATCH", "messages/{id}"),
+    ("DELETE", "messages/{id}"),
+    ("POST", "messages/{id}/reactions"),
 )
+# The query a request may carry: a page cursor, or where the event stream continues and how long to
+# wait for it. Each is a number or a hub cursor, never free text.
+QUERY = {
+    "cursor": re.compile(r"[A-Za-z0-9_.:-]{1,512}"),
+    "after": re.compile(r"[0-9]{1,12}"),
+    "wait": re.compile(r"[0-9]{1,2}"),
+    "before": re.compile(r"[0-9]{1,12}"),
+}
+# The hub holds the event stream open for up to 30 seconds; its forward waits a little longer.
+EVENTS_TIMEOUT_S = 40.0
 _ALLOWED = tuple((method, re.compile(path.replace("{id}", _ID))) for method, path in ROUTES)
 METHODS = sorted({method for method, _ in ROUTES})
 
@@ -60,14 +88,21 @@ async def forward(accounts: AccountStore, request: Request) -> Response:
         method == request.method and pattern.fullmatch(path) for method, pattern in _ALLOWED
     ):
         raise Problem(400, "bad_request", "that is not something the app asks of the hub")
-    cursor = request.query_params.get("cursor")
+    query: dict[str, str] = {}
+    for key, value in request.query_params.items():
+        pattern = QUERY.get(key)
+        if pattern is None or not pattern.fullmatch(value):
+            raise Problem(400, "bad_request", "that query is not something the app asks of the hub")
+        query[key] = value
+    streaming = path.endswith("/events")
     try:
         reply = await HubClient(accounts).forward(
             request.method,
             f"/v1/{path}",
             _body(await request.body()),
-            query="" if cursor is None else urlencode({"cursor": cursor}),
+            query=urlencode(query),
             idempotency_key=request.headers.get("idempotency-key"),
+            **({"timeout": EVENTS_TIMEOUT_S} if streaming else {}),
         )
         if not reply:
             return Response(status_code=204)

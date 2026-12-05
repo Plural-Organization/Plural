@@ -12,6 +12,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from plural.fake_hub.chat import Chat
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
     BillingRole,
@@ -107,6 +108,7 @@ class FakeHub:
         self.founders: set[str] = set()
         self.trial_eligible: set[str] = set()
         self.ranks: dict[str, int] = {}
+        self.chat = Chat(self)
 
     @staticmethod
     def _id(prefix: str) -> str:
@@ -459,6 +461,7 @@ class FakeHub:
             created_at=self.clock(),
         )
         self.channels[channel.id] = channel
+        self.chat.channel_changed(channel)
         return self._remember(token, channel, 201)
 
     async def update_channel(self, request: Request) -> Response:
@@ -471,6 +474,7 @@ class FakeHub:
             raise FakeHubError(409, "channel_archived", "an archived channel is read-only")
         changed = channel.model_copy(update=asked.model_dump(include=asked.model_fields_set))
         self.channels[channel.id] = changed
+        self.chat.channel_changed(changed)
         return self._json(changed)
 
     async def archive_channel(self, request: Request) -> Response:
@@ -481,6 +485,7 @@ class FakeHub:
         if channel.archived_at is None:
             self.channels[channel.id] = channel.model_copy(update={"archived_at": self.clock()})
             self._archive_rooms(lambda room: room.channel_id == channel.id)
+            self.chat.channel_changed(self.channels[channel.id])
         return Response(status_code=204)
 
     async def create_invite(self, request: Request) -> Response:
@@ -560,6 +565,8 @@ class FakeHub:
             joined_at=self.clock(),
             invite_id=invite.id,
         )
+        self.chat.profile(account, asked.name)
+        self.chat.member_changed(self.members[(organization_id, account)])
         if invite.uses + 1 >= invite.max_uses:
             del self.invites[code]
         else:
@@ -789,6 +796,7 @@ class FakeHub:
             Route("/v1/channels/{channel}/rooms/{room}/pass", self.room_pass, methods=["POST"]),
             Route("/v1/channels/{channel}/rooms/{room}/access", self.room_access, methods=["POST"]),
             Route(KEY_PATH, self.entitlement_key, methods=["GET"]),
+            *self.chat.routes(),
         ]
 
 

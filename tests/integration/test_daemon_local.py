@@ -297,6 +297,20 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
             )
             assert (status, refused["error"]["code"]) == (404, "invalid_invite")
 
+            # Chat goes through, and the event stream carries its query.
+            said = f"/v1/hub/channels/{channel['id']}/messages"
+            status, message = await daemon.local("POST", said, {"body": "hi"})
+            assert (status, message["body"]) == (200, "hi"), message
+            events = f"/v1/hub/orgs/{org}/events?after=0&wait=0"
+            status, page = await daemon.local("GET", events)
+            assert status == 200, page
+            said_ids = [
+                item["message"]["id"] for item in page["items"] if item["kind"] == "message"
+            ]
+            assert said_ids == [message["id"]], page
+            status, refused = await daemon.local("GET", f"/v1/hub/orgs/{org}/events?x=1")
+            assert (status, refused["error"]["code"]) == (400, "bad_request")
+
             # Only what a person does in the app: nothing else, however it is spelled.
             for method, path in (
                 ("GET", "/v1/hub/entitlement/key"),

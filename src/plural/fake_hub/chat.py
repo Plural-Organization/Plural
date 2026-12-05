@@ -1,0 +1,525 @@
+# pyright: reportPrivateUsage=false
+# The chat half of the fake hub, kept in its own file: it is one object with `FakeHub` and uses its
+# helpers (identity, pages, idempotency) as its own.
+"""Profiles, presence, channel chat, topics and the event stream of the fake hub (ADR 0026).
+
+Everything is kept in memory, like the rest of the fake. Events are numbered per hub and kept per
+organization, the last `KEEP` of them; a client that falls further behind is told to load again.
+"""
+
+import asyncio
+import re
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
+
+from plural.protocol.hub import (
+    Channel,
+    ChannelEvent,
+    ChatMessage,
+    HubEvent,
+    HubEventPage,
+    MemberEvent,
+    MessageCreate,
+    MessageEdit,
+    MessageEvent,
+    MessagePage,
+    Nickname,
+    OrgMember,
+    OrgRole,
+    Presence,
+    PresenceUpdate,
+    Profile,
+    ProfileEvent,
+    ProfilePage,
+    ProfileUpdate,
+    Reaction,
+    ReactionToggle,
+    Topic,
+    TopicCreate,
+    TopicEvent,
+    TopicPage,
+    TopicUpdate,
+    Typing,
+    TypingEvent,
+)
+
+if TYPE_CHECKING:
+    from plural.fake_hub.app import FakeHub
+
+KEEP = 1000
+# An app that has not asked for events for this long is no longer online.
+SEEN_FOR = timedelta(seconds=70)
+TYPING_FOR = timedelta(seconds=8)
+WAIT_MAX_S = 30.0
+PAGE = 50
+_CURSOR = re.compile(r"^[0-9]{1,12}$")
+
+
+class Chat:
+    """The chat half of the fake hub; it shares the organizations, members and channels of `hub`."""
+
+    def __init__(self, hub: "FakeHub") -> None:
+        self.hub = hub
+        self.profiles: dict[str, Profile] = {}
+        # What each person picked, and when their app last asked for events.
+        self.chosen: dict[str, Presence] = {}
+        self.seen: dict[str, datetime] = {}
+        # What colleagues were last told, so a lapse is announced once.
+        self.shown: dict[str, Presence] = {}
+        self.messages: dict[str, ChatMessage] = {}
+        # The messages of a channel's chat (topic None) or of one topic, oldest first.
+        self.threads: dict[tuple[str, str | None], list[str]] = {}
+        self.topics: dict[str, Topic] = {}
+        self.log: dict[str, list[tuple[int, HubEvent]]] = {}
+        # The newest event of each organization no longer kept.
+        self.dropped: dict[str, int] = {}
+        self.seq = 0
+        self._changed: asyncio.Condition | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    # -- helpers ---------------------------------------------------------------------------------
+
+    def _error(self, status: int, code: str, message: str) -> Exception:
+        from plural.fake_hub.app import FakeHubError
+
+        return FakeHubError(status, code, message)
+
+    def _now(self) -> datetime:
+        return self.hub.clock()
+
+    def _orgs_of(self, account: str) -> list[str]:
+        return [org for (org, who) in self.hub.members if who == account]
+
+    def _condition(self) -> asyncio.Condition:
+        # One per event loop: a test client may run each request on a loop of its own.
+        loop = asyncio.get_running_loop()
+        if self._changed is None or self._loop is not loop:
+            self._changed = asyncio.Condition()
+            self._loop = loop
+        return self._changed
+
+    def _emit(self, organization_id: str, event: HubEvent) -> None:
+        self.seq += 1
+        kept = self.log.setdefault(organization_id, [])
+        kept.append((self.seq, event))
+        if len(kept) > KEEP:
+            self.dropped[organization_id] = kept[-KEEP - 1][0]
+            del kept[:-KEEP]
+        changed, loop = self._changed, self._loop
+        if changed is None or loop is None or loop.is_closed():
+            return
+
+        async def wake() -> None:
+            async with changed:
+                changed.notify_all()
+
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            loop.create_task(wake())
+        else:
+            asyncio.run_coroutine_threadsafe(wake(), loop)
+
+    def _presence(self, account: str, viewer: str | None) -> Presence:
+        chosen = self.chosen.get(account, Presence.ONLINE)
+        if account == viewer and chosen == Presence.INVISIBLE:
+            return Presence.INVISIBLE
+        seen = self.seen.get(account)
+        if seen is None or self._now() - seen > SEEN_FOR or chosen == Presence.INVISIBLE:
+            return Presence.OFFLINE
+        return chosen
+
+    def profile(self, account: str, name: str | None = None, viewer: str | None = None) -> Profile:
+        found = self.profiles.get(account)
+        if found is None:
+            found = Profile(
+                account_id=account, display_name=name or account, updated_at=self._now()
+            )
+            self.profiles[account] = found
+        status = found.custom_status
+        if (
+            status is not None
+            and status.expires_at is not None
+            and status.expires_at <= self._now()
+        ):
+            found = found.model_copy(update={"custom_status": None})
+            self.profiles[account] = found
+        return found.model_copy(update={"presence": self._presence(account, viewer)})
+
+    def _announce(self, account: str) -> None:
+        """Tell every organization of `account` how they look now, if that changed."""
+        shown = self._presence(account, None)
+        if self.shown.get(account) == shown:
+            return
+        self.shown[account] = shown
+        for organization_id in self._orgs_of(account):
+            self._emit(organization_id, ProfileEvent(profile=self.profile(account)))
+
+    def _sweep(self) -> None:
+        """Announce the people whose app went quiet."""
+        for account, shown in list(self.shown.items()):
+            if shown != Presence.OFFLINE and self._presence(account, None) == Presence.OFFLINE:
+                self._announce(account)
+
+    def _touch(self, account: str) -> None:
+        self.seen[account] = self._now()
+        self._announce(account)
+
+    def _channel(self, channel_id: str, account: str) -> tuple[Channel, OrgMember]:
+        return self.hub._channel(channel_id, account)
+
+    def _open_channel(self, channel_id: str, account: str) -> tuple[Channel, OrgMember]:
+        channel, member = self._channel(channel_id, account)
+        if channel.archived_at is not None:
+            raise self._error(409, "channel_archived", "an archived channel is read-only")
+        return channel, member
+
+    def _topic(self, topic_id: str, account: str) -> tuple[Topic, Channel, OrgMember]:
+        topic = self.topics.get(topic_id)
+        if topic is None:
+            raise self._error(404, "not_found", "topic not found")
+        channel, member = self._channel(topic.channel_id, account)
+        return topic, channel, member
+
+    def _message(self, message_id: str, account: str) -> tuple[ChatMessage, Channel, OrgMember]:
+        message = self.messages.get(message_id)
+        if message is None:
+            raise self._error(404, "not_found", "message not found")
+        channel, member = self._channel(message.channel_id, account)
+        return message, channel, member
+
+    def _mentions(self, organization_id: str, accounts: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(a for a in accounts if (organization_id, a) in self.hub.members))
+
+    def _post(
+        self, channel: Channel, topic: Topic | None, account: str, asked: MessageCreate
+    ) -> ChatMessage:
+        thread = self.threads.setdefault((channel.id, topic.id if topic else None), [])
+        if asked.reply_to is not None and asked.reply_to not in thread:
+            raise self._error(422, "bad_reply", "that message is not in this chat")
+        message = ChatMessage(
+            id=self.hub._id("msg"),
+            channel_id=channel.id,
+            topic_id=topic.id if topic else None,
+            author_account_id=account,
+            body=asked.body,
+            reply_to=asked.reply_to,
+            mentions=self._mentions(channel.organization_id, asked.mentions),
+            created_at=self._now(),
+        )
+        self.messages[message.id] = message
+        thread.append(message.id)
+        self._emit(channel.organization_id, MessageEvent(message=message))
+        if topic is not None:
+            topic = topic.model_copy(
+                update={
+                    "message_count": topic.message_count + 1,
+                    "last_message_at": message.created_at,
+                }
+            )
+            self.topics[topic.id] = topic
+            self._emit(channel.organization_id, TopicEvent(topic=topic))
+        return message
+
+    def _page(self, request: Request, ids: list[str]) -> MessagePage:
+        before = request.query_params.get("before")
+        if before is not None and not _CURSOR.fullmatch(before):
+            raise self._error(400, "bad_page", "before is not valid")
+        end = len(ids) if before is None else min(int(before), len(ids))
+        start = max(0, end - PAGE)
+        return MessagePage(
+            items=tuple(self.messages[i] for i in ids[start:end]),
+            before=str(start) if start > 0 else None,
+        )
+
+    # -- profiles and presence -------------------------------------------------------------------
+
+    async def my_profile(self, request: Request) -> Response:
+        account, name, _ = await self.hub._identity(request)
+        return self.hub._json(self.profile(account, name, viewer=account))
+
+    async def update_profile(self, request: Request) -> Response:
+        account, name, _ = await self.hub._identity(request)
+        asked = await self.hub._body(request, ProfileUpdate)
+        current = self.profile(account, name)
+        changed = current.model_copy(
+            update={**asked.model_dump(include=asked.model_fields_set), "updated_at": self._now()}
+        )
+        # Re-validate what was merged, as the real hub stores it.
+        changed = Profile.model_validate(changed.model_dump())
+        self.profiles[account] = changed
+        for organization_id in self._orgs_of(account):
+            self._emit(organization_id, ProfileEvent(profile=self.profile(account)))
+        return self.hub._json(self.profile(account, viewer=account))
+
+    async def set_presence(self, request: Request) -> Response:
+        account, name, _ = await self.hub._identity(request)
+        asked = await self.hub._body(request, PresenceUpdate)
+        self.profile(account, name)
+        self.chosen[account] = Presence(asked.presence)
+        self._touch(account)
+        return self.hub._json(self.profile(account, viewer=account))
+
+    async def org_profiles(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        organization_id = str(request.path_params["organization"])
+        self.hub._member(organization_id, account)
+        self._sweep()
+        items = tuple(
+            self.profile(m.account_id, m.name, viewer=account)
+            for m in self.hub._members(organization_id)
+        )
+        return self.hub._json(ProfilePage(items=items[:100]))
+
+    async def set_nickname(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        organization_id = str(request.path_params["organization"])
+        member = self.hub._member(organization_id, account)
+        asked = await self.hub._body(request, Nickname)
+        changed = member.model_copy(update={"name": asked.name})
+        self.hub.members[(organization_id, account)] = changed
+        self._emit(organization_id, MemberEvent(member=changed))
+        return self.hub._json(changed)
+
+    # -- channel chat ----------------------------------------------------------------------------
+
+    async def channel_messages(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self._channel(str(request.path_params["channel"]), account)
+        return self.hub._json(self._page(request, self.threads.get((channel.id, None), [])))
+
+    async def post_channel_message(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self._open_channel(str(request.path_params["channel"]), account)
+        token, previous = await self.hub._idempotent(request, account)
+        if previous is not None:
+            return previous
+        asked = await self.hub._body(request, MessageCreate)
+        return self.hub._remember(token, self._post(channel, None, account, asked), 201)
+
+    async def edit_message(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        message, channel, _ = self._message(str(request.path_params["message"]), account)
+        if message.author_account_id != account:
+            raise self._error(403, "forbidden", "only the author edits a message")
+        if message.deleted_at is not None:
+            raise self._error(409, "message_deleted", "that message was deleted")
+        asked = await self.hub._body(request, MessageEdit)
+        changed = message.model_copy(update={"body": asked.body, "edited_at": self._now()})
+        self.messages[message.id] = changed
+        self._emit(channel.organization_id, MessageEvent(message=changed))
+        return self.hub._json(changed)
+
+    async def delete_message(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        message, channel, member = self._message(str(request.path_params["message"]), account)
+        if message.author_account_id != account and member.role not in (
+            OrgRole.OWNER,
+            OrgRole.ADMIN,
+        ):
+            raise self._error(403, "forbidden", "only the author or an admin deletes a message")
+        if message.deleted_at is None:
+            changed = message.model_copy(
+                update={"body": "", "reactions": (), "mentions": (), "deleted_at": self._now()}
+            )
+            self.messages[message.id] = changed
+            self._emit(channel.organization_id, MessageEvent(message=changed))
+        return Response(status_code=204)
+
+    async def react(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        message, channel, _ = self._message(str(request.path_params["message"]), account)
+        if message.deleted_at is not None:
+            raise self._error(409, "message_deleted", "that message was deleted")
+        asked = await self.hub._body(request, ReactionToggle)
+        reactions = {r.emoji: list(r.accounts) for r in message.reactions}
+        people = reactions.setdefault(asked.emoji, [])
+        if asked.on and account not in people:
+            if len(reactions) > 20:
+                raise self._error(409, "reaction_limit", "a message takes 20 different reactions")
+            people.append(account)
+        if not asked.on and account in people:
+            people.remove(account)
+        changed = message.model_copy(
+            update={
+                "reactions": tuple(
+                    Reaction(emoji=emoji, accounts=tuple(who))
+                    for emoji, who in reactions.items()
+                    if who
+                )
+            }
+        )
+        self.messages[message.id] = changed
+        self._emit(channel.organization_id, MessageEvent(message=changed))
+        return self.hub._json(changed)
+
+    async def typing(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self._open_channel(str(request.path_params["channel"]), account)
+        asked = await self.hub._body(request, Typing)
+        if asked.topic_id is not None:
+            topic, _, _ = self._topic(asked.topic_id, account)
+            if topic.channel_id != channel.id:
+                raise self._error(404, "not_found", "topic not found")
+        self._emit(
+            channel.organization_id,
+            TypingEvent(
+                account_id=account,
+                channel_id=channel.id,
+                topic_id=asked.topic_id,
+                until=self._now() + TYPING_FOR,
+            ),
+        )
+        return Response(status_code=204)
+
+    # -- topics ----------------------------------------------------------------------------------
+
+    async def list_topics(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self._channel(str(request.path_params["channel"]), account)
+        found = [t for t in self.topics.values() if t.channel_id == channel.id]
+        found.sort(key=lambda t: t.last_message_at or t.created_at, reverse=True)
+        return self.hub._json(TopicPage(items=tuple(found[:100])))
+
+    async def create_topic(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self._open_channel(str(request.path_params["channel"]), account)
+        token, previous = await self.hub._idempotent(request, account)
+        if previous is not None:
+            return previous
+        asked = await self.hub._body(request, TopicCreate)
+        starter = None
+        if asked.from_message is not None:
+            starter = self.messages.get(asked.from_message)
+            if starter is None or starter.channel_id != channel.id or starter.topic_id is not None:
+                raise self._error(
+                    422, "bad_starter", "start a topic from a message of this channel"
+                )
+            if starter.thread_id is not None:
+                raise self._error(409, "topic_exists", "that message already has a topic")
+        topic = Topic(
+            id=self.hub._id("tp"),
+            channel_id=channel.id,
+            title=asked.title,
+            created_by=account,
+            starter_message_id=starter.id if starter else None,
+            created_at=self._now(),
+        )
+        self.topics[topic.id] = topic
+        self._emit(channel.organization_id, TopicEvent(topic=topic))
+        if starter is not None:
+            linked = starter.model_copy(update={"thread_id": topic.id})
+            self.messages[starter.id] = linked
+            self._emit(channel.organization_id, MessageEvent(message=linked))
+        if asked.body is not None:
+            self._post(channel, topic, account, MessageCreate(body=asked.body))
+        return self.hub._remember(token, self.topics[topic.id], 201)
+
+    async def update_topic(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        topic, channel, member = self._topic(str(request.path_params["topic"]), account)
+        if topic.created_by != account and member.role not in (OrgRole.OWNER, OrgRole.ADMIN):
+            raise self._error(403, "forbidden", "only who started a topic or an admin changes it")
+        asked = await self.hub._body(request, TopicUpdate)
+        update: dict[str, object] = {}
+        if asked.title is not None:
+            update["title"] = asked.title
+        if asked.archived is not None:
+            update["archived_at"] = self._now() if asked.archived else None
+        changed = topic.model_copy(update=update)
+        self.topics[topic.id] = changed
+        self._emit(channel.organization_id, TopicEvent(topic=changed))
+        return self.hub._json(changed)
+
+    async def topic_messages(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        topic, _, _ = self._topic(str(request.path_params["topic"]), account)
+        return self.hub._json(
+            self._page(request, self.threads.get((topic.channel_id, topic.id), []))
+        )
+
+    async def post_topic_message(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        topic, channel, _ = self._topic(str(request.path_params["topic"]), account)
+        if channel.archived_at is not None or topic.archived_at is not None:
+            raise self._error(409, "topic_archived", "an archived topic is read-only")
+        token, previous = await self.hub._idempotent(request, account)
+        if previous is not None:
+            return previous
+        asked = await self.hub._body(request, MessageCreate)
+        return self.hub._remember(token, self._post(channel, topic, account, asked), 201)
+
+    # -- the event stream ------------------------------------------------------------------------
+
+    def _after(self, organization_id: str, after: int) -> tuple[list[HubEvent], bool]:
+        kept = self.log.get(organization_id, [])
+        if after < self.dropped.get(organization_id, 0):
+            return [], True
+        return [event for seq, event in kept if seq > after], False
+
+    async def events(self, request: Request) -> Response:
+        """Long-poll: answers at once with what is new, or waits up to `wait` seconds for it."""
+        account, name, _ = await self.hub._identity(request)
+        organization_id = str(request.path_params["organization"])
+        self.hub._member(organization_id, account)
+        self.profile(account, name)
+        self._touch(account)
+        self._sweep()
+        raw = request.query_params.get("after")
+        try:
+            wait = min(WAIT_MAX_S, max(0.0, float(request.query_params.get("wait", "25"))))
+        except ValueError:
+            raise self._error(400, "bad_wait", "wait is not valid") from None
+        if raw is None:
+            return self.hub._json(HubEventPage(items=(), cursor=str(self.seq)))
+        if not _CURSOR.fullmatch(raw):
+            raise self._error(400, "bad_cursor", "after is not valid")
+        after = int(raw)
+        items, reset = self._after(organization_id, after)
+        if not items and not reset and wait > 0:
+            changed = self._condition()
+            try:
+                async with changed:
+                    await asyncio.wait_for(
+                        changed.wait_for(lambda: bool(self._after(organization_id, after)[0])),
+                        timeout=wait,
+                    )
+            except TimeoutError:
+                pass
+            items, reset = self._after(organization_id, after)
+        if reset:
+            return self.hub._json(HubEventPage(items=(), cursor=str(self.seq), reset=True))
+        return self.hub._json(HubEventPage(items=tuple(items[:500]), cursor=str(self.seq)))
+
+    def channel_changed(self, channel: Channel) -> None:
+        self._emit(channel.organization_id, ChannelEvent(channel=channel))
+
+    def member_changed(self, member: OrgMember) -> None:
+        self._emit(member.organization_id, MemberEvent(member=member))
+
+    def routes(self) -> list[Route]:
+        return [
+            Route("/v1/me/profile", self.my_profile, methods=["GET"]),
+            Route("/v1/me/profile", self.update_profile, methods=["PATCH"]),
+            Route("/v1/me/presence", self.set_presence, methods=["PUT"]),
+            Route("/v1/orgs/{organization}/profiles", self.org_profiles, methods=["GET"]),
+            Route("/v1/orgs/{organization}/me/name", self.set_nickname, methods=["PUT"]),
+            Route("/v1/orgs/{organization}/events", self.events, methods=["GET"]),
+            Route("/v1/channels/{channel}/messages", self.channel_messages, methods=["GET"]),
+            Route("/v1/channels/{channel}/messages", self.post_channel_message, methods=["POST"]),
+            Route("/v1/channels/{channel}/typing", self.typing, methods=["POST"]),
+            Route("/v1/channels/{channel}/topics", self.list_topics, methods=["GET"]),
+            Route("/v1/channels/{channel}/topics", self.create_topic, methods=["POST"]),
+            Route("/v1/topics/{topic}", self.update_topic, methods=["PATCH"]),
+            Route("/v1/topics/{topic}/messages", self.topic_messages, methods=["GET"]),
+            Route("/v1/topics/{topic}/messages", self.post_topic_message, methods=["POST"]),
+            Route("/v1/messages/{message}", self.edit_message, methods=["PATCH"]),
+            Route("/v1/messages/{message}", self.delete_message, methods=["DELETE"]),
+            Route("/v1/messages/{message}/reactions", self.react, methods=["POST"]),
+        ]

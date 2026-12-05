@@ -53,7 +53,7 @@ RETRY_MAX_S = 60.0
 GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
 
 Card = dict[str, str | None]
-Send = Callable[[str, str, bytes, dict[str, str]], tuple[int, bytes]]
+Send = Callable[..., tuple[int, bytes]]
 
 
 class HubUnreachable(Exception):
@@ -94,10 +94,12 @@ def public_address(url: str) -> str | None:
         return None if local else url
 
 
-def _send(method: str, url: str, body: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
+def _send(
+    method: str, url: str, body: bytes, headers: dict[str, str], timeout: float = REQUEST_TIMEOUT_S
+) -> tuple[int, bytes]:
     request = Request(url, data=body, method=method, headers=headers)
     try:
-        with urlopen(request, timeout=REQUEST_TIMEOUT_S) as response:
+        with urlopen(request, timeout=timeout) as response:
             return response.status, response.read()
     except HTTPError as error:
         return error.code, error.read()
@@ -128,6 +130,7 @@ class HubClient:
         *,
         query: str = "",
         idempotency_key: str | None = None,
+        timeout: float | None = None,
     ) -> bytes:
         """`request` with a body already written. The hub's proof covers the path, not the query."""
         certificate = await self._account.certificate()
@@ -154,7 +157,12 @@ class HubClient:
         if idempotency_key is not None:
             headers["idempotency-key"] = idempotency_key
         url = f"{held.accounts}{path}?{query}" if query else f"{held.accounts}{path}"
-        status, reply = await asyncio.to_thread(self._send, method, url, data, headers)
+        sent = (
+            (method, url, data, headers)
+            if timeout is None
+            else (method, url, data, headers, timeout)
+        )
+        status, reply = await asyncio.to_thread(self._send, *sent)
         if status < 300:
             return reply
         try:

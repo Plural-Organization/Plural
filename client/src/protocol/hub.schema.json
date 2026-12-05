@@ -98,6 +98,23 @@
       ],
       "type": "object"
     },
+    "ChannelEvent": {
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/Channel"
+        },
+        "kind": {
+          "const": "channel",
+          "default": "channel",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "channel"
+      ],
+      "type": "object"
+    },
     "ChannelPage": {
       "properties": {
         "items": {
@@ -157,6 +174,241 @@
           "default": null
         }
       },
+      "type": "object"
+    },
+    "ChatMessage": {
+      "description": "One message in a channel's chat, or in one of its topics (`topic_id`).",
+      "properties": {
+        "author_account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "body": {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "deleted_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "edited_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "mentions": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "reactions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Reaction"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "thread_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "topic_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "channel_id",
+        "topic_id",
+        "author_account_id",
+        "body",
+        "reply_to",
+        "mentions",
+        "reactions",
+        "thread_id",
+        "created_at",
+        "edited_at",
+        "deleted_at"
+      ],
+      "type": "object"
+    },
+    "CustomStatus": {
+      "properties": {
+        "emoji": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "text",
+        "emoji",
+        "expires_at"
+      ],
+      "type": "object"
+    },
+    "HubEventPage": {
+      "description": "What happened in an organization after `after`. The hub holds the request open until\nsomething happens or `wait` seconds pass; asking again with `cursor` continues the stream.\nA cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.",
+      "properties": {
+        "cursor": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "channel": "#/$defs/ChannelEvent",
+                "member": "#/$defs/MemberEvent",
+                "message": "#/$defs/MessageEvent",
+                "profile": "#/$defs/ProfileEvent",
+                "topic": "#/$defs/TopicEvent",
+                "typing": "#/$defs/TypingEvent"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/MessageEvent"
+              },
+              {
+                "$ref": "#/$defs/TopicEvent"
+              },
+              {
+                "$ref": "#/$defs/TypingEvent"
+              },
+              {
+                "$ref": "#/$defs/ProfileEvent"
+              },
+              {
+                "$ref": "#/$defs/MemberEvent"
+              },
+              {
+                "$ref": "#/$defs/ChannelEvent"
+              }
+            ]
+          },
+          "maxItems": 500,
+          "type": "array"
+        },
+        "reset": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "items",
+        "cursor",
+        "reset"
+      ],
       "type": "object"
     },
     "HubProblem": {
@@ -322,6 +574,23 @@
       ],
       "type": "object"
     },
+    "MemberEvent": {
+      "properties": {
+        "kind": {
+          "const": "member",
+          "default": "member",
+          "type": "string"
+        },
+        "member": {
+          "$ref": "#/$defs/OrgMember"
+        }
+      },
+      "required": [
+        "kind",
+        "member"
+      ],
+      "type": "object"
+    },
     "MemberUpdate": {
       "additionalProperties": false,
       "description": "What changes about a member. Making someone the owner transfers ownership.",
@@ -349,6 +618,121 @@
           "default": null
         }
       },
+      "type": "object"
+    },
+    "MessageCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "mentions": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "type": "object"
+    },
+    "MessageEdit": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "type": "object"
+    },
+    "MessageEvent": {
+      "properties": {
+        "kind": {
+          "const": "message",
+          "default": "message",
+          "type": "string"
+        },
+        "message": {
+          "$ref": "#/$defs/ChatMessage"
+        }
+      },
+      "required": [
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
+    "MessagePage": {
+      "description": "Oldest first. `before` asks for the page older than this one; null at the start.",
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ChatMessage"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "before"
+      ],
+      "type": "object"
+    },
+    "Nickname": {
+      "additionalProperties": false,
+      "description": "The name a person goes by in one organization.",
+      "properties": {
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
       "type": "object"
     },
     "OrgEntitlements": {
@@ -712,6 +1096,292 @@
       ],
       "type": "object"
     },
+    "Presence": {
+      "enum": [
+        "online",
+        "idle",
+        "dnd",
+        "invisible",
+        "offline"
+      ],
+      "type": "string"
+    },
+    "PresenceUpdate": {
+      "additionalProperties": false,
+      "description": "The status a person picks. `online` and `idle` also follow whether their app is open.",
+      "properties": {
+        "presence": {
+          "enum": [
+            "online",
+            "idle",
+            "dnd",
+            "invisible"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "presence"
+      ],
+      "type": "object"
+    },
+    "Profile": {
+      "description": "What colleagues see when they open someone's card.",
+      "properties": {
+        "about": {
+          "anyOf": [
+            {
+              "maxLength": 190,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "avatar": {
+          "anyOf": [
+            {
+              "maxLength": 200000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "banner_color": {
+          "default": "#743ed8",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "type": "string"
+        },
+        "custom_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CustomStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "display_name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "presence": {
+          "$ref": "#/$defs/Presence",
+          "default": "offline"
+        },
+        "pronouns": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "display_name",
+        "avatar",
+        "banner_color",
+        "pronouns",
+        "about",
+        "presence",
+        "custom_status",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ProfileEvent": {
+      "properties": {
+        "kind": {
+          "const": "profile",
+          "default": "profile",
+          "type": "string"
+        },
+        "profile": {
+          "$ref": "#/$defs/Profile"
+        }
+      },
+      "required": [
+        "kind",
+        "profile"
+      ],
+      "type": "object"
+    },
+    "ProfilePage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Profile"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "ProfileUpdate": {
+      "additionalProperties": false,
+      "description": "Only the fields sent change. `avatar`, `pronouns`, `about` and `custom_status` clear\nwith null.",
+      "properties": {
+        "about": {
+          "anyOf": [
+            {
+              "maxLength": 190,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "avatar": {
+          "anyOf": [
+            {
+              "maxLength": 200000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "banner_color": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "custom_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CustomStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "display_name": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pronouns": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "Reaction": {
+      "properties": {
+        "accounts": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "emoji": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "emoji",
+        "accounts"
+      ],
+      "type": "object"
+    },
+    "ReactionToggle": {
+      "additionalProperties": false,
+      "properties": {
+        "emoji": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "emoji",
+        "on"
+      ],
+      "type": "object"
+    },
     "RoomAccess": {
       "properties": {
         "accounts": {
@@ -1063,6 +1733,278 @@
         }
       },
       "type": "object"
+    },
+    "Topic": {
+      "description": "A thread of a channel: its own chat with a title, started on its own or from a message.",
+      "properties": {
+        "archived_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "last_message_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message_count": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "starter_message_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "channel_id",
+        "title",
+        "created_by",
+        "starter_message_id",
+        "message_count",
+        "last_message_at",
+        "created_at",
+        "archived_at"
+      ],
+      "type": "object"
+    },
+    "TopicCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "from_message": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "TopicEvent": {
+      "properties": {
+        "kind": {
+          "const": "topic",
+          "default": "topic",
+          "type": "string"
+        },
+        "topic": {
+          "$ref": "#/$defs/Topic"
+        }
+      },
+      "required": [
+        "kind",
+        "topic"
+      ],
+      "type": "object"
+    },
+    "TopicPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Topic"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "TopicUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "archived": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "Typing": {
+      "additionalProperties": false,
+      "description": "Sent every few seconds while a person types; it lapses on its own.",
+      "properties": {
+        "topic_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "TypingEvent": {
+      "properties": {
+        "account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "typing",
+          "default": "typing",
+          "type": "string"
+        },
+        "topic_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "until": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "account_id",
+        "channel_id",
+        "topic_id",
+        "until"
+      ],
+      "type": "object"
     }
   },
   "description": "Schema root that keeps every Hub type reachable by the TS generator.",
@@ -1078,6 +2020,12 @@
     },
     "channel_update": {
       "$ref": "#/$defs/ChannelUpdate"
+    },
+    "chat_message": {
+      "$ref": "#/$defs/ChatMessage"
+    },
+    "hub_event_page": {
+      "$ref": "#/$defs/HubEventPage"
     },
     "invite": {
       "$ref": "#/$defs/OrganizationInvite"
@@ -1103,6 +2051,18 @@
     "member_update": {
       "$ref": "#/$defs/MemberUpdate"
     },
+    "message_create": {
+      "$ref": "#/$defs/MessageCreate"
+    },
+    "message_edit": {
+      "$ref": "#/$defs/MessageEdit"
+    },
+    "message_page": {
+      "$ref": "#/$defs/MessagePage"
+    },
+    "nickname": {
+      "$ref": "#/$defs/Nickname"
+    },
     "organization": {
       "$ref": "#/$defs/Organization"
     },
@@ -1115,8 +2075,23 @@
     "organization_update": {
       "$ref": "#/$defs/OrganizationUpdate"
     },
+    "presence_update": {
+      "$ref": "#/$defs/PresenceUpdate"
+    },
     "problem": {
       "$ref": "#/$defs/HubProblem"
+    },
+    "profile": {
+      "$ref": "#/$defs/Profile"
+    },
+    "profile_page": {
+      "$ref": "#/$defs/ProfilePage"
+    },
+    "profile_update": {
+      "$ref": "#/$defs/ProfileUpdate"
+    },
+    "reaction_toggle": {
+      "$ref": "#/$defs/ReactionToggle"
     },
     "room_access": {
       "$ref": "#/$defs/RoomAccess"
@@ -1141,6 +2116,21 @@
     },
     "shared_room_update": {
       "$ref": "#/$defs/SharedRoomUpdate"
+    },
+    "topic": {
+      "$ref": "#/$defs/Topic"
+    },
+    "topic_create": {
+      "$ref": "#/$defs/TopicCreate"
+    },
+    "topic_page": {
+      "$ref": "#/$defs/TopicPage"
+    },
+    "topic_update": {
+      "$ref": "#/$defs/TopicUpdate"
+    },
+    "typing": {
+      "$ref": "#/$defs/Typing"
     }
   },
   "required": [
@@ -1168,7 +2158,23 @@
     "room_pass",
     "room_access_request",
     "room_access",
-    "problem"
+    "problem",
+    "profile",
+    "profile_update",
+    "profile_page",
+    "presence_update",
+    "nickname",
+    "chat_message",
+    "message_create",
+    "message_edit",
+    "reaction_toggle",
+    "message_page",
+    "topic",
+    "topic_create",
+    "topic_update",
+    "topic_page",
+    "typing",
+    "hub_event_page"
   ],
   "type": "object"
 }

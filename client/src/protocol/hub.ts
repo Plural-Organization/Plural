@@ -12,11 +12,6 @@
 export type BillingRole = "guest" | "contributor";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "InviteRole".
- */
-export type InviteRole = "admin" | "member";
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgRole".
  */
 export type OrgRole = "owner" | "admin" | "member";
@@ -27,6 +22,11 @@ export type OrgRole = "owner" | "admin" | "member";
 export type SeatStatus = "none" | "inactive" | "active";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InviteRole".
+ */
+export type InviteRole = "admin" | "member";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgPlan".
  */
 export type OrgPlan = "team_free" | "team_pro" | "enterprise";
@@ -35,6 +35,11 @@ export type OrgPlan = "team_free" | "team_pro" | "enterprise";
  * via the `definition` "RoomStatus".
  */
 export type RoomStatus = "idle" | "running" | "waiting" | "offline" | "archived";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Presence".
+ */
+export type Presence = "online" | "idle" | "dnd" | "invisible" | "offline";
 
 /**
  * Schema root that keeps every Hub type reachable by the TS generator.
@@ -44,6 +49,8 @@ export interface HubSchema {
   channel_create: ChannelCreate;
   channel_page: ChannelPage;
   channel_update: ChannelUpdate;
+  chat_message: ChatMessage;
+  hub_event_page: HubEventPage;
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
   invite_create: InviteCreate;
@@ -52,11 +59,20 @@ export interface HubSchema {
   member: OrgMember;
   member_page: OrgMemberPage;
   member_update: MemberUpdate;
+  message_create: MessageCreate;
+  message_edit: MessageEdit;
+  message_page: MessagePage;
+  nickname: Nickname;
   organization: Organization;
   organization_create: OrganizationCreate;
   organization_page: OrganizationPage;
   organization_update: OrganizationUpdate;
+  presence_update: PresenceUpdate;
   problem: HubProblem;
+  profile: Profile;
+  profile_page: ProfilePage;
+  profile_update: ProfileUpdate;
+  reaction_toggle: ReactionToggle;
   room_access: RoomAccess;
   room_access_request: RoomAccessRequest;
   room_pass: RoomPass;
@@ -65,6 +81,11 @@ export interface HubSchema {
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
   shared_room_update: SharedRoomUpdate;
+  topic: Topic;
+  topic_create: TopicCreate;
+  topic_page: TopicPage;
+  topic_update: TopicUpdate;
+  typing: Typing;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -107,6 +128,341 @@ export interface ChannelPage {
 export interface ChannelUpdate {
   description?: string | null;
   name?: string | null;
+}
+/**
+ * One message in a channel's chat, or in one of its topics (`topic_id`).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChatMessage".
+ */
+export interface ChatMessage {
+  author_account_id: string;
+  body: string;
+  channel_id: string;
+  created_at: string;
+  deleted_at: string | null;
+  edited_at: string | null;
+  id: string;
+  /**
+   * @maxItems 50
+   */
+  mentions: string[];
+  /**
+   * @maxItems 20
+   */
+  reactions:
+    | []
+    | [Reaction]
+    | [Reaction, Reaction]
+    | [Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ];
+  reply_to: string | null;
+  thread_id: string | null;
+  topic_id: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Reaction".
+ */
+export interface Reaction {
+  /**
+   * @maxItems 100
+   */
+  accounts: string[];
+  emoji: string;
+}
+/**
+ * What happened in an organization after `after`. The hub holds the request open until
+ * something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
+ * A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubEventPage".
+ */
+export interface HubEventPage {
+  cursor: string;
+  /**
+   * @maxItems 500
+   */
+  items: (MessageEvent | TopicEvent | TypingEvent | ProfileEvent | MemberEvent | ChannelEvent)[];
+  reset: boolean;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MessageEvent".
+ */
+export interface MessageEvent {
+  kind: "message";
+  message: ChatMessage;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TopicEvent".
+ */
+export interface TopicEvent {
+  kind: "topic";
+  topic: Topic;
+}
+/**
+ * A thread of a channel: its own chat with a title, started on its own or from a message.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Topic".
+ */
+export interface Topic {
+  archived_at: string | null;
+  channel_id: string;
+  created_at: string;
+  created_by: string;
+  id: string;
+  last_message_at: string | null;
+  message_count: number;
+  starter_message_id: string | null;
+  title: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TypingEvent".
+ */
+export interface TypingEvent {
+  account_id: string;
+  channel_id: string;
+  kind: "typing";
+  topic_id: string | null;
+  until: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ProfileEvent".
+ */
+export interface ProfileEvent {
+  kind: "profile";
+  profile: Profile;
+}
+/**
+ * What colleagues see when they open someone's card.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Profile".
+ */
+export interface Profile {
+  about: string | null;
+  account_id: string;
+  avatar: string | null;
+  banner_color: string;
+  custom_status: CustomStatus | null;
+  display_name: string;
+  presence: "online" | "idle" | "dnd" | "invisible" | "offline";
+  pronouns: string | null;
+  updated_at: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "CustomStatus".
+ */
+export interface CustomStatus {
+  emoji: string | null;
+  expires_at: string | null;
+  text: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MemberEvent".
+ */
+export interface MemberEvent {
+  kind: "member";
+  member: OrgMember;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgMember".
+ */
+export interface OrgMember {
+  account_id: string;
+  billing_role: BillingRole;
+  invite_id: string | null;
+  joined_at: string;
+  name: string;
+  organization_id: string;
+  role: OrgRole;
+  seat_status: SeatStatus;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelEvent".
+ */
+export interface ChannelEvent {
+  channel: Channel;
+  kind: "channel";
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -171,20 +527,6 @@ export interface InviteSummary {
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "OrgMember".
- */
-export interface OrgMember {
-  account_id: string;
-  billing_role: BillingRole;
-  invite_id: string | null;
-  joined_at: string;
-  name: string;
-  organization_id: string;
-  role: OrgRole;
-  seat_status: SeatStatus;
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgMemberPage".
  */
 export interface OrgMemberPage {
@@ -203,6 +545,47 @@ export interface OrgMemberPage {
 export interface MemberUpdate {
   billing_role?: BillingRole | null;
   role?: OrgRole | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MessageCreate".
+ */
+export interface MessageCreate {
+  body: string;
+  /**
+   * @maxItems 50
+   */
+  mentions?: string[];
+  reply_to?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MessageEdit".
+ */
+export interface MessageEdit {
+  body: string;
+}
+/**
+ * Oldest first. `before` asks for the page older than this one; null at the start.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MessagePage".
+ */
+export interface MessagePage {
+  before: string | null;
+  /**
+   * @maxItems 100
+   */
+  items: ChatMessage[];
+}
+/**
+ * The name a person goes by in one organization.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Nickname".
+ */
+export interface Nickname {
+  name: string;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -262,6 +645,15 @@ export interface OrganizationUpdate {
   name: string;
 }
 /**
+ * The status a person picks. `online` and `idle` also follow whether their app is open.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "PresenceUpdate".
+ */
+export interface PresenceUpdate {
+  presence: "online" | "idle" | "dnd" | "invisible";
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "HubProblem".
  */
@@ -275,6 +667,40 @@ export interface HubProblem {
 export interface HubProblemDetail {
   code: string;
   message: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ProfilePage".
+ */
+export interface ProfilePage {
+  /**
+   * @maxItems 100
+   */
+  items: Profile[];
+  next_cursor: string | null;
+}
+/**
+ * Only the fields sent change. `avatar`, `pronouns`, `about` and `custom_status` clear
+ * with null.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ProfileUpdate".
+ */
+export interface ProfileUpdate {
+  about?: string | null;
+  avatar?: string | null;
+  banner_color?: string | null;
+  custom_status?: CustomStatus | null;
+  display_name?: string | null;
+  pronouns?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ReactionToggle".
+ */
+export interface ReactionToggle {
+  emoji: string;
+  on: boolean;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -372,4 +798,41 @@ export interface SharedRoomUpdate {
   status?: RoomStatus | null;
   title?: string | null;
   url?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TopicCreate".
+ */
+export interface TopicCreate {
+  body?: string | null;
+  from_message?: string | null;
+  title: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TopicPage".
+ */
+export interface TopicPage {
+  /**
+   * @maxItems 100
+   */
+  items: Topic[];
+  next_cursor: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TopicUpdate".
+ */
+export interface TopicUpdate {
+  archived?: boolean | null;
+  title?: string | null;
+}
+/**
+ * Sent every few seconds while a person types; it lapses on its own.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Typing".
+ */
+export interface Typing {
+  topic_id?: string | null;
 }

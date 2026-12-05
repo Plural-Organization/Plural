@@ -294,6 +294,226 @@ class HubProblem(Model):
     error: HubProblemDetail
 
 
+# Profiles, presence, channel chat and topics (ADR 0026). A person has one profile across Plural;
+# the name they go by inside an organization is their membership's `name`.
+
+HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+# A small picture the app has already cut to a square: about 256 px, a few tens of kilobytes.
+AvatarImage = Annotated[
+    str, Field(max_length=200_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+]
+Emoji = Annotated[str, Field(min_length=1, max_length=32)]
+MessageBody = Annotated[str, Field(min_length=1, max_length=4000)]
+TopicTitle = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class Presence(StrEnum):
+    ONLINE = "online"
+    IDLE = "idle"
+    DND = "dnd"
+    # Chosen by the person: they look offline to everyone else.
+    INVISIBLE = "invisible"
+    OFFLINE = "offline"
+
+
+class CustomStatus(Model):
+    text: str | None = Field(default=None, max_length=128)
+    emoji: Emoji | None = None
+    expires_at: AwareDatetime | None = None
+
+
+class Profile(Model):
+    """What colleagues see when they open someone's card."""
+
+    account_id: ResourceId
+    display_name: DisplayName
+    avatar: AvatarImage | None = None
+    # The colour of the card's banner and of the avatar when there is no picture.
+    banner_color: HexColor = "#743ed8"
+    pronouns: str | None = Field(default=None, max_length=40)
+    about: str | None = Field(default=None, max_length=190)
+    # What others see: `invisible` reads as `offline` to everyone but the person.
+    presence: Presence = Presence.OFFLINE
+    custom_status: CustomStatus | None = None
+    updated_at: AwareDatetime
+
+
+class ProfileUpdate(HubWrite):
+    """Only the fields sent change. `avatar`, `pronouns`, `about` and `custom_status` clear
+    with null."""
+
+    display_name: DisplayName | None = None
+    avatar: AvatarImage | None = None
+    banner_color: HexColor | None = None
+    pronouns: str | None = Field(default=None, max_length=40)
+    about: str | None = Field(default=None, max_length=190)
+    custom_status: CustomStatus | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "ProfileUpdate":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        if "display_name" in self.model_fields_set and self.display_name is None:
+            raise ValueError("display_name cannot be cleared")
+        return self
+
+
+class PresenceUpdate(HubWrite):
+    """The status a person picks. `online` and `idle` also follow whether their app is open."""
+
+    presence: Literal["online", "idle", "dnd", "invisible"]
+
+
+class Nickname(HubWrite):
+    """The name a person goes by in one organization."""
+
+    name: DisplayName
+
+
+class ProfilePage(Model):
+    items: tuple[Profile, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
+class Reaction(Model):
+    emoji: Emoji
+    accounts: tuple[ResourceId, ...] = Field(max_length=100)
+
+
+class ChatMessage(Model):
+    """One message in a channel's chat, or in one of its topics (`topic_id`)."""
+
+    id: ResourceId
+    channel_id: ResourceId
+    topic_id: ResourceId | None = None
+    author_account_id: ResourceId
+    # Empty once deleted; the message stays so replies keep their place.
+    body: str = Field(max_length=4000)
+    reply_to: ResourceId | None = None
+    mentions: tuple[ResourceId, ...] = Field(default=(), max_length=50)
+    reactions: tuple[Reaction, ...] = Field(default=(), max_length=20)
+    # The topic started from this message, shown under it in the channel.
+    thread_id: ResourceId | None = None
+    created_at: AwareDatetime
+    edited_at: AwareDatetime | None = None
+    deleted_at: AwareDatetime | None = None
+
+
+class MessageCreate(HubWrite):
+    body: MessageBody
+    reply_to: ResourceId | None = None
+    mentions: tuple[ResourceId, ...] = Field(default=(), max_length=50)
+
+
+class MessageEdit(HubWrite):
+    body: MessageBody
+
+
+class ReactionToggle(HubWrite):
+    emoji: Emoji
+    on: bool
+
+
+class MessagePage(Model):
+    """Oldest first. `before` asks for the page older than this one; null at the start."""
+
+    items: tuple[ChatMessage, ...] = Field(max_length=100)
+    before: Cursor | None = None
+
+
+class Topic(Model):
+    """A thread of a channel: its own chat with a title, started on its own or from a message."""
+
+    id: ResourceId
+    channel_id: ResourceId
+    title: TopicTitle
+    created_by: ResourceId
+    # The channel message it was started from.
+    starter_message_id: ResourceId | None = None
+    message_count: int = Field(default=0, ge=0)
+    last_message_at: AwareDatetime | None = None
+    created_at: AwareDatetime
+    archived_at: AwareDatetime | None = None
+
+
+class TopicCreate(HubWrite):
+    title: TopicTitle
+    from_message: ResourceId | None = None
+    # The first message in it, if any.
+    body: MessageBody | None = None
+
+
+class TopicUpdate(HubWrite):
+    title: TopicTitle | None = None
+    archived: bool | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "TopicUpdate":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        return self
+
+
+class TopicPage(Model):
+    items: tuple[Topic, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
+class Typing(HubWrite):
+    """Sent every few seconds while a person types; it lapses on its own."""
+
+    topic_id: ResourceId | None = None
+
+
+class MessageEvent(Model):
+    kind: Literal["message"] = "message"
+    message: ChatMessage
+
+
+class TopicEvent(Model):
+    kind: Literal["topic"] = "topic"
+    topic: Topic
+
+
+class TypingEvent(Model):
+    kind: Literal["typing"] = "typing"
+    account_id: ResourceId
+    channel_id: ResourceId
+    topic_id: ResourceId | None = None
+    until: AwareDatetime
+
+
+class ProfileEvent(Model):
+    kind: Literal["profile"] = "profile"
+    profile: Profile
+
+
+class MemberEvent(Model):
+    kind: Literal["member"] = "member"
+    member: OrgMember
+
+
+class ChannelEvent(Model):
+    kind: Literal["channel"] = "channel"
+    channel: Channel
+
+
+HubEvent = Annotated[
+    MessageEvent | TopicEvent | TypingEvent | ProfileEvent | MemberEvent | ChannelEvent,
+    Field(discriminator="kind"),
+]
+
+
+class HubEventPage(Model):
+    """What happened in an organization after `after`. The hub holds the request open until
+    something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
+    A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`."""
+
+    items: tuple[HubEvent, ...] = Field(max_length=500)
+    cursor: str = Field(min_length=1, max_length=64)
+    reset: bool = False
+
+
 class HubContract(BaseModel):
     """Schema root that keeps every Hub type reachable by the TS generator."""
 
@@ -322,3 +542,19 @@ class HubContract(BaseModel):
     room_access_request: RoomAccessRequest
     room_access: RoomAccess
     problem: HubProblem
+    profile: Profile
+    profile_update: ProfileUpdate
+    profile_page: ProfilePage
+    presence_update: PresenceUpdate
+    nickname: Nickname
+    chat_message: ChatMessage
+    message_create: MessageCreate
+    message_edit: MessageEdit
+    reaction_toggle: ReactionToggle
+    message_page: MessagePage
+    topic: Topic
+    topic_create: TopicCreate
+    topic_update: TopicUpdate
+    topic_page: TopicPage
+    typing: Typing
+    hub_event_page: HubEventPage

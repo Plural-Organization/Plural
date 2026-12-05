@@ -37,6 +37,17 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("POST", "/v1/hub/orgs?cursor=a")).toBeNull();
   });
 
+  test("the event stream takes where it continues and how long to wait, and chat takes an older page", () => {
+    const events = routeOf("GET", "/v1/hub/orgs/org_1/events?after=12&wait=25");
+    expect(events?.timeoutMs).toBeGreaterThan(30_000);
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/events")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/events?after=x")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/events?wait=25&after=1")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=50")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?cursor=a")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/topics?before=1")).toBeNull();
+  });
+
   test("the hub routes here are the ones the daemon forwards", () => {
     const daemon = readFileSync(new URL("../../src/plural/daemon/hub.py", import.meta.url), "utf8");
     const forwarded = [...daemon.matchAll(/^ {4}\("([A-Z]+)", "([^"]+)"\),$/gm)].map(([, method, path]) => `${method} /v1/hub/${path!.replaceAll("{id}", "x_1")}`);
@@ -139,6 +150,23 @@ describe("the shared client and the list agree", () => {
     () => hub.updateRoom("ch_1", "r_1", { title: "t" }),
     () => hub.roomPass("ch_1", "r_1", "k"),
     () => hub.removeRoom("ch_1", "r_1"),
+    () => hub.profile(),
+    () => hub.updateProfile({ about: "hi" }),
+    () => hub.setPresence("dnd"),
+    () => hub.profiles("org_1"),
+    () => hub.setNickname("org_1", "Bek"),
+    () => hub.events("org_1", "12", 25),
+    () => hub.messages("ch_1", "50"),
+    () => hub.send("ch_1", { body: "hi" }, "idempotency-4"),
+    () => hub.typing("ch_1"),
+    () => hub.topics("ch_1"),
+    () => hub.createTopic("ch_1", { title: "t" }, "idempotency-5"),
+    () => hub.updateTopic("tp_1", { title: "t" }),
+    () => hub.topicMessages("tp_1"),
+    () => hub.sendInTopic("tp_1", { body: "hi" }, "idempotency-6"),
+    () => hub.editMessage("msg_1", "hi"),
+    () => hub.deleteMessage("msg_1"),
+    () => hub.react("msg_1", "👀", true),
   ];
   const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders") || request.path.startsWith("/v1/remote");
 

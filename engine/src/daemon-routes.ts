@@ -12,8 +12,8 @@ export interface Route {
   pattern: RegExp;
   /** How long the daemon may take: starting a room or installing an agent waits on programs. */
   timeoutMs: number;
-  /** Takes `?cursor=`, as a collection of the hub does. */
-  paged?: boolean;
+  /** The query it takes, whole (`?cursor=…` for a collection of the hub); none when absent. */
+  query?: RegExp;
 }
 
 const SECONDS = 1000;
@@ -23,8 +23,11 @@ const ID = "([A-Za-z0-9_.~%-]+)";
 
 const route = (method: RouteMethod, path: string, timeoutMs = 30 * SECONDS): Route => ({ method, pattern: new RegExp(`^${path.replace("{id}", ID).replace("{id2}", ID)}$`), timeoutMs });
 
+const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
 // A hub collection, read a page at a time.
-const paged = (path: string): Route => ({ ...route("GET", path), paged: true });
+const paged = (path: string): Route => ({ ...route("GET", path), query: CURSOR });
+// A chat, read back from the newest: `?before=` names where the older page ends.
+const history = (path: string): Route => ({ ...route("GET", path), query: /^\?before=[0-9]{1,12}$/ });
 
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
@@ -50,6 +53,25 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/channels/{id}/rooms/{id2}"),
   route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}"),
   route("POST", "/v1/hub/channels/{id}/rooms/{id2}/pass"),
+  // Profiles, presence, chat and topics (ADR 0026).
+  route("GET", "/v1/hub/me/profile"),
+  route("PATCH", "/v1/hub/me/profile"),
+  route("PUT", "/v1/hub/me/presence"),
+  route("GET", "/v1/hub/orgs/{id}/profiles"),
+  route("PUT", "/v1/hub/orgs/{id}/me/name"),
+  // The hub holds this open for up to 30 seconds while nothing happens.
+  { ...route("GET", "/v1/hub/orgs/{id}/events", 45 * SECONDS), query: /^\?after=[0-9]{1,12}(&wait=[0-9]{1,2})?$/ },
+  history("/v1/hub/channels/{id}/messages"),
+  route("POST", "/v1/hub/channels/{id}/messages"),
+  route("POST", "/v1/hub/channels/{id}/typing"),
+  route("GET", "/v1/hub/channels/{id}/topics"),
+  route("POST", "/v1/hub/channels/{id}/topics"),
+  route("PATCH", "/v1/hub/topics/{id}"),
+  history("/v1/hub/topics/{id}/messages"),
+  route("POST", "/v1/hub/topics/{id}/messages"),
+  route("PATCH", "/v1/hub/messages/{id}"),
+  route("DELETE", "/v1/hub/messages/{id}"),
+  route("POST", "/v1/hub/messages/{id}/reactions"),
   route("GET", "/v1/rooms"),
   route("POST", "/v1/rooms", 3 * MINUTES),
   // It waits for the old host's agent to be idle (the daemon allows it fifteen minutes).
@@ -74,17 +96,15 @@ export const ROUTES: readonly Route[] = [
   route("DELETE", "/v1/bridges/{id}/owners/{id2}"),
 ];
 
-const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
-
 /** The route a request names, or null when the page may not ask for it. */
 export function routeOf(method: string, path: string): Route | null {
-  // No fragment, and no query but the page cursor of a collection that takes one.
+  // No fragment, and no query but the one a route takes.
   if (path.includes("#") || path.includes("\\")) return null;
   const asked = path.indexOf("?");
   const bare = asked === -1 ? path : path.slice(0, asked);
-  if (asked !== -1 && !CURSOR.test(path.slice(asked))) return null;
   for (const candidate of ROUTES) {
-    if (candidate.method !== method || (asked !== -1 && candidate.paged !== true)) continue;
+    if (candidate.method !== method) continue;
+    if (asked !== -1 && (candidate.query === undefined || !candidate.query.test(path.slice(asked)))) continue;
     const match = candidate.pattern.exec(bare);
     if (match === null) continue;
     // A segment that decodes to a slash, a dot or a control character is a way round the list.

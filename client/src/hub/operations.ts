@@ -1,6 +1,12 @@
 import type {
   BillingRole,
   Channel,
+  ChatMessage,
+  CustomStatus,
+  HubEventPage,
+  MessagePage,
+  Profile,
+  Topic,
   InviteRole,
   InviteSummary,
   OrganizationInvite,
@@ -54,6 +60,32 @@ async function all<T>(transport: HubTransport, path: string): Promise<T[]> {
   } while (cursor);
   return items;
 }
+
+/** Only the fields given change; `avatar`, `pronouns`, `about` and `customStatus` clear with null. */
+export interface ProfileChange {
+  displayName?: string;
+  avatar?: string | null;
+  bannerColor?: string;
+  pronouns?: string | null;
+  about?: string | null;
+  customStatus?: CustomStatus | null;
+}
+
+export interface NewMessage {
+  body: string;
+  replyTo?: string | null;
+  mentions?: string[];
+}
+
+export interface NewTopic {
+  title: string;
+  /** The channel message it is started from. */
+  fromMessage?: string | null;
+  /** Its first message. */
+  body?: string | null;
+}
+
+export type ChosenPresence = "online" | "idle" | "dnd" | "invisible";
 
 export interface NewChannel {
   name: string;
@@ -277,5 +309,142 @@ export function createHub(transport: HubTransport) {
         },
       });
     },
+
+    // -- Profiles, presence, chat and topics (ADR 0026) ---------------------------------------------
+
+    profile(): Promise<Profile> {
+      return answer(transport, { method: "GET", path: "/v1/me/profile" });
+    },
+
+    updateProfile(change: ProfileChange): Promise<Profile> {
+      const body: Record<string, unknown> = {};
+      if (change.displayName !== undefined) body["display_name"] = change.displayName;
+      if (change.avatar !== undefined) body["avatar"] = change.avatar;
+      if (change.bannerColor !== undefined) body["banner_color"] = change.bannerColor;
+      if (change.pronouns !== undefined) body["pronouns"] = change.pronouns;
+      if (change.about !== undefined) body["about"] = change.about;
+      if (change.customStatus !== undefined) body["custom_status"] = change.customStatus;
+      return answer(transport, { method: "PATCH", path: "/v1/me/profile", body });
+    },
+
+    setPresence(presence: ChosenPresence): Promise<Profile> {
+      return answer(transport, { method: "PUT", path: "/v1/me/presence", body: { presence } });
+    },
+
+    /** The profiles of an organization's members, with how each looks to this person now. */
+    async profiles(organization: string): Promise<Profile[]> {
+      const page = await answer<{ items: Profile[] }>(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/profiles`,
+      });
+      return page.items;
+    },
+
+    /** The name this person goes by in one organization. */
+    setNickname(organization: string, name: string): Promise<OrgMember> {
+      return answer(transport, {
+        method: "PUT",
+        path: `/v1/orgs/${part(organization)}/me/name`,
+        body: { name },
+      });
+    },
+
+    /**
+     * What happened in an organization since `after`; without it, only where the stream is now.
+     * The hub waits up to `wait` seconds (25 by default) for something to happen.
+     */
+    events(organization: string, after?: string, wait?: number): Promise<HubEventPage> {
+      const path = `/v1/orgs/${part(organization)}/events`;
+      const query = after === undefined ? "" : `?after=${part(after)}${wait === undefined ? "" : `&wait=${wait}`}`;
+      return answer(transport, { method: "GET", path: `${path}${query}` });
+    },
+
+    /** The newest page of a channel's chat, oldest first; `before` asks for the page older than one. */
+    messages(channel: string, before?: string | null): Promise<MessagePage> {
+      const path = `/v1/channels/${part(channel)}/messages`;
+      return answer(transport, { method: "GET", path: before ? `${path}?before=${part(before)}` : path });
+    },
+
+    send(channel: string, message: NewMessage, idempotencyKey: string): Promise<ChatMessage> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/messages`,
+        body: wire(message),
+        idempotencyKey,
+      });
+    },
+
+    /** Says this person is typing; it lapses on its own after a few seconds. */
+    typing(channel: string, topic?: string | null): Promise<void> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/typing`,
+        body: topic ? { topic_id: topic } : {},
+      });
+    },
+
+    async topics(channel: string): Promise<Topic[]> {
+      const page = await answer<{ items: Topic[] }>(transport, {
+        method: "GET",
+        path: `/v1/channels/${part(channel)}/topics`,
+      });
+      return page.items;
+    },
+
+    createTopic(channel: string, topic: NewTopic, idempotencyKey: string): Promise<Topic> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/topics`,
+        body: {
+          title: topic.title,
+          ...(topic.fromMessage ? { from_message: topic.fromMessage } : {}),
+          ...(topic.body ? { body: topic.body } : {}),
+        },
+        idempotencyKey,
+      });
+    },
+
+    updateTopic(topic: string, change: { title?: string; archived?: boolean }): Promise<Topic> {
+      return answer(transport, { method: "PATCH", path: `/v1/topics/${part(topic)}`, body: change });
+    },
+
+    topicMessages(topic: string, before?: string | null): Promise<MessagePage> {
+      const path = `/v1/topics/${part(topic)}/messages`;
+      return answer(transport, { method: "GET", path: before ? `${path}?before=${part(before)}` : path });
+    },
+
+    sendInTopic(topic: string, message: NewMessage, idempotencyKey: string): Promise<ChatMessage> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/topics/${part(topic)}/messages`,
+        body: wire(message),
+        idempotencyKey,
+      });
+    },
+
+    editMessage(message: string, body: string): Promise<ChatMessage> {
+      return answer(transport, { method: "PATCH", path: `/v1/messages/${part(message)}`, body: { body } });
+    },
+
+    /** The author or a manager deletes it; it keeps its place with the text gone. */
+    deleteMessage(message: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/messages/${part(message)}` });
+    },
+
+    react(message: string, emoji: string, on: boolean): Promise<ChatMessage> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/messages/${part(message)}/reactions`,
+        body: { emoji, on },
+      });
+    },
+  };
+}
+
+function wire(message: NewMessage): Record<string, unknown> {
+  return {
+    body: message.body,
+    ...(message.replyTo ? { reply_to: message.replyTo } : {}),
+    ...(message.mentions?.length ? { mentions: message.mentions } : {}),
   };
 }
