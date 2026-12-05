@@ -3,8 +3,10 @@ export { hubProof, roomJoinMessage } from "./join";
 export {
   createHub,
   type ChannelChange,
+  type InboxChoice,
   type MemberChange,
   type NewChannel,
+  type NewInboxItem,
   type NewInvite,
   type RoomChange,
   type RoomPublication,
@@ -21,6 +23,10 @@ export {
 export type {
   BillingRole,
   Channel as HubChannel,
+  InboxItem as HubInboxItem,
+  InboxKind as HubInboxKind,
+  InboxState as HubInboxState,
+  InboxVerb as HubInboxVerb,
   InviteRole,
   InviteSummary,
   Organization,

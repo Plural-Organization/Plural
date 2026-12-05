@@ -107,6 +107,10 @@ class FakeHub:
         self.founders: set[str] = set()
         self.trial_eligible: set[str] = set()
         self.ranks: dict[str, int] = {}
+        # Imported here: the inbox builds on this class.
+        from plural.fake_hub.inbox import FakeInbox
+
+        self.inbox = FakeInbox(self)
 
     @staticmethod
     def _id(prefix: str) -> str:
@@ -788,6 +792,7 @@ class FakeHub:
             Route("/v1/channels/{channel}/rooms/{room}", self.remove_room, methods=["DELETE"]),
             Route("/v1/channels/{channel}/rooms/{room}/pass", self.room_pass, methods=["POST"]),
             Route("/v1/channels/{channel}/rooms/{room}/access", self.room_access, methods=["POST"]),
+            *self.inbox.routes(),
             Route(KEY_PATH, self.entitlement_key, methods=["GET"]),
         ]
 
