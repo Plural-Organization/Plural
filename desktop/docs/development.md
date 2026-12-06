@@ -94,28 +94,11 @@ Notarizing needs a Developer ID certificate, `hardenedRuntime: true` with entitl
 
 ## Releasing
 
-Releases are built by `.github/workflows/release.yml` on GitHub's macOS runner. The version comes from `package.json` and the tag is `v<version>`.
+The app is released with the rest of Plural by `.github/workflows/release.yml`; see the release process in the repository. The tag is `v<version>`, and the version of `desktop/package.json` has to equal it: the app carries the frozen host of the same release, and the daemon that is running is compared with the app's version.
 
-1. Bump the version on `main` and commit it:
+For every tag the workflow freezes the host on a runner of each architecture (`hosts`), then builds the app on a runner of the same architecture with that host inside (`desktop`), runs the host from inside the finished app, and attaches `Plural-Code-arm64.dmg`, `Plural-Code-x64.dmg` and their `.zip` siblings to the GitHub release. The apps are signed ad hoc and not notarized (see above).
 
-   ```sh
-   npm version 0.2.31 --no-git-tag-version
-   git commit -am "chore(release): 0.2.31"
-   git push origin main
-   ```
-
-2. Tag that commit and push the tag:
-
-   ```sh
-   git tag v0.2.31
-   git push origin v0.2.31
-   ```
-
-On the tag push, CI checks that the tag matches `package.json`, runs `npm ci`, `tsc` and `npm run dist:mac`, checks that both apps and the speech helper have the right architectures, and creates the GitHub Release `v<version>` with `Plural-Code-arm64.dmg`, `Plural-Code-x64.dmg`, their `.zip` siblings, `SHA256SUMS.txt`, and notes on opening an app that is not notarized. The release is marked latest, so `https://github.com/Plural-Organization/plural-code/releases/latest/download/Plural-Code-arm64.dmg` (and `-x64.dmg`) serve it at once.
-
-To try the build without releasing, run the Release workflow by hand (Actions, Release, Run workflow): it uploads the files as a workflow artifact. Ticking "publish" also tags the commit and releases it. A version that is already released cannot be released again; bump it.
-
-`.github/workflows/ci.yml` runs `npm ci`, `tsc` and `npm run build` on every pull request and push to `main`.
+`.github/workflows/ci.yml` runs `npm ci`, `tsc` and `npm run build` for the app on every pull request and push to `main`. It does not package it: that needs the frozen host.
 
 ## Adding a language
 

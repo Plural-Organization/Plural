@@ -29,6 +29,8 @@ jobs:
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/plural/__init__.py)
           test "v${version}" = "${GITHUB_REF_NAME}"
           test "$(node -p "require('./tui/package.json').version")" = "${version}"
+          # The app carries the host of its release, and the daemon running is compared with the app's version.
+          test "$(node -p "require('./desktop/package.json').version")" = "${version}"
       - run: uv build
       - uses: actions/upload-artifact@v4
         with:
@@ -90,6 +92,7 @@ jobs:
       matrix:
         include:
           - { os: darwin, arch: arm64, runner: macos-15, ship: true }
+          - { os: darwin, arch: x64, runner: macos-15-intel, ship: true }
           # The newest macOS the runners offer: built and smoke tested on every release, so a macOS that breaks the frozen host shows
           # up here first. Only the macos-15 build ships, so users get one darwin host.
           - { os: darwin, arch: arm64, runner: macos-latest, ship: false }
@@ -130,6 +133,50 @@ jobs:
             plural-host-*.tar.gz
             plural-host-*.tar.gz.sha256
 
+  desktop:
+    # The app carries the frozen host of its own architecture, so each app is built on a runner of that architecture
+    # from the host the matching hosts job made.
+    needs: hosts
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: host-darwin-${{ matrix.arch }}
+          path: host-download
+      - name: Put the frozen host into the app
+        run: |
+          mkdir -p desktop/host
+          tar -xf host-download/plural-host-darwin-${{ matrix.arch }}.tar.xz -C desktop/host
+      - name: Build the app
+        run: |
+          npm run build --workspace desktop
+          cd desktop
+          npx electron-builder --mac --${{ matrix.arch }} --publish never
+      - name: The app carries an engine that runs
+        run: |
+          app=$(find desktop/release -maxdepth 2 -name Plural.app | head -n 1)
+          test -n "$app"
+          "$app/Contents/Resources/plural-host/plural-host" --frozen-selftest
+          lipo -archs "$app/Contents/Resources/plural-speech"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.arch }}
+          path: |
+            desktop/release/Plural-Code-*.dmg
+            desktop/release/Plural-Code-*.zip
+
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -144,7 +191,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    needs: [publish, binaries, hosts]
+    needs: [publish, binaries, hosts, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
