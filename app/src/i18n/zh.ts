@@ -1,4 +1,5 @@
 export const zh: Record<string, string> = {
+  "Plural on this computer is too old to share a room, so nothing was shared. Run plural update, then plural stop: it starts again with the new version.": "这台电脑上的 Plural 版本太旧，无法共享房间，所以没有共享任何内容。请先运行 plural update，再运行 plural stop：它会以新版本重新启动。",
   // Organizations, channels and shared rooms
   "Organizations": "组织",
   "My sessions": "我的会话",

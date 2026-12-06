@@ -3,6 +3,22 @@ import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
 import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ComputerTeam, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, SavedSession, StartedRoom } from "./types";
 
+/** The first host that takes a `channel`: an older daemon ignores the field and starts an ordinary private room. */
+export const SHARING_HOST = "0.4.0";
+
+/** Whether a host's version is `minimum` or newer, comparing the first three numbers; an unreadable version is not. */
+export function hostAtLeast(version: string, minimum: string): boolean {
+  const numbers = (text: string): number[] => text.split(".").slice(0, 3).map((part) => Number.parseInt(part, 10));
+  const have = numbers(version);
+  const need = numbers(minimum);
+  for (const [index, wanted] of need.entries()) {
+    const found = have[index];
+    if (found === undefined || Number.isNaN(found)) return false;
+    if (found !== wanted) return found > wanted;
+  }
+  return true;
+}
+
 // What a client asks of the daemon on its computer, in one place for every client (ADR 0022). The
 // transport decides how a request travels; nothing here knows whether it goes by `fetch` or through
 // the desktop app's main process.
@@ -27,18 +43,30 @@ export function createDaemon(transport: DaemonTransport) {
   const session = (id: string): string => `/v1/sessions/${encodeURIComponent(id)}`;
   const bridge = (id: string): string => `/v1/bridges/${encodeURIComponent(id)}`;
 
+  async function status(): Promise<DaemonStatus | null> {
+    try {
+      const reply = await transport.send({ method: "GET", path: "/v1/status" });
+      const body = reply.body as { daemon?: boolean; version?: string; linked?: boolean } | undefined;
+      if (reply.status !== 200 || body?.daemon !== true) return null;
+      return { version: body.version ?? "", linked: body.linked === true };
+    } catch {
+      return null;
+    }
+  }
+
+  // A daemon older than SHARING_HOST answers 201 to a shared start and opens a private room. Asking first turns that into an error.
+  // When nobody answers, the call itself says so.
+  async function requireSharing(): Promise<void> {
+    const found = await status();
+    if (found !== null && !hostAtLeast(found.version, SHARING_HOST)) throw new DaemonError(426, "host_too_old", "Plural on this computer is too old to share a room.");
+  }
+
   return {
     /** Whether a daemon answers. A page the browser keeps from reaching it looks the same as none. */
-    async status(): Promise<DaemonStatus | null> {
-      try {
-        const reply = await transport.send({ method: "GET", path: "/v1/status" });
-        const body = reply.body as { daemon?: boolean; version?: string; linked?: boolean } | undefined;
-        if (reply.status !== 200 || body?.daemon !== true) return null;
-        return { version: body.version ?? "", linked: body.linked === true };
-      } catch {
-        return null;
-      }
-    },
+    status,
+
+    /** Throws `host_too_old` when the daemon cannot share a room; for a caller that must know before it stops anything. */
+    requireSharing,
 
     /** The linked account's email, or null on a computer that is not linked (the app's socket). */
     account: () => call<{ email: string | null }>("GET", "/v1/account"),
@@ -55,7 +83,8 @@ export function createDaemon(transport: DaemonTransport) {
     /** The rooms hosts on this computer serve right now; null from an older daemon. */
     rooms: () => orNull<{ rooms: StartedRoom[] }>("GET", "/v1/rooms").then((found) => found?.rooms ?? null),
 
-    startRoom(folder: string, title: string, options: RoomOptions = {}): Promise<StartedRoom> {
+    async startRoom(folder: string, title: string, options: RoomOptions = {}): Promise<StartedRoom> {
+      if (options.channel !== undefined) await requireSharing();
       const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.team === undefined ? {} : { team: options.team }), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
@@ -71,7 +100,10 @@ export function createDaemon(transport: DaemonTransport) {
     sessions: () => orNull<{ sessions: SavedSession[] }>("GET", "/v1/sessions").then((found) => found?.sessions ?? null),
 
     /** The same history, in the folder it worked in, on this computer's relay or its team's. */
-    resumeSession: (id: string, channel?: string) => call<StartedRoom>("POST", `${session(id)}/resume`, channel === undefined ? undefined : { visibility: "shared", channel }),
+    async resumeSession(id: string, channel?: string): Promise<StartedRoom> {
+      if (channel !== undefined) await requireSharing();
+      return call<StartedRoom>("POST", `${session(id)}/resume`, channel === undefined ? undefined : { visibility: "shared", channel });
+    },
 
     /** Removes a saved session and its history (the app's socket only). */
     deleteSession: (id: string) => call<void>("DELETE", session(id)),
