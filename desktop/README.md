@@ -158,7 +158,8 @@ Every session and every account, team, agent action goes through `plural-host`. 
 
 1. `PLURAL_HOST_CMD`, if set: the command to run, split on spaces, so it can carry arguments (`uv run plural-host`).
 2. The engine of the repository this app is in, at `.venv/bin/plural-host` (the app is the repository's `desktop/` folder), or of the checkout `PLURAL_REPO` names. Use this while developing, since the checkout has the newest protocol.
-3. `plural-host` on `PATH`. Opened from the Dock, an app gets a short `PATH`, so the app adds `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, where the installer puts it.
+3. The engine the installed app carries (`plural-host` in the app's resources, the same release as the app). A daemon that is still running from an older engine, for instance after the app was updated, is ended when the app opens (after a yes, if sessions run on it) and the engine of the app starts instead; a daemon at the same version or newer is never touched.
+4. `plural-host` on `PATH`. Opened from the Dock, an app gets a short `PATH`, so the app adds `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, where the installer puts it.
 
 If none is found, the first-run setup offers to install it in a Terminal window you can watch.
 
