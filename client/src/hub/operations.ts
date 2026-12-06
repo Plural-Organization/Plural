@@ -174,11 +174,12 @@ export function createHub(transport: HubTransport) {
       });
     },
 
-    renameOrganization(organization: string, name: string): Promise<OrganizationView> {
+    /** Only what is given changes; `logo: null` removes the logo. */
+    updateOrganization(organization: string, change: { name?: string; logo?: string | null }): Promise<OrganizationView> {
       return answer(transport, {
         method: "PATCH",
         path: `/v1/orgs/${part(organization)}`,
-        body: { name },
+        body: change,
       });
     },
 

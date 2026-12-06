@@ -71,7 +71,7 @@ export function createDaemon(transport: DaemonTransport) {
     sessions: () => orNull<{ sessions: SavedSession[] }>("GET", "/v1/sessions").then((found) => found?.sessions ?? null),
 
     /** The same history, in the folder it worked in, on this computer's relay or its team's. */
-    resumeSession: (id: string) => call<StartedRoom>("POST", `${session(id)}/resume`),
+    resumeSession: (id: string, channel?: string) => call<StartedRoom>("POST", `${session(id)}/resume`, channel === undefined ? undefined : { visibility: "shared", channel }),
 
     /** Removes a saved session and its history (the app's socket only). */
     deleteSession: (id: string) => call<void>("DELETE", session(id)),

@@ -14,6 +14,7 @@ from plural.storage.running import running_rooms
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import (
     ROOM_ID,
+    UNTITLED,
     delete_session,
     list_sessions,
     read_session,
@@ -125,6 +126,7 @@ class Operations:
                     "team": info.team,
                     "updated_at": info.updated_at.isoformat(),
                     "running": info.room in running,
+                    "shared": info.shared,
                     **(
                         {
                             "workspace": info.workspace,
@@ -189,13 +191,18 @@ class Operations:
             raise Problem(409, error.code, str(error)) from error
         return room.public()
 
-    async def resume(self, room: str, *, name: str) -> tuple[dict[str, object], bool]:
+    async def resume(
+        self, room: str, *, name: str, channel: str | None = None
+    ) -> tuple[dict[str, object], bool]:
         """Continue a saved session: the same history, in the folder it worked in. The flag says
-        whether a host had to be started: one that already serves it is handed back instead."""
+        whether a host had to be started: one that already serves it is handed back instead.
+        `channel` shares it there; a host already running cannot be told, so it is refused."""
         if ROOM_ID.fullmatch(room) is None:
             raise Problem(400, "bad_session", "that is not a session id")
         for item in await self.running():
             if item["room"] == room:
+                if channel is not None:
+                    raise Problem(409, "room_running", "stop the session before sharing it")
                 return item, False
         info = await asyncio.to_thread(read_session, session_path(self._state, room))
         if info is None:
@@ -205,15 +212,18 @@ class Operations:
             raise Problem(409, "folder_missing", "the folder of this session is gone")
         config = self.agent_config(self.agent.store.current())
         team = self.known_team(info.team)
+        # The channel lists the room by name; a session without one of its own stays unnamed.
+        title = info.title[:80] if channel and info.title != UNTITLED else None
         try:
             started = await self.rooms.start(
                 folder,
-                None,
+                title,
                 name=name,
                 agent=config,
                 relay=None if team is not None else (self.agent.store.relay() or None),
                 team=team,
                 resume=room,
+                channel=channel,
             )
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error

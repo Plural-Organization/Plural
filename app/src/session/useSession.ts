@@ -60,6 +60,8 @@ export interface SessionView {
   projection: Projection;
   feed: Feed;
   connection: ConnectionStatus;
+  /** Why the host last refused to let this page in. */
+  refusal: string | null;
   invite: Invite | null;
   // Pictures on the board and on messages, as object URLs, by attachment id. Kept while the
   // session is open and freed when it closes.
@@ -120,7 +122,7 @@ export interface Session extends SessionView {
 }
 
 export class SessionStore {
-  private view: SessionView = { projection: new Projection(), feed: emptyFeed(), connection: "connecting", invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
+  private view: SessionView = { projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
   private readonly asked = new Set<string>();
   private replied = false;
   private joined = false;
@@ -165,6 +167,7 @@ export class SessionStore {
       projection: client.projection,
       feed: before ? before.feed : emptyFeed(),
       connection: client.status,
+      refusal: null,
       invite: null,
       asks: [],
       ...(before ? { promptFiles: before.promptFiles, attachNotes: before.attachNotes } : {}),
@@ -176,7 +179,7 @@ export class SessionStore {
         // retry is not a duplicate request.
         this.asked.clear();
       }
-      this.update({ connection });
+      this.update({ connection, refusal: client.refusal });
     });
     let alive = true;
     void (async () => {

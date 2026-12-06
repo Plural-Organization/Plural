@@ -25,7 +25,7 @@ export interface Palette {
 }
 
 export const THEMES: Record<ThemeName, { label: string; colors: Palette }> = {
-  // The web client's dark theme (web/src/styles/app.css and tokens.css): a near-black page, white actions, colour
+  // The theme of the first web client: a near-black page, white actions, colour
   // only from the people. The line is lighter than there because a terminal border is a whole cell thick.
   plural: {
     label: "Plural",
@@ -49,7 +49,7 @@ export const THEMES: Record<ThemeName, { label: string; colors: Palette }> = {
       removeBg: "#2c1813",
       addMark: "#164233",
       removeMark: "#5b2b1d",
-      // The same eight, in the same order, as web/src/lib/colors.ts: a person has one colour in both clients.
+      // The same eight, in the same order, as app/src/lib/colors.ts.
       people: ["#b9b4ff", "#9fd8ff", "#ffc48a", "#a6e3b4", "#ff9fc4", "#e3d27a", "#c7b5ff", "#8fe0d6"],
     },
   },

@@ -1241,6 +1241,19 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "logo": {
+          "anyOf": [
+            {
+              "maxLength": 48000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "name": {
           "maxLength": 80,
           "minLength": 1,
@@ -1277,6 +1290,7 @@
       "required": [
         "id",
         "name",
+        "logo",
         "plan",
         "trial_started_at",
         "trial_ends_at",
@@ -1392,16 +1406,35 @@
     },
     "OrganizationUpdate": {
       "additionalProperties": false,
+      "description": "Only the fields sent change; `logo: null` removes the logo.",
       "properties": {
+        "logo": {
+          "anyOf": [
+            {
+              "maxLength": 48000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "name": {
-          "maxLength": 80,
-          "minLength": 1,
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
-      "required": [
-        "name"
-      ],
       "type": "object"
     },
     "OrganizationView": {

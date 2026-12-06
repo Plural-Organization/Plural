@@ -33,3 +33,31 @@ test("a room keeps its channel when it is opened again", async () => {
   addJoined({ ...link, invite: "pasted" }, "Mem");
   expect(joined()[0]?.channel).toBeUndefined();
 });
+
+test("what a person may do about a member follows their role", async () => {
+  const { memberActions } = await import("../src/state/hub.ts");
+  const member = (account_id: string, role: "owner" | "admin" | "member", billing_role: "guest" | "contributor" = "guest") => ({ account_id, role, billing_role }) as Parameters<typeof memberActions>[0];
+  const owner = member("a_owner", "owner", "contributor");
+  const admin = member("a_admin", "admin");
+  const plain = member("a_plain", "member");
+  expect(memberActions(owner, owner)).toEqual(["unshare"]);
+  expect(memberActions(owner, admin)).toEqual(["share", "member", "owner", "remove"]);
+  expect(memberActions(owner, plain)).toEqual(["share", "admin", "owner", "remove"]);
+  expect(memberActions(admin, admin)).toEqual(["share", "leave"]);
+  expect(memberActions(admin, plain)).toEqual(["share", "remove"]);
+  expect(memberActions(admin, member("a_sharer", "member", "contributor"))).toEqual(["unshare", "remove"]);
+  expect(memberActions(admin, owner)).toEqual([]);
+  expect(memberActions(admin, member("a_other", "admin"))).toEqual([]);
+  expect(memberActions(plain, admin)).toEqual([]);
+  expect(memberActions(plain, plain)).toEqual(["leave"]);
+});
+
+test("a plan that counts who shares runs out of places; one that does not never does", async () => {
+  const { sharingFull } = await import("../src/state/hub.ts");
+  type Args = Parameters<typeof sharingFull>;
+  const organization = (contributor_limit: number | null) => ({ entitlements: { contributor_limit } }) as Args[0];
+  const members = [{ billing_role: "contributor" }, { billing_role: "guest" }, { billing_role: "contributor" }] as Args[1];
+  expect(sharingFull(organization(3), members)).toBe(false);
+  expect(sharingFull(organization(2), members)).toBe(true);
+  expect(sharingFull(organization(null), members)).toBe(false);
+});

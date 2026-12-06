@@ -1,6 +1,6 @@
 // The browser as the app's shell (ADR 0022): what the desktop app's main process does, done with what a page
 // has, and an honest "not here" for what needs a computer's own programs. The engine is reached over the
-// loopback port with a ticket from the accounts service, as the web client does.
+// loopback port with a ticket from the accounts service.
 import { createDaemon, DaemonError, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";

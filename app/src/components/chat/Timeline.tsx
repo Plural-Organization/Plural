@@ -16,11 +16,14 @@ import {
   CircleHelpIcon,
   WrenchIcon,
   XIcon,
+  PanelRightOpenIcon,
 } from "lucide-react";
-import { memo, useCallback, useMemo, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, use, useCallback, useMemo, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
 import { Markdown } from "./Markdown";
+import { DocCard, OpenDoc } from "./DocCard";
+import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { DiffStats, DiffView, looksLikeDiff, parseDiff } from "./DiffView";
 import { Critter } from "../details/Crew";
 import { Activity } from "./Activity";
@@ -58,6 +61,8 @@ export interface MessageExtras {
   openPictures: (pictures: FileRef[], index: number) => void;
   versionsOf: (promptId: string) => VersionStep | null;
   editing: Editing | null;
+  /** Opens a document of the session in the canvas beside the chat. */
+  openDoc: (id: string) => void;
 }
 
 type Item<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>;
@@ -257,8 +262,11 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
   const failed = item.status === "failed";
   const running = item.status === "running";
   const showDiff = item.diff !== null && !running;
+  const openDoc = use(OpenDoc);
+  const asDoc = openDoc !== null && toolDoc(item) !== null;
   return (
     <div className="min-w-0">
+      <div className="flex min-w-0 items-center gap-0.5">
       <button
         type="button"
         disabled={!canOpen}
@@ -285,6 +293,18 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
           />
         ) : null}
       </button>
+      {asDoc ? (
+        <button
+          type="button"
+          onClick={() => openDoc!(item.id)}
+          title={t("Open in the canvas")}
+          aria-label={t("Open in the canvas")}
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <PanelRightOpenIcon className="size-3.5" />
+        </button>
+      ) : null}
+      </div>
       {open && canOpen && diffText ? (
         <DiffView text={diffText} fallbackPath={item.call.subject} />
       ) : open && canOpen ? (
@@ -533,12 +553,18 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
       return null;
     case "user":
       return <UserRow key={item.id} item={item} mine={item.participantId === meId} branching={branching} extras={extras} />;
-    case "assistant":
-      return item.text.trim() === "" ? null : (
+    case "assistant": {
+      if (item.text.trim() === "") return null;
+      // A reply that reads as a document lives in the canvas; the chat keeps a card of it.
+      if (extras && isDocument(item.text)) {
+        return <DocCard key={item.id} title={docTitle(item.text)} meta={item.streaming ? t("writing…") : t("{count} lines", { count: String(lineCount(item.text)) })} preview={item.text} onOpen={() => extras.openDoc(item.id)} />;
+      }
+      return (
         <div key={item.id} data-anchor={item.id}>
-          <Markdown text={item.text} streaming={item.streaming} className="px-1" />
+          <Markdown text={item.text} streaming={item.streaming} className="px-1" docId={item.id} />
         </div>
       );
+    }
     case "tool":
       if (item.call.name === "agent") return <SubAgentRow key={item.id} item={item} />;
       if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={() => rows.toggle(item.id)} />;
@@ -592,9 +618,11 @@ function TimelineView({ items, meId, activity, branching = null, extras = null }
   }
   flush();
   return (
-    <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-4 px-(--workspace-gutter) pt-5 pb-6">
-      {rows}
-      <Activity activity={activity} />
-    </div>
+    <OpenDoc value={extras?.openDoc ?? null}>
+      <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-4 px-(--workspace-gutter) pt-5 pb-6">
+        {rows}
+        <Activity activity={activity} />
+      </div>
+    </OpenDoc>
   );
 }

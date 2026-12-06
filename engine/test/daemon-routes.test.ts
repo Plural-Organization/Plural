@@ -140,7 +140,7 @@ describe("the shared client and the list agree", () => {
   const hubCalls: (() => Promise<unknown>)[] = [
     () => hub.organizations(),
     () => hub.createOrganization("Acme", "idempotency-1"),
-    () => hub.renameOrganization("org_1", "Acme"),
+    () => hub.updateOrganization("org_1", { name: "Acme" }),
     () => hub.members("org_1"),
     () => hub.updateMember("org_1", "a_1", { role: "admin" }),
     () => hub.removeMember("org_1", "a_1"),

@@ -51,7 +51,20 @@ TICKET_WINDOW = timedelta(minutes=5)
 TeamFetch = Callable[[str, Identity, str, Callable[[bytes], str]], Awaitable[list[TeamProfile]]]
 
 
-class StartRoom(BaseModel):
+class Sharing(BaseModel):
+    # `shared` shows the room in `channel` on the hub. A private room never reaches it, and one
+    # field without the other is refused rather than guessed.
+    visibility: Literal["private", "shared"] = "private"
+    channel: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
+
+    @model_validator(mode="after")
+    def _shared_names_a_channel(self) -> Self:
+        if (self.visibility == "shared") != (self.channel is not None):
+            raise ValueError("a shared room names a channel and a private one does not")
+        return self
+
+
+class StartRoom(Sharing):
     folder: str
     title: str | None = None
     agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
@@ -62,15 +75,9 @@ class StartRoom(BaseModel):
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
-    # `shared` shows the room in `channel` on the hub. A private room never reaches it, and one
-    # field without the other is refused rather than guessed.
-    visibility: Literal["private", "shared"] = "private"
-    channel: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
 
     @model_validator(mode="after")
-    def _shared_names_a_channel(self) -> Self:
-        if (self.visibility == "shared") != (self.channel is not None):
-            raise ValueError("a shared room names a channel and a private one does not")
+    def _local_stays_private(self) -> Self:
         if self.local and self.channel is not None:
             raise ValueError("a room that stays here is not shared")
         return self
@@ -484,9 +491,13 @@ class Daemon:
         return JSONResponse({"sessions": sessions})
 
     async def resume_session(self, request: Request) -> Response:
-        """Continue a saved session: the same history, in the folder it worked in."""
+        """Continue a saved session: the same history, in the folder it worked in. A body may
+        share it in a channel from now on, its past included."""
         name = self.person(request)
-        room, started = await self._operations.resume(str(request.path_params["room"]), name=name)
+        sharing = await _body(request, Sharing) if await request.body() else Sharing()
+        room, started = await self._operations.resume(
+            str(request.path_params["room"]), name=name, channel=sharing.channel
+        )
         return JSONResponse(room, 201 if started else 200)
 
     async def list_rooms(self, request: Request) -> Response:

@@ -5,6 +5,7 @@ import { t, useLang } from "~/i18n";
 import { savedRooms } from "~/lib/saved";
 import { shell, folderName, type Hosted, type SavedSession, type TrayItem } from "~/platform";
 import { connectLink, type Joined } from "./joined";
+import { joinedTitle } from "./joinedTitle";
 import { setTargets, useMission, type Card, type Target } from "./mission";
 
 function titleOf(sessions: SavedSession[], room: string): string {
@@ -16,6 +17,20 @@ function titleOf(sessions: SavedSession[], room: string): string {
 function watchLink(entry: Joined): JoinLink | null {
   if (savedRooms().some((item) => item.room === entry.room)) return connectLink(entry);
   return entry.link.token ? entry.link : null;
+}
+
+/** One line for each approval, question and knock that waits for this person: the tray's and the title bar's. */
+export function waitingItems(cards: Card[]): TrayItem[] {
+  return cards.flatMap((card): TrayItem[] => [
+    ...card.approvals.map((approval): TrayItem => {
+      const label = approval.folder
+        ? t("{who} wants to open {folder}", { who: card.title, folder: approval.folder.folder })
+        : t("{who} wants to run {what}", { who: card.title, what: `${displayName(approval.call.name)}: ${approval.call.subject.split("\n")[0] ?? ""}`.replace(/: $/, "") });
+      return { room: card.room, id: approval.id, kind: "approval", label, folder: approval.folder !== null };
+    }),
+    ...card.questions.map((question): TrayItem => ({ room: card.room, id: question.id, kind: "question", label: t("{who} asks: {question}", { who: card.title, question: question.items[0].question }), folder: false })),
+    ...card.joins.map((request): TrayItem => ({ room: card.room, id: request.id, kind: "join", label: t("{name} wants to join {who}", { name: request.name, who: card.title }), folder: false })),
+  ]);
 }
 
 export function useMissionTargets({ hosted, joined, sessions, me }: { hosted: Hosted[]; joined: Joined[]; sessions: SavedSession[]; me: string }): Card[] {
@@ -39,7 +54,7 @@ export function useMissionTargets({ hosted, joined, sessions, me }: { hosted: Ho
         kind: "joined",
         link: watchLink(entry),
         name: entry.name || me || "guest",
-        title: entry.host ? t("{name}'s session", { name: entry.host }) : t("Joined session"),
+        title: joinedTitle(entry),
         place: entry.host ?? "",
         updatedAt: entry.seenAt,
       }));
@@ -49,15 +64,7 @@ export function useMissionTargets({ hosted, joined, sessions, me }: { hosted: Ho
 
   const cards = useMission();
   const payload = useMemo(() => {
-    const items: TrayItem[] = cards.flatMap((card) => [
-      ...card.approvals.map((approval): TrayItem => {
-        const label = approval.folder
-          ? t("{who} wants to open {folder}", { who: card.title, folder: approval.folder.folder })
-          : t("{who} wants to run {what}", { who: card.title, what: `${displayName(approval.call.name)}: ${approval.call.subject.split("\n")[0] ?? ""}`.replace(/: $/, "") });
-        return { room: card.room, id: approval.id, kind: "approval", label, folder: approval.folder !== null };
-      }),
-      ...card.questions.map((question): TrayItem => ({ room: card.room, id: question.id, kind: "question", label: t("{who} asks: {question}", { who: card.title, question: question.items[0].question }), folder: false })),
-    ]);
+    const items = waitingItems(cards);
     return {
       items,
       strings: {

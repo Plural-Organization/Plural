@@ -38,6 +38,18 @@ describe("TypeScript client against a Python host", () => {
     await host.stop();
   });
 
+  test("a refused hello keeps the host's reason", async () => {
+    const unnamed = connect(host.guestLink, "");
+    try {
+      await until(() => unnamed.client.refusal !== null);
+      expect(unnamed.client.refusal).toContain("name");
+      expect(unnamed.client.status).toBe("offline");
+    } finally {
+      unnamed.client.close();
+      await unnamed.pump;
+    }
+  }, 60_000);
+
   test("a host and a guest converge through proposal and approval", async () => {
     const owner = connect(host.hostLink, "vlad");
     const guest = connect(host.guestLink, "alia");

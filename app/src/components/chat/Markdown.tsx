@@ -1,85 +1,9 @@
-import { memo, type ReactNode } from "react";
+import { memo, use, type ReactNode } from "react";
+import { t } from "~/i18n";
+import { CODE_LINES, lineCount } from "~/lib/canvas";
+import { blocks } from "~/lib/markdown";
 import { cn } from "~/lib/utils";
-
-// The same small Markdown reader as Plural's web client, drawn with T3 Code's chat typography.
-type Block =
-  | { kind: "code"; lang: string; text: string }
-  | { kind: "heading"; level: number; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
-  | { kind: "quote"; text: string }
-  | { kind: "paragraph"; text: string };
-
-const FENCE = /^```\s*([\w+-]*)\s*$/;
-const HEADING = /^(#{1,4})\s+(.*)$/;
-const BULLET = /^\s*[-*]\s+(.*)$/;
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
-
-function blocks(source: string): Block[] {
-  const lines = source.replace(/\r\n/g, "\n").split("\n");
-  const out: Block[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index]!;
-    const fence = FENCE.exec(line);
-    if (fence) {
-      const body: string[] = [];
-      index += 1;
-      while (index < lines.length && !/^```\s*$/.test(lines[index]!)) {
-        body.push(lines[index]!);
-        index += 1;
-      }
-      index += 1;
-      out.push({ kind: "code", lang: fence[1] ?? "", text: body.join("\n") });
-      continue;
-    }
-    if (line.trim() === "") {
-      index += 1;
-      continue;
-    }
-    const heading = HEADING.exec(line);
-    if (heading) {
-      out.push({ kind: "heading", level: heading[1]!.length, text: heading[2]! });
-      index += 1;
-      continue;
-    }
-    if (BULLET.test(line) || NUMBERED.test(line)) {
-      const ordered = NUMBERED.test(line);
-      const items: string[] = [];
-      while (index < lines.length) {
-        const match = (ordered ? NUMBERED : BULLET).exec(lines[index]!);
-        if (match) items.push(match[1]!);
-        else if (/^\s{2,}\S/.test(lines[index]!) && items.length > 0) items[items.length - 1] += ` ${lines[index]!.trim()}`;
-        else break;
-        index += 1;
-      }
-      out.push({ kind: "list", ordered, items });
-      continue;
-    }
-    if (line.startsWith(">")) {
-      const body: string[] = [];
-      while (index < lines.length && lines[index]!.startsWith(">")) {
-        body.push(lines[index]!.replace(/^>\s?/, ""));
-        index += 1;
-      }
-      out.push({ kind: "quote", text: body.join(" ") });
-      continue;
-    }
-    const body: string[] = [];
-    while (
-      index < lines.length &&
-      lines[index]!.trim() !== "" &&
-      !FENCE.test(lines[index]!) &&
-      !HEADING.test(lines[index]!) &&
-      !BULLET.test(lines[index]!) &&
-      !NUMBERED.test(lines[index]!)
-    ) {
-      body.push(lines[index]!);
-      index += 1;
-    }
-    out.push({ kind: "paragraph", text: body.join("\n") });
-  }
-  return out;
-}
+import { DocCard, OpenDoc } from "./DocCard";
 
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))|(@[\w.-]+)/g;
 
@@ -119,13 +43,22 @@ function inline(text: string, depth = 0): ReactNode[] {
   return nodes;
 }
 
-/** Parsing is the costly part, so a message redraws only when its text or streaming changes. */
-export const Markdown = memo(function Markdown({ text, streaming = false, className }: { text: string; streaming?: boolean; className?: string }) {
+/** Parsing is the costly part, so a message redraws only when its text or streaming changes.
+ * With `docId`, a long code block stands as a card that opens it in the canvas. */
+export const Markdown = memo(function Markdown({ text, streaming = false, className, docId }: { text: string; streaming?: boolean; className?: string; docId?: string }) {
+  const openDoc = use(OpenDoc);
+  let code = -1;
   return (
     <div className={cn("chat-markdown min-w-0 space-y-3 text-sm leading-relaxed text-foreground/92 wrap-break-word", className)}>
       {blocks(text).map((block, index) => {
         switch (block.kind) {
-          case "code":
+          case "code": {
+            code += 1;
+            const lines = lineCount(block.text);
+            if (docId !== undefined && openDoc !== null && lines >= CODE_LINES) {
+              const id = `${docId}:${code}`;
+              return <DocCard key={index} title={block.lang || "code"} meta={t("{count} lines", { count: String(lines) })} preview={block.text} onOpen={() => openDoc(id)} />;
+            }
             return (
               <div key={index} className="min-w-0 overflow-hidden rounded-lg bg-code ring-1 ring-foreground/8 ring-inset" data-lang={block.lang || undefined}>
                 {block.lang ? (
@@ -136,6 +69,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
                 </pre>
               </div>
             );
+          }
           case "heading": {
             const size = ["text-base tracking-tight", "text-[15px] tracking-tight", "text-sm", "text-sm text-foreground/80"][block.level - 1] ?? "text-sm";
             return (
@@ -154,6 +88,33 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
               </Tag>
             );
           }
+          case "table":
+            return (
+              <div key={index} className="min-w-0 overflow-x-auto rounded-lg ring-1 ring-foreground/8 ring-inset">
+                <table className="w-full border-collapse text-[13px]">
+                  <thead>
+                    <tr>
+                      {block.headers.map((cell, column) => (
+                        <th key={column} className="border-b border-foreground/10 bg-foreground/[0.04] px-3 py-1.5 text-left font-semibold">
+                          {inline(cell)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, position) => (
+                      <tr key={position} className="border-t border-foreground/6">
+                        {row.map((cell, column) => (
+                          <td key={column} className="px-3 py-1.5 align-top">
+                            {inline(cell)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
           case "quote":
             return (
               <blockquote key={index} className="border-s-2 border-foreground/15 ps-3 text-muted-foreground">

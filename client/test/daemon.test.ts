@@ -27,6 +27,7 @@ describe("what each call sends", () => {
     ["stop a room", (d) => d.stopRoom("r_1"), { method: "DELETE", path: "/v1/rooms/r_1" }],
     ["switch a room's agent", (d) => d.setRoomAgent("r_1", agent), { method: "PUT", path: "/v1/rooms/r_1/agent", body: { agent } }],
     ["continue a session", (d) => d.resumeSession("r_a b"), { method: "POST", path: "/v1/sessions/r_a%20b/resume" }],
+    ["continue a session shared in a channel", (d) => d.resumeSession("r_a", "ch_1"), { method: "POST", path: "/v1/sessions/r_a/resume", body: { visibility: "shared", channel: "ch_1" } }],
     ["delete a session", (d) => d.deleteSession("r_1"), { method: "DELETE", path: "/v1/sessions/r_1" }],
     ["save the agent", (d) => d.saveAgent(agent), { method: "PUT", path: "/v1/agent", body: { agent } }],
     ["save a key", (d) => d.saveKey("anthropic", "sk-1"), { method: "PUT", path: "/v1/agent/key", body: { preset: "anthropic", key: "sk-1" } }],

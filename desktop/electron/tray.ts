@@ -6,7 +6,7 @@ import { LOGO_ROWS } from "../../app/src/lib/logo-grid";
 export interface TrayItem {
   room: string;
   id: string;
-  kind: "approval" | "question";
+  kind: "approval" | "question" | "join";
   label: string;
   /** The approval opens a folder: allowing it means read access. */
   folder: boolean;

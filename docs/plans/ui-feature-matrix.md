@@ -1,5 +1,7 @@
 # Матрица функций: web и desktop → общий UI
 
+Старый `web/` удалён (A4, см. handoff): пути `web/...` и колонка web ниже описывают то, что было.
+
 Статус: предложение, 2026-12-03. Часть фазы 3a из [`plural-v2.md`](plural-v2.md). Инвентаризация по коду
 ветки `feat/plural-v2`: экраны и компоненты `web/src` и `desktop/src`, команды протокола, которые шлёт
 каждый клиент, и мост `desktop/electron/preload.ts`.
@@ -27,7 +29,7 @@
 | Markdown | `feed/Markdown` | `chat/Markdown` | **M** | S | общих строк ≈79 |
 | Диффы | `DiffView` (38) | `chat/DiffView` (172) | **D** | S | |
 | Composer, команды `/`, упоминания | `Composer` | `chat/Composer` | **D** | S | |
-| История по стрелке вверх | `HistoryList`, `promptHistory` | своя в composer (сверить) | **M** | S | |
+| История по стрелке вверх | `HistoryList`, `promptHistory` | `chat/HistoryList`, `lib/promptHistory` | **D** | S | |
 | Вложения | `useAttachments` (107) | `useAttachments` (175), `DropZone`, `Lightbox`, `MessageFiles` | **D** | M | сначала слить логику |
 | Цитата из выделенного | `QuoteButton` | нет | **W** | S | |
 | Что ждёт ответа: approvals, вопросы агента, вход, доступ, briefing, peer, предложения, плагины | `inbox/*` | `chat/Requests`, `chat/AgentAsks`, mission control | **D** | M | сверить клавиши ответа (`useHotkeys` в web) и `PluginAskCard` |
@@ -155,14 +157,18 @@
 
 - `TeammateLine`, вопросы плагинов и preview сайта покрыты в `app/`: поведение и команды совпадают с web,
   preview дополнительно различает локальный сервер и внешний сайт.
-- Истории prompt-ов по `ArrowUp/ArrowDown` в `app/` нет: autocomplete обрабатывает эти клавиши только при
-  открытом меню. Перенести `promptHistory`/`HistoryList` отдельным коротким слайсом.
-- Общих hotkeys для первого входящего запроса (`y/n/v/e`, открыть trace, начать ввод) в `app/` нет. Не
-  переносить занятые браузером `⌘N`/`⌘J`; перенести только room-level клавиши с тестом на focus guard.
-- `DocCard` и документы canvas в `app/` отсутствуют: там остались board и preview. До A4 владелец должен
-  решить, переносим документы или явно удаляем эту возможность; молча терять её при удалении `web/` нельзя.
-- Trace в `app/` показывает дерево span-ов, timing, input/output/error и totals, но не даёт web-переключение
-  между отдельным run и графом всей session. Довести parity отдельным слайсом перед A4.
+- История prompt-ов по `ArrowUp/ArrowDown`, `Esc` возвращает черновик: перенесена (`lib/promptHistory`,
+  `chat/HistoryList`), ключ `localStorage` тот же, `plural.history`.
+- Hotkeys первого входящего запроса (`y/n/v/e`, `a`, trace, начать ввод): перенесены (`session/useRequestKeys`).
+  Как в web, сравнивается набранная буква, поэтому в нелатинской раскладке `y/n` не срабатывают, а буква
+  уходит в поле ввода. Браузерные `⌘N`/`⌘J` не переносились.
+- Документы canvas и `DocCard`: перенесены вместе с сайтом из файлов агента (`lib/canvas`, `lib/site`,
+  `lib/bridge`, `canvas/DocPane`, `canvas/SiteDoc`, `public/canvas-frame.html`).
+- Trace: есть выбор «один запуск / вся сессия» и граф вызовов.
+- Указатели участников и выбор компонента (Pick) в preview общего dev-сервера (аудит 2026-12-03 это
+  пропустил): перенесены (`canvas/PreviewPane`, общая с сайтом из файлов логика в `canvas/frameShare`).
+  Работают там, где фрейм загружен через relay (гости и хост в браузере, как в web). Хост в desktop-приложении
+  грузит `localhost` напрямую, без загрузчика, поэтому их там нет, как и раньше.
 
 Остальные строки **W/M** из матрицы перенесены или имеют зафиксированное платформенное решение. Живой прогон
 нового browser UI с настоящими accounts, relay и двумя участниками всё ещё нужен перед A4.

@@ -58,9 +58,6 @@ jobs:
       - run: npm test --workspace engine
       - run: npm run typecheck --workspace tui
       - run: npm test --workspace tui
-      - run: npm run typecheck --workspace web
-      - run: npm test --workspace web
-      - run: npm run build --workspace web
       - run: npm run typecheck --workspace app
       - run: npm test --workspace app
       - run: npm run build --workspace app

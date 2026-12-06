@@ -1,18 +1,20 @@
 // The prompt box: T3 Code's composer surface (https://github.com/pingdotgg/t3code, MIT License)
 // around Plural's input, with / commands and @ mentions from @plural/client.
 import { preferences, usePreferences } from "~/state/preferences";
-import { mentionCompletions, mentionNote, withQuote, type Mentionable, type Role } from "@plural/client";
+import { historyView, jump, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
 import { ArrowUpIcon, MicIcon, PaperclipIcon, SquareIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "~/i18n";
 import type { Attachments } from "~/session/useAttachments";
 import { useVoice } from "~/session/useVoice";
 import { suggestions, type CommandHint } from "~/lib/commands";
+import { loadHistory, recall, saveHistory } from "~/lib/promptHistory";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Tip } from "../ui/tip";
 import { AttachmentTray } from "./AttachmentTray";
 import { ComposerSurface } from "./ComposerSurface";
+import { HistoryList } from "./HistoryList";
 import { VoiceStrip } from "./VoiceStrip";
 
 const MAX_HEIGHT = 240;
@@ -42,13 +44,18 @@ interface ComposerProps {
   onOpenSettings?: () => void;
   /** True when the text was taken and the box can be emptied; a refused message stays for the person to fix. */
   onSubmit: (text: string) => boolean;
+  /** A proposed prompt being reworded: it takes the box over, and the draft comes back afterwards. */
+  editing?: ProposalView | null;
+  onCancelEdit?: () => void;
+  /** Something waits for an answer: Escape then leaves the box, so the answer keys work. */
+  waiting?: boolean;
   onStop: () => void;
   onTyping: (text: string) => void;
   /** A new key adds its text to the draft as a quote. */
   quote?: { text: string; key: number } | null;
 }
 
-export function Composer({ role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, onStop, onTyping, quote = null }: ComposerProps) {
+export function Composer({ role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null }: ComposerProps) {
   const [value, setValue] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   // Spoken words land where the cursor was, for a read before sending.
@@ -77,6 +84,10 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
   ].slice(0, MAX_HINTS);
   const menuOpen = hints.length > 0 && value !== hints[pick]?.insert && dismissed !== value;
   const optionId = (index: number) => `${menuId}-option-${index}`;
+  // The earlier messages the arrows are walking through; the walk shows while the box holds the picked one.
+  const [walk, setWalk] = useState({ entries: [] as string[], browsing: NOT_BROWSING });
+  const walking = walk.entries[walk.browsing.position] === value;
+  const past = walking && !menuOpen ? historyView(walk.entries, walk.browsing) : null;
 
   useEffect(() => {
     const element = area.current;
@@ -123,6 +134,14 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
     return () => clearTimeout(timer);
   }, [quote?.key]);
 
+  useEffect(() => {
+    if (editing === null) return;
+    const draft = value;
+    setValue(editing.text);
+    area.current?.focus();
+    return () => setValue(draft);
+  }, [editing?.id]);
+
   useEffect(() => setPick(0), [hints.length]);
   // Arrow keys can walk past the menu's visible rows; keep the picked one on screen.
   useEffect(() => {
@@ -134,12 +153,27 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
     area.current?.focus();
   };
 
+  const show = (entries: string[], step: Step) => {
+    if (step.value === null) return;
+    const text = step.value;
+    setWalk({ entries, browsing: step.browsing });
+    setValue(text);
+    // A recalled "/command" must not open the menu: it would take the arrows.
+    setDismissed(text);
+    onTyping(text);
+    requestAnimationFrame(() => area.current?.setSelectionRange(text.length, text.length));
+  };
+
   const filesBusy = attachments?.busy ?? false;
   const canSend = (value.trim() !== "" || (attachments?.ready ?? 0) > 0) && disabled === null && !filesBusy && !listening;
   const submit = () => {
     const text = value.trim();
     if ((text === "" && (attachments?.ready ?? 0) === 0) || disabled !== null || filesBusy || listening) return;
-    if (onSubmit(text)) setValue("");
+    if (!onSubmit(text)) return;
+    // Read again: another session may have sent something since this box was drawn.
+    if (editing === null) saveHistory(remember(loadHistory(), text));
+    setWalk({ entries: [], browsing: NOT_BROWSING });
+    setValue("");
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -160,6 +194,15 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
         return;
       }
     }
+    if (!event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !event.nativeEvent.isComposing && !listening && editing === null && ["ArrowUp", "ArrowDown", "Escape"].includes(event.key)) {
+      const entries = walking ? walk.entries : loadHistory();
+      const step = recall(entries, walk.browsing, event.key, value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd);
+      if (step !== null) {
+        event.preventDefault();
+        show(entries, step);
+        return;
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       const withMod = event.metaKey || event.ctrlKey;
       if (preferences().send === "enter" || withMod) {
@@ -173,9 +216,15 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
       voice.cancel();
       return;
     }
-    if (event.key === "Escape" && value === "" && running && canStop) {
+    if (event.key === "Escape" && editing !== null) {
       event.preventDefault();
-      onStop();
+      onCancelEdit?.();
+      return;
+    }
+    if (event.key === "Escape" && value === "") {
+      event.preventDefault();
+      if (running && canStop && !waiting) onStop();
+      else event.currentTarget.blur();
     }
   };
 
@@ -253,6 +302,7 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
     <div ref={root} className="@container/composer relative mx-auto w-full max-w-(--chat-content-max-width) px-(--workspace-gutter) pb-3">
       <ComposerSurface.Shell>
         {banner}
+        {past ? <HistoryList view={past} sendKeys={preferences().send === "enter" ? "↵" : "⌘↵"} onPick={(index) => show(walk.entries, jump(walk.entries, walk.browsing, index, value))} /> : null}
         {menuOpen ? (
           <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? "Commands" : "People"} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
             {hints.map((hint, index) => (
@@ -282,6 +332,7 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
             <div className="relative flex flex-col">
               {attachments ? <AttachmentTray items={attachments.items} onRemove={attachments.remove} onRetry={attachments.retry} /> : null}
               <VoiceStrip voice={voice} onOpenSettings={onOpenSettings} />
+              {editing !== null ? <p className="px-4 pt-2.5 text-xs text-muted-foreground">{t("Editing the proposal · Enter sends it to the agent, Esc cancels")}</p> : null}
               <textarea
                 ref={area}
                 rows={1}

@@ -1,6 +1,6 @@
 // The keys this browser keeps, in IndexedDB, where a private key made non-exportable stays unreadable to the page.
-// The database, store and key names are the web client's own (web/src/lib/team.ts): the same browser keeps the same
-// identity and device key when the page it opens becomes this build (A4).
+// The database, store and key names are the first web client's, so a browser that used it keeps its identity and
+// device key.
 const DATABASE = "plural";
 const STORE = "keys";
 

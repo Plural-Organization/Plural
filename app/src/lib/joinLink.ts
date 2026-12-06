@@ -68,7 +68,7 @@ export function hostOf(url: string): string {
 export function readLink(raw: string, protocol = ""): ReadLink {
   const text = unwrap(raw);
   if (text === "") throw new Error("Paste the link the host sent you.");
-  if (parseTeamInvite(text) !== null) throw new Error("This is a team invite. Join a team from the team menu once Plural runs on this computer.");
+  if (parseTeamInvite(text) !== null) throw new Error("This is a team invite. Join the team from the Plural desktop app or the terminal.");
   if (blockedByMixedContent(text, protocol)) throw new Error("This page is served over https, so the browser blocks plain ws:// links. Ask the host to share the room through a relay.");
   if (/^https?:\/\//i.test(text)) throw new Error("This web address does not hold a Plural room. Ask the host for an invite link.");
   let link: JoinLink;

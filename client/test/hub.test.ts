@@ -93,7 +93,7 @@ describe("Hub operations", () => {
         : { status: request.method === "DELETE" ? 204 : 200, body: undefined },
     );
 
-    await hub.renameOrganization("org_1", "Better");
+    await hub.updateOrganization("org_1", { name: "Better", logo: null });
     await hub.members("org_1");
     await hub.updateMember("org_1", "a_1", { role: "admin", billingRole: "contributor" });
     expect(await hub.removeMember("org_1", "a_1")).toBeUndefined();
@@ -103,7 +103,7 @@ describe("Hub operations", () => {
     await hub.revokeInvite("org_1", "inv_1");
 
     expect(sent).toEqual([
-      { method: "PATCH", path: "/v1/orgs/org_1", body: { name: "Better" } },
+      { method: "PATCH", path: "/v1/orgs/org_1", body: { name: "Better", logo: null } },
       { method: "GET", path: "/v1/orgs/org_1/members" },
       {
         method: "PATCH",

@@ -2,7 +2,7 @@
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
 import { shell } from "~/platform";
-import { canBeApprover, canHandOver, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span, type TraceFound } from "@plural/client";
+import { canBeApprover, canHandOver, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
   ArrowLeftRightIcon,
@@ -26,7 +26,7 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Avatar } from "../chat/Timeline";
 import { Badge } from "../ui/badge";
@@ -40,6 +40,8 @@ import { McpStore } from "./McpStore";
 import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
 import { ChangesTab } from "./ChangesTab";
+import { CallGraphView } from "./CallGraph";
+import type { Trace, TraceTab } from "~/session/useSession";
 import { t } from "~/i18n";
 
 export type DetailsTab = "people" | "skills" | "plugins" | "mcp" | "agents" | "rules" | "usage" | "trace" | "changes";
@@ -63,8 +65,8 @@ interface DetailsProps {
   isHost: boolean;
   send: (command: Command) => void;
   skillHits: { query: string; hits: SkillHit[] } | null;
-  trace: { run: TraceFound | null; session: TraceFound | null; waiting: boolean } | null;
-  onTrace: () => void;
+  trace: Trace | null;
+  onTrace: (tab: TraceTab) => void;
   onClose: () => void;
   items: FeedItem[];
   width: number;
@@ -120,7 +122,7 @@ export function DetailsPanel(props: DetailsProps) {
         {tab === "agents" ? <CrewTab projection={props.projection} isHost={props.isHost} send={props.send} items={props.items} /> : null}
         {tab === "rules" ? <Rules {...props} /> : null}
         {tab === "usage" ? <UsagePane {...props} /> : null}
-        {tab === "trace" ? <Trace {...props} /> : null}
+        {tab === "trace" ? <TracePane {...props} /> : null}
       </div>
     </aside>
   );
@@ -602,14 +604,40 @@ function flatten(root: Span, children: Map<string, Span[]>): Node[] {
   return out;
 }
 
-function Trace({ trace, onTrace }: DetailsProps) {
-  const found = trace?.session ?? trace?.run ?? null;
+function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
+  const [view, setView] = useState<TraceTab>(trace?.tab ?? "run");
+  // "/trace all" while the panel is open moves it to the asked view.
+  useEffect(() => {
+    if (trace?.waiting) setView(trace.tab);
+  }, [trace?.tab, trace?.waiting]);
+  const shownRun = trace?.run ?? null;
+  const runId = shownRun?.run_id ?? null;
+  const running = shownRun?.spans.some((span) => span.status === "running") ?? false;
+  const ask = (next: TraceTab, id: string | null = runId) => {
+    // Nothing was asked yet, or a restored panel: an answer is only kept for an open trace.
+    if (trace === null) onTrace(next);
+    else send({ type: "trace.get", run_id: next === "run" ? id : null, everything: next === "session" });
+  };
+  // A run still going is asked about again, so the picture follows it.
+  useEffect(() => {
+    if (view !== "run" || !running) return;
+    const timer = setInterval(() => ask("run"), 1500);
+    return () => clearInterval(timer);
+  }, [view, running, runId]);
+  const choose = (next: TraceTab) => {
+    setView(next);
+    if ((next === "session" ? trace?.session : trace?.run) == null) ask(next);
+  };
+  const people = projection.state.participants;
+  const name = useCallback((actorId: string) => people[actorId]?.name ?? t("someone"), [people]);
+  const runs = shownRun?.runs ?? trace?.session?.runs ?? [];
+  const found = view === "run" ? shownRun : (trace?.session ?? null);
   const spans = found?.spans ?? [];
   const [open, setOpen] = useState<string | null>(null);
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<"input" | "output" | "error">("output");
 
-  const { runs, children, totals } = useMemo(() => {
+  const { roots, children, totals } = useMemo(() => {
     const byParent = new Map<string, Span[]>();
     for (const span of spans) {
       if (span.parent_id === null) continue;
@@ -625,7 +653,7 @@ function Trace({ trace, onTrace }: DetailsProps) {
       sum.input += span.usage?.input_tokens ?? 0;
       sum.output += span.usage?.output_tokens ?? 0;
     }
-    return { runs: roots, children: byParent, totals: sum };
+    return { roots, children: byParent, totals: sum };
   }, [spans]);
 
   const toggle = (id: string) =>
@@ -647,9 +675,28 @@ function Trace({ trace, onTrace }: DetailsProps) {
             </span>
           ))}
         </div>
-        <Button size="xs" variant="ghost-muted" onClick={onTrace}>
+        <Button size="xs" variant="ghost-muted" aria-label={t("Refresh")} onClick={() => ask(view)}>
           {trace?.waiting ? <Spinner size="xs" /> : <RefreshCwIcon />}
         </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div role="tablist" aria-label={t("What to show")} className="flex rounded-lg bg-foreground/[0.05] p-0.5">
+          {(["run", "session"] as const).map((key) => (
+            <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => choose(key)} className={cn("rounded-md px-2.5 py-1 text-xs", view === key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+              {key === "run" ? t("One run") : t("Whole session")}
+            </button>
+          ))}
+        </div>
+        {view === "run" && runs.length > 1 && runId !== null ? (
+          <select aria-label={t("Which run")} value={runId} onChange={(event) => ask("run", event.target.value)} className="h-7 min-w-0 flex-1 truncate rounded-lg bg-foreground/[0.05] px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {runs.map((item) => (
+              <option key={item.run_id} value={item.run_id}>
+                {`${new Date(item.started_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${item.actor_id ? name(item.actor_id) : t("someone")} · ${(item.detail || item.name).slice(0, 44)}`}
+              </option>
+            ))}
+          </select>
+        ) : null}
       </div>
 
       {found ? (
@@ -677,7 +724,9 @@ function Trace({ trace, onTrace }: DetailsProps) {
         </div>
       ) : null}
 
-      {runs.map((run, index) => {
+      {view === "session" && found ? <CallGraphView spans={found.spans} name={name} /> : null}
+
+      {(view === "run" ? roots : []).map((run) => {
         const nodes = flatten(run, children);
         const end = Math.max(run.ended_ms ?? run.started_ms, ...nodes.map((node) => node.span.ended_ms ?? node.span.started_ms));
         const total = Math.max(1, end - run.started_ms);
@@ -687,8 +736,8 @@ function Trace({ trace, onTrace }: DetailsProps) {
             <button type="button" onClick={() => toggle(run.id)} className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-foreground/[0.04]">
               <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200", !isFolded && "rotate-90")} />
               <span className={cn("size-1.5 shrink-0 rounded-full", run.status === "error" ? "bg-destructive" : run.status === "running" ? "animate-status-pulse bg-success motion-reduce:animate-none" : "bg-muted-foreground/50")} />
-              <span className="text-xs font-medium">Run {runs.length - index}</span>
-              <span className="text-3xs text-muted-foreground">{nodes.length} steps</span>
+              <span className="min-w-0 truncate text-xs font-medium">{run.detail || run.name}</span>
+              <span className="shrink-0 text-3xs text-muted-foreground">{nodes.length} steps</span>
               <span className="ms-auto font-mono text-2xs text-muted-foreground tabular-nums">{duration(run)}</span>
             </button>
             {!isFolded ? (

@@ -4,9 +4,12 @@ import { App } from "./App";
 import { DeviceScreen } from "./components/DeviceScreen";
 import { deviceCode } from "./shell/accounts";
 import { takePairing } from "./shell/computers";
+import { adoptWebSettings } from "./shell/webSettings";
 import { applyAppearance } from "./state/appearance";
 import "./index.css";
 
+// Before the first render reads them.
+adoptWebSettings(window.localStorage);
 applyAppearance();
 // A pairing link carries the computer's key in its fragment: keep it for this tab, then take it out of the address.
 takePairing(window.location, window.history);

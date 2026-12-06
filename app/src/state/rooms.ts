@@ -27,6 +27,8 @@ export function rememberFolderId(path: string, id: string): void {
 export function toHosted(room: StartedRoom, fallbackFolder = ""): Hosted {
   const path = room.project?.path;
   if (path !== undefined) ids.set(path, room.project?.id ?? "");
+  // A page knows the folder by its name only. An id already learnt for that name is kept.
+  else if (room.project !== undefined && !ids.has(room.project.name)) ids.set(room.project.name, room.project.id);
   return {
     room: room.room,
     folder: path ?? (fallbackFolder === "" ? room.folder : fallbackFolder),
@@ -50,7 +52,8 @@ function toSession(row: Row): SavedSession {
     room: row.room,
     title: row.title,
     // The daemon's own name for the folder (symlinks resolved) when it is there, so a session and a room in it agree.
-    workspace: row.project?.path ?? row.workspace ?? null,
+    // A page is told no path (ADR 0022): there the folder's name stands for it, as in a room it hosts.
+    workspace: row.project?.path ?? row.workspace ?? row.project?.name ?? null,
     host_name: row.host_name ?? null,
     created_at: row.created_at ?? row.updated_at,
     updated_at: row.updated_at,
@@ -60,20 +63,35 @@ function toSession(row: Row): SavedSession {
     forked_before: row.forked_before ?? null,
     ...(row.project === undefined ? {} : { project: row.project }),
     running: row.running,
+    ...(row.shared === undefined ? {} : { shared: row.shared }),
   };
 }
 
+// shortcut: two folders of one name share a group on a page, and a new session there asks which one is meant;
+// give pages a lasting folder id from the daemon when that gets in the way.
+function learnNames(rows: Row[]): void {
+  const named = new Map<string, string>();
+  for (const { project } of rows) {
+    if (project === undefined || project.path !== undefined) continue;
+    const before = named.get(project.name);
+    named.set(project.name, before === undefined || before === project.id ? project.id : "");
+  }
+  for (const [name, id] of named) ids.set(name, id);
+}
+
 export async function listSessions(): Promise<SavedSession[]> {
-  return ((await daemon().sessions()) ?? []).map(toSession);
+  const rows = (await daemon().sessions()) ?? [];
+  learnNames(rows);
+  return rows.map(toSession);
 }
 
 /**
  * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this
- * computer, which a helper's private work needs; with `channel` it is shared there. The folder must be
- * one the engine named.
+ * computer, which a helper's private work needs; with `channel` it is shared there, a saved session
+ * with its past. A new room's folder must be one the engine named.
  */
 export async function startRoom(folder: string, resume: string | null, local = false, channel?: string): Promise<Hosted> {
-  if (resume !== null) return toHosted(await daemon().resumeSession(resume), folder);
+  if (resume !== null) return toHosted(await daemon().resumeSession(resume, channel), folder);
   const id = ids.get(folder);
   if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
   return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(channel === undefined ? {} : { channel }) }), folder);

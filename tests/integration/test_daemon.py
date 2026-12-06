@@ -1033,6 +1033,7 @@ async def test_the_sessions_a_computer_keeps_are_offered_and_one_is_continued(
         assert by_room["r_kept1"]["title"] == "Login loop"
         assert (by_room["r_kept1"]["folder"], by_room["r_kept1"]["available"]) == ("project", True)
         assert by_room["r_kept1"]["running"] is False
+        assert by_room["r_kept1"]["shared"] is False
         assert by_room["r_gone1"]["available"] is False
         # What the page gets is a folder's name, never its path.
         assert str(tmp_path) not in json.dumps(listing)
@@ -1052,6 +1053,32 @@ async def test_the_sessions_a_computer_keeps_are_offered_and_one_is_continued(
             "POST", "/v1/sessions/r_kept1/resume", ticket=daemon.ticket(nonce="d")
         )
         assert (status, again["room"]) == (200, "r_kept1")
+        assert len(daemon.host_arguments()) == 1
+
+
+async def test_a_saved_session_is_shared_by_continuing_it_in_a_channel(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=project, title="Login loop")
+    shared = {"visibility": "shared", "channel": "ch_1"}
+    async with running_daemon(tmp_path) as daemon:
+
+        async def resume(nonce: str, body: dict[str, str]) -> tuple[int, Any]:
+            ticket = daemon.ticket(nonce=nonce)
+            path = "/v1/sessions/r_kept1/resume"
+            status, reply, _ = await daemon.call("POST", path, ticket=ticket, body=body)
+            return status, reply
+
+        assert (await resume("a", {"channel": "ch_1"}))[0] == 400
+        status, room = await resume("b", shared)
+        assert status == 201, room
+        arguments = daemon.host_arguments()[-1]
+        assert arguments[arguments.index("--channel") + 1] == "ch_1"
+        assert arguments[arguments.index("--title") + 1] == "Login loop"
+        # A host already running cannot be told to share: nothing is quietly ignored.
+        status, reply = await resume("c", shared)
+        assert (status, reply["error"]["code"]) == (409, "room_running")
         assert len(daemon.host_arguments()) == 1
 
 

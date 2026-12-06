@@ -1,16 +1,20 @@
 // The page the host shares, live beside the chat. The host's own server loads straight from this
-// computer for the host and through the address the host hands out for a guest; a site on the
-// internet loads from its own address for everyone. It reloads when the agent changes files.
+// computer for the host in the desktop app, and through the address the host hands out for a guest or a
+// browser; a site on the internet loads from its own address for everyone. It reloads when the agent
+// changes files. Only the handed-out address carries the bridge, so pointers and picking work there.
 import { hostAddress, kindOf, parsePreviewInput, PREVIEW_URL_CHARS, previewInput, previewLabel, safeFrameAddress, type Command, type FeedItem, type PreviewInput, type SessionState } from "@plural/client";
 
 type PreviewView = NonNullable<SessionState["preview"]>;
 import { BotIcon, ExternalLinkIcon, GlobeIcon, MonitorIcon, RotateCwIcon, ServerIcon, SmartphoneIcon, TabletIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "~/i18n";
+import { BRIDGE_CODE, bridgeScript } from "~/lib/bridge";
 import { cn } from "~/lib/utils";
+import { shell } from "~/platform";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Skeleton } from "../ui/skeleton";
+import { PickButton, PickNote, useFrameShare, type RoomShare } from "./frameShare";
 
 type Device = "phone" | "tablet" | "desktop";
 
@@ -29,20 +33,26 @@ interface PreviewPaneProps {
   items: FeedItem[];
   send: (command: Command) => void;
   openPreview: (previewId: string) => Promise<string>;
+  room: RoomShare;
 }
 
-export function PreviewPane({ preview, isHost, items, send, openPreview }: PreviewPaneProps) {
+export function PreviewPane({ preview, isHost, items, send, openPreview, room }: PreviewPaneProps) {
   const [editing, setEditing] = useState(false);
   if (preview === null || editing) {
     return isHost ? <AddressForm current={preview} send={send} onDone={() => setEditing(false)} onCancel={preview ? () => setEditing(false) : undefined} /> : <NoPreview />;
   }
-  return <Live key={preview.id} preview={preview} isHost={isHost} items={items} send={send} openPreview={openPreview} onChange={() => setEditing(true)} />;
+  return <Live key={preview.id} preview={preview} isHost={isHost} items={items} send={send} openPreview={openPreview} room={room} onChange={() => setEditing(true)} />;
 }
 
-function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<PreviewPaneProps, "preview"> & { preview: PreviewView; onChange: () => void }) {
+function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omit<PreviewPaneProps, "preview"> & { preview: PreviewView; onChange: () => void }) {
   // A site is the same address for everyone and is never fetched by the host or the relay.
   const external = preview.url !== null;
-  const [address, setAddress] = useState<string | null>(isHost || external ? hostAddress(preview) : null);
+  // shortcut: only a relay serves the handed-out address, so a browser host of a `--local` room gets no
+  // preview (nor did the old web); load localhost there if anyone hosts that way.
+  const direct = external || (isHost && shell().kind === "desktop");
+  // What this person may see and open themselves: the host's own address, or the site's.
+  const own = isHost || external ? hostAddress(preview) : null;
+  const [address, setAddress] = useState<string | null>(direct ? hostAddress(preview) : null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -66,7 +76,7 @@ function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<Prev
   };
 
   useEffect(() => {
-    if (isHost || external) return;
+    if (direct) return;
     let alive = true;
     setError(null);
     openPreview(preview.id)
@@ -75,7 +85,7 @@ function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<Prev
     return () => {
       alive = false;
     };
-  }, [preview.id, isHost, external, openPreview]);
+  }, [preview.id, direct, openPreview]);
 
   // Each load first asks the server again past the cache, so the frame shows the page as it is now;
   // on the host's computer a refused connection shows instead of an empty frame.
@@ -89,7 +99,8 @@ function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<Prev
       return;
     }
     let alive = true;
-    fetch(address, { mode: "no-cors", cache: "reload" })
+    // The host asks their own server even when the frame goes through the relay, which answers either way.
+    fetch(own ?? address, { mode: "no-cors", cache: "reload" })
       .then(() => {
         if (!alive) return;
         setDown(false);
@@ -120,6 +131,18 @@ function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<Prev
     return () => clearTimeout(timer);
   }, [edits]);
 
+  const frame = useRef<HTMLIFrameElement>(null);
+  // A site on the internet gets nothing of the session; the host's page without the relay has no bridge.
+  const origin = direct || address === null ? null : new URL(address).origin;
+  const share = useFrameShare(frame, room, { page: preview.path, origin, enabled: origin !== null });
+  // The host's loader in the page runs this once per page load; the app's scripts run as they are.
+  const loaded = () => {
+    setLoading(false);
+    if (origin === null) return;
+    frame.current?.contentWindow?.postMessage({ from: BRIDGE_CODE, code: bridgeScript(0, true) }, origin);
+    share.resend();
+  };
+
   const stage = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -133,20 +156,21 @@ function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<Prev
   }, []);
   const wanted = DEVICES.find((item) => item.id === device)?.width ?? null;
   const inset = wanted === null ? 0 : 24;
-  const room = Math.max(0, box.width - inset * 2);
+  const space = Math.max(0, box.width - inset * 2);
   // A device wider than the pane shrinks to fit, as a browser's device toolbar does.
-  const scale = wanted !== null && room > 0 && room < wanted ? room / wanted : 1;
+  const scale = wanted !== null && space > 0 && space < wanted ? space / wanted : 1;
   const frameWidth = wanted ?? box.width;
   const frameHeight = (box.height - inset * 2) / scale;
   const host = previewLabel(preview);
-  const opens = address === null ? null : safeFrame(address);
+  const opens = address === null ? null : safeFrame(own ?? address);
+  const left = wanted === null ? 0 : Math.max(inset, (box.width - frameWidth * scale) / 2);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
         <div
           className={cn("flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md bg-muted/60 px-2 text-xs text-muted-foreground", external && "ring-1 ring-warning/50 ring-inset")}
-          title={external ? `${address ?? host}\n${t("Each person's browser loads this site directly")}` : (address ?? host)}
+          title={external ? `${address ?? host}\n${t("Each person's browser loads this site directly")}` : (own ?? address ?? host)}
         >
           {external ? <GlobeIcon className="size-3.5 shrink-0 text-warning-foreground dark:text-warning" /> : <ServerIcon className="size-3.5 shrink-0" />}
           <span className="truncate">
@@ -186,6 +210,7 @@ function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<Prev
         <Button size="icon-xs" variant="ghost-muted" title={t("Reload")} aria-label={t("Reload")} onClick={() => setReload((value) => value + 1)}>
           <RotateCwIcon />
         </Button>
+        {origin !== null && room.canPick ? <PickButton share={share} /> : null}
         <Button size="icon-xs" variant="ghost-muted" title={t("Open in browser")} aria-label={t("Open in browser")} disabled={opens === null || opens === "about:blank"} onClick={() => opens && opens !== "about:blank" && window.open(opens, "_blank")}>
           <ExternalLinkIcon />
         </Button>
@@ -206,7 +231,7 @@ function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<Prev
           ) : null}
         </div>
       ) : null}
-      <div ref={stage} className={cn("relative min-h-0 flex-1 overflow-hidden", wanted !== null && "bg-muted/30")}>
+      <div ref={stage} className={cn("relative min-h-0 flex-1 overflow-hidden", wanted !== null && "bg-muted/30")} onPointerLeave={share.leave}>
         {error !== null ? (
           <Notice title={t("The preview did not open")} detail={error} />
         ) : down ? (
@@ -228,25 +253,27 @@ function Live({ preview, isHost, items, send, openPreview, onChange }: Omit<Prev
           />
         ) : address !== null && shown !== null && box.width > 0 ? (
           <div
-            className={cn("absolute overflow-hidden bg-white", wanted !== null && "rounded-lg shadow-[0_8px_30px_-12px_rgb(0_0_0/60%)] ring-1 ring-border")}
+            className={cn("absolute overflow-hidden bg-white", wanted !== null && "rounded-lg shadow-[0_8px_30px_-12px_rgb(0_0_0/60%)] ring-1 ring-border", share.picking && "ring-2 ring-primary")}
             style={{
               width: frameWidth * scale,
               height: frameHeight * scale,
-              left: wanted === null ? 0 : Math.max(inset, (box.width - frameWidth * scale) / 2),
+              left,
               top: inset,
             }}
           >
             <iframe
               key={shown}
+              ref={frame}
               title={t("Preview of {title}", { title: preview.title })}
               src={safeFrame(address)}
               sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
-              onLoad={() => setLoading(false)}
+              onLoad={loaded}
               className="origin-top-left border-0 [:root[data-resizing]_&]:pointer-events-none"
               style={{ width: frameWidth, height: frameHeight, transform: scale === 1 ? undefined : `scale(${scale})` }}
             />
           </div>
         ) : null}
+        <PickNote share={share} box={stage} frame={{ left, top: inset, scale }} />
         {loading && error === null && !down ? (
           <div className="pointer-events-none absolute inset-0 flex flex-col gap-3 bg-background p-4" aria-busy="true">
             <span className="sr-only" role="status">{t("Loading the preview…")}</span>

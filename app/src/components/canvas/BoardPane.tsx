@@ -1,5 +1,4 @@
-// The shared board in the desktop app, ported from the web client (web/src/components/Board.tsx):
-// the same drawing, camera and sync logic, styled with the app's own tokens.
+// The shared board: drawing, camera and sync, styled with the app's own tokens.
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type PointerEvent } from "react";
 import {
   boardImage,

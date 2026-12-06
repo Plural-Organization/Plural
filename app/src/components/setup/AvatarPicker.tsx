@@ -2,33 +2,13 @@
 import { CameraIcon, CheckIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { t } from "~/i18n";
+import { squarePicture } from "~/lib/picture";
 import { cn } from "~/lib/utils";
 import { setLook, useLook } from "~/state/profile";
 import { ORBS, orbStyle } from "../chat/Timeline";
 import { MyAvatar } from "../MyAvatar";
 import { Button } from "../ui/button";
 import { Outcome, Row, Section } from "./SettingsKit";
-
-function squarePhoto(file: File, size = 256): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      const side = Math.min(image.width, image.height);
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      canvas.getContext("2d")?.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, size, size);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL("image/jpeg", 0.9));
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("That file is not a picture."));
-    };
-    image.src = url;
-  });
-}
 
 export function AvatarPicker({ seed }: { seed: string }) {
   const look = useLook();
@@ -106,7 +86,7 @@ export function AvatarPicker({ seed }: { seed: string }) {
           if (!picked) return;
           setProblem(null);
           try {
-            setLook({ kind: "photo", data: await squarePhoto(picked) });
+            setLook({ kind: "photo", data: await squarePicture(picked, 256) });
           } catch (error) {
             setProblem(t(error instanceof Error ? error.message : String(error)));
           }

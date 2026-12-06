@@ -1,7 +1,7 @@
 // Organizations, channels and shared rooms, as the hub tells them (ADR 0021, 0025). The page keeps no
 // copy of its own: it asks, and asks again while it is looked at.
 import { useCallback, useEffect, useState } from "react";
-import { base64url, createHub, hubProof, parseLink, type HubChannel, type JoinLink, type OrganizationView, type OrgMember, type SharedRoom } from "@plural/client";
+import { base64url, createHub, hubProof, parseLink, type HubChannel, type JoinLink, type Organization, type OrganizationView, type OrgMember, type SharedRoom } from "@plural/client";
 import { shell, type Hosted, type SavedSession } from "~/platform";
 import { signingKey } from "~/shell/keystore";
 
@@ -19,7 +19,7 @@ export interface Polled<T> {
   refresh: () => void;
 }
 
-/** `load` again every little while the page is looked at; `key` null asks nothing. */
+/** `load` once, then again every little while the page is looked at; `key` null asks nothing. */
 function usePolled<T>(key: string | null, load: () => Promise<T>): Polled<T> {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: Error | null }>({ key, data: null, error: null });
   const [asked, setAsked] = useState(0);
@@ -28,9 +28,12 @@ function usePolled<T>(key: string | null, load: () => Promise<T>): Polled<T> {
     if (key === null) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // The first ask goes out even from a covered window, which would otherwise show a skeleton until uncovered.
+    let asking = true;
     const run = async (): Promise<void> => {
       let wait = POLL_MS;
-      if (!document.hidden) {
+      if (asking || !document.hidden) {
+        asking = false;
         try {
           const data = await load();
           if (alive) setState({ key, data, error: null });
@@ -73,6 +76,28 @@ export function useOrganization(id: string | null): Polled<Organized> {
     const rooms = await Promise.all(open.map((channel) => found.rooms(channel.id)));
     return { channels: open, members, rooms: Object.fromEntries(open.map((channel, index) => [channel.id, rooms[index]!.filter((room) => room.status !== "archived")])) };
   });
+}
+
+export type MemberAction = "share" | "unshare" | "admin" | "member" | "owner" | "remove" | "leave";
+
+/** Whether `member` may share rooms: the hub calls that a contributor (docs/protocol.md). */
+export const canShare = (member: Pick<OrgMember, "billing_role">) => member.billing_role === "contributor";
+
+/** The plan has no place left for one more person who shares. */
+export function sharingFull(organization: Organization, members: readonly OrgMember[]): boolean {
+  const limit = organization.entitlements.contributor_limit;
+  return limit !== null && members.filter(canShare).length >= limit;
+}
+
+/** What `me` may do about `target` (docs/protocol.md); the hub refuses the rest anyway. */
+export function memberActions(me: OrgMember, target: OrgMember): MemberAction[] {
+  const self = target.account_id === me.account_id;
+  // An admin says who shares among plain members and for themselves; the owner for everyone.
+  const sharing: MemberAction[] = me.role === "owner" || (me.role === "admin" && (self || target.role === "member")) ? [canShare(target) ? "unshare" : "share"] : [];
+  // An organization is never without its owner: they hand it on before they leave.
+  if (self) return me.role === "owner" ? sharing : [...sharing, "leave"];
+  if (me.role === "owner") return [...sharing, target.role === "admin" ? "member" : "admin", "owner", "remove"];
+  return me.role === "admin" && target.role === "member" ? [...sharing, "remove"] : [];
 }
 
 /** What opening a shared room does for this person on this computer. */

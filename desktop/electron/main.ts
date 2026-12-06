@@ -73,8 +73,8 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: backgroundColor(),
     ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } }
-      : { titleBarStyle: "hidden" as const, titleBarOverlay: { height: 52, color: "#00000000", symbolColor: "#888" } }),
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 13, y: 13 } }
+      : { titleBarStyle: "hidden" as const, titleBarOverlay: { height: 40, color: "#00000000", symbolColor: "#888" } }),
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -95,9 +95,10 @@ function createWindow(): BrowserWindow {
     callback(permission === "media" && contents === window.webContents && (details.isMainFrame ?? true) && own(top) && !("mediaTypes" in details && (details.mediaTypes ?? []).includes("video")));
   });
   window.webContents.session.setPermissionCheckHandler((_contents, permission, origin) => permission === "media" && own(origin));
-  // A frame (the preview) may only show web pages.
+  // A frame (the preview) may only show web pages, and the one page of the app that is made for a frame:
+  // the sandboxed one the site built from the agent's files is written into.
   window.webContents.on("will-frame-navigate", (event) => {
-    if (!event.isMainFrame && !/^https?:/.test(event.url) && event.url !== "about:blank") event.preventDefault();
+    if (!event.isMainFrame && !/^https?:/.test(event.url) && event.url !== "about:blank" && event.url !== new URL("assets/canvas-frame.html", window.webContents.getURL()).href) event.preventDefault();
   });
   // Development aid: PLURAL_GUI_CAPTURE=<file.png> saves what the window shows a few seconds in.
   const capture = process.env["PLURAL_GUI_CAPTURE"];
