@@ -86,6 +86,7 @@ describe("the shared client and the list agree", () => {
   const agent = { preset: "p", model: "m", baseUrl: "", contextWindow: "", fastModel: "" };
   const calls: (() => Promise<unknown>)[] = [
     () => daemon.status(),
+    () => daemon.requireSharing(),
     () => daemon.account(),
     () => daemon.pickFolder(),
     () => daemon.registerFolder("/x"),

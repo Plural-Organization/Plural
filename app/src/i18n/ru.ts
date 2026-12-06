@@ -1,4 +1,5 @@
 export const ru: Record<string, string> = {
+  "Plural on this computer is too old to share a room, so nothing was shared. Run plural update, then plural stop: it starts again with the new version.": "Plural на этом компьютере слишком старый, чтобы открыть общую комнату, поэтому ничего не открыто. Выполните plural update, затем plural stop: он запустится заново уже новой версии.",
   // Organizations, channels and shared rooms
   "Organizations": "Организации",
   "My sessions": "Мои сессии",

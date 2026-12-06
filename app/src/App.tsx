@@ -40,7 +40,7 @@ import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, listHosted, toHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -341,6 +341,8 @@ export function App() {
     }
   };
   const shareRoom = async (channel: string, session: Shareable | null): Promise<boolean> => {
+    // Before the folder is chosen and a running session stopped: a host that cannot share would only restart it.
+    await requireSharing();
     const folder = session?.folder ?? (await pickFolder());
     if (folder === null) return false;
     setSettings(null);
@@ -588,7 +590,7 @@ export function App() {
           {problem !== null ? (
             <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-              <span className="min-w-0 flex-1 whitespace-pre-wrap">{problem}</span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap">{t(problem)}</span>
               <button type="button" className="text-xs underline" onClick={() => setProblem(null)}>
                 Dismiss
               </button>
