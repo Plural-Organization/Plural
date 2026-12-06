@@ -1331,6 +1331,8 @@ body:has(.usage-notice) .onboarding-body {
 }
 .holo-card {
   position: relative;
+  /* How strongly the foil shows over the print: kept low, so the card's own colours lead. */
+  --foil-k: 0.35;
   /* Flat, not preserve-3d: every layer lies in the card's plane, and flat keeps z-index, so the
      text can sit above the foil. */
   transform-style: flat;
@@ -1355,8 +1357,8 @@ body:has(.usage-notice) .onboarding-body {
   background-position: var(--l1-x, 50%) var(--l1-y, 50%);
   background-blend-mode: var(--l1-bgblend, normal);
   mix-blend-mode: var(--l1-blend, overlay);
-  filter: var(--l1-filter, none);
-  opacity: calc(var(--l1-o, 0) * var(--foil-k, 0.7));
+  filter: var(--l1-filter, none) saturate(0.6);
+  opacity: calc(var(--l1-o, 0) * var(--foil-k, 0.35));
 }
 .holo-foil--b {
   background-image: var(--l2-img, none);
@@ -1364,8 +1366,8 @@ body:has(.usage-notice) .onboarding-body {
   background-position: var(--l2-x, 50%) var(--l2-y, 50%);
   background-blend-mode: var(--l2-bgblend, normal);
   mix-blend-mode: var(--l2-blend, overlay);
-  filter: var(--l2-filter, none);
-  opacity: calc(var(--l2-o, 0) * var(--foil-k, 0.7));
+  filter: var(--l2-filter, none) saturate(0.6);
+  opacity: calc(var(--l2-o, 0) * var(--foil-k, 0.35));
 }
 .holo-foil--c {
   background-image: var(--l3-img, none);
@@ -1373,8 +1375,8 @@ body:has(.usage-notice) .onboarding-body {
   background-position: var(--l3-x, 50%) var(--l3-y, 50%);
   background-blend-mode: var(--l3-bgblend, normal);
   mix-blend-mode: var(--l3-blend, overlay);
-  filter: var(--l3-filter, none);
-  opacity: calc(var(--l3-o, 0) * var(--foil-k, 0.7));
+  filter: var(--l3-filter, none) saturate(0.6);
+  opacity: calc(var(--l3-o, 0) * var(--foil-k, 0.35));
 }
 .holo-glare {
   background-image: radial-gradient(
@@ -1384,7 +1386,7 @@ body:has(.usage-notice) .onboarding-body {
     hsla(0, 0%, 0%, 0.5) 120%
   );
   mix-blend-mode: overlay;
-  opacity: calc(var(--glare-o, 0.55) * (0.93 + var(--breath, 0.5) * 0.07));
+  opacity: calc(var(--glare-o, 0.55) * 0.6 * (0.93 + var(--breath, 0.5) * 0.07));
 }
 .holo-sheen {
   box-shadow:
@@ -1427,7 +1429,7 @@ body:has(.usage-notice) .onboarding-body {
 /* On a plain light card the light blends (dodge, overlay) have nothing to brighten, so the foil
    prints over it instead, as pastel bands; text sits above the foil everywhere so it stays legible. */
 :root:not(.dark) .holo-plain {
-  --foil-k: 0.32;
+  --foil-k: 0.22;
 }
 :root:not(.dark) .holo-plain > .holo-foil,
 :root:not(.dark) .holo-plain > .holo-foil--b,
