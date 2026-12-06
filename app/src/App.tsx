@@ -9,7 +9,7 @@ import { useMissionTargets } from "./state/missionBridge";
 import { AppSidebar, type Project } from "./components/AppSidebar";
 import { HubDialogs, type HubAsk, type Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
-import { OrgSidebar } from "./components/OrgSidebar";
+import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
@@ -581,7 +581,6 @@ export function App() {
                     chatAt={chatAt}
                     topics={chatState.topics}
                     unread={chatState.unread}
-                    me={chatState.me}
                     onChannel={(channel) => {
                       setSettings(null);
                       setMission(false);
@@ -592,9 +591,6 @@ export function App() {
                       setMission(false);
                       setChatAt({ channel, topic });
                     }}
-                    onPresence={(presence) => void chat?.setPresence(presence).catch((error: unknown) => setProblem(reason(error)))}
-                    onEditProfile={() => setEditingProfile(true)}
-                    onSettings={() => setSettings("general")}
                   />
                 ) : (
                 <AppSidebar
@@ -620,7 +616,20 @@ export function App() {
                 )}
               </div>
             </div>
-            <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
+            {view !== null && chatState.me !== null ? (
+              // In an organization, you as its people see you: your status, your profile, the settings.
+              <div className="no-drag absolute inset-x-0 bottom-0 z-30 p-2">
+                <UserPanel
+                  me={chatState.me}
+                  nickname={view.me.name}
+                  onPresence={(presence) => void chat?.setPresence(presence).catch((error: unknown) => setProblem(reason(error)))}
+                  onEditProfile={() => setEditingProfile(true)}
+                  onSettings={() => setSettings("general")}
+                />
+              </div>
+            ) : (
+              <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
+            )}
           </div>
         )}
         <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden border-t bg-background surface-grain", !sidebarHidden && "border-s")}>

@@ -23,11 +23,12 @@ const DOT: Record<SharedRoom["status"], string> = {
 };
 
 /** Who this person is here, how they show, and the way to their profile and the settings. */
-function UserPanel({ me, nickname, onPresence, onEditProfile, onSettings }: { me: Profile | null; nickname: string; onPresence: (presence: ChosenPresence) => void; onEditProfile: () => void; onSettings?: () => void }) {
+/** You in the organization: your status and the way to your profile and the settings, at the foot of the left column. */
+export function UserPanel({ me, nickname, onPresence, onEditProfile, onSettings }: { me: Profile | null; nickname: string; onPresence: (presence: ChosenPresence) => void; onEditProfile: () => void; onSettings?: () => void }) {
   const presence = me?.presence ?? "offline";
   const status = me?.custom_status;
   return (
-    <div className="flex shrink-0 items-center gap-1 border-t border-sidebar-border bg-sidebar-row-hover/40 p-2">
+    <div className="flex items-center gap-1 rounded-xl border border-sidebar-border bg-[color-mix(in_oklab,var(--sidebar-foreground)_5%,var(--sidebar))] p-1.5">
       <Menu>
         <MenuTrigger render={<button type="button" className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-[var(--control-radius)] px-1.5 text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring" />} aria-label={t("Set your status")}>
           <PersonAvatar profile={me ?? undefined} account={me?.account_id ?? nickname} name={nickname} size={32} presence={presence} />
@@ -79,12 +80,8 @@ export function OrgSidebar({
   chatAt,
   topics,
   unread,
-  me,
   onChannel,
   onTopic,
-  onPresence,
-  onEditProfile,
-  onSettings,
 }: {
   view: OrganizationView;
   organization: Polled<Organized>;
@@ -107,12 +104,8 @@ export function OrgSidebar({
   chatAt: { channel: string; topic: string | null } | null;
   topics: Record<string, Topic[]>;
   unread: Record<string, true>;
-  me: Profile | null;
   onChannel: (channel: string) => void;
   onTopic: (channel: string, topic: string) => void;
-  onPresence: (presence: ChosenPresence) => void;
-  onEditProfile: () => void;
-  onSettings?: () => void;
 }) {
   const manages = view.me.role === "owner" || view.me.role === "admin";
   const { data, error } = organization;
@@ -262,7 +255,6 @@ export function OrgSidebar({
           </div>
         ))}
       </div>
-      {me !== null ? <UserPanel me={me} nickname={view.me.name} onPresence={onPresence} onEditProfile={onEditProfile} onSettings={onSettings} /> : null}
     </aside>
   );
 }
