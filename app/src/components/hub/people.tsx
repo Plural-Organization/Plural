@@ -2,12 +2,13 @@
 // card that opens on a click, with the banner, the about and the status they set (ADR 0026).
 import { Popover } from "@base-ui/react/popover";
 import { PencilIcon } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { OrgMember, Presence, Profile } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { orbFor } from "../chat/Timeline";
 import { Button } from "../ui/button";
+import { HoloCard } from "./holo/HoloCard";
 
 export const PRESENCE_DOT: Record<Presence, string> = {
   online: "bg-success",
@@ -78,6 +79,10 @@ function light(hex: string): number {
 }
 
 /** The card: banner, avatar, names, status, about and how long they have been here. A theme paints it. */
+function PlainCard({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn("relative", className)}>{children}</div>;
+}
+
 export function ProfileCard({ profile, member, account, mine, onEdit, large = false }: { profile: Profile | undefined; member: OrgMember | undefined; account: string; mine: boolean; onEdit?: () => void; large?: boolean }) {
   const display = profile?.display_name ?? account;
   const nick = member?.name && member.name !== display ? member.name : null;
@@ -86,12 +91,13 @@ export function ProfileCard({ profile, member, account, mine, onEdit, large = fa
   const dark = theme !== null && (light(theme[0]) + light(theme[1])) / 2 < 0.5;
   const ring = theme !== null ? theme[0] : "var(--color-popover)";
   const label = "text-2xs font-semibold tracking-wide uppercase opacity-70";
+  // The large card, in the profile editor, turns and shines as a holographic card; the card that opens
+  // beside a name stays still, to be read.
+  const Shell = large ? HoloCard : PlainCard;
   return (
-    <div
-      className={cn("overflow-hidden rounded-xl border text-popover-foreground shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]", large ? "w-[22rem]" : "w-[18.5rem]", theme === null && "bg-popover", theme !== null && (dark ? "text-white" : "text-zinc-900"))}
-      style={theme !== null ? { background: `linear-gradient(180deg, ${theme[0]}, ${theme[1]})`, borderColor: "transparent" } : undefined}
-    >
-      <div className={cn("bg-cover bg-center", large ? "h-[7.5rem]" : "h-[3.75rem]")} style={{ backgroundColor: profile?.banner_color ?? "#743ed8", backgroundImage: profile?.banner_image ? `url("${profile.banner_image}")` : undefined }} />
+    <Shell className={cn(theme === null && "holo-plain", "overflow-hidden rounded-xl border text-popover-foreground shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]", large ? "w-[22rem]" : "w-[18.5rem]", theme === null && "bg-popover", theme !== null && (dark ? "text-white" : "text-zinc-900"))}>
+      {theme !== null ? <div aria-hidden className="absolute inset-0" style={{ background: `linear-gradient(180deg, ${theme[0]}, ${theme[1]})` }} /> : null}
+      <div className={cn("relative bg-cover bg-center", large ? "h-[7.5rem]" : "h-[3.75rem]")} style={{ backgroundColor: profile?.banner_color ?? "#743ed8", backgroundImage: profile?.banner_image ? `url("${profile.banner_image}")` : undefined }} />
       <div className="relative px-4 pb-4">
         <div className={cn("flex items-end justify-between", large ? "-mt-12" : "-mt-9")}>
           <PersonAvatar profile={profile} account={account} name={nick ?? display} size={large ? 92 : 72} presence={profile?.presence ?? "offline"} className="rounded-full" ring={ring} />
@@ -102,12 +108,12 @@ export function ProfileCard({ profile, member, account, mine, onEdit, large = fa
           ) : null}
         </div>
         {status?.text || status?.emoji ? (
-          <p className={cn("mt-2 inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs", theme === null ? "bg-muted/60" : dark ? "bg-black/25" : "bg-white/50")}>
+          <p className={cn("relative z-[4] mt-2 inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs", theme === null ? "bg-muted/60" : dark ? "bg-black/25" : "bg-white/50")}>
             {status.emoji ? <span>{status.emoji}</span> : null}
             <span className="truncate">{status.text}</span>
           </p>
         ) : null}
-        <div className={cn("mt-2 rounded-lg p-3", theme === null ? "bg-muted/40" : dark ? "bg-black/30" : "bg-white/55")}>
+        <div className={cn("relative z-[4] mt-2 rounded-lg p-3", theme === null ? "bg-muted/40" : dark ? "bg-black/30" : "bg-white/55")}>
           <p className={cn("truncate leading-tight font-semibold", large ? "text-xl" : "text-lg")}>{nick ?? display}</p>
           <p className="truncate text-xs opacity-75">
             {[nick ? display : null, profile?.pronouns].filter(Boolean).join(" · ") || t(PRESENCE_LABEL[profile?.presence ?? "offline"])}
@@ -131,7 +137,7 @@ export function ProfileCard({ profile, member, account, mine, onEdit, large = fa
           ) : null}
         </div>
       </div>
-    </div>
+    </Shell>
   );
 }
 

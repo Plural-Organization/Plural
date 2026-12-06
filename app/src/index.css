@@ -1321,3 +1321,116 @@ body:has(.usage-notice) .onboarding-body {
   20%, 60% { translate: -6px; }
   40%, 80% { translate: 6px; }
 }
+
+/* The holographic profile card (after Holo, https://design.how/vault/holo): the card turns under a
+   perspective by --rx and --ry, and the foil, glare and sheen above its print read the custom
+   properties the tilt loop writes each frame. */
+.holo-host {
+  perspective: 1100px;
+  touch-action: pan-y;
+}
+.holo-card {
+  position: relative;
+  /* Flat, not preserve-3d: every layer lies in the card's plane, and flat keeps z-index, so the
+     text can sit above the foil. */
+  transform-style: flat;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  will-change: transform;
+}
+.holo-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.holo-foil,
+.holo-foil--b,
+.holo-foil--c {
+  background-repeat: repeat;
+}
+.holo-foil {
+  background-image: var(--l1-img, none);
+  background-size: var(--l1-size, 400% 400%);
+  background-position: var(--l1-x, 50%) var(--l1-y, 50%);
+  background-blend-mode: var(--l1-bgblend, normal);
+  mix-blend-mode: var(--l1-blend, overlay);
+  filter: var(--l1-filter, none);
+  opacity: calc(var(--l1-o, 0) * var(--foil-k, 0.7));
+}
+.holo-foil--b {
+  background-image: var(--l2-img, none);
+  background-size: var(--l2-size, 300% 300%);
+  background-position: var(--l2-x, 50%) var(--l2-y, 50%);
+  background-blend-mode: var(--l2-bgblend, normal);
+  mix-blend-mode: var(--l2-blend, overlay);
+  filter: var(--l2-filter, none);
+  opacity: calc(var(--l2-o, 0) * var(--foil-k, 0.7));
+}
+.holo-foil--c {
+  background-image: var(--l3-img, none);
+  background-size: var(--l3-size, 200% 200%);
+  background-position: var(--l3-x, 50%) var(--l3-y, 50%);
+  background-blend-mode: var(--l3-bgblend, normal);
+  mix-blend-mode: var(--l3-blend, overlay);
+  filter: var(--l3-filter, none);
+  opacity: calc(var(--l3-o, 0) * var(--foil-k, 0.7));
+}
+.holo-glare {
+  background-image: radial-gradient(
+    farthest-corner circle at var(--gx, 50%) var(--gy, 50%),
+    hsla(0, 0%, 100%, 0.75) 10%,
+    hsla(0, 0%, 100%, 0.55) 20%,
+    hsla(0, 0%, 0%, 0.5) 120%
+  );
+  mix-blend-mode: overlay;
+  opacity: calc(var(--glare-o, 0.55) * (0.93 + var(--breath, 0.5) * 0.07));
+}
+.holo-sheen {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--edge-t, 0) * 0.55 + 0.1)),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(var(--edge-b, 0) * 0.5 + 0.06)),
+    inset 1px 0 0 rgba(255, 255, 255, calc(var(--edge-l, 0) * 0.5 + 0.06)),
+    inset -1px 0 0 rgba(255, 255, 255, calc(var(--edge-r, 0) * 0.5 + 0.06)),
+      inset 0 -2px 4px rgba(90, 20, 55, calc(var(--edge-t, 0) * 0.09)),
+    inset 0 2px 4px rgba(90, 20, 55, calc(var(--edge-b, 0) * 0.09)),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.holo-spot {
+  background: radial-gradient(
+    ellipse 130% 110% at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 244, 252, 0.14) 38%,
+    transparent 74%
+  );
+  mix-blend-mode: soft-light;
+  opacity: calc(var(--spot, 0) * 0.55);
+}
+.holo-smear {
+  background: linear-gradient(
+    var(--smear-angle, 0deg),
+    transparent 26%,
+    rgba(255, 255, 255, 0.3) 50%,
+    transparent 74%
+  );
+  background-size: 260% 260%;
+  background-position: var(--gx, 50%) var(--gy, 50%);
+  mix-blend-mode: soft-light;
+  opacity: calc(var(--smear, 0) * 0.3);
+}
+.holo-noise {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23p)' opacity='.5'/%3E%3C/svg%3E");
+  background-size: 26% auto;
+  mix-blend-mode: overlay;
+  opacity: 0.14;
+}
+/* On a plain light card the light blends (dodge, overlay) have nothing to brighten, so the foil
+   prints over it instead, as pastel bands; text sits above the foil everywhere so it stays legible. */
+:root:not(.dark) .holo-plain {
+  --foil-k: 0.32;
+}
+:root:not(.dark) .holo-plain > .holo-foil,
+:root:not(.dark) .holo-plain > .holo-foil--b,
+:root:not(.dark) .holo-plain > .holo-foil--c {
+  mix-blend-mode: multiply;
+}
