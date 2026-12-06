@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, join, isAbsolute } from "node:path";
-import { forwardStarting, sendStarting } from "@plural/engine/daemon-start";
+import { forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
@@ -27,6 +27,11 @@ process.env["PATH"] = [...(process.env["PATH"] ?? "").split(":").filter(Boolean)
 // installed, it uses plural-host from PATH.
 const repoHost = join(process.env["PLURAL_REPO"] ?? join(__dirname, "..", ".."), ".venv", "bin", "plural-host");
 if (!process.env["PLURAL_HOST_CMD"] && existsSync(repoHost)) process.env["PLURAL_HOST_CMD"] = repoHost;
+// The installed app carries its own engine (the frozen plural-host of the same release), so a download is all a person needs.
+// Something the person set, or the checkout above, wins; an app built without one falls back to plural-host from PATH.
+const bundledHost = join(process.resourcesPath, "plural-host", "plural-host");
+if (app.isPackaged && !process.env["PLURAL_HOST_CMD"] && existsSync(bundledHost)) process.env["PLURAL_HOST_CMD"] = bundledHost;
+const usesBundledHost = process.env["PLURAL_HOST_CMD"] === bundledHost;
 // The rooms this app started on the daemon: they end with the app (ADR 0022).
 const started = new StartedHere();
 let main: BrowserWindow | null = null;
@@ -313,12 +318,26 @@ ipcMain.on("plural:track", (_event, name: unknown, properties: unknown) => {
 
 nativeTheme.on("updated", () => main?.setBackgroundColor(backgroundColor()));
 
-app.whenReady().then(() => {
+// The daemon outlives the app, so after an update the one running may be the old engine: it is ended, after a yes when
+// rooms run on it, and the engine this app carries starts on the first call.
+async function replaceOldEngine(): Promise<void> {
+  await replaceStaleDaemon({
+    expected: app.getVersion(),
+    confirm: async (rooms) => {
+      const detail = rooms === null ? "The engine that was running is older than this app. Restarting it ends the sessions open on it." : `The engine that was running is older than this app. Restarting it ends the ${rooms} session${rooms === 1 ? "" : "s"} open on it; you can continue them afterwards.`;
+      const answer = await dialog.showMessageBox({ type: "question", message: "Plural was updated", detail, buttons: ["Restart", "Not now"], defaultId: 0, cancelId: 1 });
+      return answer.response === 0;
+    },
+  });
+}
+
+app.whenReady().then(async () => {
   // The packaged app carries its icon in the bundle; while developing, give the dock the same one.
   const devIcon = join(__dirname, "..", "build", "icon.png");
   if (!app.isPackaged && process.platform === "darwin" && existsSync(devIcon)) app.dock?.setIcon(devIcon);
   analytics = new Analytics(join(app.getPath("userData"), "analytics.json"), app.getVersion(), analyticsAllowed(app.isPackaged), { os: process.platform, arch: process.arch });
   menu();
+  if (usesBundledHost) await replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
   main = createWindow();
   tray = new PluralTray(
     (action: TrayAction) => {

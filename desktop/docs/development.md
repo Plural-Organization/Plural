@@ -74,8 +74,11 @@ The production page gets a stricter Content Security Policy than development (`s
 ## Packaging and signing
 
 ```sh
+scripts/build-host.sh desktop/host   # from the repository root: the frozen engine the app carries
 npm run dist:mac
 ```
+
+The build stops when `host/plural-host` is missing (`scripts/before-pack.cjs`), since an app without its engine cannot start a session. The host has to be built for the architecture of the app it goes into; a release builds each app on a runner of its own architecture.
 
 electron-builder writes `Plural-Code-arm64.dmg` and `Plural-Code-x64.dmg`, with `.zip` siblings, to `release/`. One Mac builds both: Electron is downloaded for each architecture, and the speech helper is compiled for both and joined into one universal binary with `lipo`. The settings live under `build` in `package.json`:
 

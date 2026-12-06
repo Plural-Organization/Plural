@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { daemonAnswers, ensureDaemon, forwardStarting, sendStarting } from "../src/daemon-start";
+import { daemonAnswers, ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from "../src/daemon-start";
 
 // A stand-in for `plural-host daemon`: it answers /v1/status on the socket it is told, and writes down
 // how it was called. A socket path is short (104 bytes on a Mac), so the folder is right under the temporary one.
@@ -13,7 +13,7 @@ const fs = require("node:fs");
 fs.appendFileSync(process.env.FAKE_ARGS, JSON.stringify(process.argv.slice(2)) + "\\n");
 if (process.env.FAKE_FAIL) { console.error(process.env.FAKE_FAIL); process.exit(3); }
 const socket = process.argv[process.argv.indexOf("--socket") + 1];
-http.createServer((req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ daemon: true, version: "0", linked: false })); })
+http.createServer((req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(req.url === "/v1/rooms" ? { rooms: JSON.parse(process.env.FAKE_ROOMS || "[]") } : { daemon: true, version: process.env.FAKE_VERSION || "0", linked: false })); })
   .listen(socket, () => fs.chmodSync(socket, 0o600));
 setTimeout(() => process.exit(0), 20000);
 `;
@@ -152,5 +152,51 @@ describe("a call that arrives when no daemon is there", () => {
     const reply = await forwardStarting({ method: "GET", path: "/v1/status" }, failing);
     expect(reply.status).toBe(0);
     expect((reply.body as { error: { message: string } }).error.message).toContain("boom");
+  });
+});
+
+describe("replacing a daemon that is older than the app's engine", () => {
+  // The old daemon is a fake that answers with the version it is given; "ending" it kills what the fake started.
+  const replace = async (version: string | null, rooms: string, confirm?: (rooms: number | null) => Promise<boolean>) => {
+    if (version !== null) expect(await run({ FAKE_VERSION: version, FAKE_ROOMS: rooms })).toBeNull();
+    const stopped: string[] = [];
+    const result = await replaceStaleDaemon({
+      expected: "0.4.0",
+      socket,
+      port: 1,
+      waitMs: 3000,
+      ...(confirm === undefined ? {} : { confirm }),
+      stop: async () => {
+        stopped.push("stop");
+        for (const pid of pids.splice(0)) process.kill(pid);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      },
+    });
+    return { result, stopped };
+  };
+
+  test("nothing running is left alone", async () => {
+    expect(await replace(null, "[]")).toEqual({ result: "none", stopped: [] });
+  });
+
+  test("a daemon at the engine's version or newer is left alone", async () => {
+    expect(await replace("0.4.0", "[]")).toEqual({ result: "current", stopped: [] });
+    expect((await replace("0.5.2", "[]")).stopped).toEqual([]);
+  });
+
+  test("an older daemon with no rooms is ended without asking", async () => {
+    let asked = false;
+    const { result, stopped } = await replace("0.3.1", "[]", async () => ((asked = true), true));
+    expect([result, stopped, asked]).toEqual(["replaced", ["stop"], false]);
+    expect(await daemonAnswers(socket)).toBe(false);
+  });
+
+  test("an older daemon with rooms waits for a yes, and keeps running on a no", async () => {
+    let seen: number | null = -1;
+    const no = await replace("0.3.1", '[{"room":"a"},{"room":"b"}]', async (rooms) => ((seen = rooms), false));
+    expect([no.result, no.stopped, seen]).toEqual(["declined", [], 2]);
+    expect(await daemonAnswers(socket)).toBe(true);
+    const yes = await replaceStaleDaemon({ expected: "0.4.0", socket, port: 1, waitMs: 3000, confirm: async () => true, stop: async () => void pids.splice(0).forEach((pid) => process.kill(pid)) });
+    expect(yes).toBe("replaced");
   });
 });
