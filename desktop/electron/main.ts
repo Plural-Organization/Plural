@@ -34,6 +34,9 @@ if (app.isPackaged && !process.env["PLURAL_HOST_CMD"] && existsSync(bundledHost)
 const usesBundledHost = process.env["PLURAL_HOST_CMD"] === bundledHost;
 // The rooms this app started on the daemon: they end with the app (ADR 0022).
 const started = new StartedHere();
+// Whether the system opened the app when the person logged in (macOS and Windows tell it; the choice is the File menu's).
+const startedAtLogin = process.platform === "darwin" ? app.getLoginItemSettings().wasOpenedAtLogin : process.argv.includes("--hidden");
+const canOpenAtLogin = app.isPackaged && (process.platform === "darwin" || process.platform === "win32");
 let main: BrowserWindow | null = null;
 let tray: PluralTray | null = null;
 let analytics: Analytics | null = null;
@@ -67,7 +70,8 @@ function backgroundColor(): string {
   return nativeTheme.shouldUseDarkColors ? "#000000" : "#fcfcfc";
 }
 
-function createWindow(): BrowserWindow {
+/** `quiet` opens the window without showing it: the app was started at login, and what it is for then is the engine. */
+function createWindow(quiet = false): BrowserWindow {
   const window = new BrowserWindow({
     title: "Plural",
     // Development aid: PLURAL_GUI_SIZE=930x600 opens the window at that size.
@@ -87,7 +91,9 @@ function createWindow(): BrowserWindow {
       sandbox: true,
     },
   });
-  window.once("ready-to-show", () => window.show());
+  window.once("ready-to-show", () => {
+    if (!quiet) window.show();
+  });
   window.on("closed", () => {
     if (main === window) main = null;
     // The page that watched approvals is gone; the tray must not offer stale ones.
@@ -142,6 +148,16 @@ function menu(): void {
         { type: "separator" },
         { label: "Mission Control", accelerator: "CmdOrCtrl+Shift+M", click: () => main?.webContents.send("plural:menu", "mission") },
         { label: "Quick Prompt…", ...(QUICK ? { accelerator: QUICK, registerAccelerator: false } : {}), click: () => toPage("quick-prompt") },
+        ...(canOpenAtLogin
+          ? [
+              {
+                label: "Open at Login",
+                type: "checkbox" as const,
+                checked: app.getLoginItemSettings().openAtLogin,
+                click: (item: Electron.MenuItem) => app.setLoginItemSettings({ openAtLogin: item.checked, ...(process.platform === "win32" ? { args: ["--hidden"] } : {}) }),
+              },
+            ]
+          : []),
         { type: "separator" },
         process.platform === "darwin" ? { role: "close" } : { role: "quit" },
       ],
@@ -338,7 +354,8 @@ app.whenReady().then(async () => {
   analytics = new Analytics(join(app.getPath("userData"), "analytics.json"), app.getVersion(), analyticsAllowed(app.isPackaged), { os: process.platform, arch: process.arch });
   menu();
   if (usesBundledHost) await replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
-  main = createWindow();
+  // Started at login, the app only brings the engine up for the web page and waits in the menu bar.
+  main = createWindow(startedAtLogin);
   tray = new PluralTray(
     (action: TrayAction) => {
       if (action.action === "mission") toPage("mission");

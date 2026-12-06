@@ -163,6 +163,8 @@ Every session and every account, team, agent action goes through `plural-host`. 
 
 If none is found, the first-run setup offers to install it in a Terminal window you can watch.
 
+The engine's daemon is also what the web page at plrl.host talks to, and it starts with the app. **File, Open at Login** (macOS and Windows, installed app) opens the app, without its window, when you log in, so the page finds the engine running after a restart. It is off until you turn it on.
+
 ## Languages
 
 English, Russian (Русский), Kazakh (Қазақша) and Chinese (中文). The app starts in the system language when it has it and English otherwise; change it in Settings, General. The agent answers in the language you write to it, whatever the app's language. See [docs/development.md](docs/development.md#adding-a-language) to add one.
