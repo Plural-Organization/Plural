@@ -13,7 +13,7 @@ jobs:
     if: github.repository == 'Plural-Organization/Plural'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Send today's release download totals to PostHog
         env:
           GH_TOKEN: ${{ github.token }}
