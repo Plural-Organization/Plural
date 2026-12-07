@@ -15,6 +15,7 @@ import { Skeleton } from "./ui/skeleton";
 import { ChannelBlock, useFolded } from "./hub/ChannelBlock";
 import { AskIn, RoomPeople } from "./hub/RoomEntry";
 import { DirectList, NewMessage } from "./hub/DirectMessages";
+import { OrgBanner } from "./hub/OrgStudio";
 import { hub } from "~/state/hub";
 import { useState } from "react";
 
@@ -138,8 +139,11 @@ export function OrgSidebar({
   return (
     <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
-      <div className="drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 overflow-hidden border-b border-sidebar-border px-3">
-        {/* The organization's banner, faint behind its name, so each one reads as its own place. */}
+      <div className="drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 overflow-hidden rounded-tl-[inherit] border-b border-sidebar-border px-3">
+        {/* The organization's banner, faint behind its name, so each one reads as its own place. Rounded
+            like the panel's corner, or its square corner shows past it. */}
+        <OrgBanner look={view.organization} className="pointer-events-none absolute inset-0 opacity-35" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-sidebar/30 via-sidebar/60 to-sidebar" />
         <div className="relative min-w-0 flex-1">
           <Menu>
             <MenuTrigger className="no-drag flex max-w-full items-center gap-1 rounded-md text-sm font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
