@@ -543,6 +543,7 @@ async def _assemble(
         plugins=plugins,
         data_dir=settings.state_dir,
         typing_ttl_s=settings.typing_ttl_s,
+        disconnect_grace_s=settings.disconnect_grace_s,
         agent_label=settings.agent_label(),
         fast_label=helper.label if helper else "",
         join_timeout_s=settings.join_timeout_s,

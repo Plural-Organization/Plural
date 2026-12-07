@@ -95,6 +95,7 @@ async def host(tmp_path: Path) -> AsyncIterator[Host]:
         data_dir=tmp_path / "data",
         room="r_test",
         prompt_mode=PromptMode.REVIEW,
+        disconnect_grace_s=0.05,
     )
     plural_host = await build_host(settings, provider=provider)
     task = asyncio.create_task(plural_host.actor.run())
@@ -197,14 +198,45 @@ async def test_revoked_guest_loses_access(host: Host) -> None:
 async def test_reconnect_replays_since(host: Host) -> None:
     owner = MemoryConnection("c_host")
     await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    invite = host.invites.create(Role.PARTICIPANT, 600)
+    guest = MemoryConnection("c_guest")
+    await connect(host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Alia"))
     last_seq = host.actor.state.last_seq
     host.inbox.put(Disconnected(owner))
-    send(host, owner, PromptSubmit(text="x"))
+    send(host, guest, PromptSubmit(text="x"))
     again = MemoryConnection("c_host_2")
     again.token = host.host_token
     send(host, again, SessionHello(client=CLIENT, token=host.host_token, since=last_seq))
     await eventually(lambda: any(e.seq and e.seq > last_seq for e in again.sent))
     assert again.first(SessionSnapshot) is None
+
+
+async def test_a_short_disconnect_does_not_write_leave_and_join_events(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    invite = host.invites.create(Role.VIEWER, 600)
+    guest = MemoryConnection("c_guest")
+    welcome = await connect(
+        host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Tamirlan")
+    )
+    participant_id = welcome.participant.id
+    before = host.actor.state.last_seq
+
+    host.inbox.put(Disconnected(guest))
+    again = MemoryConnection("c_guest_again")
+    await connect(
+        host,
+        again,
+        SessionHello(client=CLIENT, token=welcome.token, since=before),
+    )
+    await asyncio.sleep(0.06)
+
+    assert host.actor.state.last_seq == before
+    assert host.actor.state.participants[participant_id].connected
+
+    host.inbox.put(Disconnected(again))
+    await eventually(lambda: not host.actor.state.participants[participant_id].connected)
+    assert host.actor.state.last_seq == before + 1
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32

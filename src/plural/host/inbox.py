@@ -31,6 +31,13 @@ class Disconnected:
 
 
 @dataclass(frozen=True, slots=True)
+class DisconnectExpired:
+    """A participant stayed offline past the short reconnect grace period."""
+
+    participant_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class AgentOutput:
     run_id: str
     event: AgentEvent
@@ -244,6 +251,7 @@ class PeopleDropped:
 InboxMessage = (
     Incoming
     | Disconnected
+    | DisconnectExpired
     | AgentOutput
     | ApprovalNeeded
     | ApprovalExpired

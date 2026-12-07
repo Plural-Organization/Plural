@@ -78,6 +78,7 @@ from plural.host.inbox import (
     DelegationNeeded,
     DelegationResult,
     Disconnected,
+    DisconnectExpired,
     HandoverLapsed,
     HostDisplaced,
     HubAnswered,
@@ -423,6 +424,7 @@ class SessionActor:
         # Where sessions are kept, for forking this one; None on a host that cannot fork.
         data_dir: Path | None = None,
         typing_ttl_s: float = 6.0,
+        disconnect_grace_s: float = 5.0,
         agent_label: str = "",
         fast_label: str = "",
         join_timeout_s: float = 120.0,
@@ -506,6 +508,8 @@ class SessionActor:
         self._data_dir = data_dir
         self._jobs: set[asyncio.Task[None]] = set()
         self._typing_ttl_s = typing_ttl_s
+        self._disconnect_grace_s = disconnect_grace_s
+        self._disconnecting: dict[str, asyncio.TimerHandle] = {}
         self._agent_label = agent_label
         self._fast_label = fast_label
         self._typing: dict[str, asyncio.TimerHandle] = {}
@@ -640,6 +644,8 @@ class SessionActor:
         finally:
             for sweeper in sweepers:
                 sweeper.cancel()
+            for timer in self._disconnecting.values():
+                timer.cancel()
             if self._hub is not None:
                 await self._hub.stop()
 
@@ -726,6 +732,7 @@ class SessionActor:
         return Admission(participant, self._gateway.issue(participant))
 
     async def _remove(self, participant_id: str, reason: str) -> None:
+        self._cancel_disconnect(participant_id)
         await self._emit(ParticipantRevoked(participant_id=participant_id))
         self._publisher.disconnect(participant_id, reason)
 
@@ -743,6 +750,7 @@ class SessionActor:
             for connection in self._publisher.connections_of(participant_id):
                 await self._on_disconnect(connection)
                 connection.close(CANNOT_ASK)
+            await self._finish_disconnect(participant_id)
 
     async def _handle(self, message: InboxMessage) -> None:
         match message:
@@ -750,6 +758,8 @@ class SessionActor:
                 await self._on_envelope(connection, envelope)
             case Disconnected(connection=connection):
                 await self._on_disconnect(connection)
+            case DisconnectExpired(participant_id=participant_id):
+                await self._finish_disconnect(participant_id)
             case AgentOutput(run_id=run_id, event=event):
                 await self._on_agent(run_id, event)
                 if self._plugins is not None:
@@ -1311,6 +1321,7 @@ class SessionActor:
     ) -> None:
         participant_id = admission.participant.id
         known = self._state.participants.get(participant_id)
+        self._cancel_disconnect(participant_id)
         if known is None and self._connected() >= self._max_participants:
             raise Forbidden("the room is full")
         known = known or admission.participant
@@ -2415,6 +2426,33 @@ class SessionActor:
             return
         participant_id = self._publisher.unbind(connection)
         if participant_id is None or self._publisher.is_online(participant_id):
+            return
+        participant = self._state.participants.get(participant_id)
+        if (
+            participant is None
+            or not participant.connected
+            or participant_id in self._disconnecting
+        ):
+            return
+        self._disconnecting[participant_id] = asyncio.get_running_loop().call_later(
+            self._disconnect_grace_s,
+            self._inbox.put,
+            DisconnectExpired(participant_id),
+        )
+
+    def _cancel_disconnect(self, participant_id: str) -> None:
+        timer = self._disconnecting.pop(participant_id, None)
+        if timer is not None:
+            timer.cancel()
+
+    async def _finish_disconnect(self, participant_id: str) -> None:
+        self._cancel_disconnect(participant_id)
+        participant = self._state.participants.get(participant_id)
+        if (
+            self._publisher.is_online(participant_id)
+            or participant is None
+            or not participant.connected
+        ):
             return
         await self._set_typing(participant_id, typing=False)
         for delegation in list(self._state.delegations.values()):
