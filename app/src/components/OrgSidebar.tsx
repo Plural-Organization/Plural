@@ -13,7 +13,6 @@ import { PersonAvatar, PRESENCE_DOT, PRESENCE_LABEL } from "./hub/people";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { Skeleton } from "./ui/skeleton";
 import { ChannelBlock, useFolded } from "./hub/ChannelBlock";
-import { OrgBanner } from "./hub/OrgStudio";
 import { AskIn, RoomPeople } from "./hub/RoomEntry";
 import { DirectList, NewMessage } from "./hub/DirectMessages";
 import { hub } from "~/state/hub";
@@ -141,8 +140,6 @@ export function OrgSidebar({
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
       <div className="drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 overflow-hidden border-b border-sidebar-border px-3">
         {/* The organization's banner, faint behind its name, so each one reads as its own place. */}
-        {/* Faded out at every edge, so it tints the corner rather than sitting there as a block. */}
-        <OrgBanner look={view.organization} className="pointer-events-none absolute -inset-x-6 -top-6 -bottom-2 opacity-30 blur-xl [mask-image:radial-gradient(ellipse_at_20%_0%,black_10%,transparent_70%)]" />
         <div className="relative min-w-0 flex-1">
           <Menu>
             <MenuTrigger className="no-drag flex max-w-full items-center gap-1 rounded-md text-sm font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
