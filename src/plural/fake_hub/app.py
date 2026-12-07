@@ -370,6 +370,26 @@ class FakeHub:
         )
         return self._json(self._view(organization_id, account))
 
+    async def delete_organization(self, request: Request) -> Response:
+        """The organization gone for good: its channels, chat, context, rooms and invites."""
+        account, _, _ = await self._identity(request)
+        organization_id = str(request.path_params["organization"])
+        if self._member(organization_id, account).role != OrgRole.OWNER:
+            raise FakeHubError(403, "forbidden", "owner role required")
+        channels = {c.id for c in self.channels.values() if c.organization_id == organization_id}
+        self.chat.forget_organization(organization_id, channels)
+        self.context.forget_organization(organization_id)
+        for room in [r for r in self.rooms.values() if r.channel_id in channels]:
+            del self.rooms[room.id]
+        for channel in channels:
+            del self.channels[channel]
+        for invite in [i for i in self.invites.values() if i.organization_id == organization_id]:
+            del self.invites[invite.id]
+        for key in [key for key in self.members if key[0] == organization_id]:
+            del self.members[key]
+        del self.organizations[organization_id]
+        return Response(status_code=204)
+
     async def list_members(self, request: Request) -> Response:
         account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
@@ -766,6 +786,7 @@ class FakeHub:
             Route("/v1/orgs", self.list_organizations, methods=["GET"]),
             Route("/v1/orgs", self.create_organization, methods=["POST"]),
             Route("/v1/orgs/{organization}", self.update_organization, methods=["PATCH"]),
+            Route("/v1/orgs/{organization}", self.delete_organization, methods=["DELETE"]),
             Route("/v1/orgs/{organization}/members", self.list_members, methods=["GET"]),
             Route(
                 "/v1/orgs/{organization}/members/{account}", self.update_member, methods=["PATCH"]

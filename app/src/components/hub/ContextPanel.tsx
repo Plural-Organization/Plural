@@ -2,7 +2,8 @@
 // the open page on the right, written in place and saved as you type. Every page says who wrote it
 // and where it came from, and keeps its versions, so nothing in the context is a mystery.
 import type { Editor } from "@tiptap/react";
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ConfirmDelete } from "../ConfirmDelete";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { ChatMessage, ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
 import { t } from "~/i18n";
@@ -273,6 +274,10 @@ export function ContextPanel({ organization, channel, version, me, manages, name
               writes={writes}
               archives={current.channel_id === null ? manages : current.created_by === me || manages}
               room={PINNED_MAX - pinnedSize(pages ?? [], current.id)}
+              onDeleted={() => {
+                setOpen(null);
+                refresh();
+              }}
               nameOf={nameOf}
               onOpen={(id) => setOpen({ kind: "page", id })}
               onSaved={saved}
@@ -543,6 +548,8 @@ interface PageProps {
   entry: ContextEntry;
   path: ContextEntry[];
   fresh: boolean;
+  /** The page is gone for good: the panel closes it. */
+  onDeleted: () => void;
   channel: string | null;
   version: number;
   writes: boolean;
@@ -556,13 +563,14 @@ interface PageProps {
   onError: (message: string | null) => void;
 }
 
-function Page({ entry, path, fresh, channel, version, writes, archives, room, nameOf, onOpen, onSaved, onChange, onError }: PageProps) {
+function Page({ entry, path, fresh, channel, version, writes, archives, room, nameOf, onOpen, onSaved, onChange, onDeleted, onError }: PageProps) {
   const editable = writes && entry.status !== "archived";
   const [title, setTitle] = useState(entry.title);
   const [icon, setIcon] = useState(entry.icon ?? null);
   const [state, setState] = useState<"saved" | "waiting" | "saving" | "failed">("saved");
   const [versions, setVersions] = useState(false);
   const [looking, setLooking] = useState<ContextRevision | null>(null);
+  const [removing, setRemoving] = useState(false);
   const editor = useRef<Editor | null>(null);
   const waiting = useRef<ContextChange>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -658,8 +666,19 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
           <div className="mx-auto mt-1 flex w-[calc(100%-3rem)] max-w-3xl items-center gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
             <InboxIcon className="size-4 shrink-0" />
             <span className="flex-1">{entry.source?.by === "agent" ? t("An agent suggested this page. Agents use it once somebody takes it in.") : t("{name} suggested this page. Agents use it once somebody takes it in.", { name: nameOf(entry.created_by) })}</span>
+            {archives && !writes ? (
+              <Button size="sm" variant="ghost" onClick={() => setRemoving(true)}>
+                <Trash2Icon />
+                {t("Delete forever")}
+              </Button>
+            ) : null}
             {writes ? (
               <>
+                {archives ? (
+                  <Button size="icon-sm" variant="ghost" title={t("Delete forever")} aria-label={t("Delete forever")} onClick={() => setRemoving(true)}>
+                    <Trash2Icon />
+                  </Button>
+                ) : null}
                 <Button size="sm" variant="ghost" onClick={() => settle({ status: "archived" })}>
                   <XIcon />
                   {t("Decline")}
@@ -676,10 +695,16 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
             <ArchiveIcon className="size-4 shrink-0 text-muted-foreground" />
             <span className="flex-1 text-muted-foreground">{t("This page is archived. Agents do not see it.")}</span>
             {archives ? (
-              <Button size="sm" variant="secondary" onClick={() => void onChange({ status: "active" })}>
-                <ArchiveRestoreIcon />
-                {t("Bring back")}
-              </Button>
+              <>
+                <Button size="sm" variant="ghost" onClick={() => setRemoving(true)}>
+                  <Trash2Icon />
+                  {t("Delete forever")}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => void onChange({ status: "active" })}>
+                  <ArchiveRestoreIcon />
+                  {t("Bring back")}
+                </Button>
+              </>
             ) : null}
           </div>
         ) : null}
@@ -783,6 +808,18 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
           </div>
         </aside>
       ) : null}
+      <ConfirmDelete
+        open={removing}
+        layer="z-[130]"
+        title={t("Delete this page for good?")}
+        description={t("“{page}” and the pages under it are deleted with all their versions. This cannot be undone.", { page: titled(entry) })}
+        action={t("Delete forever")}
+        onConfirm={async () => {
+          await hub().deleteContext(entry.id);
+          onDeleted();
+        }}
+        onClose={() => setRemoving(false)}
+      />
     </div>
   );
 }

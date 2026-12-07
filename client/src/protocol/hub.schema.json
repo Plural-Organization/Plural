@@ -1150,6 +1150,7 @@
                 "member": "#/$defs/MemberEvent",
                 "message": "#/$defs/MessageEvent",
                 "profile": "#/$defs/ProfileEvent",
+                "removed": "#/$defs/RemovedEvent",
                 "topic": "#/$defs/TopicEvent",
                 "typing": "#/$defs/TypingEvent"
               },
@@ -1176,6 +1177,9 @@
               },
               {
                 "$ref": "#/$defs/ContextEvent"
+              },
+              {
+                "$ref": "#/$defs/RemovedEvent"
               }
             ]
           },
@@ -2348,6 +2352,50 @@
       "required": [
         "emoji",
         "on"
+      ],
+      "type": "object"
+    },
+    "RemovedEvent": {
+      "description": "Something deleted for good: a topic with its messages, or a page of the context.",
+      "properties": {
+        "channel_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "const": "removed",
+          "default": "removed",
+          "type": "string"
+        },
+        "what": {
+          "enum": [
+            "topic",
+            "context"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "what",
+        "id",
+        "channel_id"
       ],
       "type": "object"
     },

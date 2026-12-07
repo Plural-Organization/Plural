@@ -741,6 +741,15 @@ class ContextEvent(Model):
     entry: ContextEntry
 
 
+class RemovedEvent(Model):
+    """Something deleted for good: a topic with its messages, or a page of the context."""
+
+    kind: Literal["removed"] = "removed"
+    what: Literal["topic", "context"]
+    id: ResourceId
+    channel_id: ResourceId | None = None
+
+
 HubEvent = Annotated[
     MessageEvent
     | TopicEvent
@@ -748,7 +757,8 @@ HubEvent = Annotated[
     | ProfileEvent
     | MemberEvent
     | ChannelEvent
-    | ContextEvent,
+    | ContextEvent
+    | RemovedEvent,
     Field(discriminator="kind"),
 ]
 

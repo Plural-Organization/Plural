@@ -784,7 +784,9 @@ export interface HubEventPage {
   /**
    * @maxItems 500
    */
-  items: (MessageEvent | TopicEvent | TypingEvent | ProfileEvent | MemberEvent | ChannelEvent | ContextEvent)[];
+  items: (
+    MessageEvent | TopicEvent | TypingEvent | ProfileEvent | MemberEvent | ChannelEvent | ContextEvent | RemovedEvent
+  )[];
   reset: boolean;
 }
 /**
@@ -907,6 +909,18 @@ export interface ChannelEvent {
 export interface ContextEvent {
   entry: ContextEntry;
   kind: "context";
+}
+/**
+ * Something deleted for good: a topic with its messages, or a page of the context.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RemovedEvent".
+ */
+export interface RemovedEvent {
+  channel_id: string | null;
+  id: string;
+  kind: "removed";
+  what: "topic" | "context";
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

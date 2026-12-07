@@ -1,5 +1,5 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { ArchiveIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, DoorOpenIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
+import { ArchiveIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, DoorOpenIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon, XIcon } from "lucide-react";
 import type { ChosenPresence, OrganizationView, Profile, SharedRoom, Topic } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -71,6 +71,7 @@ export function OrgSidebar({
   wayIn,
   onOpen,
   onLeave,
+  onRemoveRoom,
   onNewChannel,
   onInvite,
   onShare,
@@ -95,6 +96,8 @@ export function OrgSidebar({
   wayIn: (room: SharedRoom) => WayIn;
   onOpen: (channel: string, room: SharedRoom) => void;
   onLeave: (room: string) => void;
+  /** Stops showing a room in its channel: its owner's, or anyone's for an admin. */
+  onRemoveRoom: (channel: string, room: string) => void;
   onNewChannel: () => void;
   onInvite: () => void;
   onShare: (channel: string) => void;
@@ -252,6 +255,17 @@ export function OrgSidebar({
                         <MenuPopup align="end" className="min-w-48">
                           <MenuItem variant="destructive" onClick={() => onLeave(room.id)}>
                             <DoorOpenIcon /> {t("Leave and forget")}
+                          </MenuItem>
+                        </MenuPopup>
+                      </Menu>
+                    ) : room.owner_account_id === view.me.account_id || manages ? (
+                      <Menu>
+                        <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-2 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label={t("Room actions")}>
+                          <EllipsisIcon />
+                        </MenuTrigger>
+                        <MenuPopup align="end" className="min-w-48">
+                          <MenuItem variant="destructive" onClick={() => onRemoveRoom(room.channel_id, room.id)}>
+                            <XIcon /> {t("Remove from channel")}
                           </MenuItem>
                         </MenuPopup>
                       </Menu>

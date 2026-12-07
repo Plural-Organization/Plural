@@ -214,6 +214,11 @@ export function createHub(transport: HubTransport) {
       });
     },
 
+    /** Deletes the organization for good, with everything in it. Only its owner may. */
+    deleteOrganization(organization: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/orgs/${part(organization)}` });
+    },
+
     members(organization: string): Promise<OrgMember[]> {
       return all(transport, `/v1/orgs/${part(organization)}/members`);
     },
@@ -491,6 +496,11 @@ export function createHub(transport: HubTransport) {
       return answer(transport, { method: "PATCH", path: `/v1/topics/${part(topic)}`, body: change });
     },
 
+    /** Deletes a topic for good with its messages; the message it started from stays. */
+    deleteTopic(topic: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/topics/${part(topic)}` });
+    },
+
     topicMessages(topic: string, before?: string | null): Promise<MessagePage> {
       const path = `/v1/topics/${part(topic)}/messages`;
       return answer(transport, { method: "GET", path: before ? `${path}?before=${part(before)}` : path });
@@ -552,6 +562,11 @@ export function createHub(transport: HubTransport) {
 
     changeContext(entry: string, change: ContextChange): Promise<ContextEntry> {
       return answer(transport, { method: "PATCH", path: `/v1/context/${part(entry)}`, body: change });
+    },
+
+    /** Deletes a page put away, or a suggestion, for good with the pages under it. */
+    deleteContext(entry: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/context/${part(entry)}` });
     },
 
     /** Every version of an entry, newest first. */

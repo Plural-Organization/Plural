@@ -44,6 +44,7 @@ from plural.protocol.hub import (
     ProfileUpdate,
     Reaction,
     ReactionToggle,
+    RemovedEvent,
     Topic,
     TopicCreate,
     TopicEvent,
@@ -495,6 +496,33 @@ class Chat:
         self._emit(channel.organization_id, TopicEvent(topic=changed))
         return self.hub._json(changed)
 
+    async def delete_topic(self, request: Request) -> Response:
+        """A topic gone for good with its messages; the message it started from stays."""
+        account, _, _ = await self.hub._identity(request)
+        topic, channel, member = self._topic(str(request.path_params["topic"]), account)
+        if topic.created_by != account and member.role not in (OrgRole.OWNER, OrgRole.ADMIN):
+            raise self._error(403, "forbidden", "only who started a topic or an admin deletes it")
+        for message_id in self.threads.pop((channel.id, topic.id), []):
+            self.messages.pop(message_id, None)
+        del self.topics[topic.id]
+        starter = self.messages.get(topic.starter_message_id or "")
+        if starter is not None and starter.thread_id == topic.id:
+            unlinked = starter.model_copy(update={"thread_id": None})
+            self.messages[starter.id] = unlinked
+            self._emit(channel.organization_id, MessageEvent(message=unlinked))
+        self._emit(
+            channel.organization_id, RemovedEvent(what="topic", id=topic.id, channel_id=channel.id)
+        )
+        return Response(status_code=204)
+
+    def forget_organization(self, organization_id: str, channels: set[str]) -> None:
+        for key in [key for key in self.threads if key[0] in channels]:
+            for message_id in self.threads.pop(key):
+                self.messages.pop(message_id, None)
+        for topic in [t for t in self.topics.values() if t.channel_id in channels]:
+            del self.topics[topic.id]
+        self.log.pop(organization_id, None)
+
     async def topic_messages(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
         topic, _, _ = self._topic(str(request.path_params["topic"]), account)
@@ -577,6 +605,7 @@ class Chat:
             Route("/v1/channels/{channel}/topics", self.list_topics, methods=["GET"]),
             Route("/v1/channels/{channel}/topics", self.create_topic, methods=["POST"]),
             Route("/v1/topics/{topic}", self.update_topic, methods=["PATCH"]),
+            Route("/v1/topics/{topic}", self.delete_topic, methods=["DELETE"]),
             Route("/v1/topics/{topic}/messages", self.topic_messages, methods=["GET"]),
             Route("/v1/topics/{topic}/messages", self.post_topic_message, methods=["POST"]),
             Route("/v1/messages/{message}", self.edit_message, methods=["PATCH"]),

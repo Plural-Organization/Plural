@@ -32,6 +32,7 @@ from plural.protocol.hub import (
     ContextStatus,
     OrgMember,
     OrgRole,
+    RemovedEvent,
 )
 
 if TYPE_CHECKING:
@@ -265,6 +266,36 @@ class Context:
             self._restatus(changed, asked.status, account)
         return self.hub._json(changed)
 
+    async def delete_entry(self, request: Request) -> Response:
+        """A page put away or a suggestion, gone for good with the pages under it."""
+        account, _, _ = await self.hub._identity(request)
+        entry, member = self._entry(str(request.path_params["entry"]), account)
+        if entry.status == ContextStatus.ACTIVE:
+            raise self._error(409, "not_archived", "put a page away before deleting it")
+        if entry.channel_id is None and not _admin(member):
+            raise self._error(
+                403, "forbidden", "only owners and admins delete the organization's pages"
+            )
+        if entry.created_by != account and not _admin(member):
+            raise self._error(403, "forbidden", "only its author or an admin deletes a page")
+        self._drop(entry)
+        return Response(status_code=204)
+
+    def _drop(self, entry: ContextEntry) -> None:
+        for child in self._children(entry):
+            self._drop(child)
+        self.entries.pop(entry.id, None)
+        self.revisions.pop(entry.id, None)
+        self.hub.chat._emit(
+            entry.organization_id,
+            RemovedEvent(what="context", id=entry.id, channel_id=entry.channel_id),
+        )
+
+    def forget_organization(self, organization_id: str) -> None:
+        for entry in [e for e in self.entries.values() if e.organization_id == organization_id]:
+            self.entries.pop(entry.id, None)
+            self.revisions.pop(entry.id, None)
+
     async def history(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
         entry, _ = self._entry(str(request.path_params["entry"]), account)
@@ -356,6 +387,7 @@ class Context:
             Route("/v1/channels/{channel}/context/search", self.channel_search, methods=["GET"]),
             Route("/v1/context/{entry}", self.read, methods=["GET"]),
             Route("/v1/context/{entry}", self.update_entry, methods=["PATCH"]),
+            Route("/v1/context/{entry}", self.delete_entry, methods=["DELETE"]),
             Route("/v1/context/{entry}/history", self.history, methods=["GET"]),
         ]
 

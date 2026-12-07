@@ -158,6 +158,15 @@ export class OrgChat {
         if (event.profile.account_id === me?.account_id) me = { ...event.profile, presence: me.presence };
       } else if (event.kind === "context") {
         contextAt += 1;
+      } else if (event.kind === "removed") {
+        if (event.what === "context") contextAt += 1;
+        else {
+          const channel = event.channel_id ?? "";
+          const list = topics[channel];
+          if (list !== undefined) topics = { ...topics, [channel]: list.filter((topic) => topic.id !== event.id) };
+          const { [threadOf(channel, event.id)]: _, ...rest } = threads;
+          threads = rest;
+        }
       } else {
         roster = true;
       }
@@ -245,6 +254,14 @@ export class OrgChat {
     const changed = await hub().updateTopic(topic.id, { archived });
     const list = this.state.topics[topic.channel_id] ?? [];
     this.set({ topics: { ...this.state.topics, [topic.channel_id]: topicFirst(list, changed) } });
+  }
+
+  /** Deletes a topic for good; its chat closes here at once, for others when the event comes. */
+  async deleteTopic(topic: Topic): Promise<void> {
+    await hub().deleteTopic(topic.id);
+    const list = this.state.topics[topic.channel_id] ?? [];
+    const { [threadOf(topic.channel_id, topic.id)]: _, ...threads } = this.state.threads;
+    this.set({ topics: { ...this.state.topics, [topic.channel_id]: list.filter((item) => item.id !== topic.id) }, threads });
   }
 
   /** Says this person types, at most every few seconds. */

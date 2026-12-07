@@ -22,6 +22,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "orgs"),
     ("POST", "orgs"),
     ("PATCH", "orgs/{id}"),
+    ("DELETE", "orgs/{id}"),
     ("GET", "orgs/{id}/members"),
     ("PATCH", "orgs/{id}/members/{id}"),
     ("DELETE", "orgs/{id}/members/{id}"),
@@ -52,6 +53,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "channels/{id}/topics"),
     ("POST", "channels/{id}/topics"),
     ("PATCH", "topics/{id}"),
+    ("DELETE", "topics/{id}"),
     ("GET", "topics/{id}/messages"),
     ("POST", "topics/{id}/messages"),
     ("PATCH", "messages/{id}"),
@@ -64,6 +66,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "channels/{id}/context"),
     ("POST", "channels/{id}/context"),
     ("PATCH", "context/{id}"),
+    ("DELETE", "context/{id}"),
     ("GET", "context/{id}/history"),
 )
 # The query a request may carry: a page cursor, where the event stream continues and how long to

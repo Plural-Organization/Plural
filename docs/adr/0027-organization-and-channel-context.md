@@ -66,6 +66,9 @@ free text, limited in length and to printable characters.
 - The agent suggests a page with `context_propose`: it waits as proposed, with the room as its
   source, and search does not find it until a person takes it in. Any chat message becomes a
   page of its channel with one click, its pictures and files included.
+- A page is deleted for good only once put away (or while still a suggestion), with the pages
+  under it and all its versions, by its author or an admin; the organization's pages by owners
+  and admins. Deleting sends a `removed` event.
 - A suggestion from an agent never reaches the context without a person, so the context stays what
   the team agreed.
 - Pictures and files in the organization's own pages need an upload of their own; until then they

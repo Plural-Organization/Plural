@@ -56,7 +56,9 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=%D1%82%D0%BE%D0%BA%D0%B5%D0%BD&channel=ch_1")).not.toBeNull();
     expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=a&limit=5")).toBeNull();
     expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=a&b")).toBeNull();
-    expect(routeOf("DELETE", "/v1/hub/context/ctx_1")).toBeNull();
+    // A page is deleted for good only once put away; the hub checks that.
+    expect(routeOf("DELETE", "/v1/hub/context/ctx_1")).not.toBeNull();
+    expect(routeOf("DELETE", "/v1/hub/context/ctx_1/history")).toBeNull();
   });
 
   test("an attachment and a profile with its pictures may be larger than other requests", () => {
@@ -153,6 +155,7 @@ describe("the shared client and the list agree", () => {
     () => hub.organizations(),
     () => hub.createOrganization("Acme", "idempotency-1"),
     () => hub.updateOrganization("org_1", { name: "Acme" }),
+    () => hub.deleteOrganization("org_1"),
     () => hub.members("org_1"),
     () => hub.updateMember("org_1", "a_1", { role: "admin" }),
     () => hub.removeMember("org_1", "a_1"),
@@ -182,6 +185,7 @@ describe("the shared client and the list agree", () => {
     () => hub.topics("ch_1"),
     () => hub.createTopic("ch_1", { title: "t" }, "idempotency-5"),
     () => hub.updateTopic("tp_1", { title: "t" }),
+    () => hub.deleteTopic("tp_1"),
     () => hub.topicMessages("tp_1"),
     () => hub.sendInTopic("tp_1", { body: "hi" }, "idempotency-6"),
     () => hub.editMessage("msg_1", "hi"),
@@ -190,6 +194,7 @@ describe("the shared client and the list agree", () => {
     () => hub.context({ organization: "org_1" }),
     () => hub.addContext({ organization: "org_1" }, { title: "Company", body: "Plural" }, "idempotency-8"),
     () => hub.changeContext("ctx_1", { pinned: true }),
+    () => hub.deleteContext("ctx_1"),
     () => hub.contextHistory("ctx_1"),
     () => hub.searchContext("org_1", "auth tokens", "ch_1"),
   ];

@@ -16,6 +16,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, Dia
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
+import { ConfirmDelete } from "../ConfirmDelete";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "✅", "🙏", "😮", "😢", "🚀", "💯"];
@@ -795,6 +796,7 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
   const [members, setMembers] = useState(true);
   const [starting, setStarting] = useState<{ from: ChatMessage | null } | null>(null);
   const [listing, setListing] = useState(false);
+  const [removing, setRemoving] = useState<Topic | null>(null);
   const topics = state.topics[channel.id];
 
   useEffect(() => {
@@ -879,9 +881,14 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
               <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
               <p className="min-w-0 flex-1 truncate text-sm font-semibold">{open?.title ?? t("Topic")}</p>
               {open && (open.created_by === people.me || people.manages) ? (
-                <Button size="icon-xs" variant="ghost" title={open.archived_at ? t("Reopen topic") : t("Archive topic")} aria-label={open.archived_at ? t("Reopen topic") : t("Archive topic")} onClick={() => void chat.archiveTopic(open, open.archived_at == null)}>
-                  {open.archived_at ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-                </Button>
+                <>
+                  <Button size="icon-xs" variant="ghost" title={open.archived_at ? t("Reopen topic") : t("Archive topic")} aria-label={open.archived_at ? t("Reopen topic") : t("Archive topic")} onClick={() => void chat.archiveTopic(open, open.archived_at == null)}>
+                    {open.archived_at ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                  </Button>
+                  <Button size="icon-xs" variant="ghost" title={t("Delete topic")} aria-label={t("Delete topic")} onClick={() => setRemoving(open)}>
+                    <Trash2Icon />
+                  </Button>
+                </>
               ) : null}
               <Button size="icon-xs" variant="ghost" title={t("Close topic")} aria-label={t("Close topic")} onClick={() => onTopic(null)}>
                 <XIcon />
@@ -924,6 +931,18 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
           }}
         />
       ) : null}
+      <ConfirmDelete
+        open={removing !== null}
+        title={t("Delete this topic?")}
+        description={t("“{topic}” and all its messages are deleted for everyone. The message it started from stays. This cannot be undone.", { topic: removing?.title ?? "" })}
+        action={t("Delete topic")}
+        onConfirm={async () => {
+          if (removing === null) return;
+          await chat.deleteTopic(removing);
+          if (topic === removing.id) onTopic(null);
+        }}
+        onClose={() => setRemoving(null)}
+      />
     </div>
   );
 }

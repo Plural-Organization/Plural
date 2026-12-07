@@ -1,12 +1,13 @@
 // The questions an organization asks: make or join one, add a channel, invite people, and share a room
 // after saying what that shows (ADR 0025).
-import { ChevronDownIcon, CopyIcon } from "lucide-react";
+import { ChevronDownIcon, CopyIcon, Trash2Icon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import type { Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
 import { logoPicture } from "~/lib/picture";
 import { folderName, reason, shell } from "~/platform";
 import { canShare, hub, sharingFull } from "~/state/hub";
+import { ConfirmDelete } from "./ConfirmDelete";
 import { MembersDialog } from "./MembersDialog";
 import { OrgFace } from "./OrgRail";
 import { Button } from "./ui/button";
@@ -171,12 +172,29 @@ function Invite({ organization, full, limit, onClose }: {
 }
 
 /** An organization's name and logo. */
-function EditOrganization({ organization, onSaved, onClose }: { organization: Organization; onSaved: () => void; onClose: () => void }) {
+function EditOrganization({ organization, owner, onSaved, onDeleted, onClose }: { organization: Organization; owner: boolean; onSaved: () => void; onDeleted: () => void; onClose: () => void }) {
   // `undefined`: left as it is; `null`: taken away.
   const [logo, setLogo] = useState<string | null | undefined>(undefined);
+  const [removing, setRemoving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const shown = logo === undefined ? organization.logo : logo;
+  if (removing) {
+    return (
+      <ConfirmDelete
+        open
+        title={t("Delete {organization}?", { organization: organization.name })}
+        description={t("Its channels, chat, topics, context, invites and shared rooms are deleted for everyone in it. Sessions stay on the computers that run them. This cannot be undone.")}
+        action={t("Delete organization")}
+        typed={organization.name}
+        onConfirm={async () => {
+          await hub().deleteOrganization(organization.id);
+          onDeleted();
+        }}
+        onClose={() => setRemoving(false)}
+      />
+    );
+  }
   return (
     <Ask
       title={t("Organization settings")}
@@ -190,7 +208,7 @@ function EditOrganization({ organization, onSaved, onClose }: { organization: Or
         onClose();
       }}
       extra={
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-muted text-lg font-semibold">
             <OrgFace name={organization.name} logo={shown} />
           </span>
@@ -205,6 +223,11 @@ function EditOrganization({ organization, onSaved, onClose }: { organization: Or
             ) : null}
             {problem !== null ? <p role="alert" className="w-full text-xs text-destructive-foreground">{problem}</p> : null}
           </div>
+          {owner ? (
+            <Button type="button" size="sm" variant="destructive-outline" className="mt-2 w-full" onClick={() => setRemoving(true)}>
+              <Trash2Icon /> {t("Delete organization")}
+            </Button>
+          ) : null}
           <input
             ref={file}
             type="file"
@@ -309,7 +332,7 @@ export function HubDialogs({ ask, name, view, members, sessions, onAsk, onOrgani
   }
   if (ask.kind === "edit-organization") {
     if (view === null) return null;
-    return <EditOrganization key="edit-organization" organization={view.organization} onSaved={onChanged} onClose={close} />;
+    return <EditOrganization key="edit-organization" organization={view.organization} owner={view.me.role === "owner"} onSaved={onChanged} onDeleted={() => { close(); onLeft(); }} onClose={close} />;
   }
   if (ask.kind === "rename-channel") {
     if (view === null) return null;

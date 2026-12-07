@@ -14,7 +14,7 @@ import { SidebarFooter } from "./components/SidebarFooter";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
-import { useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { useOrgChat } from "./state/chat";
 import { ChannelChat } from "./components/hub/ChannelChat";
 import { ContextPanel } from "./components/hub/ContextPanel";
@@ -577,6 +577,7 @@ export function App() {
                     wayIn={way}
                     onOpen={openShared}
                     onLeave={leave}
+                    onRemoveRoom={(channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => console.warn("room not removed", error))}
                     onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
                     onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
                     onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
