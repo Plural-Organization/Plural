@@ -65,23 +65,14 @@ export function ago(at: string): string {
   return format.format(Math.round(value), "year");
 }
 
-function Fold({ open, label, onToggle }: { open: boolean; label: string; onToggle: () => void }) {
-  return (
-    <button type="button" aria-expanded={open} aria-label={label} title={label} onClick={onToggle} className="flex size-5 shrink-0 items-center justify-center rounded text-sidebar-muted-foreground hover:bg-foreground/10 hover:text-sidebar-foreground">
-      <ChevronRightIcon className={cn("size-3.5 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
-    </button>
-  );
-}
-
-function Group({ id, icon, label, count, folded, onToggle, action, children }: { id: string; icon: ReactNode; label: string; count: number; folded: boolean; onToggle: () => void; action?: ReactNode; children: ReactNode }) {
+function Group({ id, label, count, folded, onToggle, action, children }: { id: string; label: string; count: number; folded: boolean; onToggle: () => void; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="group/group">
-      <div className="flex h-6 items-center gap-1 pe-1">
-        <Fold open={!folded} label={folded ? t("Show {group}", { group: label }) : t("Hide {group}", { group: label })} onToggle={onToggle} />
-        <button type="button" id={id} onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-1.5 text-start text-2xs font-semibold tracking-wide text-sidebar-muted-foreground uppercase hover:text-sidebar-foreground">
-          {icon}
+      <div className="flex h-6 items-center ps-2 pe-1">
+        <button type="button" id={id} aria-expanded={!folded} onClick={onToggle} title={folded ? t("Show {group}", { group: label }) : t("Hide {group}", { group: label })} className="flex min-w-0 flex-1 items-center gap-1 text-start text-2xs font-medium text-sidebar-muted-foreground/80 outline-none hover:text-sidebar-foreground focus-visible:text-sidebar-foreground">
           <span className="truncate">{label}</span>
-          <span className="rounded-full bg-foreground/8 px-1.5 text-[0.65rem] font-medium tabular-nums">{count}</span>
+          {folded ? <span className="tabular-nums opacity-70">{count}</span> : null}
+          <ChevronRightIcon className={cn("size-3 shrink-0 opacity-0 transition-[transform,opacity] duration-150 group-hover/group:opacity-100 motion-reduce:transition-none", !folded && "rotate-90", folded && "opacity-100")} />
         </button>
         {action}
       </div>
@@ -167,11 +158,13 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
   const channelUnread = unread[channel.id] || live.some((topic) => unread[`t:${topic.id}`]);
   return (
     <div className="mb-1.5">
-      <div id={`channel-${channel.id}`} tabIndex={-1} data-active={(chatAt?.channel === channel.id && chatAt.topic === null) || undefined} className="group/channel relative flex h-9 items-center gap-1 rounded-lg ps-1 pe-1.5 text-sm text-sidebar-muted-foreground outline-none hover:bg-foreground/5 hover:text-sidebar-foreground focus:bg-foreground/10 focus:text-sidebar-foreground data-active:bg-foreground/10 data-active:text-sidebar-foreground">
+      <div id={`channel-${channel.id}`} tabIndex={-1} data-active={(chatAt?.channel === channel.id && chatAt.topic === null) || undefined} className="group/channel relative flex h-8 items-center gap-1 rounded-lg ps-1 pe-1 text-sm text-sidebar-muted-foreground outline-none hover:bg-foreground/5 hover:text-sidebar-foreground focus:bg-foreground/10 focus:text-sidebar-foreground data-active:bg-foreground/10 data-active:text-sidebar-foreground">
         {unread[channel.id] ? <span aria-hidden className="absolute -start-2 top-1/2 h-2 w-1 -translate-y-1/2 rounded-e-full bg-foreground" /> : null}
-        <Fold open={open} label={open ? t("Fold #{channel}", { channel: channel.name }) : t("Unfold #{channel}", { channel: channel.name })} onToggle={() => onFold(`ch:${channel.id}`)} />
+        <button type="button" aria-expanded={open} aria-label={open ? t("Fold #{channel}", { channel: channel.name }) : t("Unfold #{channel}", { channel: channel.name })} title={open ? t("Fold #{channel}", { channel: channel.name }) : t("Unfold #{channel}", { channel: channel.name })} onClick={() => onFold(`ch:${channel.id}`)} className="group/fold relative flex size-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring">
+          <HashIcon className="size-4 transition-opacity group-hover/channel:opacity-0 group-focus-visible/fold:opacity-0" />
+          <ChevronRightIcon className={cn("absolute size-3.5 opacity-0 transition-[transform,opacity] group-hover/channel:opacity-100 group-focus-visible/fold:opacity-100 motion-reduce:transition-none", open && "rotate-90")} />
+        </button>
         <button type="button" onClick={() => onChannel(channel.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:underline" title={channel.description ?? channel.name}>
-          <HashIcon className="size-4.5 shrink-0" />
           <span className={cn("min-w-0 flex-1 truncate font-semibold", channelUnread && "text-sidebar-foreground")}>{channel.name}</span>
           {!open && (live.length > 0 || (rooms?.length ?? 0) > 0) ? (
             <span className="flex shrink-0 items-center gap-1.5 text-2xs font-normal tabular-nums text-sidebar-muted-foreground group-hover/channel:hidden">
@@ -181,6 +174,9 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
             </span>
           ) : null}
         </button>
+        <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100" title={t("Share a new room here")} aria-label={t("Share a new room here")} onClick={() => onShare(channel.id)}>
+          <PlusIcon />
+        </Button>
         <Menu>
           <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100" />} aria-label={t("Channel actions")}>
             <EllipsisIcon />
@@ -204,42 +200,37 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
       </div>
       {open ? (
         // The line on the left ties everything below to its channel.
-        <div className="ms-[1.05rem] flex flex-col gap-0.5 border-s border-sidebar-border ps-1.5 pt-0.5">
+        <div className="ms-[0.95rem] flex flex-col gap-0.5 border-s border-sidebar-border/50 ps-1.5">
           {live.length > 0 ? (
-            <Group id={`topics-${channel.id}`} icon={<MessagesSquareIcon className="size-3" />} label={t("Discussions")} count={live.length} folded={folded(`t:${channel.id}`)} onToggle={() => onFold(`t:${channel.id}`)}>
+            <Group id={`topics-${channel.id}`} label={t("Discussions")} count={live.length} folded={folded(`t:${channel.id}`)} onToggle={() => onFold(`t:${channel.id}`)}>
               {shownTopics.map((topic) => (
                 <button
                   key={topic.id}
                   type="button"
                   data-active={chatAt?.topic === topic.id || undefined}
                   onClick={() => onTopic(channel.id, topic.id)}
-                  className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md ps-6 pe-2 text-left text-sm text-sidebar-foreground/75 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
+                  className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md ps-2 pe-2 text-left text-sm text-sidebar-foreground/75 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
                 >
+                  <MessagesSquareIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
                   <span className={cn("min-w-0 flex-1 truncate", unread[`t:${topic.id}`] && "font-semibold text-sidebar-foreground")}>{topic.title}</span>
                   {topic.message_count > 0 ? <span className="shrink-0 text-2xs tabular-nums text-sidebar-muted-foreground">{topic.message_count}</span> : null}
                 </button>
               ))}
               {live.length > TOPICS_SHOWN ? (
-                <button type="button" onClick={() => onChannel(channel.id)} className="h-6 rounded-md ps-6 text-start text-xs text-sidebar-muted-foreground hover:text-sidebar-foreground">
+                <button type="button" onClick={() => onChannel(channel.id)} className="h-6 rounded-md ps-2 text-start text-xs text-sidebar-muted-foreground hover:text-sidebar-foreground">
                   {t("All {count} discussions", { count: String(live.length) })}
                 </button>
               ) : null}
             </Group>
           ) : null}
+          {(rooms?.length ?? 0) > 0 ? (
           <Group
             id={`rooms-${channel.id}`}
-            icon={<SquareTerminalIcon className="size-3" />}
             label={t("Sessions")}
             count={rooms?.length ?? 0}
             folded={folded(`r:${channel.id}`)}
             onToggle={() => onFold(`r:${channel.id}`)}
-            action={
-              <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/group:opacity-100 focus-visible:opacity-100" title={t("Share a new room here")} aria-label={t("Share a new room here")} onClick={() => onShare(channel.id)}>
-                <PlusIcon />
-              </Button>
-            }
           >
-            {rooms?.length === 0 ? <p className="h-6 ps-6 text-xs leading-6 text-sidebar-muted-foreground">{t("No shared rooms")}</p> : null}
             {rooms?.map((room) => {
               const way = wayIn(room);
               const name = room.owner_account_id === me ? t("You") : ownerName(room.owner_account_id);
@@ -252,15 +243,15 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                       data-active={active === room.id || undefined}
                       disabled={way.kind === "away"}
                       onClick={() => onOpen(channel.id, room)}
-                      className="flex w-full min-w-0 items-center gap-2 rounded-lg py-1 ps-1.5 pe-2 text-left text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground disabled:opacity-55 disabled:hover:bg-transparent data-active:bg-foreground/10 data-active:text-sidebar-foreground"
+                      className="flex w-full min-w-0 items-start gap-2 rounded-md py-1 ps-2 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover disabled:cursor-default disabled:text-sidebar-muted-foreground disabled:hover:bg-transparent data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
                     >
-                      <span className="relative shrink-0">
-                        <Avatar name={name || room.owner_account_id} className="block size-7" />
-                        <span className={cn("absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-sidebar", DOT[room.status])} title={t(room.status)} />
+                      <span className="relative mt-0.5 shrink-0">
+                        <Avatar name={name || room.owner_account_id} className={cn("block size-5", away && "opacity-50 grayscale")} />
+                        <span className={cn("absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-sidebar", away ? "bg-muted-foreground/40" : DOT[room.status])} title={t(room.status)} />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
-                          <span className="min-w-0 flex-1 truncate font-medium">{room.title ?? t("New session")}</span>
+                          <span className="min-w-0 flex-1 truncate">{room.title ?? t("New session")}</span>
                           {room.people > 1 && !away ? (
                             <span className="flex shrink-0 items-center gap-0.5 text-2xs tabular-nums text-sidebar-muted-foreground" title={t("{count} in the room", { count: String(room.people) })}>
                               <UsersIcon className="size-3" />
@@ -268,7 +259,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                             </span>
                           ) : null}
                         </span>
-                        <span className={cn("block truncate text-2xs", room.status === "running" && !away ? "text-sidebar-foreground/80" : "text-sidebar-muted-foreground")}>
+                        <span className={cn("block truncate text-2xs", room.status === "running" && !away ? "text-success" : room.status === "waiting" && !away ? "text-warning" : "text-sidebar-muted-foreground")}>
                           {room.activity && !away ? room.activity : [name, room.repo].filter(Boolean).join(" · ")}
                         </span>
                       </span>
@@ -301,6 +292,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
               );
             })}
           </Group>
+          ) : null}
         </div>
       ) : null}
     </div>
