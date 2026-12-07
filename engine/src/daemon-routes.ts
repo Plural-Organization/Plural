@@ -29,6 +29,8 @@ const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
 // A hub collection, read a page at a time.
 const paged = (path: string): Route => ({ ...route("GET", path), query: CURSOR });
 // A chat, read back from the newest: `?before=` names where the older page ends.
+const CONTEXT_STATUS = /^\?status=(active|proposed|archived)$/;
+
 const history = (path: string): Route => ({ ...route("GET", path), query: /^\?before=[0-9]{1,12}$/ });
 
 export const ROUTES: readonly Route[] = [
@@ -78,6 +80,14 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/messages/{id}"),
   route("DELETE", "/v1/hub/messages/{id}"),
   route("POST", "/v1/hub/messages/{id}/reactions"),
+  // Context of the organization and its channels (ADR 0027).
+  { ...route("GET", "/v1/hub/orgs/{id}/context"), query: CONTEXT_STATUS },
+  route("POST", "/v1/hub/orgs/{id}/context"),
+  { ...route("GET", "/v1/hub/orgs/{id}/context/search"), query: /^\?q=[A-Za-z0-9_.~%!*'()-]{1,1200}(&channel=[A-Za-z0-9_]{3,64})?$/ },
+  { ...route("GET", "/v1/hub/channels/{id}/context"), query: CONTEXT_STATUS },
+  route("POST", "/v1/hub/channels/{id}/context"),
+  route("PATCH", "/v1/hub/context/{id}"),
+  route("GET", "/v1/hub/context/{id}/history"),
   route("GET", "/v1/rooms"),
   route("POST", "/v1/rooms", 3 * MINUTES),
   // It waits for the old host's agent to be idle (the daemon allows it fifteen minutes).

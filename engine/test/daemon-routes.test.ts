@@ -48,6 +48,17 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("GET", "/v1/hub/channels/ch_1/topics?before=1")).toBeNull();
   });
 
+  test("context lists take a status, and search takes its words and a channel", () => {
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/context?status=proposed")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/context?status=deleted")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=auth%20tokens")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=%D1%82%D0%BE%D0%BA%D0%B5%D0%BD&channel=ch_1")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=a&limit=5")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=a&b")).toBeNull();
+    expect(routeOf("DELETE", "/v1/hub/context/ctx_1")).toBeNull();
+  });
+
   test("an attachment and a profile with its pictures may be larger than other requests", () => {
     expect(routeOf("POST", "/v1/hub/channels/ch_1/attachments")?.maxBytes).toBeGreaterThan(5 * 1024 * 1024 * 4 / 3);
     expect(routeOf("PATCH", "/v1/hub/me/profile")?.maxBytes).toBeGreaterThan(600_000);
@@ -176,12 +187,22 @@ describe("the shared client and the list agree", () => {
     () => hub.editMessage("msg_1", "hi"),
     () => hub.deleteMessage("msg_1"),
     () => hub.react("msg_1", "👀", true),
+    () => hub.context({ organization: "org_1" }),
+    () => hub.addContext({ organization: "org_1" }, { title: "Company", body: "Plural" }, "idempotency-8"),
+    () => hub.changeContext("ctx_1", { pinned: true }),
+    () => hub.contextHistory("ctx_1"),
+    () => hub.searchContext("org_1", "auth tokens", "ch_1"),
+  ];
+  // The same operations again, on the other route they reach: a channel's context besides the organization's.
+  const otherRoutes: (() => Promise<unknown>)[] = [
+    () => hub.context({ channel: "ch_1" }, "proposed"),
+    () => hub.addContext({ channel: "ch_1" }, { title: "Rule", body: "Review" }, "idempotency-9"),
   ];
   const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders") || request.path.startsWith("/v1/remote");
 
   test("each call is listed or left out on purpose", async () => {
-    for (const call of [...calls, ...hubCalls]) await call();
-    expect(sent.length).toBe(calls.length + hubCalls.length);
+    for (const call of [...calls, ...hubCalls, ...otherRoutes]) await call();
+    expect(sent.length).toBe(calls.length + hubCalls.length + otherRoutes.length);
     const unlisted = sent.filter((request) => routeOf(request.method, request.path) === null && !left_out(request));
     expect(unlisted).toEqual([]);
   });

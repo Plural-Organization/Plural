@@ -1,0 +1,61 @@
+# ADR 0027: an organization and each channel keep a context agents read and search
+
+Status: proposed.
+
+## Context
+
+An agent in a room knows the repository it runs in and what the people in the room tell it. It does
+not know what the company makes, the words the team uses, or what the backend channel agreed last
+week, so every room starts by asking or guessing. The plan in `PLAN_PLURAL_CONTEXT.md` asks for a
+context that is written by people, grows from rooms and chat, is searched by agents rather than read
+whole, and is open to everyone who reads it: what is in it, who added it, from where, and when.
+
+## Decision
+
+### Entries in two scopes
+
+The hub keeps `ContextEntry` records: the organization's own (`channel_id` null) and one set per
+channel. An entry is a note, a decision, a fact or a file, with a title, a markdown body of up to
+20 000 characters, and a file only in a channel (uploaded like a chat attachment). It records who
+created it and who changed it last, and where it came from (`source`: a chat message or a room, and
+whether a person or an agent wrote it there).
+
+Nothing is deleted. Every change makes a new version, and `GET /v1/context/{entry}/history` returns
+them all. An entry is put away with `status: archived` and brought back with `status: active`.
+
+### Pinned and searched
+
+A pinned entry goes to every agent of its scope in whole. The pinned entries of one scope hold at
+most 8 000 characters together, so the start of a room stays small; the hub refuses a pin past that
+(`422 pinned_full`). Everything else is found by search:
+`GET /v1/orgs/{org}/context/search?q=…[&channel=…]` ranks the active entries of the organization and
+its channels, or of the organization and one channel, and returns each with the lines that matched.
+The hub uses its database's full-text search; meaning-based search comes later, if words are not
+enough.
+
+### Who writes
+
+Owners and admins write the organization's context. Any member writes a channel's. Anyone may
+suggest an entry for either (`proposed: true`); it waits as `proposed` until somebody who could have
+written it takes it in. Only an entry's author or an admin archives it. An archived channel's context
+is read-only.
+
+### Seen as it changes
+
+Each change is a `context` event in the organization's event stream, so an open context page and a
+running room see it at once.
+
+### Through the daemon
+
+The app reaches the hub through the daemon's list of routes (ADR 0024), which takes the new routes
+and three new query fields: `status` from a fixed list, `channel` as an id, and `q`, the one field of
+free text, limited in length and to printable characters.
+
+## Consequences
+
+- A room gets its organization's and channel's pinned context in its briefing, and a search tool
+  over the rest (next step of the plan).
+- A suggestion from an agent never reaches the context without a person, so the context stays what
+  the team agreed.
+- Files in the organization's own context need an upload of their own; until then they live in a
+  channel.

@@ -7,6 +7,16 @@
 
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextKind".
+ */
+export type ContextKind = "note" | "decision" | "fact" | "file";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextStatus".
+ */
+export type ContextStatus = "active" | "proposed" | "archived";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "BillingRole".
  */
 export type BillingRole = "guest" | "contributor";
@@ -53,6 +63,12 @@ export interface HubSchema {
   channel_page: ChannelPage;
   channel_update: ChannelUpdate;
   chat_message: ChatMessage;
+  context_entry: ContextEntry;
+  context_entry_create: ContextEntryCreate;
+  context_entry_page: ContextEntryPage;
+  context_entry_update: ContextEntryUpdate;
+  context_revision_page: ContextRevisionPage;
+  context_search_page: ContextSearchPage;
   hub_event_page: HubEventPage;
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
@@ -413,6 +429,322 @@ export interface Reaction {
   emoji: string;
 }
 /**
+ * One piece of what an organization or a channel knows. `channel_id` is null for the
+ * organization's own context. Pinned entries go to every agent in whole; the rest are found by
+ * search.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEntry".
+ */
+export interface ContextEntry {
+  attachment: Attachment | null;
+  body: string;
+  channel_id: string | null;
+  created_at: string;
+  created_by: string;
+  id: string;
+  kind: ContextKind;
+  organization_id: string;
+  pinned: boolean;
+  source: ContextSource | null;
+  status: ContextStatus;
+  title: string;
+  updated_at: string;
+  updated_by: string;
+  version: number;
+}
+/**
+ * Where an entry came from, besides who wrote it: a message of the chat, or a room.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextSource".
+ */
+export interface ContextSource {
+  by: "person" | "agent";
+  message_id: string | null;
+  room_id: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEntryCreate".
+ */
+export interface ContextEntryCreate {
+  attachment_id?: string | null;
+  body?: string;
+  kind?: "note" | "decision" | "fact" | "file";
+  pinned?: boolean;
+  proposed?: boolean;
+  source?: ContextSource | null;
+  title: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEntryPage".
+ */
+export interface ContextEntryPage {
+  /**
+   * @maxItems 200
+   */
+  items: ContextEntry[];
+  next_cursor: string | null;
+}
+/**
+ * Only the fields sent change. `status: active` takes in a proposal or brings an entry back;
+ * `status: archived` puts it away. Nothing is deleted: every version stays in the history.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEntryUpdate".
+ */
+export interface ContextEntryUpdate {
+  body?: string | null;
+  pinned?: boolean | null;
+  status?: ContextStatus | null;
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextRevisionPage".
+ */
+export interface ContextRevisionPage {
+  /**
+   * @maxItems 200
+   */
+  items: ContextRevision[];
+}
+/**
+ * An entry as it was at `version`, and who made it so.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextRevision".
+ */
+export interface ContextRevision {
+  body: string;
+  edited_at: string;
+  edited_by: string;
+  pinned: boolean;
+  status: ContextStatus;
+  title: string;
+  version: number;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextSearchPage".
+ */
+export interface ContextSearchPage {
+  /**
+   * @maxItems 20
+   */
+  items:
+    | []
+    | [ContextHit]
+    | [ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ];
+}
+/**
+ * A search result: the entry, and the lines of it that matched.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextHit".
+ */
+export interface ContextHit {
+  entry: ContextEntry;
+  score: number;
+  snippet: string;
+}
+/**
  * What happened in an organization after `after`. The hub holds the request open until
  * something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
  * A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
@@ -425,7 +757,7 @@ export interface HubEventPage {
   /**
    * @maxItems 500
    */
-  items: (MessageEvent | TopicEvent | TypingEvent | ProfileEvent | MemberEvent | ChannelEvent)[];
+  items: (MessageEvent | TopicEvent | TypingEvent | ProfileEvent | MemberEvent | ChannelEvent | ContextEvent)[];
   reset: boolean;
 }
 /**
@@ -540,6 +872,14 @@ export interface OrgMember {
 export interface ChannelEvent {
   channel: Channel;
   kind: "channel";
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEvent".
+ */
+export interface ContextEvent {
+  entry: ContextEntry;
+  kind: "context";
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

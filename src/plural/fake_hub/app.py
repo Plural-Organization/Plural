@@ -13,6 +13,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from plural.fake_hub.chat import Chat
+from plural.fake_hub.context import Context
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
     BillingRole,
@@ -109,6 +110,7 @@ class FakeHub:
         self.trial_eligible: set[str] = set()
         self.ranks: dict[str, int] = {}
         self.chat = Chat(self)
+        self.context = Context(self)
 
     @staticmethod
     def _id(prefix: str) -> str:
@@ -797,6 +799,7 @@ class FakeHub:
             Route("/v1/channels/{channel}/rooms/{room}/access", self.room_access, methods=["POST"]),
             Route(KEY_PATH, self.entitlement_key, methods=["GET"]),
             *self.chat.routes(),
+            *self.context.routes(),
         ]
 
 

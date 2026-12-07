@@ -4,6 +4,12 @@ import type {
   Attachment,
   AttachmentData,
   ChatMessage,
+  ContextEntry,
+  ContextKind,
+  ContextRevision,
+  ContextSearchPage,
+  ContextSource,
+  ContextStatus,
   CustomStatus,
   HubEventPage,
   MessagePage,
@@ -113,6 +119,26 @@ export interface NewTopic {
 }
 
 export type ChosenPresence = "online" | "idle" | "dnd" | "invisible";
+
+export interface NewContextEntry {
+  title: string;
+  body?: string;
+  kind?: ContextKind;
+  /** A file entry's file: an id from `upload` to the same channel. */
+  attachmentId?: string | null;
+  pinned?: boolean;
+  source?: ContextSource | null;
+  /** Suggest it: it waits in "proposed" until somebody takes it in. */
+  proposed?: boolean;
+}
+
+/** Only the fields given change. `status: "active"` takes in a proposal; `"archived"` puts it away. */
+export interface ContextChange {
+  title?: string;
+  body?: string;
+  pinned?: boolean;
+  status?: "active" | "archived";
+}
 
 export interface NewChannel {
   name: string;
@@ -489,6 +515,49 @@ export function createHub(transport: HubTransport) {
         path: `/v1/messages/${part(message)}/reactions`,
         body: { emoji, on },
       });
+    },
+
+    // -- Context (ADR 0027) ---------------------------------------------------------------------------
+
+    /** The organization's own context (`channel` omitted) or a channel's, by status. */
+    async context(scope: { organization: string } | { channel: string }, status: ContextStatus = "active"): Promise<ContextEntry[]> {
+      const base = "organization" in scope ? `/v1/orgs/${part(scope.organization)}/context` : `/v1/channels/${part(scope.channel)}/context`;
+      const page = await answer<{ items: ContextEntry[] }>(transport, { method: "GET", path: status === "active" ? base : `${base}?status=${status}` });
+      return page.items;
+    },
+
+    addContext(scope: { organization: string } | { channel: string }, entry: NewContextEntry, idempotencyKey: string): Promise<ContextEntry> {
+      const path = "organization" in scope ? `/v1/orgs/${part(scope.organization)}/context` : `/v1/channels/${part(scope.channel)}/context`;
+      return answer(transport, {
+        method: "POST",
+        path,
+        body: {
+          title: entry.title,
+          body: entry.body ?? "",
+          ...(entry.kind ? { kind: entry.kind } : {}),
+          ...(entry.attachmentId ? { attachment_id: entry.attachmentId } : {}),
+          ...(entry.pinned ? { pinned: true } : {}),
+          ...(entry.source ? { source: entry.source } : {}),
+          ...(entry.proposed ? { proposed: true } : {}),
+        },
+        idempotencyKey,
+      });
+    },
+
+    changeContext(entry: string, change: ContextChange): Promise<ContextEntry> {
+      return answer(transport, { method: "PATCH", path: `/v1/context/${part(entry)}`, body: change });
+    },
+
+    /** Every version of an entry, newest first. */
+    async contextHistory(entry: string): Promise<ContextRevision[]> {
+      const page = await answer<{ items: ContextRevision[] }>(transport, { method: "GET", path: `/v1/context/${part(entry)}/history` });
+      return page.items;
+    },
+
+    /** Active entries of the organization and its channels, or of the organization and one channel. */
+    searchContext(organization: string, query: string, channel?: string | null): Promise<ContextSearchPage> {
+      const q = `q=${encodeURIComponent(query)}${channel ? `&channel=${part(channel)}` : ""}`;
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/context/search?${q}` });
     },
   };
 }

@@ -539,6 +539,438 @@
       ],
       "type": "object"
     },
+    "ContextEntry": {
+      "description": "One piece of what an organization or a channel knows. `channel_id` is null for the\norganization's own context. Pinned entries go to every agent in whole; the rest are found by\nsearch.",
+      "properties": {
+        "attachment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Attachment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "body": {
+          "default": "",
+          "maxLength": 20000,
+          "type": "string"
+        },
+        "channel_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ContextKind"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "pinned": {
+          "default": false,
+          "type": "boolean"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/ContextStatus"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "channel_id",
+        "kind",
+        "title",
+        "body",
+        "attachment",
+        "pinned",
+        "status",
+        "source",
+        "created_by",
+        "created_at",
+        "updated_by",
+        "updated_at",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ContextEntryCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "body": {
+          "default": "",
+          "maxLength": 20000,
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ContextKind",
+          "default": "note"
+        },
+        "pinned": {
+          "default": false,
+          "type": "boolean"
+        },
+        "proposed": {
+          "default": false,
+          "type": "boolean"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "ContextEntryPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ContextEntry"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "ContextEntryUpdate": {
+      "additionalProperties": false,
+      "description": "Only the fields sent change. `status: active` takes in a proposal or brings an entry back;\n`status: archived` puts it away. Nothing is deleted: every version stays in the history.",
+      "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "maxLength": 20000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pinned": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "ContextEvent": {
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/ContextEntry"
+        },
+        "kind": {
+          "const": "context",
+          "default": "context",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "entry"
+      ],
+      "type": "object"
+    },
+    "ContextHit": {
+      "description": "A search result: the entry, and the lines of it that matched.",
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/ContextEntry"
+        },
+        "score": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "snippet": {
+          "maxLength": 600,
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry",
+        "snippet",
+        "score"
+      ],
+      "type": "object"
+    },
+    "ContextKind": {
+      "enum": [
+        "note",
+        "decision",
+        "fact",
+        "file"
+      ],
+      "type": "string"
+    },
+    "ContextRevision": {
+      "description": "An entry as it was at `version`, and who made it so.",
+      "properties": {
+        "body": {
+          "default": "",
+          "maxLength": 20000,
+          "type": "string"
+        },
+        "edited_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "edited_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/ContextStatus"
+        },
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "title",
+        "body",
+        "pinned",
+        "status",
+        "edited_by",
+        "edited_at"
+      ],
+      "type": "object"
+    },
+    "ContextRevisionPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ContextRevision"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "ContextSearchPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ContextHit"
+          },
+          "maxItems": 20,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "ContextSource": {
+      "description": "Where an entry came from, besides who wrote it: a message of the chat, or a room.",
+      "properties": {
+        "by": {
+          "default": "person",
+          "enum": [
+            "person",
+            "agent"
+          ],
+          "type": "string"
+        },
+        "message_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "message_id",
+        "room_id",
+        "by"
+      ],
+      "type": "object"
+    },
+    "ContextStatus": {
+      "enum": [
+        "active",
+        "proposed",
+        "archived"
+      ],
+      "type": "string"
+    },
     "CustomStatus": {
       "properties": {
         "emoji": {
@@ -599,6 +1031,7 @@
             "discriminator": {
               "mapping": {
                 "channel": "#/$defs/ChannelEvent",
+                "context": "#/$defs/ContextEvent",
                 "member": "#/$defs/MemberEvent",
                 "message": "#/$defs/MessageEvent",
                 "profile": "#/$defs/ProfileEvent",
@@ -625,6 +1058,9 @@
               },
               {
                 "$ref": "#/$defs/ChannelEvent"
+              },
+              {
+                "$ref": "#/$defs/ContextEvent"
               }
             ]
           },
@@ -2451,6 +2887,24 @@
     "chat_message": {
       "$ref": "#/$defs/ChatMessage"
     },
+    "context_entry": {
+      "$ref": "#/$defs/ContextEntry"
+    },
+    "context_entry_create": {
+      "$ref": "#/$defs/ContextEntryCreate"
+    },
+    "context_entry_page": {
+      "$ref": "#/$defs/ContextEntryPage"
+    },
+    "context_entry_update": {
+      "$ref": "#/$defs/ContextEntryUpdate"
+    },
+    "context_revision_page": {
+      "$ref": "#/$defs/ContextRevisionPage"
+    },
+    "context_search_page": {
+      "$ref": "#/$defs/ContextSearchPage"
+    },
     "hub_event_page": {
       "$ref": "#/$defs/HubEventPage"
     },
@@ -2604,7 +3058,13 @@
     "topic_update",
     "topic_page",
     "typing",
-    "hub_event_page"
+    "hub_event_page",
+    "context_entry",
+    "context_entry_create",
+    "context_entry_update",
+    "context_entry_page",
+    "context_revision_page",
+    "context_search_page"
   ],
   "type": "object"
 }

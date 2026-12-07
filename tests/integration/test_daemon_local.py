@@ -311,6 +311,19 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
             status, refused = await daemon.local("GET", f"/v1/hub/orgs/{org}/events?x=1")
             assert (status, refused["error"]["code"]) == (400, "bad_request")
 
+            # Context goes through, with a status to list and the words to look for.
+            context = f"/v1/hub/channels/{channel['id']}/context"
+            note = {"title": "Auth", "body": "Tokens expire in a day."}
+            status, entry = await daemon.local("POST", context, note)
+            assert (status, entry["title"]) == (200, "Auth"), entry
+            status, page = await daemon.local("GET", f"{context}?status=active")
+            assert [item["id"] for item in page["items"]] == [entry["id"]], page
+            found = f"/v1/hub/orgs/{org}/context/search?q=%D1%82%D0%BE%D0%BA%D0%B5%D0%BD%20tokens"
+            status, page = await daemon.local("GET", f"{found}&channel={channel['id']}")
+            assert [hit["entry"]["id"] for hit in page["items"]] == [entry["id"]], page
+            status, refused = await daemon.local("GET", f"{context}?status=deleted")
+            assert (status, refused["error"]["code"]) == (400, "bad_request")
+
             # Only what a person does in the app: nothing else, however it is spelled.
             for method, path in (
                 ("GET", "/v1/hub/entitlement/key"),

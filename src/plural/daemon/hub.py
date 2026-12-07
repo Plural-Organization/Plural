@@ -57,14 +57,26 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "messages/{id}"),
     ("DELETE", "messages/{id}"),
     ("POST", "messages/{id}/reactions"),
+    # Context of the organization and its channels (ADR 0027).
+    ("GET", "orgs/{id}/context"),
+    ("POST", "orgs/{id}/context"),
+    ("GET", "orgs/{id}/context/search"),
+    ("GET", "channels/{id}/context"),
+    ("POST", "channels/{id}/context"),
+    ("PATCH", "context/{id}"),
+    ("GET", "context/{id}/history"),
 )
-# The query a request may carry: a page cursor, or where the event stream continues and how long to
-# wait for it. Each is a number or a hub cursor, never free text.
+# The query a request may carry: a page cursor, where the event stream continues and how long to
+# wait for it, which context entries to list. Each is a number, a hub cursor or a word from a fixed
+# list; the one exception is `q`, the words a context search looks for.
 QUERY = {
     "cursor": re.compile(r"[A-Za-z0-9_.:-]{1,512}"),
     "after": re.compile(r"[0-9]{1,12}"),
     "wait": re.compile(r"[0-9]{1,2}"),
     "before": re.compile(r"[0-9]{1,12}"),
+    "status": re.compile(r"active|proposed|archived"),
+    "channel": re.compile(r"[a-z]+_[A-Za-z0-9]{1,60}"),
+    "q": re.compile(r"[^\x00-\x1f\x7f]{1,400}"),
 }
 # The hub holds the event stream open for up to 30 seconds; its forward waits a little longer.
 EVENTS_TIMEOUT_S = 40.0

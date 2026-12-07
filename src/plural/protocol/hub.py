@@ -558,6 +558,137 @@ class TopicPage(Model):
     next_cursor: Cursor | None = None
 
 
+# -- Context (ADR 0027) ---------------------------------------------------------------------------
+
+# What one entry may hold, and how much of a scope's pinned entries an agent reads in whole.
+CONTEXT_BODY_MAX = 20_000
+CONTEXT_PINNED_MAX = 8_000
+ContextTitle = Annotated[str, Field(min_length=1, max_length=120)]
+
+
+class ContextKind(StrEnum):
+    NOTE = "note"
+    DECISION = "decision"
+    FACT = "fact"
+    FILE = "file"
+
+
+class ContextStatus(StrEnum):
+    ACTIVE = "active"
+    # Suggested, by a person or an agent, and waiting for somebody to take it in.
+    PROPOSED = "proposed"
+    ARCHIVED = "archived"
+
+
+class ContextSource(Model):
+    """Where an entry came from, besides who wrote it: a message of the chat, or a room."""
+
+    message_id: ResourceId | None = None
+    room_id: ResourceId | None = None
+    # Who wrote it there: "agent" when an agent in that room or chat suggested it.
+    by: Literal["person", "agent"] = "person"
+
+
+class ContextEntry(Model):
+    """One piece of what an organization or a channel knows. `channel_id` is null for the
+    organization's own context. Pinned entries go to every agent in whole; the rest are found by
+    search."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    channel_id: ResourceId | None = None
+    kind: ContextKind
+    title: ContextTitle
+    body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
+    # A file entry's file, uploaded to the channel like a chat attachment.
+    attachment: Attachment | None = None
+    pinned: bool = False
+    status: ContextStatus
+    source: ContextSource | None = None
+    created_by: ResourceId
+    created_at: AwareDatetime
+    updated_by: ResourceId
+    updated_at: AwareDatetime
+    # Counts every change, from 1; the history keeps each version.
+    version: int = Field(ge=1)
+
+
+class ContextEntryCreate(HubWrite):
+    kind: ContextKind = ContextKind.NOTE
+    title: ContextTitle
+    body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
+    attachment_id: ResourceId | None = None
+    pinned: bool = False
+    source: ContextSource | None = None
+    # A suggestion waits in "proposed" until somebody takes it in.
+    proposed: bool = False
+
+    @model_validator(mode="after")
+    def says_something(self) -> "ContextEntryCreate":
+        if self.kind == ContextKind.FILE and self.attachment_id is None:
+            raise ValueError("a file entry needs its file")
+        if self.kind != ContextKind.FILE and self.attachment_id is not None:
+            raise ValueError("only a file entry carries a file")
+        if self.kind != ContextKind.FILE and not self.body.strip():
+            raise ValueError("write what the entry says")
+        return self
+
+
+class ContextEntryUpdate(HubWrite):
+    """Only the fields sent change. `status: active` takes in a proposal or brings an entry back;
+    `status: archived` puts it away. Nothing is deleted: every version stays in the history."""
+
+    title: ContextTitle | None = None
+    body: str | None = Field(default=None, max_length=CONTEXT_BODY_MAX)
+    pinned: bool | None = None
+    status: ContextStatus | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "ContextEntryUpdate":
+        sent = self.model_fields_set
+        if not sent:
+            raise ValueError("name something to change")
+        for field in sent:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be cleared")
+        if self.status == ContextStatus.PROPOSED:
+            raise ValueError("an entry cannot go back to proposed")
+        return self
+
+
+class ContextEntryPage(Model):
+    items: tuple[ContextEntry, ...] = Field(max_length=200)
+    next_cursor: Cursor | None = None
+
+
+class ContextRevision(Model):
+    """An entry as it was at `version`, and who made it so."""
+
+    version: int = Field(ge=1)
+    title: ContextTitle
+    body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
+    pinned: bool
+    status: ContextStatus
+    edited_by: ResourceId
+    edited_at: AwareDatetime
+
+
+class ContextRevisionPage(Model):
+    items: tuple[ContextRevision, ...] = Field(max_length=200)
+
+
+class ContextHit(Model):
+    """A search result: the entry, and the lines of it that matched."""
+
+    entry: ContextEntry
+    snippet: str = Field(max_length=600)
+    score: float = Field(ge=0)
+
+
+class ContextSearchPage(Model):
+    items: tuple[ContextHit, ...] = Field(max_length=20)
+
+
 class Typing(HubWrite):
     """Sent every few seconds while a person types; it lapses on its own."""
 
@@ -597,8 +728,19 @@ class ChannelEvent(Model):
     channel: Channel
 
 
+class ContextEvent(Model):
+    kind: Literal["context"] = "context"
+    entry: ContextEntry
+
+
 HubEvent = Annotated[
-    MessageEvent | TopicEvent | TypingEvent | ProfileEvent | MemberEvent | ChannelEvent,
+    MessageEvent
+    | TopicEvent
+    | TypingEvent
+    | ProfileEvent
+    | MemberEvent
+    | ChannelEvent
+    | ContextEvent,
     Field(discriminator="kind"),
 ]
 
@@ -660,3 +802,9 @@ class HubContract(BaseModel):
     topic_page: TopicPage
     typing: Typing
     hub_event_page: HubEventPage
+    context_entry: ContextEntry
+    context_entry_create: ContextEntryCreate
+    context_entry_update: ContextEntryUpdate
+    context_entry_page: ContextEntryPage
+    context_revision_page: ContextRevisionPage
+    context_search_page: ContextSearchPage
