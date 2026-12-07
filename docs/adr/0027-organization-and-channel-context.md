@@ -63,6 +63,9 @@ free text, limited in length and to printable characters.
   agent's system prompt (`GET /v1/channels/{channel}/context/brief`, asked again every half minute),
   and gives the agent `context_search` and `context_read` over the rest, as its owner. A room's
   timeline names the pages an answer relied on. A private room has no team context.
+- The agent suggests a page with `context_propose`: it waits as proposed, with the room as its
+  source, and search does not find it until a person takes it in. Any chat message becomes a
+  page of its channel with one click, its pictures and files included.
 - A suggestion from an agent never reaches the context without a person, so the context stays what
   the team agreed.
 - Pictures and files in the organization's own pages need an upload of their own; until then they

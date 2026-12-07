@@ -1,7 +1,7 @@
 // What an organization and its channels know (ADR 0027), as the hub tells it. Asked when the page
 // opens and again whenever the organization's event stream says the context changed.
 import { useCallback, useEffect, useState } from "react";
-import type { ContextEntry, ContextHit, ContextRevision, ContextStatus } from "@plural/client";
+import type { ChatMessage, ContextEntry, ContextHit, ContextRevision, ContextStatus } from "@plural/client";
 import { hub } from "./hub";
 
 export type ContextScope = { organization: string } | { channel: string };
@@ -129,3 +129,11 @@ export function between(before: number | null, after: number | null): number {
 
 const once = (): string => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export const idempotency = once;
+
+/** A message as a page: its first line names it, and its pictures and files come along. */
+export function pageFrom(message: ChatMessage): { title: string; body: string } {
+  const first = message.body.split("\n").find((line) => line.trim() !== "")?.trim() ?? "";
+  const title = first.replace(/^#+\s*/, "").replace(/[*_`~]/g, "").slice(0, 80);
+  const files = message.attachments.map((item) => (item.kind === "image" ? `![${item.name}](plural-attachment:${item.id})` : `[📎 ${item.name}](plural-attachment:${item.id})`));
+  return { title, body: [message.body.trim(), ...files].filter((part) => part !== "").join("\n\n") };
+}

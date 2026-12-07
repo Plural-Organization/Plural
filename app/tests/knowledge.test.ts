@@ -37,3 +37,18 @@ describe("context pages", () => {
     expect(pinnedSize(pinned, "x")).toBe(0);
   });
 });
+
+it("a chat message becomes a page named by its first line, its files along", async () => {
+  const { pageFrom } = await import("../src/state/knowledge");
+  const message = {
+    body: "\n## Deploys go out on **Thursday**\nNot on Fridays.",
+    attachments: [
+      { id: "att_1", name: "plan.png", kind: "image" },
+      { id: "att_2", name: "notes.pdf", kind: "file" },
+    ],
+  } as unknown as Parameters<typeof pageFrom>[0];
+  expect(pageFrom(message)).toEqual({
+    title: "Deploys go out on Thursday",
+    body: "## Deploys go out on **Thursday**\nNot on Fridays.\n\n![plan.png](plural-attachment:att_1)\n\n[📎 notes.pdf](plural-attachment:att_2)",
+  });
+});

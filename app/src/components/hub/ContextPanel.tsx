@@ -4,12 +4,12 @@
 import type { Editor } from "@tiptap/react";
 import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import type { ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
+import type { ChatMessage, ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
-import { between, idempotency, pageTree, PINNED_MAX, pinnedSize, trail, useContextEntries, useContextHistory, useContextSearch, type ContextScope, type PageNode } from "~/state/knowledge";
+import { between, idempotency, pageFrom, pageTree, PINNED_MAX, pinnedSize, trail, useContextEntries, useContextHistory, useContextSearch, type ContextScope, type PageNode } from "~/state/knowledge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { PageEditor } from "./context/PageEditor";
@@ -30,13 +30,15 @@ export interface ContextPanelProps {
   /** Owner or admin of the organization. */
   manages: boolean;
   nameOf: (account: string) => string;
+  /** A chat message to make a page of the channel's context from, opened at once. */
+  from?: ChatMessage | null;
   onClose: () => void;
 }
 
 type Shelf = "pages" | "proposed" | "archived";
 type Open = { kind: "page"; id: string; fresh?: boolean } | { kind: "draft" } | null;
 
-export function ContextPanel({ organization, channel, version, me, manages, nameOf, onClose }: ContextPanelProps) {
+export function ContextPanel({ organization, channel, version, me, manages, nameOf, from = null, onClose }: ContextPanelProps) {
   const [onChannel, setOnChannel] = useState(channel !== null);
   const scope: ContextScope = onChannel && channel ? { channel: channel.id } : { organization: organization.id };
   const [shelf, setShelf] = useState<Shelf>("pages");
@@ -87,6 +89,23 @@ export function ContextPanel({ organization, channel, version, me, manages, name
     setShelf("pages");
     setQuery("");
   }, [onChannel]);
+  // Opened from a message: it becomes a page of the channel, once, and opens to be tidied up.
+  const made = useRef<string | null>(null);
+  useEffect(() => {
+    if (!from || !channel || made.current === from.id) return;
+    made.current = from.id;
+    const { title, body } = pageFrom(from);
+    hub()
+      .addContext({ channel: channel.id }, { title, body, source: { message_id: from.id, room_id: null, by: "person" } }, idempotency())
+      .then(
+        (page) => {
+          saved(page);
+          setOpen({ kind: "page", id: page.id, fresh: true });
+          refresh();
+        },
+        (error: unknown) => setProblem(reason(error)),
+      );
+  }, [from, channel, saved]);
 
   async function create(parent: string | null) {
     setProblem(null);

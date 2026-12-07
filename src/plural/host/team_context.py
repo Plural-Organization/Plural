@@ -7,6 +7,7 @@ agent sees what its owner may see, and asks again every half minute so an edit r
 
 import asyncio
 import time
+import uuid
 from collections.abc import Callable
 from typing import Final, Protocol
 from urllib.parse import quote
@@ -20,7 +21,9 @@ from plural.protocol.hub import (
     CONTEXT_PINNED_MAX,
     ContextBrief,
     ContextEntry,
+    ContextEntryCreate,
     ContextSearchPage,
+    ContextSource,
 )
 
 log = structlog.get_logger(__name__)
@@ -32,7 +35,15 @@ CUT: Final = "\n[the pinned context was cut here; search for the rest]"
 
 
 class Forward(Protocol):
-    async def forward(self, method: str, path: str, data: bytes = b"", *, query: str = "") -> bytes:
+    async def forward(
+        self,
+        method: str,
+        path: str,
+        data: bytes = b"",
+        *,
+        query: str = "",
+        idempotency_key: str | None = None,
+    ) -> bytes:
         """The hub's answer. Raises `HubUnreachable` or `HubRefused`."""
         ...
 
@@ -75,10 +86,13 @@ class TeamContext:
         client: Forward,
         channel: Callable[[], str | None] = lambda: None,
         *,
+        room: str | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = client
         self._channel = channel
+        self._room = room
+        self._organization: str | None = None
         self._clock = clock
         self._text: str | None = None
         self._for: str | None = None
@@ -107,7 +121,9 @@ class TeamContext:
             return
         try:
             reply = await self._client.forward("GET", f"/v1/channels/{channel}/context/brief")
-            self._text = brief_text(ContextBrief.model_validate_json(reply))
+            brief = ContextBrief.model_validate_json(reply)
+            self._text = brief_text(brief)
+            self._organization = brief.organization_id
             self._for = channel
             self._at = self._clock()
         except (HubUnreachable, HubRefused) as error:
@@ -139,4 +155,37 @@ class TeamContext:
             raise TeamContextUnavailable(f"the hub did not give the page: {error}") from None
         except HubUnreachable as error:
             raise TeamContextUnavailable(f"the hub did not give the page: {error}") from None
+        return ContextEntry.model_validate_json(reply)
+
+    async def propose(
+        self, title: str, body: str, icon: str | None, organization: bool
+    ) -> ContextEntry:
+        channel = self._where()
+        if organization and self._organization is None:
+            await self.refresh()
+        if organization and self._organization is None:
+            raise TeamContextUnavailable(
+                "the hub did not say which organization this channel is in"
+            )
+        path = (
+            f"/v1/orgs/{self._organization}/context"
+            if organization
+            else f"/v1/channels/{channel}/context"
+        )
+        asked = ContextEntryCreate(
+            title=title,
+            body=body,
+            icon=icon or None,
+            proposed=True,
+            source=ContextSource(room_id=self._room, by="agent"),
+        )
+        try:
+            reply = await self._client.forward(
+                "POST",
+                path,
+                asked.model_dump_json(exclude_defaults=True).encode(),
+                idempotency_key=uuid.uuid4().hex,
+            )
+        except (HubUnreachable, HubRefused) as error:
+            raise TeamContextUnavailable(f"the hub did not take the suggestion: {error}") from None
         return ContextEntry.model_validate_json(reply)

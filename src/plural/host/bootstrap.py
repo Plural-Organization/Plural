@@ -29,7 +29,11 @@ from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
-from plural.agent.tools.extra.team_context import ContextReadTool, ContextSearchTool
+from plural.agent.tools.extra.team_context import (
+    ContextProposeTool,
+    ContextReadTool,
+    ContextSearchTool,
+)
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.policy.engine import Policy
 from plural.host.account import AccountError, AccountStore
@@ -366,11 +370,14 @@ async def _assemble(
     hub_client = HubClient(AccountStore(state_dir))
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
     team_context = (
-        TeamContext(hub_client) if settings.channel or await store.meta(HUB_CHANNEL) else None
+        TeamContext(hub_client, room=room)
+        if settings.channel or await store.meta(HUB_CHANNEL)
+        else None
     )
     if team_context is not None:
         tools.register(ContextSearchTool(team_context))
         tools.register(ContextReadTool(team_context))
+        tools.register(ContextProposeTool(team_context))
     if settings.team:
         # A team session can ask the team's other sessions, each on its own repository.
         from plural.host.team import TeamStore

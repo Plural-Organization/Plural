@@ -1,7 +1,7 @@
 // A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatMessage, HubChannel, OrgMember, Profile, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
@@ -101,6 +101,8 @@ interface Actions {
   onEdit: (message: ChatMessage, body: string) => Promise<void>;
   onDelete: (message: ChatMessage) => void;
   onReact: (message: ChatMessage, emoji: string, on: boolean) => void;
+  /** Turns the message into a page of the channel's context; null where nothing can be added. */
+  onContext: ((message: ChatMessage) => void) | null;
 }
 
 function Editor({ initial, onSave, onCancel }: { initial: string; onSave: (body: string) => Promise<void>; onCancel: () => void }) {
@@ -245,6 +247,11 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
           <Button size="icon-xs" variant="ghost" title={t("Reply")} aria-label={t("Reply")} onClick={() => actions.onReply(message)}>
             <CornerUpLeftIcon />
           </Button>
+          {actions.onContext ? (
+            <Button size="icon-xs" variant="ghost" title={t("Add to context")} aria-label={t("Add to context")} onClick={() => actions.onContext!(message)}>
+              <BookPlusIcon />
+            </Button>
+          ) : null}
           {actions.onTopic && !message.thread_id ? (
             <Button size="icon-xs" variant="ghost" title={t("Start a topic")} aria-label={t("Start a topic")} onClick={() => actions.onTopic!(message)}>
               <MessagesSquareIcon />
@@ -549,7 +556,7 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
 }
 
 /** One chat with its composer: the channel's, or a topic's. */
-function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, onOpenTopic, placeholder, intro, disabled }: { chat: OrgChat; state: ChatSnapshot; channel: string; topic: string | null; people: ChatPeople; topicOf: (id: string) => Topic | undefined; onStartTopic: ((message: ChatMessage) => void) | null; onOpenTopic: (topic: string) => void; placeholder: string; intro: ReactNode; disabled?: string | null }) {
+function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, onOpenTopic, onContext, placeholder, intro, disabled }: { chat: OrgChat; state: ChatSnapshot; channel: string; topic: string | null; people: ChatPeople; topicOf: (id: string) => Topic | undefined; onStartTopic: ((message: ChatMessage) => void) | null; onOpenTopic: (topic: string) => void; onContext: ((message: ChatMessage) => void) | null; placeholder: string; intro: ReactNode; disabled?: string | null }) {
   const thread = threadOf(channel, topic);
   const [replying, setReplying] = useState<ChatMessage | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -579,6 +586,7 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
     onEdit: (message, body) => chat.edit(message.id, body),
     onDelete: (message) => void chat.remove(message).catch(failed),
     onReact: (message, emoji, on) => void chat.react(message.id, emoji, on).catch(failed),
+    onContext,
   };
 
   return (
@@ -783,7 +791,7 @@ function MemberList({ people }: { people: ChatPeople }) {
   );
 }
 
-export function ChannelChat({ chat, state, channel, topic, people, onTopic, onContext }: { chat: OrgChat; state: ChatSnapshot; channel: HubChannel; topic: string | null; people: ChatPeople; onTopic: (topic: string | null) => void; onContext: () => void }) {
+export function ChannelChat({ chat, state, channel, topic, people, onTopic, onContext }: { chat: OrgChat; state: ChatSnapshot; channel: HubChannel; topic: string | null; people: ChatPeople; onTopic: (topic: string | null) => void; onContext: (from: ChatMessage | null) => void }) {
   const [members, setMembers] = useState(true);
   const [starting, setStarting] = useState<{ from: ChatMessage | null } | null>(null);
   const [listing, setListing] = useState(false);
@@ -811,7 +819,7 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
         <span className="flex-1" />
         {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
         <div className="no-drag flex items-center gap-0.5">
-          <Button size="icon-sm" variant="ghost" title={t("Channel context")} aria-label={t("Channel context")} onClick={onContext}>
+          <Button size="icon-sm" variant="ghost" title={t("Channel context")} aria-label={t("Channel context")} onClick={() => onContext(null)}>
             <BookOpenIcon />
           </Button>
           <Popover.Root open={listing} onOpenChange={setListing}>
@@ -852,6 +860,7 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
           topicOf={topicOf}
           onStartTopic={archived ? null : (message) => setStarting({ from: message })}
           onOpenTopic={onTopic}
+          onContext={archived ? null : onContext}
           placeholder={t("Message #{channel}", { channel: channel.name })}
           disabled={archived}
           intro={
@@ -887,6 +896,7 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
               topicOf={topicOf}
               onStartTopic={null}
               onOpenTopic={onTopic}
+              onContext={archived ? null : onContext}
               placeholder={t("Message {topic}", { topic: open?.title ?? t("Topic") })}
               disabled={open?.archived_at ? t("This topic is archived") : archived}
               intro={

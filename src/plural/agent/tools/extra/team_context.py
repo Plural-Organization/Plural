@@ -16,6 +16,7 @@ from plural.protocol.models import ToolRisk
 
 SEARCH_TOOL: Final = "context_search"
 READ_TOOL: Final = "context_read"
+PROPOSE_TOOL: Final = "context_propose"
 # A page read whole is cut here; the agent can say so and quote what it has.
 READ_CHARS: Final = 20_000
 
@@ -27,6 +28,9 @@ class TeamContextUnavailable(Exception):
 class TeamContextDesk(Protocol):
     async def search(self, query: str) -> ContextSearchPage: ...
     async def read(self, page: str) -> ContextEntry: ...
+    async def propose(
+        self, title: str, body: str, icon: str | None, organization: bool
+    ) -> ContextEntry: ...
 
 
 def heading(entry: ContextEntry) -> str:
@@ -109,3 +113,56 @@ class ContextReadTool(TypedTool[ReadArgs]):
             body = body[:READ_CHARS] + "\n[the page was cut here]"
         state = "" if entry.status == "active" else f"\n(This page is {entry.status}.)"
         return ToolResult(f"{heading(entry)}{state}\n\n{body}")
+
+
+class ProposeArgs(ToolArgs):
+    title: str = Field(min_length=1, max_length=120, description="A short name for the page")
+    body: str = Field(
+        min_length=1,
+        max_length=20_000,
+        description="The page in markdown: the decision or fact, why, and what it changes",
+    )
+    icon: str | None = Field(default=None, max_length=16, description="One emoji, optional")
+    organization: bool = Field(
+        default=False,
+        description="True for the whole organization's context; the channel's by default",
+    )
+
+
+class ContextProposeTool(TypedTool[ProposeArgs]):
+    # A suggestion changes nothing until a person takes it in, so it needs no approval.
+    spec = ToolSpec(
+        name=PROPOSE_TOOL,
+        description=(
+            "Suggest a new page for the team's context: a decision the people here made, a fact "
+            "or a rule worth keeping for the next agent. It waits in Proposed until a person "
+            "takes it in or declines it, and records this room as where it came from."
+        ),
+        risk=ToolRisk.READ,
+        args_model=ProposeArgs,
+        guidelines=(
+            "When the people in the room settle a decision, a convention or a fact the next agent "
+            "should know, and no page of the team's context says it yet, suggest one with "
+            "`context_propose`. Keep it short and say so in your answer; never suggest what you "
+            "only guessed.",
+        ),
+    )
+
+    def __init__(self, desk: TeamContextDesk) -> None:
+        self._desk = desk
+
+    def subject(self, args: ProposeArgs) -> str:
+        return args.title
+
+    async def run(self, args: ProposeArgs, ctx: ToolCtx) -> ToolResult:
+        try:
+            entry = await self._desk.propose(
+                args.title.strip(), args.body.strip(), args.icon, args.organization
+            )
+        except TeamContextUnavailable as error:
+            raise ToolError(str(error)) from None
+        where = "organization's" if entry.channel_id is None else "channel's"
+        return ToolResult(
+            f"{heading(entry)}\nSuggested for the {where} context. It waits in Proposed until a "
+            "person takes it in."
+        )

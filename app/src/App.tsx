@@ -32,7 +32,7 @@ import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import type { SharedRoom, StartedRoom } from "@plural/client";
+import type { ChatMessage, SharedRoom, StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -331,7 +331,7 @@ export function App() {
   const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   // The context page, and the channel it was opened from (null: the organization's own).
-  const [contextFor, setContextFor] = useState<{ channel: string | null } | null>(null);
+  const [contextFor, setContextFor] = useState<{ channel: string | null; from?: ChatMessage | null } | null>(null);
   const { chat, state: chatState } = useOrgChat(view?.organization.id ?? null, organization.refresh);
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
@@ -766,7 +766,7 @@ export function App() {
                   channel={chatChannel}
                   topic={chatAt.topic}
                   onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
-                  onContext={() => setContextFor({ channel: chatAt.channel })}
+                  onContext={(from) => setContextFor({ channel: chatAt.channel, from })}
                   people={{
                     me: view.me.account_id,
                     members: organization.data?.members ?? [],
@@ -785,6 +785,7 @@ export function App() {
           organization={{ id: view.organization.id, name: view.organization.name }}
           channel={contextFor.channel === null ? null : (organization.data?.channels.find((item) => item.id === contextFor.channel) ?? null)}
           version={chatState.contextAt}
+          from={contextFor.from ?? null}
           me={view.me.account_id}
           manages={view.me.role === "owner" || view.me.role === "admin"}
           nameOf={(account) => nameOf(account, organization.data?.members ?? [], shownProfiles)}

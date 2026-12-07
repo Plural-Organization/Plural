@@ -1,6 +1,7 @@
 """What a channel's room tells its agent of the team, and the tools to find more (ADR 0027)."""
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,8 +11,10 @@ from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolCtx, ToolError
 from plural.agent.tools.extra.team_context import (
+    ContextProposeTool,
     ContextReadTool,
     ContextSearchTool,
+    ProposeArgs,
     ReadArgs,
     SearchArgs,
 )
@@ -48,9 +51,19 @@ class Hub:
     def __init__(self) -> None:
         self.asked: list[tuple[str, str, str]] = []
         self.answers: dict[str, bytes | Exception] = {}
+        self.sent: list[bytes] = []
 
-    async def forward(self, method: str, path: str, data: bytes = b"", *, query: str = "") -> bytes:
+    async def forward(
+        self,
+        method: str,
+        path: str,
+        data: bytes = b"",
+        *,
+        query: str = "",
+        idempotency_key: str | None = None,
+    ) -> bytes:
         self.asked.append((method, path, query))
+        self.sent.append(data)
         answer = self.answers[path]
         if isinstance(answer, Exception):
             raise answer
@@ -129,3 +142,33 @@ def test_search_and_read_name_each_page_and_its_id(tmp_path: Path) -> None:
     private = TeamContext(hub)
     with pytest.raises(ToolError, match="not shown in a channel"):
         asyncio.run(ContextSearchTool(private).run(SearchArgs(query="x"), tool_ctx))
+
+
+def test_an_agent_suggests_a_page_that_waits_for_a_person(tmp_path: Path) -> None:
+    hub = Hub()
+    brief = ContextBrief(organization_id="org_1", channel_id="ch_1", organization=(), channel=())
+    hub.answers["/v1/channels/ch_1/context/brief"] = brief.model_dump_json().encode()
+    made = page("ctx_5", "Release day", "Thursdays.", channel="ch_1", status="proposed")
+    hub.answers["/v1/channels/ch_1/context"] = made.model_dump_json().encode()
+    hub.answers["/v1/orgs/org_1/context"] = (
+        page("ctx_6", "Org", "x", status="proposed").model_dump_json().encode()
+    )
+    team = TeamContext(hub, lambda: "ch_1", room="r_01ROOM")
+    tool = ContextProposeTool(team)
+    tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
+
+    said = asyncio.run(tool.run(ProposeArgs(title="Release day", body="Thursdays."), tool_ctx))
+    assert said.content.startswith(
+        "## Release day · page ctx_5 · channel\nSuggested for the channel's"
+    )
+    sent = json.loads(hub.sent[-1])
+    assert sent == {
+        "title": "Release day",
+        "body": "Thursdays.",
+        "proposed": True,
+        "source": {"room_id": "r_01ROOM", "by": "agent"},
+    }
+
+    # The organization's context is found through the channel's brief.
+    asyncio.run(tool.run(ProposeArgs(title="Org", body="x", organization=True), tool_ctx))
+    assert hub.asked[-1][:2] == ("POST", "/v1/orgs/org_1/context")

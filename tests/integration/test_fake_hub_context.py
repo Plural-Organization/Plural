@@ -39,11 +39,18 @@ def test_only_admins_write_the_organization_context_but_anyone_may_propose() -> 
     waiting = hub.send("a_bob", "GET", f"{path}?status=proposed").json()["items"]
     assert [e["title"] for e in waiting] == ["Release day"]
 
+    # A suggestion is not found by search, so no agent relies on it, until a person takes it in.
+    def found() -> list[str]:
+        hits = hub.send("a_bob", "GET", f"{path}/search?q=thursdays").json()["items"]
+        return [hit["entry"]["title"] for hit in hits]
+
+    assert found() == []
     entry = proposed.json()["id"]
     assert change(hub, "a_bob", entry, status="active").status_code == 403
     taken = change(hub, "a_own", entry, status="active")
     assert taken.json()["status"] == "active"
     assert taken.json()["version"] == 2
+    assert found() == ["Release day"]
 
     assert hub.send("a_stranger", "GET", path).status_code == 404
 
