@@ -134,6 +134,8 @@ const bridge: PluralDesktop = {
   teamMembers: noTeams,
   teamLeave: noTeams,
   installEngine: async () => ({ opened: false, command: INSTALL }),
+  updateCheck: async () => ({ supported: false, current: "", latest: null, problem: null }),
+  updateInstall: async () => ({ ok: false, message: NOT_HERE }),
   async login() {
     if (ACCOUNTS_URL === "") throw new Error(t("This build has no Plural sign-in."));
     browserAnalytics().track("sign_in_started");

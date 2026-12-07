@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("plural", {
   teamMembers: () => ipcRenderer.invoke("plural:team-members"),
   teamLeave: () => ipcRenderer.invoke("plural:team-leave"),
   installEngine: () => ipcRenderer.invoke("plural:install-engine"),
+  updateCheck: () => ipcRenderer.invoke("plural:update-check"),
+  updateInstall: () => ipcRenderer.invoke("plural:update-install"),
   login: () => ipcRenderer.invoke("plural:login"),
   loginCancel: () => ipcRenderer.invoke("plural:login-cancel"),
   logout: () => ipcRenderer.invoke("plural:logout"),

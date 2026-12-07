@@ -1,16 +1,18 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, shell } from "electron";
-import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { basename, join, isAbsolute } from "node:path";
+import { basename, dirname, join, isAbsolute, resolve } from "node:path";
 import { forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
+import { checkForUpdate, downloadUpdate, SWAP, type UpdateInfo } from "./update";
 import * as git from "./git";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
@@ -32,6 +34,68 @@ if (!process.env["PLURAL_HOST_CMD"] && existsSync(repoHost)) process.env["PLURAL
 const bundledHost = join(process.resourcesPath, "plural-host", "plural-host");
 if (app.isPackaged && !process.env["PLURAL_HOST_CMD"] && existsSync(bundledHost)) process.env["PLURAL_HOST_CMD"] = bundledHost;
 const usesBundledHost = process.env["PLURAL_HOST_CMD"] === bundledHost;
+// Updating itself (update.ts): only the installed app on a Mac, which knows where its own bundle is.
+const bundle = resolve(dirname(app.getPath("exe")), "..", "..");
+const canUpdate = app.isPackaged && process.platform === "darwin" && bundle.endsWith(".app");
+let pending: UpdateInfo | null = null;
+
+async function updateState(): Promise<{ supported: boolean; current: string; latest: string | null; problem: string | null }> {
+  const current = app.getVersion();
+  if (!canUpdate) return { supported: false, current, latest: null, problem: null };
+  try {
+    pending = await checkForUpdate(current, process.arch);
+    return { supported: true, current, latest: pending?.version ?? null, problem: null };
+  } catch (error) {
+    return { supported: true, current, latest: null, problem: `Could not check for updates: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+/** Downloads, checks and unpacks the update beside this app, then quits; a script swaps the apps once this one has ended. Answers only when it failed. */
+async function installUpdate(): Promise<{ ok: false; message: string }> {
+  const info = pending;
+  if (!canUpdate || info === null) return { ok: false, message: "There is no update to install." };
+  const parent = dirname(bundle);
+  try {
+    accessSync(parent, constants.W_OK);
+  } catch {
+    return { ok: false, message: `Plural cannot replace itself in ${parent}. Move it to Applications, or install the new version from the website.` };
+  }
+  const staging = mkdtempSync(join(parent, ".Plural-update-"));
+  try {
+    const zip = join(staging, "update.zip");
+    await downloadUpdate(info, zip, (fraction) => main?.setProgressBar(fraction));
+    await promisify(execFile)("/usr/bin/ditto", ["-x", "-k", zip, staging]);
+    const next = join(staging, "Plural.app");
+    if (!existsSync(join(next, "Contents", "MacOS"))) throw new Error("The update does not contain the app.");
+    spawn("/bin/sh", ["-c", SWAP, "sh", String(process.pid), bundle, next, staging], { detached: true, stdio: "ignore" }).unref();
+    app.quit();
+    return { ok: false, message: "" };
+  } catch (error) {
+    rmSync(staging, { recursive: true, force: true });
+    main?.setProgressBar(-1);
+    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function updateFromMenu(): Promise<void> {
+  const state = await updateState();
+  const window = main && !main.isDestroyed() ? main : undefined;
+  const say = (options: Electron.MessageBoxOptions) => (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+  if (state.problem !== null) {
+    await say({ type: "warning", message: "Plural could not check for updates", detail: state.problem });
+  } else if (state.latest === null) {
+    await say({ type: "info", message: "Plural is up to date", detail: `Version ${state.current}.` });
+  } else {
+    const answer = await say({ type: "question", message: `Plural ${state.latest} is available`, detail: `You have ${state.current}. The app restarts to finish the update.`, buttons: ["Update and restart", "Later"], defaultId: 0, cancelId: 1 });
+    if (answer.response !== 0) return;
+    const failed = await installUpdate();
+    if (failed.message !== "") await say({ type: "warning", message: "Plural could not update", detail: failed.message });
+  }
+}
+
+ipcMain.handle("plural:update-check", () => updateState());
+ipcMain.handle("plural:update-install", () => installUpdate());
+
 // The rooms this app started on the daemon: they end with the app (ADR 0022).
 const started = new StartedHere();
 // Whether the system opened the app when the person logged in (macOS and Windows tell it; the choice is the File menu's).
@@ -145,6 +209,7 @@ function menu(): void {
       submenu: [
         { label: "New Session…", accelerator: "CmdOrCtrl+N", click: () => main?.webContents.send("plural:menu", "new-session") },
         { label: "Join a Session…", accelerator: "CmdOrCtrl+J", click: () => main?.webContents.send("plural:menu", "join-session") },
+        ...(canUpdate ? [{ label: "Check for Updates…", click: () => void updateFromMenu() }] : []),
         { type: "separator" },
         { label: "Mission Control", accelerator: "CmdOrCtrl+Shift+M", click: () => main?.webContents.send("plural:menu", "mission") },
         { label: "Quick Prompt…", ...(QUICK ? { accelerator: QUICK, registerAccelerator: false } : {}), click: () => toPage("quick-prompt") },
