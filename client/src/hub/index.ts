@@ -64,4 +64,9 @@ export type {
   RoomStatus,
   SeatStatus,
   SharedRoom,
+  RoomEntry,
+  RoomEntryRequest,
+  RoomEntryRequestPage,
+  RoomRequestEvent,
+  RoomVisibility,
 } from "../protocol/hub";

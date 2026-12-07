@@ -20,7 +20,10 @@ import type {
   OrganizationView,
   OrgMember,
   OrgRole,
+  RoomEntryRequest,
+  RoomEntryRequestPage,
   RoomPass,
+  RoomVisibility,
   RoomStatus,
   SharedRoom,
 } from "../protocol/hub";
@@ -167,6 +170,7 @@ export interface RoomChange {
   hostMachine?: string;
   ownerAccountId?: string;
   url?: string | null;
+  visibility?: RoomVisibility;
 }
 
 export interface NewInvite {
@@ -338,7 +342,49 @@ export function createHub(transport: HubTransport) {
             ? {}
             : { owner_account_id: change.ownerAccountId }),
           ...(change.url === undefined ? {} : { url: change.url }),
+          ...(change.visibility === undefined ? {} : { visibility: change.visibility }),
         },
+      });
+    },
+
+    /** Asks the owner of a private room to let this person in. */
+    askToEnter(channel: string, room: string, note?: string): Promise<RoomEntryRequest> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/requests`,
+        body: note ? { note } : {},
+      });
+    },
+
+    /** What waits for the owner of this room. */
+    roomRequests(channel: string, room: string): Promise<RoomEntryRequestPage> {
+      return answer(transport, {
+        method: "GET",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/requests`,
+      });
+    },
+
+    /** Asks into this person's rooms that wait for them, and their own not yet answered. */
+    roomRequestsIn(organization: string): Promise<RoomEntryRequestPage> {
+      return answer(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/room-requests`,
+      });
+    },
+
+    /** The owner lets `account` into a private room, asked or not. */
+    letIn(channel: string, room: string, account: string): Promise<SharedRoom> {
+      return answer(transport, {
+        method: "PUT",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/people/${part(account)}`,
+      });
+    },
+
+    /** The owner says no to `account`, or takes back what they let in. */
+    keepOut(channel: string, room: string, account: string): Promise<SharedRoom> {
+      return answer(transport, {
+        method: "DELETE",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/people/${part(account)}`,
       });
     },
 

@@ -23,7 +23,7 @@ const MINUTES = 60 * SECONDS;
 // One path segment: an id, as the daemon makes them, possibly percent-encoded.
 const ID = "([A-Za-z0-9_.~%-]+)";
 
-const route = (method: RouteMethod, path: string, timeoutMs = 30 * SECONDS): Route => ({ method, pattern: new RegExp(`^${path.replace("{id}", ID).replace("{id2}", ID)}$`), timeoutMs });
+const route = (method: RouteMethod, path: string, timeoutMs = 30 * SECONDS): Route => ({ method, pattern: new RegExp(`^${path.replace("{id}", ID).replace("{id2}", ID).replace("{id3}", ID)}$`), timeoutMs });
 
 const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
 // A hub collection, read a page at a time.
@@ -58,6 +58,12 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/channels/{id}/rooms/{id2}"),
   route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}"),
   route("POST", "/v1/hub/channels/{id}/rooms/{id2}/pass"),
+  // Private rooms: asking in, and the owner's answer (plan stage 2).
+  route("POST", "/v1/hub/channels/{id}/rooms/{id2}/requests"),
+  route("GET", "/v1/hub/channels/{id}/rooms/{id2}/requests"),
+  route("PUT", "/v1/hub/channels/{id}/rooms/{id2}/people/{id3}"),
+  route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}/people/{id3}"),
+  route("GET", "/v1/hub/orgs/{id}/room-requests"),
   // Profiles, presence, chat and topics (ADR 0026).
   route("GET", "/v1/hub/me/profile"),
   // A profile carries its pictures: the avatar and the banner.

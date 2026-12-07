@@ -1133,6 +1133,14 @@
       ],
       "type": "object"
     },
+    "EntryStatus": {
+      "enum": [
+        "pending",
+        "allowed",
+        "declined"
+      ],
+      "type": "string"
+    },
     "HubEventPage": {
       "description": "What happened in an organization after `after`. The hub holds the request open until\nsomething happens or `wait` seconds pass; asking again with `cursor` continues the stream.\nA cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.",
       "properties": {
@@ -1151,6 +1159,7 @@
                 "message": "#/$defs/MessageEvent",
                 "profile": "#/$defs/ProfileEvent",
                 "removed": "#/$defs/RemovedEvent",
+                "room_request": "#/$defs/RoomRequestEvent",
                 "topic": "#/$defs/TopicEvent",
                 "typing": "#/$defs/TypingEvent"
               },
@@ -1177,6 +1186,9 @@
               },
               {
                 "$ref": "#/$defs/ContextEvent"
+              },
+              {
+                "$ref": "#/$defs/RoomRequestEvent"
               },
               {
                 "$ref": "#/$defs/RemovedEvent"
@@ -2508,6 +2520,139 @@
       ],
       "type": "object"
     },
+    "RoomEntry": {
+      "description": "What the person reading a room may do with it: the hub fills this per reader.",
+      "enum": [
+        "owner",
+        "allowed",
+        "asked",
+        "none"
+      ],
+      "type": "string"
+    },
+    "RoomEntryAsk": {
+      "additionalProperties": false,
+      "description": "A member asking the owner of a private room to let them in.",
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "RoomEntryRequest": {
+      "properties": {
+        "account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "decided_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "room_title": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/EntryStatus"
+        }
+      },
+      "required": [
+        "id",
+        "room_id",
+        "channel_id",
+        "room_title",
+        "account_id",
+        "name",
+        "note",
+        "status",
+        "created_at",
+        "decided_at"
+      ],
+      "type": "object"
+    },
+    "RoomEntryRequestPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/RoomEntryRequest"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "RoomPass": {
       "properties": {
         "expires_at": {
@@ -2546,6 +2691,24 @@
       ],
       "type": "object"
     },
+    "RoomRequestEvent": {
+      "description": "A request to come into a private room, asked or answered. Only its owner and the person\nwho asked are told.",
+      "properties": {
+        "kind": {
+          "const": "room_request",
+          "default": "room_request",
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/RoomEntryRequest"
+        }
+      },
+      "required": [
+        "kind",
+        "request"
+      ],
+      "type": "object"
+    },
     "RoomStatus": {
       "enum": [
         "idle",
@@ -2553,6 +2716,14 @@
         "waiting",
         "offline",
         "archived"
+      ],
+      "type": "string"
+    },
+    "RoomVisibility": {
+      "description": "Who in the channel may join a shared room (plan stage 2). A private room is still listed,\nwith its title, owner and status, but the hub gives a pass only to who the owner let in.",
+      "enum": [
+        "open",
+        "private"
       ],
       "type": "string"
     },
@@ -2578,6 +2749,17 @@
           ],
           "default": null
         },
+        "allowed": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
         "channel_id": {
           "maxLength": 64,
           "minLength": 3,
@@ -2587,6 +2769,10 @@
         "created_at": {
           "format": "date-time",
           "type": "string"
+        },
+        "entry": {
+          "$ref": "#/$defs/RoomEntry",
+          "default": "allowed"
         },
         "host_machine": {
           "maxLength": 64,
@@ -2654,6 +2840,10 @@
             }
           ],
           "default": null
+        },
+        "visibility": {
+          "$ref": "#/$defs/RoomVisibility",
+          "default": "open"
         }
       },
       "required": [
@@ -2667,6 +2857,9 @@
         "url",
         "activity",
         "people",
+        "visibility",
+        "entry",
+        "allowed",
         "created_at",
         "updated_at"
       ],
@@ -2760,6 +2953,17 @@
               "maxLength": 300,
               "pattern": "^wss?://[^\\s?#]+$",
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoomVisibility"
             },
             {
               "type": "null"
@@ -2871,6 +3075,17 @@
               "maxLength": 300,
               "pattern": "^wss?://[^\\s?#]+$",
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "visibility": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoomVisibility"
             },
             {
               "type": "null"
@@ -3276,6 +3491,15 @@
     "room_access_request": {
       "$ref": "#/$defs/RoomAccessRequest"
     },
+    "room_entry_ask": {
+      "$ref": "#/$defs/RoomEntryAsk"
+    },
+    "room_entry_request": {
+      "$ref": "#/$defs/RoomEntryRequest"
+    },
+    "room_entry_request_page": {
+      "$ref": "#/$defs/RoomEntryRequestPage"
+    },
     "room_pass": {
       "$ref": "#/$defs/RoomPass"
     },
@@ -3335,6 +3559,9 @@
     "room_pass",
     "room_access_request",
     "room_access",
+    "room_entry_ask",
+    "room_entry_request",
+    "room_entry_request_page",
     "problem",
     "profile",
     "profile_update",

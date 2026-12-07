@@ -84,7 +84,8 @@ class Chat:
         # Uploaded bytes, who uploaded them, and whether a message took them yet.
         self.files: dict[str, tuple[Attachment, bytes, str]] = {}
         self.sent_files: set[str] = set()
-        self.log: dict[str, list[tuple[int, HubEvent]]] = {}
+        # Each event with who may see it: None for everyone in the organization.
+        self.log: dict[str, list[tuple[int, HubEvent, frozenset[str] | None]]] = {}
         # The newest event of each organization no longer kept.
         self.dropped: dict[str, int] = {}
         self.seq = 0
@@ -112,10 +113,12 @@ class Chat:
             self._loop = loop
         return self._changed
 
-    def _emit(self, organization_id: str, event: HubEvent) -> None:
+    def _emit(
+        self, organization_id: str, event: HubEvent, only: frozenset[str] | None = None
+    ) -> None:
         self.seq += 1
         kept = self.log.setdefault(organization_id, [])
-        kept.append((self.seq, event))
+        kept.append((self.seq, event, only))
         if len(kept) > KEEP:
             self.dropped[organization_id] = kept[-KEEP - 1][0]
             del kept[:-KEEP]
@@ -543,11 +546,13 @@ class Chat:
 
     # -- the event stream ------------------------------------------------------------------------
 
-    def _after(self, organization_id: str, after: int) -> tuple[list[HubEvent], bool]:
+    def _after(self, organization_id: str, after: int, account: str) -> tuple[list[HubEvent], bool]:
         kept = self.log.get(organization_id, [])
         if after < self.dropped.get(organization_id, 0):
             return [], True
-        return [event for seq, event in kept if seq > after], False
+        return [
+            event for seq, event, only in kept if seq > after and (only is None or account in only)
+        ], False
 
     async def events(self, request: Request) -> Response:
         """Long-poll: answers at once with what is new, or waits up to `wait` seconds for it."""
@@ -567,24 +572,30 @@ class Chat:
         if not _CURSOR.fullmatch(raw):
             raise self._error(400, "bad_cursor", "after is not valid")
         after = int(raw)
-        items, reset = self._after(organization_id, after)
+        items, reset = self._after(organization_id, after, account)
         if not items and not reset and wait > 0:
             changed = self._condition()
             try:
                 async with changed:
                     await asyncio.wait_for(
-                        changed.wait_for(lambda: bool(self._after(organization_id, after)[0])),
+                        changed.wait_for(
+                            lambda: bool(self._after(organization_id, after, account)[0])
+                        ),
                         timeout=wait,
                     )
             except TimeoutError:
                 pass
-            items, reset = self._after(organization_id, after)
+            items, reset = self._after(organization_id, after, account)
         if reset:
             return self.hub._json(HubEventPage(items=(), cursor=str(self.seq), reset=True))
         return self.hub._json(HubEventPage(items=tuple(items[:500]), cursor=str(self.seq)))
 
     def channel_changed(self, channel: Channel) -> None:
         self._emit(channel.organization_id, ChannelEvent(channel=channel))
+
+    def tell(self, organization_id: str, event: HubEvent, only: frozenset[str]) -> None:
+        """An event only these accounts are told of."""
+        self._emit(organization_id, event, only)
 
     def member_changed(self, member: OrgMember) -> None:
         self._emit(member.organization_id, MemberEvent(member=member))

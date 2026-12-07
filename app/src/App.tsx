@@ -618,6 +618,7 @@ export function App() {
                     chatAt={chatAt}
                     topics={chatState.topics}
                     unread={chatState.unread}
+                    entries={chatState.entries}
                     onChannel={(channel) => {
                       setSettings(null);
                       setMission(false);

@@ -1,6 +1,6 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
 import { BookOpenIcon, CheckIcon, ChevronDownIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
-import type { ChosenPresence, OrganizationView, Profile, SharedRoom, Topic } from "@plural/client";
+import type { ChosenPresence, OrganizationView, Profile, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
@@ -14,6 +14,9 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu
 import { Skeleton } from "./ui/skeleton";
 import { ChannelBlock, useFolded } from "./hub/ChannelBlock";
 import { OrgBanner } from "./hub/OrgStudio";
+import { AskIn, RoomPeople } from "./hub/RoomEntry";
+import { hub } from "~/state/hub";
+import { useState } from "react";
 
 /** Who this person is here, how they show, and the way to their profile and the settings. */
 /** You in the organization: your status and the way to your profile and the settings, at the foot of the left column. */
@@ -74,6 +77,7 @@ export function OrgSidebar({
   chatAt,
   topics,
   unread,
+  entries,
   onChannel,
   onTopic,
   onContext,
@@ -101,6 +105,8 @@ export function OrgSidebar({
   chatAt: { channel: string; topic: string | null } | null;
   topics: Record<string, Topic[]>;
   unread: Record<string, true>;
+  /** Asks into private rooms not answered yet (plan stage 2). */
+  entries: RoomEntryRequest[];
   onChannel: (channel: string) => void;
   onTopic: (channel: string, topic: string) => void;
   /** Opens the context: the organization's, or a channel's. */
@@ -110,6 +116,17 @@ export function OrgSidebar({
   const { data, error } = organization;
   const owner = (account: string) => data?.members.find((member) => member.account_id === account)?.name ?? "";
   const fold = useFolded();
+  const [door, setDoor] = useState<{ kind: "ask" | "people"; room: SharedRoom } | null>(null);
+  const [doorProblem, setDoorProblem] = useState<string | null>(null);
+  const setVisibility = (room: SharedRoom, visibility: RoomVisibility) => {
+    setDoorProblem(null);
+    hub()
+      .updateRoom(room.channel_id, room.id, { visibility })
+      .then(() => {
+        organization.refresh();
+        if (visibility === "private") setDoor({ kind: "people", room: { ...room, visibility } });
+      }, (error: unknown) => setDoorProblem(reason(error)));
+  };
   return (
     <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
@@ -199,8 +216,15 @@ export function OrgSidebar({
             onShare={onShare}
             onAsk={onAsk}
             onContext={onContext}
+            entries={entries}
+            onAskIn={(room) => setDoor({ kind: "ask", room })}
+            onPeople={(room) => setDoor({ kind: "people", room })}
+            onVisibility={setVisibility}
           />
         ))}
+        {doorProblem !== null ? <p role="alert" className="mx-1 mt-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{doorProblem}</p> : null}
+        {door?.kind === "ask" ? <AskIn room={door.room} ownerName={owner(door.room.owner_account_id)} onClose={() => { setDoor(null); organization.refresh(); }} /> : null}
+        {door?.kind === "people" ? <RoomPeople room={door.room} members={data?.members ?? []} entries={entries} me={view.me.account_id} onChanged={organization.refresh} onClose={() => setDoor(null)} /> : null}
       </div>
     </aside>
   );

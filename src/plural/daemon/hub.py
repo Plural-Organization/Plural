@@ -38,6 +38,12 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "channels/{id}/rooms/{id}"),
     ("DELETE", "channels/{id}/rooms/{id}"),
     ("POST", "channels/{id}/rooms/{id}/pass"),
+    # Private rooms: asking in, and the owner's answer (plan stage 2).
+    ("POST", "channels/{id}/rooms/{id}/requests"),
+    ("GET", "channels/{id}/rooms/{id}/requests"),
+    ("PUT", "channels/{id}/rooms/{id}/people/{id}"),
+    ("DELETE", "channels/{id}/rooms/{id}/people/{id}"),
+    ("GET", "orgs/{id}/room-requests"),
     # Profiles, presence, chat and topics (ADR 0026).
     ("GET", "me/profile"),
     ("PATCH", "me/profile"),

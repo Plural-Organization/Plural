@@ -231,6 +231,25 @@ class InviteAccept(HubWrite):
     name: DisplayName
 
 
+class RoomVisibility(StrEnum):
+    """Who in the channel may join a shared room (plan stage 2). A private room is still listed,
+    with its title, owner and status, but the hub gives a pass only to who the owner let in."""
+
+    OPEN = "open"
+    PRIVATE = "private"
+
+
+class RoomEntry(StrEnum):
+    """What the person reading a room may do with it: the hub fills this per reader."""
+
+    OWNER = "owner"
+    # Anyone in an open room, or one the owner let into a private one.
+    ALLOWED = "allowed"
+    # Asked to come into a private room, not answered yet.
+    ASKED = "asked"
+    NONE = "none"
+
+
 class SharedRoom(Model):
     id: ResourceId
     channel_id: ResourceId
@@ -245,6 +264,10 @@ class SharedRoom(Model):
     activity: str | None = Field(default=None, max_length=160)
     # How many people are in the room now, the host included.
     people: int = Field(default=0, ge=0)
+    visibility: RoomVisibility = RoomVisibility.OPEN
+    entry: RoomEntry = RoomEntry.ALLOWED
+    # Who the owner let into a private room; told to the owner only, empty to everyone else.
+    allowed: tuple[ResourceId, ...] = Field(default=(), max_length=200)
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
@@ -257,6 +280,8 @@ class SharedRoomPublish(HubWrite):
     url: RoomUrl | None = None
     activity: str | None = Field(default=None, max_length=160)
     people: int = Field(default=0, ge=0)
+    # None keeps what the room had, so a host sharing again after a restart does not open it.
+    visibility: RoomVisibility | None = None
 
 
 class SharedRoomUpdate(HubWrite):
@@ -275,13 +300,14 @@ class SharedRoomUpdate(HubWrite):
     url: RoomUrl | None = None
     activity: str | None = Field(default=None, max_length=160)
     people: int | None = Field(default=None, ge=0)
+    visibility: RoomVisibility | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "SharedRoomUpdate":
         sent = self.model_fields_set
         if not sent:
             raise ValueError("name something to change")
-        for field in ("status", "host_machine", "owner_account_id", "people"):
+        for field in ("status", "host_machine", "owner_account_id", "people", "visibility"):
             if field in sent and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be cleared")
         if "owner_account_id" in sent and len(sent) > 1:
@@ -323,6 +349,35 @@ class RoomPassClaims(Model):
     holder: Key32
     iat: AwareDatetime
     exp: AwareDatetime
+
+
+class EntryStatus(StrEnum):
+    PENDING = "pending"
+    ALLOWED = "allowed"
+    DECLINED = "declined"
+
+
+class RoomEntryAsk(HubWrite):
+    """A member asking the owner of a private room to let them in."""
+
+    note: str | None = Field(default=None, max_length=300)
+
+
+class RoomEntryRequest(Model):
+    id: ResourceId
+    room_id: ResourceId
+    channel_id: ResourceId
+    room_title: str | None = Field(default=None, max_length=120)
+    account_id: ResourceId
+    name: DisplayName
+    note: str | None = Field(default=None, max_length=300)
+    status: EntryStatus
+    created_at: AwareDatetime
+    decided_at: AwareDatetime | None = None
+
+
+class RoomEntryRequestPage(Model):
+    items: tuple[RoomEntryRequest, ...] = Field(max_length=200)
 
 
 class RoomAccessRequest(HubWrite):
@@ -759,6 +814,14 @@ class ContextEvent(Model):
     entry: ContextEntry
 
 
+class RoomRequestEvent(Model):
+    """A request to come into a private room, asked or answered. Only its owner and the person
+    who asked are told."""
+
+    kind: Literal["room_request"] = "room_request"
+    request: RoomEntryRequest
+
+
 class RemovedEvent(Model):
     """Something deleted for good: a topic with its messages, or a page of the context."""
 
@@ -776,6 +839,7 @@ HubEvent = Annotated[
     | MemberEvent
     | ChannelEvent
     | ContextEvent
+    | RoomRequestEvent
     | RemovedEvent,
     Field(discriminator="kind"),
 ]
@@ -818,6 +882,9 @@ class HubContract(BaseModel):
     room_pass: RoomPass
     room_access_request: RoomAccessRequest
     room_access: RoomAccess
+    room_entry_ask: RoomEntryAsk
+    room_entry_request: RoomEntryRequest
+    room_entry_request_page: RoomEntryRequestPage
     problem: HubProblem
     profile: Profile
     profile_update: ProfileUpdate

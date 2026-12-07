@@ -2,9 +2,9 @@
 // under the channel's line, so it is plain what belongs where. Every level folds, and what is
 // folded is remembered on this computer. A session shows what its agent does, and more on hover.
 import { PreviewCard } from "@base-ui/react/preview-card";
-import { ArchiveIcon, BookOpenIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SquareTerminalIcon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, BookOpenIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, HashIcon, LockIcon, LockOpenIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SquareTerminalIcon, UsersIcon, XIcon } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
-import type { HubChannel, SharedRoom, Topic } from "@plural/client";
+import type { HubChannel, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import type { WayIn } from "~/state/hub";
@@ -82,7 +82,8 @@ function Group({ id, label, count, folded, onToggle, action, children }: { id: s
 }
 
 /** A session's card on hover: what it is, who is in it and what its agent does now. */
-function RoomPreview({ room, ownerName, repo, way, onOpen, children }: { room: SharedRoom; ownerName: string; repo: string | null; way: WayIn; onOpen: () => void; children: ReactNode }) {
+function RoomPreview({ room, ownerName, repo, way, onOpen, onAskIn, children }: { room: SharedRoom; ownerName: string; repo: string | null; way: WayIn; onOpen: () => void; onAskIn: () => void; children: ReactNode }) {
+  const outside = room.entry === "none" || room.entry === "asked";
   const away = way.kind === "away" || room.status === "offline";
   return (
     <PreviewCard.Root>
@@ -115,9 +116,15 @@ function RoomPreview({ room, ownerName, repo, way, onOpen, children }: { room: S
                 <UsersIcon className="size-3.5" />
                 {t("{count} in the room", { count: String(room.people) })}
               </span>
+              {outside ? (
+                <Button size="xs" variant={room.entry === "asked" ? "outline" : "default"} disabled={room.entry === "asked"} onClick={onAskIn}>
+                  <LockIcon /> {room.entry === "asked" ? t("Request sent") : t("Ask to join")}
+                </Button>
+              ) : (
               <Button size="xs" disabled={way.kind === "away"} onClick={onOpen}>
                 {way.kind === "away" ? t("The host is offline") : t("Open")}
               </Button>
+              )}
             </div>
           </PreviewCard.Popup>
         </PreviewCard.Positioner>
@@ -143,6 +150,11 @@ export interface ChannelBlockProps {
   onChannel: (channel: string) => void;
   onTopic: (channel: string, topic: string) => void;
   onOpen: (channel: string, room: SharedRoom) => void;
+  /** Asks into private rooms not answered yet, to show the owner how many wait. */
+  entries: RoomEntryRequest[];
+  onAskIn: (room: SharedRoom) => void;
+  onPeople: (room: SharedRoom) => void;
+  onVisibility: (room: SharedRoom, visibility: RoomVisibility) => void;
   onLeave: (room: string) => void;
   onRemoveRoom: (channel: string, room: string) => void;
   onShare: (channel: string) => void;
@@ -150,11 +162,13 @@ export interface ChannelBlockProps {
   onContext: (channel: string | null) => void;
 }
 
-export function ChannelBlock({ channel, topics, rooms, me, manages, active, chatAt, unread, joined, folded, onFold, ownerName, wayIn, onChannel, onTopic, onOpen, onLeave, onRemoveRoom, onShare, onAsk, onContext }: ChannelBlockProps) {
+export function ChannelBlock({ channel, topics, rooms, me, manages, active, chatAt, unread, joined, folded, onFold, ownerName, wayIn, onChannel, onTopic, onOpen, entries, onAskIn, onPeople, onVisibility, onLeave, onRemoveRoom, onShare, onAsk, onContext }: ChannelBlockProps) {
   const open = !folded(`ch:${channel.id}`);
   const live = topics.filter((topic) => topic.archived_at == null);
   const shownTopics = live.slice(0, TOPICS_SHOWN);
   const busy = rooms?.filter((room) => room.status === "running" || room.status === "waiting").length ?? 0;
+  // Asks into this person's private rooms here: shown even when the channel is folded.
+  const asking = entries.filter((entry) => entry.channel_id === channel.id && entry.account_id !== me && rooms?.some((room) => room.id === entry.room_id && room.entry === "owner")).length;
   const channelUnread = unread[channel.id] || live.some((topic) => unread[`t:${topic.id}`]);
   return (
     <div className="mb-1.5">
@@ -166,6 +180,11 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
         </button>
         <button type="button" onClick={() => onChannel(channel.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:underline" title={channel.description ?? channel.name}>
           <span className={cn("min-w-0 flex-1 truncate font-semibold", channelUnread && "text-sidebar-foreground")}>{channel.name}</span>
+          {asking > 0 && !open ? (
+            <span className="shrink-0 rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground tabular-nums" title={t("{count} asking to join", { count: String(asking) })}>
+              {asking}
+            </span>
+          ) : null}
           {!open && (live.length > 0 || (rooms?.length ?? 0) > 0) ? (
             <span className="flex shrink-0 items-center gap-1.5 text-2xs font-normal tabular-nums text-sidebar-muted-foreground group-hover/channel:hidden">
               {busy > 0 ? <span className="size-1.5 animate-status-pulse rounded-full bg-success" title={t("{count} sessions at work", { count: String(busy) })} /> : null}
@@ -235,14 +254,16 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
               const way = wayIn(room);
               const name = room.owner_account_id === me ? t("You") : ownerName(room.owner_account_id);
               const away = way.kind === "away" || room.status === "offline";
+              const outside = room.entry === "none" || room.entry === "asked";
+              const waiting = room.entry === "owner" ? entries.filter((entry) => entry.room_id === room.id && entry.account_id !== me).length : 0;
               return (
                 <div key={room.id} className="group/row relative">
-                  <RoomPreview room={room} ownerName={name} repo={room.repo ?? null} way={way} onOpen={() => onOpen(channel.id, room)}>
+                  <RoomPreview room={room} ownerName={name} repo={room.repo ?? null} way={way} onOpen={() => onOpen(channel.id, room)} onAskIn={() => onAskIn(room)}>
                     <button
                       type="button"
                       data-active={active === room.id || undefined}
-                      disabled={way.kind === "away"}
-                      onClick={() => onOpen(channel.id, room)}
+                      disabled={outside ? room.entry === "asked" : way.kind === "away"}
+                      onClick={() => (outside ? onAskIn(room) : onOpen(channel.id, room))}
                       className="flex w-full min-w-0 items-start gap-2 rounded-md py-1 ps-2 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover disabled:cursor-default disabled:text-sidebar-muted-foreground disabled:hover:bg-transparent data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
                     >
                       <span className="relative mt-0.5 shrink-0">
@@ -252,6 +273,12 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
                           <span className="min-w-0 flex-1 truncate">{room.title ?? t("New session")}</span>
+                          {room.visibility === "private" ? <LockIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Private")} /> : null}
+                          {waiting > 0 ? (
+                            <span className="shrink-0 rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground tabular-nums" title={t("{count} asking to join", { count: String(waiting) })}>
+                              {waiting}
+                            </span>
+                          ) : null}
                           {room.people > 1 && !away ? (
                             <span className="flex shrink-0 items-center gap-0.5 text-2xs tabular-nums text-sidebar-muted-foreground" title={t("{count} in the room", { count: String(room.people) })}>
                               <UsersIcon className="size-3" />
@@ -260,7 +287,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                           ) : null}
                         </span>
                         <span className={cn("block truncate text-2xs", room.status === "running" && !away ? "text-success" : room.status === "waiting" && !away ? "text-warning" : "text-sidebar-muted-foreground")}>
-                          {room.activity && !away ? room.activity : [name, room.repo].filter(Boolean).join(" · ")}
+                          {room.entry === "asked" ? t("Request sent, waiting for {owner}", { owner: name }) : room.entry === "none" ? t("Private · ask to join") : room.activity && !away ? room.activity : [name, room.repo].filter(Boolean).join(" · ")}
                         </span>
                       </span>
                     </button>
@@ -282,6 +309,25 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                         <EllipsisIcon />
                       </MenuTrigger>
                       <MenuPopup align="end" className="min-w-48">
+                        {room.entry === "owner" ? (
+                          <>
+                            {room.visibility === "private" ? (
+                              <>
+                                <MenuItem onClick={() => onPeople(room)}>
+                                  <UsersIcon /> {t("Who may join")}
+                                  {waiting > 0 ? <span className="ms-auto rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground">{waiting}</span> : null}
+                                </MenuItem>
+                                <MenuItem onClick={() => onVisibility(room, "open")}>
+                                  <LockOpenIcon /> {t("Open to the channel")}
+                                </MenuItem>
+                              </>
+                            ) : (
+                              <MenuItem onClick={() => onVisibility(room, "private")}>
+                                <LockIcon /> {t("Make private")}
+                              </MenuItem>
+                            )}
+                          </>
+                        ) : null}
                         <MenuItem variant="destructive" onClick={() => onRemoveRoom(room.channel_id, room.id)}>
                           <XIcon /> {t("Remove from channel")}
                         </MenuItem>

@@ -27,6 +27,11 @@ export type OrgRole = "owner" | "admin" | "member";
 export type SeatStatus = "none" | "inactive" | "active";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "EntryStatus".
+ */
+export type EntryStatus = "pending" | "allowed" | "declined";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "InviteRole".
  */
 export type InviteRole = "admin" | "member";
@@ -41,10 +46,25 @@ export type OrgPlan = "team_free" | "team_pro" | "enterprise";
  */
 export type RoomStatus = "idle" | "running" | "waiting" | "offline" | "archived";
 /**
+ * Who in the channel may join a shared room (plan stage 2). A private room is still listed,
+ * with its title, owner and status, but the hub gives a pass only to who the owner let in.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomVisibility".
+ */
+export type RoomVisibility = "open" | "private";
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "Presence".
  */
 export type Presence = "online" | "idle" | "dnd" | "invisible" | "offline";
+/**
+ * What the person reading a room may do with it: the hub fills this per reader.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomEntry".
+ */
+export type RoomEntry = "owner" | "allowed" | "asked" | "none";
 
 /**
  * Schema root that keeps every Hub type reachable by the TS generator.
@@ -90,6 +110,9 @@ export interface HubSchema {
   reaction_toggle: ReactionToggle;
   room_access: RoomAccess;
   room_access_request: RoomAccessRequest;
+  room_entry_ask: RoomEntryAsk;
+  room_entry_request: RoomEntryRequest;
+  room_entry_request_page: RoomEntryRequestPage;
   room_pass: RoomPass;
   room_pass_request: RoomPassRequest;
   shared_room: SharedRoom;
@@ -785,7 +808,15 @@ export interface HubEventPage {
    * @maxItems 500
    */
   items: (
-    MessageEvent | TopicEvent | TypingEvent | ProfileEvent | MemberEvent | ChannelEvent | ContextEvent | RemovedEvent
+    | MessageEvent
+    | TopicEvent
+    | TypingEvent
+    | ProfileEvent
+    | MemberEvent
+    | ChannelEvent
+    | ContextEvent
+    | RoomRequestEvent
+    | RemovedEvent
   )[];
   reset: boolean;
 }
@@ -909,6 +940,33 @@ export interface ChannelEvent {
 export interface ContextEvent {
   entry: ContextEntry;
   kind: "context";
+}
+/**
+ * A request to come into a private room, asked or answered. Only its owner and the person
+ * who asked are told.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomRequestEvent".
+ */
+export interface RoomRequestEvent {
+  kind: "room_request";
+  request: RoomEntryRequest;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomEntryRequest".
+ */
+export interface RoomEntryRequest {
+  account_id: string;
+  channel_id: string;
+  created_at: string;
+  decided_at: string | null;
+  id: string;
+  name: string;
+  note: string | null;
+  room_id: string;
+  room_title: string | null;
+  status: EntryStatus;
 }
 /**
  * Something deleted for good: a topic with its messages, or a page of the context.
@@ -1217,6 +1275,25 @@ export interface RoomAccessRequest {
   accounts: [string, ...string[]];
 }
 /**
+ * A member asking the owner of a private room to let them in.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomEntryAsk".
+ */
+export interface RoomEntryAsk {
+  note?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomEntryRequestPage".
+ */
+export interface RoomEntryRequestPage {
+  /**
+   * @maxItems 200
+   */
+  items: RoomEntryRequest[];
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "RoomPass".
  */
@@ -1240,8 +1317,16 @@ export interface RoomPassRequest {
  */
 export interface SharedRoom {
   activity: string | null;
+  /**
+   * @maxItems 200
+   */
+  allowed: string[];
   channel_id: string;
   created_at: string;
+  /**
+   * What the person reading a room may do with it: the hub fills this per reader.
+   */
+  entry: "owner" | "allowed" | "asked" | "none";
   host_machine: string;
   id: string;
   owner_account_id: string;
@@ -1251,6 +1336,11 @@ export interface SharedRoom {
   title: string | null;
   updated_at: string;
   url: string | null;
+  /**
+   * Who in the channel may join a shared room (plan stage 2). A private room is still listed,
+   * with its title, owner and status, but the hub gives a pass only to who the owner let in.
+   */
+  visibility: "open" | "private";
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -1275,6 +1365,7 @@ export interface SharedRoomPublish {
   status: RoomStatus;
   title?: string | null;
   url?: string | null;
+  visibility?: RoomVisibility | null;
 }
 /**
  * A change to a room that is already shared; it never creates one.
@@ -1295,6 +1386,7 @@ export interface SharedRoomUpdate {
   status?: RoomStatus | null;
   title?: string | null;
   url?: string | null;
+  visibility?: RoomVisibility | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

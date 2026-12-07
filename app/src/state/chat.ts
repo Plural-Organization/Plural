@@ -1,7 +1,7 @@
 // An organization's chat as this page knows it (ADR 0026): profiles, the channels' messages and
 // topics, who is typing. One long-polled event stream keeps it live; a chat is loaded when opened.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import type { ChatMessage, ChosenPresence, HubEventPage, NewMessage, OrgProfileChange, Profile, ProfileChange, Topic } from "@plural/client";
+import type { ChatMessage, ChosenPresence, HubEventPage, NewMessage, OrgProfileChange, Profile, ProfileChange, RoomEntryRequest, Topic } from "@plural/client";
 import { hub } from "./hub";
 
 /** A chat is a channel's own (`channel`) or a topic's (`t:topic`). */
@@ -27,11 +27,13 @@ export interface ChatSnapshot {
   unread: Record<string, true>;
   /** Counts the context changes seen in the stream, so an open context page asks again. */
   contextAt: number;
+  /** Asks into private rooms not answered yet: into this person's rooms, and their own. */
+  entries: RoomEntryRequest[];
   live: boolean;
   error: Error | null;
 }
 
-const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, live: false, error: null };
+const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, entries: [], live: false, error: null };
 const TYPING_MS = 8_000;
 const TYPING_EVERY_MS = 4_000;
 const RETRY_MS = 3_000;
@@ -88,8 +90,8 @@ export class OrgChat {
 
   private async loadPeople(): Promise<void> {
     const api = hub();
-    const [me, people] = await Promise.all([api.profile(), api.profiles(this.organization)]);
-    this.set({ me: people.find((item) => item.account_id === me.account_id) ?? me, profiles: Object.fromEntries(people.map((item) => [item.account_id, item])) });
+    const [me, people, entries] = await Promise.all([api.profile(), api.profiles(this.organization), api.roomRequestsIn(this.organization)]);
+    this.set({ me: people.find((item) => item.account_id === me.account_id) ?? me, profiles: Object.fromEntries(people.map((item) => [item.account_id, item])), entries: [...entries.items] });
   }
 
   private async follow(): Promise<void> {
@@ -130,7 +132,7 @@ export class OrgChat {
   }
 
   private apply(page: HubEventPage): void {
-    let { threads, topics, typing, profiles, me, unread, contextAt } = this.state;
+    let { threads, topics, typing, profiles, me, unread, contextAt, entries } = this.state;
     let roster = false;
     for (const event of page.items) {
       if (event.kind === "message") {
@@ -158,6 +160,11 @@ export class OrgChat {
         if (event.profile.account_id === me?.account_id) me = { ...event.profile, presence: me.presence };
       } else if (event.kind === "context") {
         contextAt += 1;
+      } else if (event.kind === "room_request") {
+        const rest = entries.filter((item) => item.id !== event.request.id);
+        entries = event.request.status === "pending" ? [...rest, event.request] : rest;
+        // What the reader may do with the room changed.
+        roster = true;
       } else if (event.kind === "removed") {
         if (event.what === "context") contextAt += 1;
         else {
@@ -171,7 +178,7 @@ export class OrgChat {
         roster = true;
       }
     }
-    this.set({ threads, topics, typing, profiles, me, unread, contextAt });
+    this.set({ threads, topics, typing, profiles, me, unread, contextAt, entries });
     if (roster) this.onRoster();
   }
 
