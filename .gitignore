@@ -92,3 +92,6 @@ CLAUDE.local.md
 desktop/dist-electron/
 desktop/release/
 desktop/host/
+desktop/bin/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

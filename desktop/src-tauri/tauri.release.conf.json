@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "../host/plural-host": "plural-host",
+      "../bin/plural-speech": "plural-speech"
+    }
+  }
+}

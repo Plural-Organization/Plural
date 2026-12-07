@@ -152,6 +152,16 @@ Other scripts:
 
 The packaged app is signed ad hoc and not notarized yet, so macOS asks for confirmation the first time it opens. See [docs/development.md](docs/development.md#packaging-and-signing).
 
+### The Rust shell (Tauri)
+
+`src-tauri/` is the same app with its shell in Rust on [Tauri](https://tauri.app) instead of Electron: the page is unchanged, and `src-tauri/src/bridge.js` gives it the same `window.plural` the preload did. It uses the system's WebKit, so the app is smaller, opens its window sooner and uses less memory. Electron stays the released app until the Tauri one has replaced it. It needs Rust (`brew install rust` or [rustup](https://rustup.rs)).
+
+| Command | What it does |
+| --- | --- |
+| `npm run tauri:dev` | Vite with hot reload, and the Tauri app on top of it |
+| `npm run tauri:build` | Builds the page and the app, and packages `Plural.app` and a `.dmg` into `src-tauri/target/release/bundle/` (needs the frozen host in `host/`) |
+| `npm run test:rust` | The shell's tests |
+
 ## How the app finds the engine
 
 Every session and every account, team, agent action goes through `plural-host`. The app looks for it in this order:
