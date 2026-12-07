@@ -152,6 +152,10 @@ Other scripts:
 
 The packaged app is signed ad hoc and not notarized yet, so macOS asks for confirmation the first time it opens. See [docs/development.md](docs/development.md#packaging-and-signing).
 
+## Updating
+
+On a Mac the installed app updates itself: **Settings, About, Updates** and **File, Check for Updates…** look at the newest release of Plural, and **Update and restart** downloads the zip of this chip, checks it against the release's `.sha256`, unpacks it beside the app and swaps it in after the app quits. The built-in Electron updater needs a Developer ID signature; this one does not, and a file the app downloads itself carries no quarantine mark. It needs the folder holding `Plural.app` to be writable (Applications is, for an admin), and a release without a checksum file is announced but not installed. The new app replaces the engine's daemon when it opens.
+
 ## How the app finds the engine
 
 Every session and every account, team, agent action goes through `plural-host`. The app looks for it in this order:

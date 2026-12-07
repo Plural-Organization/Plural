@@ -159,6 +159,10 @@ export interface PluralDesktop {
   /** `local`: the relay had already dropped this computer, so the team was only forgotten here. */
   teamLeave(): Promise<{ ok: true; message: string; local: boolean } | TeamFailure>;
   installEngine(): Promise<{ opened: boolean; command: string }>;
+  /** Looks for a newer release of this app; `supported` is false where the app cannot replace itself (not an installed Mac app). */
+  updateCheck(): Promise<{ supported: boolean; current: string; latest: string | null; problem: string | null }>;
+  /** Downloads and installs the release `updateCheck` found, and restarts the app; it answers only when that failed. */
+  updateInstall(): Promise<{ ok: false; message: string }>;
   login(): Promise<void>;
   loginCancel(): Promise<void>;
   logout(): Promise<void>;
