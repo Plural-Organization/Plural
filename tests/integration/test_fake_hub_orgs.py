@@ -263,6 +263,7 @@ def test_a_logo_is_a_small_raster_picture_the_owner_sets_and_removes() -> None:
         {},
         {"name": None},
         {"logo": "https://example.test/logo.png"},
+        {"logo": "https://cdn.plrl.host/img/short.webp"},
         {"logo": "data:image/svg+xml;base64,PHN2Zz4="},
         {"logo": f'{logo}"><script>'},
         {"logo": "data:image/png;base64," + "A" * 48_000},
@@ -270,6 +271,10 @@ def test_a_logo_is_a_small_raster_picture_the_owner_sets_and_removes() -> None:
     for body in refused:
         assert hub.send("a_own", "PATCH", path, body).status_code == 422, body
     assert hub.view("a_own", org)["organization"]["logo"] == logo
+    # The link a hub with a CDN answers with is a picture too, and so is sent back as it is.
+    link = "https://cdn.plrl.host/img/" + "a" * 32 + ".webp"
+    assert hub.send("a_own", "PATCH", path, {"logo": link}).status_code == 200
+    assert hub.view("a_own", org)["organization"]["logo"] == link
     removed = hub.send("a_own", "PATCH", path, {"logo": None}).json()["organization"]
     assert removed["logo"] is None
 

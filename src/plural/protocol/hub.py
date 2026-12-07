@@ -8,12 +8,17 @@ from plural.protocol.remote import Key32
 
 ResourceId = Annotated[str, Field(min_length=3, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")]
 DisplayName = Annotated[str, Field(min_length=1, max_length=80)]
-# A small raster picture kept in the record itself: nothing to fetch, nowhere else to store it.
-# Not SVG.
-# shortcut: it travels with every read of the organization; keep it elsewhere when lists get heavy.
+# A picture is sent as a `data:` URL; the hub keeps it on the CDN and answers with the link
+# (`https://<cdn>/img/<random>.webp`), or with the `data:` URL itself when it has no CDN.
+# Sending back a link the hub gave leaves the picture as it is.
+_CDN_LINK = r"https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\.webp"
+# A small raster picture, not SVG.
 Logo = Annotated[
     str,
-    Field(max_length=48_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$"),
+    Field(
+        max_length=48_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={{0,2}}|{_CDN_LINK})$",
+    ),
 ]
 Cursor = Annotated[str, Field(min_length=1, max_length=512)]
 # Where clients open a room (ADR 0025). The hub takes only addresses on its own relays.
@@ -21,11 +26,19 @@ RoomUrl = Annotated[str, Field(max_length=300, pattern=r"^wss?://[^\s?#]+$")]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 # A banner picture the app has already cut to 5:2, about 960 px wide.
 BannerImage = Annotated[
-    str, Field(max_length=400_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+    str,
+    Field(
+        max_length=400_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|{_CDN_LINK})$",
+    ),
 ]
 # A small picture the app has already cut to a square: about 256 px, a few tens of kilobytes.
 AvatarImage = Annotated[
-    str, Field(max_length=200_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+    str,
+    Field(
+        max_length=200_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|{_CDN_LINK})$",
+    ),
 ]
 
 
