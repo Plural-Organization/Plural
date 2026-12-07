@@ -170,12 +170,17 @@ jobs:
           test -n "$app"
           "$app/Contents/Resources/plural-host/plural-host" --frozen-selftest
           lipo -archs "$app/Contents/Resources/plural-speech"
+      - name: Checksums, which `install.sh --app` checks
+        run: |
+          cd desktop/release
+          for file in Plural-Code-*.dmg Plural-Code-*.zip; do shasum -a 256 "$file" > "$file.sha256"; done
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.arch }}
           path: |
             desktop/release/Plural-Code-*.dmg
             desktop/release/Plural-Code-*.zip
+            desktop/release/Plural-Code-*.sha256
 
   publish:
     needs: build
