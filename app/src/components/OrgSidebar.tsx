@@ -1,5 +1,5 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { ArchiveIcon, CheckIcon, ChevronDownIcon, DoorOpenIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
+import { ArchiveIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, DoorOpenIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
 import type { ChosenPresence, OrganizationView, Profile, SharedRoom, Topic } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -82,6 +82,7 @@ export function OrgSidebar({
   unread,
   onChannel,
   onTopic,
+  onContext,
 }: {
   view: OrganizationView;
   organization: Polled<Organized>;
@@ -106,6 +107,8 @@ export function OrgSidebar({
   unread: Record<string, true>;
   onChannel: (channel: string) => void;
   onTopic: (channel: string, topic: string) => void;
+  /** Opens the context: the organization's, or a channel's. */
+  onContext: (channel: string | null) => void;
 }) {
   const manages = view.me.role === "owner" || view.me.role === "admin";
   const { data, error } = organization;
@@ -123,6 +126,9 @@ export function OrgSidebar({
             <MenuPopup align="start" className="min-w-48">
               <MenuItem onClick={() => onAsk({ kind: "members" })}>
                 <UsersIcon /> {t("Members")}
+              </MenuItem>
+              <MenuItem onClick={() => onContext(null)}>
+                <BookOpenIcon /> {t("Organization context")}
               </MenuItem>
               {view.me.role === "owner" ? (
                 <MenuItem onClick={() => onAsk({ kind: "edit-organization" })}>
@@ -183,6 +189,9 @@ export function OrgSidebar({
                     <EllipsisIcon />
                   </MenuTrigger>
                   <MenuPopup align="end" className="min-w-48">
+                    <MenuItem onClick={() => onContext(channel.id)}>
+                      <BookOpenIcon /> {t("Channel context")}
+                    </MenuItem>
                     <MenuItem onClick={() => onAsk({ kind: "rename-channel", channel: channel.id, name: channel.name })}>
                       <PencilIcon /> {t("Rename channel")}
                     </MenuItem>

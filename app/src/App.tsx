@@ -17,8 +17,9 @@ import { TitleActivity } from "./components/TitleActivity";
 import { useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { useOrgChat } from "./state/chat";
 import { ChannelChat } from "./components/hub/ChannelChat";
+import { ContextPanel } from "./components/hub/ContextPanel";
 import { ProfileStudio } from "./components/hub/ProfileStudio";
-import { asShown } from "./components/hub/people";
+import { asShown, nameOf } from "./components/hub/people";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
 import { useStoredWidth } from "./components/ResizeHandle";
@@ -329,6 +330,8 @@ export function App() {
   // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
   const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
+  // The context page, and the channel it was opened from (null: the organization's own).
+  const [contextFor, setContextFor] = useState<{ channel: string | null } | null>(null);
   const { chat, state: chatState } = useOrgChat(view?.organization.id ?? null, organization.refresh);
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
@@ -593,6 +596,7 @@ export function App() {
                       setMission(false);
                       setChatAt({ channel, topic });
                     }}
+                    onContext={(channel) => setContextFor({ channel })}
                   />
                 ) : (
                 <AppSidebar
@@ -762,6 +766,7 @@ export function App() {
                   channel={chatChannel}
                   topic={chatAt.topic}
                   onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
+                  onContext={() => setContextFor({ channel: chatAt.channel })}
                   people={{
                     me: view.me.account_id,
                     members: organization.data?.members ?? [],
@@ -775,6 +780,17 @@ export function App() {
           ) : null}
         </main>
       </div>
+      {contextFor !== null && view !== null ? (
+        <ContextPanel
+          organization={{ id: view.organization.id, name: view.organization.name }}
+          channel={contextFor.channel === null ? null : (organization.data?.channels.find((item) => item.id === contextFor.channel) ?? null)}
+          version={chatState.contextAt}
+          me={view.me.account_id}
+          manages={view.me.role === "owner" || view.me.role === "admin"}
+          nameOf={(account) => nameOf(account, organization.data?.members ?? [], shownProfiles)}
+          onClose={() => setContextFor(null)}
+        />
+      ) : null}
       {editingProfile && chat !== null && chatState.me !== null ? (
         <ProfileStudio
           me={chatState.me}

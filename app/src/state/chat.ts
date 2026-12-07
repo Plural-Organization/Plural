@@ -25,11 +25,13 @@ export interface ChatSnapshot {
   typing: Record<string, Record<string, number>>;
   /** Chats with messages this person has not seen. */
   unread: Record<string, true>;
+  /** Counts the context changes seen in the stream, so an open context page asks again. */
+  contextAt: number;
   live: boolean;
   error: Error | null;
 }
 
-const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, live: false, error: null };
+const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, live: false, error: null };
 const TYPING_MS = 8_000;
 const TYPING_EVERY_MS = 4_000;
 const RETRY_MS = 3_000;
@@ -128,7 +130,7 @@ export class OrgChat {
   }
 
   private apply(page: HubEventPage): void {
-    let { threads, topics, typing, profiles, me, unread } = this.state;
+    let { threads, topics, typing, profiles, me, unread, contextAt } = this.state;
     let roster = false;
     for (const event of page.items) {
       if (event.kind === "message") {
@@ -154,11 +156,13 @@ export class OrgChat {
         profiles = { ...profiles, [event.profile.account_id]: event.profile };
         // The stream shows this person as others see them; their own choice (invisible) stays.
         if (event.profile.account_id === me?.account_id) me = { ...event.profile, presence: me.presence };
+      } else if (event.kind === "context") {
+        contextAt += 1;
       } else {
         roster = true;
       }
     }
-    this.set({ threads, topics, typing, profiles, me, unread });
+    this.set({ threads, topics, typing, profiles, me, unread, contextAt });
     if (roster) this.onRoster();
   }
 

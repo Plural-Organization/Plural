@@ -1,7 +1,7 @@
 // A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
-import { ArchiveIcon, ArchiveRestoreIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatMessage, HubChannel, OrgMember, Profile, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
@@ -783,7 +783,7 @@ function MemberList({ people }: { people: ChatPeople }) {
   );
 }
 
-export function ChannelChat({ chat, state, channel, topic, people, onTopic }: { chat: OrgChat; state: ChatSnapshot; channel: HubChannel; topic: string | null; people: ChatPeople; onTopic: (topic: string | null) => void }) {
+export function ChannelChat({ chat, state, channel, topic, people, onTopic, onContext }: { chat: OrgChat; state: ChatSnapshot; channel: HubChannel; topic: string | null; people: ChatPeople; onTopic: (topic: string | null) => void; onContext: () => void }) {
   const [members, setMembers] = useState(true);
   const [starting, setStarting] = useState<{ from: ChatMessage | null } | null>(null);
   const [listing, setListing] = useState(false);
@@ -811,6 +811,9 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic }: { 
         <span className="flex-1" />
         {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
         <div className="no-drag flex items-center gap-0.5">
+          <Button size="icon-sm" variant="ghost" title={t("Channel context")} aria-label={t("Channel context")} onClick={onContext}>
+            <BookOpenIcon />
+          </Button>
           <Popover.Root open={listing} onOpenChange={setListing}>
             <Popover.Trigger render={<Button size="icon-sm" variant={listing ? "secondary" : "ghost"} title={t("Topics")} aria-label={t("Topics")} />}>
               <MessagesSquareIcon />
