@@ -11,7 +11,7 @@ import type { WayIn } from "~/state/hub";
 import { Avatar } from "../chat/Timeline";
 import type { HubAsk } from "../HubDialogs";
 import { Button } from "../ui/button";
-import { Menu, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 
 const FOLDED = "plural.sidebar.folded";
 const TOPICS_SHOWN = 6;
@@ -318,6 +318,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                               </MenuItem>
                             ) : null}
                             <MenuSeparator />
+                            <MenuGroup>
                             <MenuGroupLabel>{t("Who sees it")}</MenuGroupLabel>
                             {(["open", "private", "hidden"] as const).map((level) => (
                               <MenuItem key={level} onClick={() => level !== room.visibility && onVisibility(room, level)}>
@@ -329,6 +330,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                                 {room.visibility === level ? <CheckIcon className="ms-auto" /> : null}
                               </MenuItem>
                             ))}
+                            </MenuGroup>
                             <MenuSeparator />
                           </>
                         ) : null}
