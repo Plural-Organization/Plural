@@ -59,8 +59,10 @@ free text, limited in length and to printable characters.
 
 ## Consequences
 
-- A room gets its organization's and channel's pinned context in its briefing, and a search tool
-  over the rest (next step of the plan).
+- A room shown in a channel puts the pinned pages of its organization, then its channel, into its
+  agent's system prompt (`GET /v1/channels/{channel}/context/brief`, asked again every half minute),
+  and gives the agent `context_search` and `context_read` over the rest, as its owner. A room's
+  timeline names the pages an answer relied on. A private room has no team context.
 - A suggestion from an agent never reaches the context without a person, so the context stays what
   the team agreed.
 - Pictures and files in the organization's own pages need an upload of their own; until then they

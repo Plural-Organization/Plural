@@ -1276,6 +1276,11 @@ export const ru: Record<string, string> = {
   "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} больше не сможет открывать комнаты в {organization}. Уже открытые останутся в списке, но перестанут обновляться.",
   "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "Вы пока не можете делиться сессиями в {organization}. Попросите владельца или админа разрешить это в «Участниках».",
   // Context (ADR 0027)
+  "Searched the team's context": "Искал в контексте команды",
+  "Read a page of the team's context": "Прочитал страницу контекста команды",
+  "Relied on": "Опирался на",
+  "The organization's page": "Страница организации",
+  "The channel's page": "Страница канала",
   "Add a page inside": "Добавить страницу внутрь",
   "Add an icon": "Добавить иконку",
   "An agent suggested this page. Agents use it once somebody takes it in.": "Эту страницу предложил агент. Агенты начнут её использовать, когда её примут.",

@@ -58,6 +58,7 @@ export interface HubSchema {
   channel_page: ChannelPage;
   channel_update: ChannelUpdate;
   chat_message: ChatMessage;
+  context_brief: ContextBrief;
   context_entry: ContextEntry;
   context_entry_create: ContextEntryCreate;
   context_entry_page: ContextEntryPage;
@@ -422,6 +423,25 @@ export interface Reaction {
    */
   accounts: string[];
   emoji: string;
+}
+/**
+ * What every room of a channel starts with: the pinned pages of its organization, then of the
+ * channel, each level in tree order. The channel's pages refine the organization's.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextBrief".
+ */
+export interface ContextBrief {
+  /**
+   * @maxItems 200
+   */
+  channel: ContextEntry[];
+  channel_id: string;
+  /**
+   * @maxItems 200
+   */
+  organization: ContextEntry[];
+  organization_id: string;
 }
 /**
  * One page of what an organization or a channel knows: a title, an icon and a markdown body.

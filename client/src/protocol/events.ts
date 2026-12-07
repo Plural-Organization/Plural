@@ -135,6 +135,7 @@ export type ContextPartKind =
   | "skills"
   | "agents"
   | "plugins"
+  | "team_context"
   | "tools"
   | "messages"
   | "tool_results"

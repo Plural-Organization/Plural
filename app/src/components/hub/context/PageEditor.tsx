@@ -97,6 +97,7 @@ export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onEr
   const [uploading, setUploading] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const pending = useRef<{ kind: "image" | "file"; from: number; to: number } | null>(null);
   // Read by the key handler, which the editor keeps from its first render.
   const live = useRef({ slash, chosen, blocks: [] as Block[], onLeaveTop, onChange, choose: (_block: Block) => {} });
@@ -233,6 +234,10 @@ export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onEr
 
   live.current = { slash, chosen, blocks, onLeaveTop, onChange, choose };
 
+  // The picked block stays in view as the arrows move through a list longer than the menu.
+  useEffect(() => {
+    menu.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [chosen, slash?.query]);
   useEffect(() => {
     if (editor && onReady) onReady(editor);
   }, [editor, onReady]);
@@ -263,7 +268,7 @@ export function PageEditor({ body, editable, channel, onChange, onLeaveTop, onEr
       ) : null}
       <input ref={picker} type="file" hidden onChange={(event) => void upload(event.currentTarget.files).finally(() => (event.currentTarget.value = ""))} />
       {slash && blocks.length > 0 ? (
-        <div role="listbox" aria-label={t("Blocks")} className="absolute z-20 mt-1 max-h-80 w-72 overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg" style={{ left: Math.max(0, slash.left - 8), top: slash.top }} onMouseDown={(event) => event.preventDefault()}>
+        <div ref={menu} role="listbox" aria-label={t("Blocks")} className="absolute z-20 mt-1 max-h-80 w-72 overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg" style={{ left: Math.max(0, slash.left - 8), top: slash.top }} onMouseDown={(event) => event.preventDefault()}>
           <p className="px-2 pt-1 pb-1.5 text-2xs font-medium text-muted-foreground">{t("Blocks")}</p>
           {blocks.map((block, index) => (
             <button

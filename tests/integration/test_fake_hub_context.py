@@ -169,3 +169,29 @@ def test_every_change_reaches_the_event_stream_and_an_archived_channel_is_read_o
     late = page(hub, "a_own", f"/v1/channels/{channel}/context", "Late", "Too late.")
     assert late.status_code == 409
     assert hub.send("a_bob", "GET", f"/v1/channels/{channel}/context").status_code == 200
+
+
+def test_a_room_reads_its_channel_pinned_brief_and_searches_from_the_channel() -> None:
+    hub, org, channel = org_with_two()
+    other = hub.channel("a_own", org, "frontend").json()["id"]
+    org_path = f"/v1/orgs/{org}/context"
+    chan_path = f"/v1/channels/{channel}/context"
+    top = page(hub, "a_own", org_path, "Company", "We build Plural.", pinned=True).json()
+    page(hub, "a_own", org_path, "Unpinned", "Only by search.")
+    rules = page(hub, "a_bob", chan_path, "Rules", "Review first.", pinned=True).json()
+    page(hub, "a_bob", chan_path, "Deep", "Inside rules.", pinned=True, parent_id=rules["id"])
+    page(hub, "a_bob", chan_path, "First", "Before rules.", pinned=True, position=0.5)
+    page(hub, "a_bob", f"/v1/channels/{other}/context", "Theirs", "Tokens.", pinned=True)
+
+    brief = hub.send("a_bob", "GET", f"{chan_path}/brief").json()
+    assert brief["organization_id"] == org
+    assert [e["title"] for e in brief["organization"]] == ["Company"]
+    assert [e["title"] for e in brief["channel"]] == ["First", "Rules", "Deep"]
+
+    found = hub.send("a_bob", "GET", f"{chan_path}/search?q=tokens%20plural").json()["items"]
+    assert [h["entry"]["title"] for h in found] == ["Company"]
+
+    read = hub.send("a_bob", "GET", f"/v1/context/{top['id']}")
+    assert read.json()["body"] == "We build Plural."
+    assert hub.send("a_stranger", "GET", f"/v1/context/{top['id']}").status_code == 404
+    assert hub.send("a_stranger", "GET", f"{chan_path}/brief").status_code == 404

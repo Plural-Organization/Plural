@@ -29,6 +29,7 @@ from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
+from plural.agent.tools.extra.team_context import ContextReadTool, ContextSearchTool
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.policy.engine import Policy
 from plural.host.account import AccountError, AccountStore
@@ -66,6 +67,7 @@ from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator
 from plural.host.team import DirectoryClient, TeamProfile, TeamStore
 from plural.host.team_admission import TeamAdmission
+from plural.host.team_context import TeamContext
 from plural.host.transport.base import HostTransport
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
@@ -78,6 +80,7 @@ from plural.security.keys import load_or_create_host_key
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
+from plural.storage.sessions import HUB_CHANNEL
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -107,6 +110,8 @@ class Host:
     plugins: PluginHost | None = None
     # How a shared room is shown on the hub; None for a private one.
     shown: HubPresence | None = None
+    # The pinned pages of the room's organization and channel, kept fresh; None for a private room.
+    team_context: TeamContext | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
@@ -124,6 +129,8 @@ class Host:
                     group.create_task(self._announce_when_taken_in(self.transport), name="announce")
                 if self.chat_link is not None:
                     group.create_task(self.chat_link.serve(), name="mcp_link")
+                if self.team_context is not None:
+                    group.create_task(self.team_context.run(), name="team_context")
         except* HandedAway:
             raise HandedAway(f"the room {self.room} is another host's now") from None
 
@@ -356,6 +363,14 @@ async def _assemble(
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
+    hub_client = HubClient(AccountStore(state_dir))
+    # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
+    team_context = (
+        TeamContext(hub_client) if settings.channel or await store.meta(HUB_CHANNEL) else None
+    )
+    if team_context is not None:
+        tools.register(ContextSearchTool(team_context))
+        tools.register(ContextReadTool(team_context))
     if settings.team:
         # A team session can ask the team's other sessions, each on its own repository.
         from plural.host.team import TeamStore
@@ -381,6 +396,7 @@ async def _assemble(
             skills=skills,
             agents=agents,
             plugins=plugins,
+            team=team_context,
             tool_rules=tools.guidelines(),
         ),
         tool_ctx=ToolCtx(workspace=workspace, backend=LocalBackend()),
@@ -435,8 +451,10 @@ async def _assemble(
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
     team = await _team_admission(settings, store, clock, room, profile) if profile else None
     board = ConflictBoard(workspace.root) if settings.team else None
-    hub_client = HubClient(AccountStore(state_dir))
     shown = await open_hub_presence(settings, room, store, lambda: actor.state, client=hub_client)
+    if team_context is not None and shown is not None:
+        presence = shown
+        team_context.follow(lambda: presence.channel)
     hub = (
         await _hub_admission(settings, store, clock, room, shown, hub_client)
         if shown is not None
@@ -542,6 +560,7 @@ async def _assemble(
         chat_link=chat_link,
         plugins=plugins,
         shown=shown,
+        team_context=team_context,
         displaced=displaced,
     )
 

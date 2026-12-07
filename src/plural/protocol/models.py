@@ -341,6 +341,8 @@ class ContextPartKind(StrEnum):
     SKILLS = "skills"
     AGENTS = "agents"
     PLUGINS = "plugins"
+    # What the organization and the room's channel pinned (ADR 0027).
+    TEAM_CONTEXT = "team_context"
     # The declared tools' schemas.
     TOOLS = "tools"
     # The conversation.

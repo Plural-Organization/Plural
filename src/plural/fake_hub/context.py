@@ -19,6 +19,7 @@ from plural.protocol.hub import (
     CONTEXT_PINNED_MAX,
     CONTEXT_VERSION_GAP_S,
     Channel,
+    ContextBrief,
     ContextEntry,
     ContextEntryCreate,
     ContextEntryPage,
@@ -270,20 +271,12 @@ class Context:
         kept = list(reversed(self.revisions.get(entry.id, [])))
         return self.hub._json(ContextRevisionPage(items=tuple(kept[:200])))
 
-    async def search(self, request: Request) -> Response:
+    def _hits(self, organization_id: str, channel_id: str | None, asked: str) -> ContextSearchPage:
         """Active pages of the organization and its channels, or of one channel and the
-        organization, ranked by how often the words of `q` appear in them."""
-        account, _, _ = await self.hub._identity(request)
-        organization_id = str(request.path_params["organization"])
-        self.hub._member(organization_id, account)
-        query = _words(request.query_params.get("q", ""))[:20]
+        organization, ranked by how often the words asked appear in them."""
+        query = _words(asked)[:20]
         if not query:
             raise self._error(400, "bad_query", "say what to look for in q")
-        channel_id = request.query_params.get("channel")
-        if channel_id is not None:
-            channel, _ = self.hub._channel(channel_id, account)
-            if channel.organization_id != organization_id:
-                raise self._error(404, "not_found", "channel not found")
         hits: list[ContextHit] = []
         for entry in self.entries.values():
             if entry.organization_id != organization_id or entry.status != ContextStatus.ACTIVE:
@@ -297,7 +290,60 @@ class Context:
                 continue
             hits.append(ContextHit(entry=entry, snippet=_snippet(entry.body, query), score=score))
         hits.sort(key=lambda hit: -hit.score)
-        return self.hub._json(ContextSearchPage(items=tuple(hits[:HITS])))
+        return ContextSearchPage(items=tuple(hits[:HITS]))
+
+    async def search(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        organization_id = str(request.path_params["organization"])
+        self.hub._member(organization_id, account)
+        channel_id = request.query_params.get("channel")
+        if channel_id is not None:
+            channel, _ = self.hub._channel(channel_id, account)
+            if channel.organization_id != organization_id:
+                raise self._error(404, "not_found", "channel not found")
+        asked = request.query_params.get("q", "")
+        return self.hub._json(self._hits(organization_id, channel_id, asked))
+
+    async def channel_search(self, request: Request) -> Response:
+        """The same search from a channel's room, which knows its channel, not its organization."""
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self.hub._channel(str(request.path_params["channel"]), account)
+        asked = request.query_params.get("q", "")
+        return self.hub._json(self._hits(channel.organization_id, channel.id, asked))
+
+    async def brief(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        channel, _ = self.hub._channel(str(request.path_params["channel"]), account)
+
+        def pinned(channel_id: str | None) -> tuple[ContextEntry, ...]:
+            scope = self._scope(channel.organization_id, channel_id)
+            active = {e.id: e for e in scope if e.status == ContextStatus.ACTIVE}
+
+            def path(entry: ContextEntry) -> tuple[float, ...]:
+                above: list[float] = [entry.position]
+                at = active.get(entry.parent_id) if entry.parent_id else None
+                while at is not None and len(above) < 50:
+                    above.append(at.position)
+                    at = active.get(at.parent_id) if at.parent_id else None
+                return tuple(reversed(above))
+
+            return tuple(sorted((e for e in active.values() if e.pinned), key=path)[:200])
+
+        return self.hub._json(
+            ContextBrief(
+                organization_id=channel.organization_id,
+                channel_id=channel.id,
+                organization=pinned(None),
+                channel=pinned(channel.id),
+            )
+        )
+
+    async def read(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        entry, _ = self._entry(str(request.path_params["entry"]), account)
+        if entry.channel_id is not None:
+            self.hub._channel(entry.channel_id, account)
+        return self.hub._json(entry)
 
     def routes(self) -> list[Route]:
         return [
@@ -306,6 +352,9 @@ class Context:
             Route("/v1/orgs/{organization}/context/search", self.search, methods=["GET"]),
             Route("/v1/channels/{channel}/context", self.channel_context, methods=["GET"]),
             Route("/v1/channels/{channel}/context", self.create_channel_context, methods=["POST"]),
+            Route("/v1/channels/{channel}/context/brief", self.brief, methods=["GET"]),
+            Route("/v1/channels/{channel}/context/search", self.channel_search, methods=["GET"]),
+            Route("/v1/context/{entry}", self.read, methods=["GET"]),
             Route("/v1/context/{entry}", self.update_entry, methods=["PATCH"]),
             Route("/v1/context/{entry}/history", self.history, methods=["GET"]),
         ]

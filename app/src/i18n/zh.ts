@@ -1276,6 +1276,11 @@ export const zh: Record<string, string> = {
   "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} 将无法在 {organization} 中共享房间。已共享的房间仍会列出，但不再更新。",
   "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "你暂时无法在 {organization} 中共享会话。请让所有者或管理员在“成员”中开启。",
   // Context (ADR 0027)
+  "Searched the team's context": "搜索了团队上下文",
+  "Read a page of the team's context": "阅读了团队上下文的页面",
+  "Relied on": "参考了",
+  "The organization's page": "组织页面",
+  "The channel's page": "频道页面",
   "Add a page inside": "在里面添加页面",
   "Add an icon": "添加图标",
   "An agent suggested this page. Agents use it once somebody takes it in.": "这个页面由智能体建议。有人采纳后，智能体才会使用它。",

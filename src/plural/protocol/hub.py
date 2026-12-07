@@ -687,6 +687,16 @@ class ContextSearchPage(Model):
     items: tuple[ContextHit, ...] = Field(max_length=20)
 
 
+class ContextBrief(Model):
+    """What every room of a channel starts with: the pinned pages of its organization, then of the
+    channel, each level in tree order. The channel's pages refine the organization's."""
+
+    organization_id: ResourceId
+    channel_id: ResourceId
+    organization: tuple[ContextEntry, ...] = Field(max_length=200)
+    channel: tuple[ContextEntry, ...] = Field(max_length=200)
+
+
 class Typing(HubWrite):
     """Sent every few seconds while a person types; it lapses on its own."""
 
@@ -806,3 +816,4 @@ class HubContract(BaseModel):
     context_entry_page: ContextEntryPage
     context_revision_page: ContextRevisionPage
     context_search_page: ContextSearchPage
+    context_brief: ContextBrief

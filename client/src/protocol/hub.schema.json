@@ -539,6 +539,44 @@
       ],
       "type": "object"
     },
+    "ContextBrief": {
+      "description": "What every room of a channel starts with: the pinned pages of its organization, then of the\nchannel, each level in tree order. The channel's pages refine the organization's.",
+      "properties": {
+        "channel": {
+          "items": {
+            "$ref": "#/$defs/ContextEntry"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "organization": {
+          "items": {
+            "$ref": "#/$defs/ContextEntry"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "organization_id",
+        "channel_id",
+        "organization",
+        "channel"
+      ],
+      "type": "object"
+    },
     "ContextEntry": {
       "description": "One page of what an organization or a channel knows: a title, an icon and a markdown body.\n`channel_id` is null for the organization's own context. Pages nest under `parent_id` within\ntheir scope and are ordered among their siblings by `position`. Files and pictures live in the\nbody as links to attachments (`plural-attachment:<id>`). Pinned pages go to every agent in\nwhole; the rest are found by search.",
       "properties": {
@@ -2964,6 +3002,9 @@
     "chat_message": {
       "$ref": "#/$defs/ChatMessage"
     },
+    "context_brief": {
+      "$ref": "#/$defs/ContextBrief"
+    },
     "context_entry": {
       "$ref": "#/$defs/ContextEntry"
     },
@@ -3141,7 +3182,8 @@
     "context_entry_update",
     "context_entry_page",
     "context_revision_page",
-    "context_search_page"
+    "context_search_page",
+    "context_brief"
   ],
   "type": "object"
 }

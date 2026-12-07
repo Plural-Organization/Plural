@@ -1276,6 +1276,11 @@ export const kk: Record<string, string> = {
   "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} енді {organization} ішінде бөлме аша алмайды. Бұрын ашылғандары тізімде қалады, бірақ жаңармайды.",
   "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "Сіз әзірге {organization} ішінде сессиямен бөлісе алмайсыз. Иесінен немесе админнен «Қатысушылар» бөлімінде рұқсат беруін сұраңыз.",
   // Context (ADR 0027)
+  "Searched the team's context": "Команда контекстінен іздеді",
+  "Read a page of the team's context": "Команда контекстінің бетін оқыды",
+  "Relied on": "Сүйенгені",
+  "The organization's page": "Ұйым беті",
+  "The channel's page": "Арна беті",
   "Add a page inside": "Ішіне бет қосу",
   "Add an icon": "Белгіше қосу",
   "An agent suggested this page. Agents use it once somebody takes it in.": "Бұл бетті агент ұсынды. Біреу қабылдаған соң агенттер оны пайдаланады.",
