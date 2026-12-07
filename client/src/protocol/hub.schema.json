@@ -295,6 +295,32 @@
       ],
       "type": "object"
     },
+    "ChannelConnectors": {
+      "description": "The organization's connectors turned on in a channel; its rooms get their tools.",
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "connectors": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "channel_id",
+        "connectors"
+      ],
+      "type": "object"
+    },
     "ChannelCreate": {
       "additionalProperties": false,
       "properties": {
@@ -536,6 +562,512 @@
         "created_at",
         "edited_at",
         "deleted_at"
+      ],
+      "type": "object"
+    },
+    "Connector": {
+      "description": "A service the organization's agents reach through the hub: an MCP server at an address,\nwith a key that stays on the hub. Agents get its tools, never its key, and nothing of it\nlands on the computer running a room (open decision 1).\n\nThe organization's own are added by its owners and admins and turned on per channel\n(decision 4). A personal one belongs to one person, who alone may have it used (decision 2).",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "has_token": {
+          "type": "boolean"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "type": "string"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "owner_account_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "name",
+        "title",
+        "url",
+        "owner_account_id",
+        "has_token",
+        "created_by",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ConnectorCall": {
+      "additionalProperties": false,
+      "description": "A room's host asks the hub to call a connector's tool for its agent.",
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "type": "object"
+        },
+        "connector_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "on_behalf": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tool": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "connector_id",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "ConnectorCallPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ConnectorCallRecord"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
+    "ConnectorCallRecord": {
+      "description": "One call, for the organization's owners and admins: which connector, who, from which\nroom, when. What went in and came out is not kept.",
+      "properties": {
+        "account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "connector": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "type": "string"
+        },
+        "connector_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "on_behalf": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "connector_id",
+        "connector",
+        "tool",
+        "channel_id",
+        "room_id",
+        "account_id",
+        "on_behalf",
+        "ok",
+        "at"
+      ],
+      "type": "object"
+    },
+    "ConnectorConsent": {
+      "description": "The owner's yes, or no, to their personal connector in one room. Asked the first time\ntheir request there needs it; what it returns is seen by everyone in the room.",
+      "properties": {
+        "asked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "connector": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "connector_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "decided_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "owner_account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "room_title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/EntryStatus"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "connector_id",
+        "connector",
+        "owner_account_id",
+        "channel_id",
+        "room_id",
+        "room_title",
+        "tool",
+        "status",
+        "asked_at",
+        "decided_at"
+      ],
+      "type": "object"
+    },
+    "ConnectorConsentEvent": {
+      "description": "A personal connector's owner is asked, or answered; told to the owner only.",
+      "properties": {
+        "consent": {
+          "$ref": "#/$defs/ConnectorConsent"
+        },
+        "kind": {
+          "const": "connector_consent",
+          "default": "connector_consent",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "consent"
+      ],
+      "type": "object"
+    },
+    "ConnectorConsentPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ConnectorConsent"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "ConnectorCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "type": "string"
+        },
+        "personal": {
+          "default": false,
+          "type": "boolean"
+        },
+        "title": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "url": {
+          "maxLength": 2048,
+          "pattern": "^https?://[^\\s]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "url"
+      ],
+      "type": "object"
+    },
+    "ConnectorPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Connector"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "ConnectorResult": {
+      "properties": {
+        "is_error": {
+          "default": false,
+          "type": "boolean"
+        },
+        "text": {
+          "maxLength": 200000,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "is_error"
+      ],
+      "type": "object"
+    },
+    "ConnectorTool": {
+      "properties": {
+        "connector": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "type": "string"
+        },
+        "connector_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 4096,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "input_schema": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "type": "object"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "owner_account_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "connector_id",
+        "connector",
+        "owner_account_id",
+        "name",
+        "description",
+        "input_schema"
+      ],
+      "type": "object"
+    },
+    "ConnectorToolPage": {
+      "description": "The tools a room's agent may call, and the connectors that did not answer.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ConnectorTool"
+          },
+          "maxItems": 2000,
+          "type": "array"
+        },
+        "unreachable": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "unreachable"
       ],
       "type": "object"
     },
@@ -1292,6 +1824,7 @@
             "discriminator": {
               "mapping": {
                 "channel": "#/$defs/ChannelEvent",
+                "connector_consent": "#/$defs/ConnectorConsentEvent",
                 "context": "#/$defs/ContextEvent",
                 "conversation": "#/$defs/ConversationEvent",
                 "member": "#/$defs/MemberEvent",
@@ -1331,6 +1864,9 @@
               },
               {
                 "$ref": "#/$defs/ConversationEvent"
+              },
+              {
+                "$ref": "#/$defs/ConnectorConsentEvent"
               },
               {
                 "$ref": "#/$defs/RemovedEvent"
@@ -1515,6 +2051,7 @@
       ],
       "type": "object"
     },
+    "JsonValue": {},
     "MemberEvent": {
       "properties": {
         "kind": {
@@ -3526,6 +4063,9 @@
     "channel": {
       "$ref": "#/$defs/Channel"
     },
+    "channel_connectors": {
+      "$ref": "#/$defs/ChannelConnectors"
+    },
     "channel_create": {
       "$ref": "#/$defs/ChannelCreate"
     },
@@ -3537,6 +4077,33 @@
     },
     "chat_message": {
       "$ref": "#/$defs/ChatMessage"
+    },
+    "connector": {
+      "$ref": "#/$defs/Connector"
+    },
+    "connector_call": {
+      "$ref": "#/$defs/ConnectorCall"
+    },
+    "connector_call_page": {
+      "$ref": "#/$defs/ConnectorCallPage"
+    },
+    "connector_consent": {
+      "$ref": "#/$defs/ConnectorConsent"
+    },
+    "connector_consent_page": {
+      "$ref": "#/$defs/ConnectorConsentPage"
+    },
+    "connector_create": {
+      "$ref": "#/$defs/ConnectorCreate"
+    },
+    "connector_page": {
+      "$ref": "#/$defs/ConnectorPage"
+    },
+    "connector_result": {
+      "$ref": "#/$defs/ConnectorResult"
+    },
+    "connector_tool_page": {
+      "$ref": "#/$defs/ConnectorToolPage"
     },
     "context_brief": {
       "$ref": "#/$defs/ContextBrief"
@@ -3743,7 +4310,17 @@
     "context_entry_page",
     "context_revision_page",
     "context_search_page",
-    "context_brief"
+    "context_brief",
+    "connector",
+    "connector_create",
+    "connector_page",
+    "channel_connectors",
+    "connector_tool_page",
+    "connector_call",
+    "connector_result",
+    "connector_call_page",
+    "connector_consent",
+    "connector_consent_page"
   ],
   "type": "object"
 }

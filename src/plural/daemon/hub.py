@@ -68,6 +68,17 @@ ROUTES: tuple[tuple[str, str], ...] = (
     # Direct messages (plan stage 2): their chat uses the channel routes with their id.
     ("GET", "orgs/{id}/conversations"),
     ("POST", "orgs/{id}/conversations"),
+    # Connectors (ADR 0030). A room's tools and calls go from its host to the hub, not through here.
+    ("GET", "orgs/{id}/connectors"),
+    ("POST", "orgs/{id}/connectors"),
+    ("DELETE", "connectors/{id}"),
+    ("GET", "channels/{id}/connectors"),
+    ("PUT", "channels/{id}/connectors/{id}"),
+    ("DELETE", "channels/{id}/connectors/{id}"),
+    ("GET", "orgs/{id}/connector-calls"),
+    ("GET", "orgs/{id}/connector-consents"),
+    ("PUT", "connector-consents/{id}"),
+    ("DELETE", "connector-consents/{id}"),
     # Context of the organization and its channels (ADR 0027).
     ("GET", "orgs/{id}/context"),
     ("POST", "orgs/{id}/context"),

@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from plural.protocol.models import Model
 from plural.protocol.remote import Key32
@@ -773,6 +773,131 @@ class ContextBrief(Model):
     channel: tuple[ContextEntry, ...] = Field(max_length=200)
 
 
+# -- Connectors (ADR 0030) ---------------------------------------------------------------------
+
+# The name a connector's tools carry for the agent: `github__get_issue`.
+ConnectorName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
+ConnectorUrl = Annotated[str, Field(max_length=2048, pattern=r"^https?://[^\s]+$")]
+
+
+class Connector(Model):
+    """A service the organization's agents reach through the hub: an MCP server at an address,
+    with a key that stays on the hub. Agents get its tools, never its key, and nothing of it
+    lands on the computer running a room (open decision 1).
+
+    The organization's own are added by its owners and admins and turned on per channel
+    (decision 4). A personal one belongs to one person, who alone may have it used (decision 2).
+    """
+
+    id: ResourceId
+    organization_id: ResourceId
+    name: ConnectorName
+    title: DisplayName
+    url: ConnectorUrl
+    # Set for a personal connector: whose account it signs in as.
+    owner_account_id: ResourceId | None = None
+    has_token: bool
+    created_by: ResourceId
+    created_at: AwareDatetime
+
+
+class ConnectorCreate(HubWrite):
+    name: ConnectorName
+    title: DisplayName
+    url: ConnectorUrl
+    # Sent once, kept on the hub and never given back.
+    token: str | None = Field(default=None, min_length=1, max_length=4096)
+    personal: bool = False
+
+
+class ConnectorPage(Model):
+    items: tuple[Connector, ...] = Field(max_length=200)
+
+
+class ChannelConnectors(Model):
+    """The organization's connectors turned on in a channel; its rooms get their tools."""
+
+    channel_id: ResourceId
+    connectors: tuple[ResourceId, ...] = Field(max_length=200)
+
+
+class ConnectorTool(Model):
+    connector_id: ResourceId
+    connector: ConnectorName
+    # Who a personal connector belongs to; None for the organization's.
+    owner_account_id: ResourceId | None = None
+    name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=4096)
+    input_schema: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+
+
+class ConnectorToolPage(Model):
+    """The tools a room's agent may call, and the connectors that did not answer."""
+
+    items: tuple[ConnectorTool, ...] = Field(max_length=2000)
+    unreachable: tuple[ResourceId, ...] = ()
+
+
+class ConnectorCall(HubWrite):
+    """A room's host asks the hub to call a connector's tool for its agent."""
+
+    connector_id: ResourceId
+    tool: str = Field(min_length=1, max_length=128)
+    arguments: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    # Who gave the agent the task this call is part of. A personal connector answers only its
+    # owner's requests.
+    on_behalf: ResourceId | None = None
+
+
+class ConnectorResult(Model):
+    text: str = Field(max_length=200_000)
+    is_error: bool = False
+
+
+class ConnectorCallRecord(Model):
+    """One call, for the organization's owners and admins: which connector, who, from which
+    room, when. What went in and came out is not kept."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    connector_id: ResourceId
+    connector: ConnectorName
+    tool: str
+    channel_id: ResourceId
+    room_id: ResourceId
+    # The room's owner, whose computer asked.
+    account_id: ResourceId
+    on_behalf: ResourceId | None = None
+    ok: bool
+    at: AwareDatetime
+
+
+class ConnectorCallPage(Model):
+    items: tuple[ConnectorCallRecord, ...] = Field(max_length=200)
+    next_cursor: Cursor | None = None
+
+
+class ConnectorConsent(Model):
+    """The owner's yes, or no, to their personal connector in one room. Asked the first time
+    their request there needs it; what it returns is seen by everyone in the room."""
+
+    id: ResourceId
+    connector_id: ResourceId
+    connector: DisplayName
+    owner_account_id: ResourceId
+    channel_id: ResourceId
+    room_id: ResourceId
+    room_title: str | None = Field(default=None, max_length=200)
+    tool: str
+    status: EntryStatus
+    asked_at: AwareDatetime
+    decided_at: AwareDatetime | None = None
+
+
+class ConnectorConsentPage(Model):
+    items: tuple[ConnectorConsent, ...] = Field(max_length=200)
+
+
 class Typing(HubWrite):
     """Sent every few seconds while a person types; it lapses on its own."""
 
@@ -860,6 +985,13 @@ class RoomRequestEvent(Model):
     request: RoomEntryRequest
 
 
+class ConnectorConsentEvent(Model):
+    """A personal connector's owner is asked, or answered; told to the owner only."""
+
+    kind: Literal["connector_consent"] = "connector_consent"
+    consent: ConnectorConsent
+
+
 class RemovedEvent(Model):
     """Something deleted for good: a topic with its messages, or a page of the context."""
 
@@ -879,6 +1011,7 @@ HubEvent = Annotated[
     | ContextEvent
     | RoomRequestEvent
     | ConversationEvent
+    | ConnectorConsentEvent
     | RemovedEvent,
     Field(discriminator="kind"),
 ]
@@ -954,3 +1087,13 @@ class HubContract(BaseModel):
     context_revision_page: ContextRevisionPage
     context_search_page: ContextSearchPage
     context_brief: ContextBrief
+    connector: Connector
+    connector_create: ConnectorCreate
+    connector_page: ConnectorPage
+    channel_connectors: ChannelConnectors
+    connector_tool_page: ConnectorToolPage
+    connector_call: ConnectorCall
+    connector_result: ConnectorResult
+    connector_call_page: ConnectorCallPage
+    connector_consent: ConnectorConsent
+    connector_consent_page: ConnectorConsentPage

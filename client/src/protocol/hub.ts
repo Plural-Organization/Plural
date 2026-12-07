@@ -7,6 +7,16 @@
 
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "JsonValue".
+ */
+export type JsonValue = unknown;
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "EntryStatus".
+ */
+export type EntryStatus = "pending" | "allowed" | "declined";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextStatus".
  */
 export type ContextStatus = "active" | "proposed" | "archived";
@@ -25,11 +35,6 @@ export type OrgRole = "owner" | "admin" | "member";
  * via the `definition` "SeatStatus".
  */
 export type SeatStatus = "none" | "inactive" | "active";
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "EntryStatus".
- */
-export type EntryStatus = "pending" | "allowed" | "declined";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "InviteRole".
@@ -74,10 +79,20 @@ export interface HubSchema {
   attachment_data: AttachmentData;
   attachment_upload: AttachmentUpload;
   channel: Channel;
+  channel_connectors: ChannelConnectors;
   channel_create: ChannelCreate;
   channel_page: ChannelPage;
   channel_update: ChannelUpdate;
   chat_message: ChatMessage;
+  connector: Connector;
+  connector_call: ConnectorCall;
+  connector_call_page: ConnectorCallPage;
+  connector_consent: ConnectorConsent;
+  connector_consent_page: ConnectorConsentPage;
+  connector_create: ConnectorCreate;
+  connector_page: ConnectorPage;
+  connector_result: ConnectorResult;
+  connector_tool_page: ConnectorToolPage;
   context_brief: ContextBrief;
   context_entry: ContextEntry;
   context_entry_create: ContextEntryCreate;
@@ -183,6 +198,19 @@ export interface Channel {
   id: string;
   name: string;
   organization_id: string;
+}
+/**
+ * The organization's connectors turned on in a channel; its rooms get their tools.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelConnectors".
+ */
+export interface ChannelConnectors {
+  channel_id: string;
+  /**
+   * @maxItems 200
+   */
+  connectors: string[];
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -449,6 +477,159 @@ export interface Reaction {
    */
   accounts: string[];
   emoji: string;
+}
+/**
+ * A service the organization's agents reach through the hub: an MCP server at an address,
+ * with a key that stays on the hub. Agents get its tools, never its key, and nothing of it
+ * lands on the computer running a room (open decision 1).
+ *
+ * The organization's own are added by its owners and admins and turned on per channel
+ * (decision 4). A personal one belongs to one person, who alone may have it used (decision 2).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Connector".
+ */
+export interface Connector {
+  created_at: string;
+  created_by: string;
+  has_token: boolean;
+  id: string;
+  name: string;
+  organization_id: string;
+  owner_account_id: string | null;
+  title: string;
+  url: string;
+}
+/**
+ * A room's host asks the hub to call a connector's tool for its agent.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorCall".
+ */
+export interface ConnectorCall {
+  arguments?: {
+    [k: string]: JsonValue;
+  };
+  connector_id: string;
+  on_behalf?: string | null;
+  tool: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorCallPage".
+ */
+export interface ConnectorCallPage {
+  /**
+   * @maxItems 200
+   */
+  items: ConnectorCallRecord[];
+  next_cursor: string | null;
+}
+/**
+ * One call, for the organization's owners and admins: which connector, who, from which
+ * room, when. What went in and came out is not kept.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorCallRecord".
+ */
+export interface ConnectorCallRecord {
+  account_id: string;
+  at: string;
+  channel_id: string;
+  connector: string;
+  connector_id: string;
+  id: string;
+  ok: boolean;
+  on_behalf: string | null;
+  organization_id: string;
+  room_id: string;
+  tool: string;
+}
+/**
+ * The owner's yes, or no, to their personal connector in one room. Asked the first time
+ * their request there needs it; what it returns is seen by everyone in the room.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorConsent".
+ */
+export interface ConnectorConsent {
+  asked_at: string;
+  channel_id: string;
+  connector: string;
+  connector_id: string;
+  decided_at: string | null;
+  id: string;
+  owner_account_id: string;
+  room_id: string;
+  room_title: string | null;
+  status: EntryStatus;
+  tool: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorConsentPage".
+ */
+export interface ConnectorConsentPage {
+  /**
+   * @maxItems 200
+   */
+  items: ConnectorConsent[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorCreate".
+ */
+export interface ConnectorCreate {
+  name: string;
+  personal?: boolean;
+  title: string;
+  token?: string | null;
+  url: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorPage".
+ */
+export interface ConnectorPage {
+  /**
+   * @maxItems 200
+   */
+  items: Connector[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorResult".
+ */
+export interface ConnectorResult {
+  is_error: boolean;
+  text: string;
+}
+/**
+ * The tools a room's agent may call, and the connectors that did not answer.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorToolPage".
+ */
+export interface ConnectorToolPage {
+  /**
+   * @maxItems 2000
+   */
+  items: ConnectorTool[];
+  unreachable: string[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorTool".
+ */
+export interface ConnectorTool {
+  connector: string;
+  connector_id: string;
+  description: string | null;
+  input_schema: {
+    [k: string]: JsonValue;
+  };
+  name: string;
+  owner_account_id: string | null;
 }
 /**
  * What every room of a channel starts with: the pinned pages of its organization, then of the
@@ -882,6 +1063,7 @@ export interface HubEventPage {
     | ContextEvent
     | RoomRequestEvent
     | ConversationEvent
+    | ConnectorConsentEvent
     | RemovedEvent
   )[];
   reset: boolean;
@@ -1043,6 +1225,16 @@ export interface RoomEntryRequest {
 export interface ConversationEvent {
   conversation: Conversation;
   kind: "conversation";
+}
+/**
+ * A personal connector's owner is asked, or answered; told to the owner only.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorConsentEvent".
+ */
+export interface ConnectorConsentEvent {
+  consent: ConnectorConsent;
+  kind: "connector_consent";
 }
 /**
  * Something deleted for good: a topic with its messages, or a page of the context.

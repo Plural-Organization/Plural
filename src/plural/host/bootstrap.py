@@ -46,11 +46,12 @@ from plural.host.briefing import BriefingService
 from plural.host.chat_import import ChatDesk
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
 from plural.host.conflicts import ConflictBoard
+from plural.host.connectors import RoomConnectors
 from plural.host.extras import extra_for
 from plural.host.gateway import Gateway
 from plural.host.handover import HandedAway, HandoverDesk
 from plural.host.hub import HubClient, HubPresence, open_hub_presence
-from plural.host.hub_admission import HubAdmission
+from plural.host.hub_admission import HubAdmission, account_of
 from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, RelayStateChanged, SkillsUpdated
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
@@ -116,6 +117,8 @@ class Host:
     shown: HubPresence | None = None
     # The pinned pages of the room's organization and channel, kept fresh; None for a private room.
     team_context: TeamContext | None = None
+    # The room's connector tools, kept fresh; None for a private room.
+    connectors: RoomConnectors | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
@@ -135,6 +138,8 @@ class Host:
                     group.create_task(self.chat_link.serve(), name="mcp_link")
                 if self.team_context is not None:
                     group.create_task(self.team_context.run(), name="team_context")
+                if self.connectors is not None:
+                    group.create_task(self.connectors.run(), name="connectors")
         except* HandedAway:
             raise HandedAway(f"the room {self.room} is another host's now") from None
 
@@ -374,6 +379,23 @@ async def _assemble(
         if settings.channel or await store.meta(HUB_CHANNEL)
         else None
     )
+    # Its channel's connectors, and the personal ones of who is in it, through the hub (ADR 0030).
+    connectors = (
+        RoomConnectors(
+            hub_client,
+            room,
+            people=lambda: (
+                account
+                for participant in actor.state.participants.values()
+                if participant.connected and (account := account_of(participant.id))
+            ),
+            on_change=lambda: inbox.put(McpUpdated()),
+        )
+        if team_context is not None
+        else None
+    )
+    if connectors is not None:
+        tools.add_source(connectors, exposure=Exposure.DEFERRED)
     if team_context is not None:
         tools.register(ContextSearchTool(team_context))
         tools.register(ContextReadTool(team_context))
@@ -462,6 +484,8 @@ async def _assemble(
     if team_context is not None and shown is not None:
         presence = shown
         team_context.follow(lambda: presence.channel)
+        if connectors is not None:
+            connectors.follow(lambda: presence.channel)
     hub = (
         await _hub_admission(settings, store, clock, room, shown, hub_client)
         if shown is not None
@@ -568,6 +592,7 @@ async def _assemble(
         plugins=plugins,
         shown=shown,
         team_context=team_context,
+        connectors=connectors,
         displaced=displaced,
     )
 

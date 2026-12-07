@@ -91,6 +91,17 @@ export const ROUTES: readonly Route[] = [
   // Direct messages (plan stage 2): their chat uses the channel routes with their id.
   route("GET", "/v1/hub/orgs/{id}/conversations"),
   route("POST", "/v1/hub/orgs/{id}/conversations"),
+  // Connectors (ADR 0030).
+  route("GET", "/v1/hub/orgs/{id}/connectors"),
+  route("POST", "/v1/hub/orgs/{id}/connectors"),
+  route("DELETE", "/v1/hub/connectors/{id}"),
+  route("GET", "/v1/hub/channels/{id}/connectors"),
+  route("PUT", "/v1/hub/channels/{id}/connectors/{id2}"),
+  route("DELETE", "/v1/hub/channels/{id}/connectors/{id2}"),
+  paged("/v1/hub/orgs/{id}/connector-calls"),
+  route("GET", "/v1/hub/orgs/{id}/connector-consents"),
+  route("PUT", "/v1/hub/connector-consents/{id}"),
+  route("DELETE", "/v1/hub/connector-consents/{id}"),
   // Context of the organization and its channels (ADR 0027).
   { ...route("GET", "/v1/hub/orgs/{id}/context"), query: CONTEXT_STATUS },
   route("POST", "/v1/hub/orgs/{id}/context"),

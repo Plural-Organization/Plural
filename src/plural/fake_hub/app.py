@@ -13,6 +13,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from plural.fake_hub.chat import Chat
+from plural.fake_hub.connectors import Connectors
 from plural.fake_hub.context import Context
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
@@ -120,6 +121,7 @@ class FakeHub:
         self.ranks: dict[str, int] = {}
         self.chat = Chat(self)
         self.context = Context(self)
+        self.connectors = Connectors(self)
 
     @staticmethod
     def _id(prefix: str) -> str:
@@ -388,6 +390,7 @@ class FakeHub:
         channels = {c.id for c in self.channels.values() if c.organization_id == organization_id}
         self.chat.forget_organization(organization_id, channels)
         self.context.forget_organization(organization_id)
+        self.connectors.forget_organization(organization_id)
         for room in [r for r in self.rooms.values() if r.channel_id in channels]:
             del self.rooms[room.id]
             self._forget_entries(room.id)
@@ -460,6 +463,7 @@ class FakeHub:
         )
         self._revoke_invites(organization_id, target.account_id, None)
         del self.members[(organization_id, target.account_id)]
+        self.connectors.forget_member(organization_id, target.account_id)
         return Response(status_code=204)
 
     async def list_channels(self, request: Request) -> Response:
@@ -997,6 +1001,7 @@ class FakeHub:
             Route(KEY_PATH, self.entitlement_key, methods=["GET"]),
             *self.chat.routes(),
             *self.context.routes(),
+            *self.connectors.routes(),
         ]
 
 

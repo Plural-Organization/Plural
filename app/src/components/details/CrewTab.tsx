@@ -80,7 +80,7 @@ function Segmented({ value, onChange, disabled }: { value: PolicyAction; onChang
   );
 }
 
-function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (on: boolean) => void; disabled: boolean; label: string }) {
+export function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (on: boolean) => void; disabled: boolean; label: string }) {
   return (
     <button
       type="button"

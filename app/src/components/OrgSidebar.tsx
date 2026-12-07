@@ -1,6 +1,6 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { BookOpenIcon, CheckIcon, ChevronDownIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
-import type { ChosenPresence, Conversation, OrganizationView, Profile, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
+import { BookOpenIcon, CheckIcon, ChevronDownIcon, PanelLeftCloseIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
+import type { ChosenPresence, ConnectorConsent, Conversation, OrganizationView, Profile, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
@@ -15,6 +15,7 @@ import { Skeleton } from "./ui/skeleton";
 import { ChannelBlock, useFolded } from "./hub/ChannelBlock";
 import { AskIn, RoomPeople } from "./hub/RoomEntry";
 import { DirectList, NewMessage } from "./hub/DirectMessages";
+import { ConsentAsk } from "./hub/HubConnectors";
 import { OrgBanner } from "./hub/OrgStudio";
 import { hub } from "~/state/hub";
 import { useState } from "react";
@@ -79,6 +80,7 @@ export function OrgSidebar({
   topics,
   unread,
   entries,
+  consents,
   conversations,
   onDirect,
   onStarted,
@@ -111,6 +113,8 @@ export function OrgSidebar({
   unread: Record<string, true>;
   /** Asks into private rooms not answered yet (plan stage 2). */
   entries: RoomEntryRequest[];
+  /** Rooms asking to use this person's own connectors (ADR 0030). */
+  consents: ConnectorConsent[];
   /** This person's direct messages (plan stage 2). */
   conversations: Conversation[];
   onDirect: (conversation: string) => void;
@@ -157,6 +161,9 @@ export function OrgSidebar({
               <MenuItem onClick={() => onContext(null)}>
                 <BookOpenIcon /> {t("Organization context")}
               </MenuItem>
+              <MenuItem onClick={() => onAsk({ kind: "connectors" })}>
+                <PlugIcon /> {t("Connectors")}
+              </MenuItem>
               {view.me.role === "owner" ? (
                 <MenuItem onClick={() => onAsk({ kind: "edit-organization" })}>
                   <PencilIcon /> {t("Organization settings")}
@@ -187,6 +194,9 @@ export function OrgSidebar({
             {reason(error)}
           </p>
         ) : null}
+        {consents.map((consent) => (
+          <ConsentAsk key={consent.id} consent={consent} onDone={() => undefined} />
+        ))}
         <div className="flex items-center border-t border-sidebar-border px-2.5 pt-3 pb-1">
           <p className="flex-1 text-xs font-medium text-sidebar-muted-foreground">{t("Channels")}</p>
           {manages ? (

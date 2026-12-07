@@ -1,8 +1,9 @@
 // The questions an organization asks: make or join one, add a channel, invite people, and share a room
 // after saying what that shows (ADR 0025).
 import { ChevronDownIcon, CopyIcon } from "lucide-react";
+import { ChannelConnectorsDialog, ConnectorsDialog } from "./hub/HubConnectors";
 import { useRef, useState, type ReactNode } from "react";
-import type { Organization, OrganizationView, OrgMember } from "@plural/client";
+import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
 import { folderName, reason, shell } from "~/platform";
 import { canShare, hub, sharingFull } from "~/state/hub";
@@ -23,7 +24,9 @@ export type HubAsk =
   | { kind: "members" }
   | { kind: "edit-organization" }
   | { kind: "rename-channel"; channel: string; name: string }
-  | { kind: "archive-channel"; channel: string; name: string };
+  | { kind: "archive-channel"; channel: string; name: string }
+  | { kind: "connectors" }
+  | { kind: "channel-connectors"; channel: HubChannel; may: boolean };
 
 /** A session this computer keeps that could be shared. */
 export interface Shareable {
@@ -255,6 +258,12 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
   if (ask.kind === "edit-organization") {
     if (view === null) return null;
     return <OrgStudio key="edit-organization" organization={view.organization} owner={view.me.role === "owner"} members={members} channels={channels} onSaved={onChanged} onDeleted={() => { close(); onLeft(); }} onClose={close} />;
+  }
+  if (ask.kind === "connectors") {
+    return view === null ? null : <ConnectorsDialog view={view} members={members} onClose={close} />;
+  }
+  if (ask.kind === "channel-connectors") {
+    return view === null ? null : <ChannelConnectorsDialog channel={ask.channel} organization={view.organization.id} may={ask.may} onManage={() => onAsk({ kind: "connectors" })} onClose={close} />;
   }
   if (ask.kind === "rename-channel") {
     if (view === null) return null;

@@ -629,6 +629,7 @@ export function App() {
                     topics={chatState.topics}
                     unread={chatState.unread}
                     entries={chatState.entries}
+                    consents={chatState.consents}
                     conversations={chatState.conversations}
                     onDirect={(conversation) => setChatAt({ channel: conversation, topic: null })}
                     onStarted={(conversation) => {

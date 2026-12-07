@@ -4,6 +4,12 @@ import type {
   Attachment,
   AttachmentData,
   ChatMessage,
+  ChannelConnectors,
+  Connector,
+  ConnectorCallPage,
+  ConnectorConsent,
+  ConnectorConsentPage,
+  ConnectorPage,
   ContextEntry,
   ContextRevision,
   ContextSearchPage,
@@ -165,6 +171,15 @@ export interface ChannelChange {
  * A change to a room that is already shared. Only the fields given change. `ownerAccountId`
  * hands the room over and is given alone.
  */
+export interface NewConnector {
+  name: string;
+  title: string;
+  url: string;
+  /** Kept on the hub; never shown again. */
+  token?: string;
+  personal?: boolean;
+}
+
 export interface RoomChange {
   status?: RoomStatus;
   title?: string | null;
@@ -402,6 +417,78 @@ export function createHub(transport: HubTransport) {
         method: "DELETE",
         path: `/v1/channels/${part(channel)}/rooms/${part(room)}/people/${part(account)}`,
       });
+    },
+
+    /** The organization's connectors, and this person's own; never their keys (ADR 0030). */
+    connectors(organization: string): Promise<ConnectorPage> {
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/connectors` });
+    },
+
+    /** Adds a connector: the organization's (owners and admins), or `personal`, this person's own. */
+    addConnector(organization: string, connector: NewConnector): Promise<Connector> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/orgs/${part(organization)}/connectors`,
+        body: {
+          name: connector.name,
+          title: connector.title,
+          url: connector.url,
+          ...(connector.token ? { token: connector.token } : {}),
+          personal: connector.personal ?? false,
+        },
+      });
+    },
+
+    /** Removes a connector everywhere it was on. */
+    removeConnector(connector: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/connectors/${part(connector)}` });
+    },
+
+    /** The organization's connectors turned on in this channel. */
+    channelConnectors(channel: string): Promise<ChannelConnectors> {
+      return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/connectors` });
+    },
+
+    /** Turns one of the organization's connectors on for this channel's rooms. */
+    turnOnConnector(channel: string, connector: string): Promise<ChannelConnectors> {
+      return answer(transport, {
+        method: "PUT",
+        path: `/v1/channels/${part(channel)}/connectors/${part(connector)}`,
+      });
+    },
+
+    /** Turns it off again; the channel's rooms lose its tools. */
+    turnOffConnector(channel: string, connector: string): Promise<ChannelConnectors> {
+      return answer(transport, {
+        method: "DELETE",
+        path: `/v1/channels/${part(channel)}/connectors/${part(connector)}`,
+      });
+    },
+
+    /** Who called which connector from where; for owners and admins. */
+    connectorCalls(organization: string, cursor?: string): Promise<ConnectorCallPage> {
+      return answer(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/connector-calls${cursor ? `?cursor=${part(cursor)}` : ""}`,
+      });
+    },
+
+    /** Rooms that asked to use this person's own connectors, and what they answered. */
+    connectorConsents(organization: string): Promise<ConnectorConsentPage> {
+      return answer(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/connector-consents`,
+      });
+    },
+
+    /** The owner allows their connector in that room. */
+    allowConnector(consent: string): Promise<ConnectorConsent> {
+      return answer(transport, { method: "PUT", path: `/v1/connector-consents/${part(consent)}` });
+    },
+
+    /** The owner says no; the room's agent does without it. */
+    declineConnector(consent: string): Promise<ConnectorConsent> {
+      return answer(transport, { method: "DELETE", path: `/v1/connector-consents/${part(consent)}` });
     },
 
     /** A short pass into a shared room for the device that holds the private half of `key`. */
