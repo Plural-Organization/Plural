@@ -237,6 +237,9 @@ class RoomVisibility(StrEnum):
 
     OPEN = "open"
     PRIVATE = "private"
+    # Not even listed to anyone but its owner and who they let in: to the rest of the
+    # organization, admins included, the room does not exist. Nobody can ask to join it.
+    HIDDEN = "hidden"
 
 
 class RoomEntry(StrEnum):
@@ -814,6 +817,41 @@ class ContextEvent(Model):
     entry: ContextEntry
 
 
+class Conversation(Model):
+    """Direct messages: one person with another, or a small group, outside the channels (plan
+    stage 2). Only its members know it exists; admins do not read it (open decision 9). Its
+    messages, topics, attachments and typing use the channel chat's routes with this id."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    # Everyone in it, the one who started it included, sorted.
+    members: tuple[ResourceId, ...] = Field(min_length=2, max_length=9)
+    # A group's name; none for two people, who see each other's name.
+    title: str | None = Field(default=None, max_length=80)
+    created_by: ResourceId
+    created_at: AwareDatetime
+    last_message_at: AwareDatetime | None = None
+
+
+class ConversationCreate(HubWrite):
+    """Starts direct messages with these people. With one other person it is the same
+    conversation every time."""
+
+    members: tuple[ResourceId, ...] = Field(min_length=1, max_length=8)
+    title: str | None = Field(default=None, max_length=80)
+
+
+class ConversationPage(Model):
+    items: tuple[Conversation, ...] = Field(max_length=200)
+
+
+class ConversationEvent(Model):
+    """A conversation started or with a new message; told to its members only."""
+
+    kind: Literal["conversation"] = "conversation"
+    conversation: Conversation
+
+
 class RoomRequestEvent(Model):
     """A request to come into a private room, asked or answered. Only its owner and the person
     who asked are told."""
@@ -840,6 +878,7 @@ HubEvent = Annotated[
     | ChannelEvent
     | ContextEvent
     | RoomRequestEvent
+    | ConversationEvent
     | RemovedEvent,
     Field(discriminator="kind"),
 ]
@@ -885,6 +924,9 @@ class HubContract(BaseModel):
     room_entry_ask: RoomEntryAsk
     room_entry_request: RoomEntryRequest
     room_entry_request_page: RoomEntryRequestPage
+    conversation: Conversation
+    conversation_create: ConversationCreate
+    conversation_page: ConversationPage
     problem: HubProblem
     profile: Profile
     profile_update: ProfileUpdate

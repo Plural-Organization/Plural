@@ -1,6 +1,6 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
 import { BookOpenIcon, CheckIcon, ChevronDownIcon, PanelLeftCloseIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
-import type { ChosenPresence, OrganizationView, Profile, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
+import type { ChosenPresence, Conversation, OrganizationView, Profile, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
@@ -15,6 +15,7 @@ import { Skeleton } from "./ui/skeleton";
 import { ChannelBlock, useFolded } from "./hub/ChannelBlock";
 import { OrgBanner } from "./hub/OrgStudio";
 import { AskIn, RoomPeople } from "./hub/RoomEntry";
+import { DirectList, NewMessage } from "./hub/DirectMessages";
 import { hub } from "~/state/hub";
 import { useState } from "react";
 
@@ -78,6 +79,9 @@ export function OrgSidebar({
   topics,
   unread,
   entries,
+  conversations,
+  onDirect,
+  onStarted,
   onChannel,
   onTopic,
   onContext,
@@ -107,6 +111,10 @@ export function OrgSidebar({
   unread: Record<string, true>;
   /** Asks into private rooms not answered yet (plan stage 2). */
   entries: RoomEntryRequest[];
+  /** This person's direct messages (plan stage 2). */
+  conversations: Conversation[];
+  onDirect: (conversation: string) => void;
+  onStarted: (conversation: Conversation) => void;
   onChannel: (channel: string) => void;
   onTopic: (channel: string, topic: string) => void;
   /** Opens the context: the organization's, or a channel's. */
@@ -118,13 +126,14 @@ export function OrgSidebar({
   const fold = useFolded();
   const [door, setDoor] = useState<{ kind: "ask" | "people"; room: SharedRoom } | null>(null);
   const [doorProblem, setDoorProblem] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
   const setVisibility = (room: SharedRoom, visibility: RoomVisibility) => {
     setDoorProblem(null);
     hub()
       .updateRoom(room.channel_id, room.id, { visibility })
       .then(() => {
         organization.refresh();
-        if (visibility === "private") setDoor({ kind: "people", room: { ...room, visibility } });
+        if (visibility !== "open" && room.visibility === "open") setDoor({ kind: "people", room: { ...room, visibility } });
       }, (error: unknown) => setDoorProblem(reason(error)));
   };
   return (
@@ -132,8 +141,8 @@ export function OrgSidebar({
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
       <div className="drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 overflow-hidden border-b border-sidebar-border px-3">
         {/* The organization's banner, faint behind its name, so each one reads as its own place. */}
-        <OrgBanner look={view.organization} className="pointer-events-none absolute inset-0 opacity-35" />
-        <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-sidebar/30 via-sidebar/60 to-sidebar" />
+        {/* Faded out at every edge, so it tints the corner rather than sitting there as a block. */}
+        <OrgBanner look={view.organization} className="pointer-events-none absolute -inset-x-6 -top-6 -bottom-2 opacity-30 blur-xl [mask-image:radial-gradient(ellipse_at_20%_0%,black_10%,transparent_70%)]" />
         <div className="relative min-w-0 flex-1">
           <Menu>
             <MenuTrigger className="no-drag flex max-w-full items-center gap-1 rounded-md text-sm font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -222,6 +231,18 @@ export function OrgSidebar({
             onVisibility={setVisibility}
           />
         ))}
+        <DirectList
+          conversations={conversations}
+          me={view.me.account_id}
+          nameOf={(account) => owner(account) || account}
+          active={chatAt?.channel ?? null}
+          unread={unread}
+          folded={fold.folded("dms")}
+          onFold={() => fold.toggle("dms")}
+          onOpen={onDirect}
+          onNew={() => setWriting(true)}
+        />
+        {writing ? <NewMessage organization={view.organization.id} members={data?.members ?? []} me={view.me.account_id} onStarted={onStarted} onClose={() => setWriting(false)} /> : null}
         {doorProblem !== null ? <p role="alert" className="mx-1 mt-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{doorProblem}</p> : null}
         {door?.kind === "ask" ? <AskIn room={door.room} ownerName={owner(door.room.owner_account_id)} onClose={() => { setDoor(null); organization.refresh(); }} /> : null}
         {door?.kind === "people" ? <RoomPeople room={door.room} members={data?.members ?? []} entries={entries} me={view.me.account_id} onChanged={organization.refresh} onClose={() => setDoor(null)} /> : null}

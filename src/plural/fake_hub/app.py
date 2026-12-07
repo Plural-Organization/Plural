@@ -612,7 +612,7 @@ class FakeHub:
         records = [
             (r.id, self._seen(r, account))
             for r in self.rooms.values()
-            if r.channel_id == channel_id
+            if r.channel_id == channel_id and self._shown(r, account)
         ]
         items, cursor = self._page(request, records)
         return self._json(SharedRoomPage(items=items, next_cursor=cursor))
@@ -676,7 +676,7 @@ class FakeHub:
         account, _, machine = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         channel, member = self._channel(channel_id, account)
-        room = self._room(channel_id, str(request.path_params["room"]))
+        room = self._room_for(channel_id, str(request.path_params["room"]), account)
         asked = await self._body(request, SharedRoomUpdate)
         self._check_url(room.id, asked.url)
         sent = asked.model_fields_set
@@ -726,7 +726,7 @@ class FakeHub:
         account, _, _ = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         _, member = self._channel(channel_id, account)
-        room = self._room(channel_id, str(request.path_params["room"]))
+        room = self._room_for(channel_id, str(request.path_params["room"]), account)
         if room.owner_account_id != account:
             self._manage(member)
         del self.rooms[room.id]
@@ -737,7 +737,7 @@ class FakeHub:
         account, _, _ = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         channel, member = self._channel(channel_id, account)
-        room = self._room(channel_id, str(request.path_params["room"]))
+        room = self._room_for(channel_id, str(request.path_params["room"]), account)
         asked = await self._body(request, RoomPassRequest)
         # No limit stands in the way: what is already shared stays readable.
         if channel.archived_at is not None:
@@ -796,6 +796,19 @@ class FakeHub:
         )
         return RoomEntry.ASKED if pending else RoomEntry.NONE
 
+    def _shown(self, room: SharedRoom, account: str) -> bool:
+        """A hidden room exists only for its owner and who they let in."""
+        return room.visibility != RoomVisibility.HIDDEN or self._entry(room, account) in (
+            RoomEntry.OWNER,
+            RoomEntry.ALLOWED,
+        )
+
+    def _room_for(self, channel_id: str, room_id: str, account: str) -> SharedRoom:
+        room = self._room(channel_id, room_id)
+        if not self._shown(room, account):
+            raise FakeHubError(404, "not_found", "room not found")
+        return room
+
     def _seen(self, room: SharedRoom, account: str) -> SharedRoom:
         """The room as this person reads it: who was let in is the owner's to know."""
         entry = self._entry(room, account)
@@ -824,7 +837,7 @@ class FakeHub:
         account, _, _ = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         _, member = self._channel(channel_id, account)
-        room = self._room(channel_id, str(request.path_params["room"]))
+        room = self._room_for(channel_id, str(request.path_params["room"]), account)
         asked = await self._body(request, RoomEntryAsk)
         entry = self._entry(room, account)
         if entry in (RoomEntry.OWNER, RoomEntry.ALLOWED):

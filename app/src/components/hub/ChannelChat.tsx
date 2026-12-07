@@ -1,7 +1,7 @@
 // A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatMessage, HubChannel, OrgMember, Profile, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
@@ -792,7 +792,17 @@ function MemberList({ people }: { people: ChatPeople }) {
   );
 }
 
-export function ChannelChat({ chat, state, channel, topic, people, onTopic, onContext }: { chat: OrgChat; state: ChatSnapshot; channel: HubChannel; topic: string | null; people: ChatPeople; onTopic: (topic: string | null) => void; onContext: (from: ChatMessage | null) => void }) {
+export function ChannelChat({ chat, state, channel, topic, people, onTopic, onContext, direct }: {
+  chat: OrgChat;
+  state: ChatSnapshot;
+  channel: HubChannel;
+  topic: string | null;
+  people: ChatPeople;
+  onTopic: (topic: string | null) => void;
+  onContext: (from: ChatMessage | null) => void;
+  /** Direct messages shown in place of a channel: their face, and no channel context. */
+  direct?: { face: (size: number) => React.ReactNode; group: boolean };
+}) {
   const [members, setMembers] = useState(true);
   const [starting, setStarting] = useState<{ from: ChatMessage | null } | null>(null);
   const [listing, setListing] = useState(false);
@@ -810,8 +820,13 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-4">
-        <HashIcon className="size-5 shrink-0 text-muted-foreground" />
-        <h1 className="shrink-0 text-sm font-semibold">{channel.name}</h1>
+        {direct ? direct.face(22) : <HashIcon className="size-5 shrink-0 text-muted-foreground" />}
+        <h1 className="min-w-0 truncate text-sm font-semibold">{channel.name}</h1>
+        {direct ? (
+          <span className="flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground" title={t("Only the people in this conversation see it, admins included.")}>
+            <LockIcon className="size-3" /> {t("Private")}
+          </span>
+        ) : null}
         {channel.description ? (
           <>
             <span className="h-4 w-px bg-border" />
@@ -821,9 +836,11 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
         <span className="flex-1" />
         {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
         <div className="no-drag flex items-center gap-0.5">
-          <Button size="icon-sm" variant="ghost" title={t("Channel context")} aria-label={t("Channel context")} onClick={() => onContext(null)}>
-            <BookOpenIcon />
-          </Button>
+          {direct ? null : (
+            <Button size="icon-sm" variant="ghost" title={t("Channel context")} aria-label={t("Channel context")} onClick={() => onContext(null)}>
+              <BookOpenIcon />
+            </Button>
+          )}
           <Popover.Root open={listing} onOpenChange={setListing}>
             <Popover.Trigger render={<Button size="icon-sm" variant={listing ? "secondary" : "ghost"} title={t("Topics")} aria-label={t("Topics")} />}>
               <MessagesSquareIcon />
@@ -863,9 +880,19 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
           onStartTopic={archived ? null : (message) => setStarting({ from: message })}
           onOpenTopic={onTopic}
           onContext={archived ? null : onContext}
-          placeholder={t("Message #{channel}", { channel: channel.name })}
+          placeholder={direct ? t("Message {name}", { name: channel.name }) : t("Message #{channel}", { channel: channel.name })}
           disabled={archived}
           intro={
+            direct ? (
+              <div className="px-4 pt-10 pb-4">
+                {direct.face(64)}
+                <h2 className="mt-4 text-2xl font-bold">{channel.name}</h2>
+                <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <LockIcon className="size-3.5" />
+                  {direct.group ? t("The start of this group. Only its members see it, admins included.") : t("The start of your conversation with {name}. Only the two of you see it.", { name: channel.name })}
+                </p>
+              </div>
+            ) : (
             <div className="px-4 pt-10 pb-4">
               <span className="flex size-16 items-center justify-center rounded-full bg-muted">
                 <HashIcon className="size-9" />
@@ -873,6 +900,7 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
               <h2 className="mt-3 text-2xl font-bold">{t("Welcome to #{channel}!", { channel: channel.name })}</h2>
               <p className="mt-1 text-sm text-muted-foreground">{t("This is the start of the #{channel} channel.", { channel: channel.name })}</p>
             </div>
+            )
           }
         />
         {topic !== null ? (

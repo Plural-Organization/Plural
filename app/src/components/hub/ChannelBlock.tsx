@@ -2,7 +2,7 @@
 // under the channel's line, so it is plain what belongs where. Every level folds, and what is
 // folded is remembered on this computer. A session shows what its agent does, and more on hover.
 import { PreviewCard } from "@base-ui/react/preview-card";
-import { ArchiveIcon, BookOpenIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, HashIcon, LockIcon, LockOpenIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SquareTerminalIcon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, BookOpenIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, CheckIcon, EyeOffIcon, HashIcon, LockIcon, LockOpenIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SquareTerminalIcon, UsersIcon, XIcon } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import type { HubChannel, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
@@ -11,7 +11,7 @@ import type { WayIn } from "~/state/hub";
 import { Avatar } from "../chat/Timeline";
 import type { HubAsk } from "../HubDialogs";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 
 const FOLDED = "plural.sidebar.folded";
 const TOPICS_SHOWN = 6;
@@ -273,7 +273,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
                           <span className="min-w-0 flex-1 truncate">{room.title ?? t("New session")}</span>
-                          {room.visibility === "private" ? <LockIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Private")} /> : null}
+                          {room.visibility === "private" ? <LockIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Private")} /> : room.visibility === "hidden" ? <EyeOffIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Hidden")} /> : null}
                           {waiting > 0 ? (
                             <span className="shrink-0 rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground tabular-nums" title={t("{count} asking to join", { count: String(waiting) })}>
                               {waiting}
@@ -308,24 +308,28 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                       <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label={t("Room actions")}>
                         <EllipsisIcon />
                       </MenuTrigger>
-                      <MenuPopup align="end" className="min-w-48">
+                      <MenuPopup align="end" className="min-w-64">
                         {room.entry === "owner" ? (
                           <>
-                            {room.visibility === "private" ? (
-                              <>
-                                <MenuItem onClick={() => onPeople(room)}>
-                                  <UsersIcon /> {t("Who may join")}
-                                  {waiting > 0 ? <span className="ms-auto rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground">{waiting}</span> : null}
-                                </MenuItem>
-                                <MenuItem onClick={() => onVisibility(room, "open")}>
-                                  <LockOpenIcon /> {t("Open to the channel")}
-                                </MenuItem>
-                              </>
-                            ) : (
-                              <MenuItem onClick={() => onVisibility(room, "private")}>
-                                <LockIcon /> {t("Make private")}
+                            {room.visibility !== "open" ? (
+                              <MenuItem onClick={() => onPeople(room)}>
+                                <UsersIcon /> {t("Who may join")}
+                                {waiting > 0 ? <span className="ms-auto rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground">{waiting}</span> : null}
                               </MenuItem>
-                            )}
+                            ) : null}
+                            <MenuSeparator />
+                            <MenuGroupLabel>{t("Who sees it")}</MenuGroupLabel>
+                            {(["open", "private", "hidden"] as const).map((level) => (
+                              <MenuItem key={level} onClick={() => level !== room.visibility && onVisibility(room, level)}>
+                                {level === "open" ? <LockOpenIcon /> : level === "private" ? <LockIcon /> : <EyeOffIcon />}
+                                <span className="flex flex-col">
+                                  <span>{level === "open" ? t("Everyone in the channel") : level === "private" ? t("Listed, join on request") : t("Hidden")}</span>
+                                  <span className="text-2xs text-muted-foreground">{level === "open" ? t("Anyone here can open it") : level === "private" ? t("Others see it and ask to join") : t("Only people you add know it exists")}</span>
+                                </span>
+                                {room.visibility === level ? <CheckIcon className="ms-auto" /> : null}
+                              </MenuItem>
+                            ))}
+                            <MenuSeparator />
                           </>
                         ) : null}
                         <MenuItem variant="destructive" onClick={() => onRemoveRoom(room.channel_id, room.id)}>

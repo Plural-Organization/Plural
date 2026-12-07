@@ -37,3 +37,10 @@ entered on request (open decision 8).
 - Admins have no say over who enters someone else's private room. They can still remove the room
   from the channel.
 - The real hub needs the same routes and per-account events before this works outside the fake.
+
+## Addendum: hidden rooms (2026-12-07)
+
+The owner asked for rooms the rest of the organization does not see at all. `visibility` gains
+`hidden`. Such a room is listed only to its owner and to who they let in. To anyone else, admins
+included, every route for it answers 404 as if it did not exist: the list, the pass, asking to
+join, archiving and removal. Nobody can ask into a hidden room; the owner adds people.

@@ -88,6 +88,9 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/messages/{id}"),
   route("DELETE", "/v1/hub/messages/{id}"),
   route("POST", "/v1/hub/messages/{id}/reactions"),
+  // Direct messages (plan stage 2): their chat uses the channel routes with their id.
+  route("GET", "/v1/hub/orgs/{id}/conversations"),
+  route("POST", "/v1/hub/orgs/{id}/conversations"),
   // Context of the organization and its channels (ADR 0027).
   { ...route("GET", "/v1/hub/orgs/{id}/context"), query: CONTEXT_STATUS },
   route("POST", "/v1/hub/orgs/{id}/context"),

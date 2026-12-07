@@ -20,6 +20,8 @@ import type {
   OrganizationView,
   OrgMember,
   OrgRole,
+  Conversation,
+  ConversationPage,
   RoomEntryRequest,
   RoomEntryRequestPage,
   RoomPass,
@@ -344,6 +346,20 @@ export function createHub(transport: HubTransport) {
           ...(change.url === undefined ? {} : { url: change.url }),
           ...(change.visibility === undefined ? {} : { visibility: change.visibility }),
         },
+      });
+    },
+
+    /** This person's direct messages in the organization, the latest first. */
+    conversations(organization: string): Promise<ConversationPage> {
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/conversations` });
+    },
+
+    /** Starts direct messages with these people; with one person, finds the one there is. */
+    startConversation(organization: string, members: string[], title?: string): Promise<Conversation> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/orgs/${part(organization)}/conversations`,
+        body: { members, ...(title ? { title } : {}) },
       });
     },
 

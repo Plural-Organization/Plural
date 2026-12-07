@@ -1,5 +1,5 @@
 // Private rooms (plan stage 2): asking the owner to come in, and the owner deciding who may.
-import { CheckIcon, LockIcon, UserPlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, EyeOffIcon, LockIcon, UserPlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import type { OrgMember, RoomEntryRequest, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
@@ -92,9 +92,9 @@ export function RoomPeople({ room, members, entries, me, onChanged, onClose }: {
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <LockIcon className="size-4 text-muted-foreground" /> {t("Who may join")}
+            {room.visibility === "hidden" ? <EyeOffIcon className="size-4 text-muted-foreground" /> : <LockIcon className="size-4 text-muted-foreground" />} {t("Who may join")}
           </DialogTitle>
-          <DialogDescription>{t("Everyone in the channel sees this session, but only the people here can open it. Someone you remove is put out at the host's next check.")}</DialogDescription>
+          <DialogDescription>{room.visibility === "hidden" ? t("Only the people here know this session exists, admins included. Someone you remove is put out at the host's next check.") : t("Everyone in the channel sees this session, but only the people here can open it. Someone you remove is put out at the host's next check.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4">
           {asking.length > 0 ? (

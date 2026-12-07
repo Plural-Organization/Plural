@@ -26,6 +26,10 @@ from plural.protocol.hub import (
     Channel,
     ChannelEvent,
     ChatMessage,
+    Conversation,
+    ConversationCreate,
+    ConversationEvent,
+    ConversationPage,
     HubEvent,
     HubEventPage,
     MemberEvent,
@@ -81,6 +85,8 @@ class Chat:
         # The messages of a channel's chat (topic None) or of one topic, oldest first.
         self.threads: dict[tuple[str, str | None], list[str]] = {}
         self.topics: dict[str, Topic] = {}
+        # Direct messages (plan stage 2): their chat is kept like a channel's, under their id.
+        self.conversations: dict[str, Conversation] = {}
         # Uploaded bytes, who uploaded them, and whether a message took them yet.
         self.files: dict[str, tuple[Attachment, bytes, str]] = {}
         self.sent_files: set[str] = set()
@@ -185,7 +191,30 @@ class Chat:
         self._announce(account)
 
     def _channel(self, channel_id: str, account: str) -> tuple[Channel, OrgMember]:
-        return self.hub._channel(channel_id, account)
+        """A channel, or a conversation read as one by its members. To anyone else a
+        conversation does not exist."""
+        conversation = self.conversations.get(channel_id)
+        if conversation is None:
+            return self.hub._channel(channel_id, account)
+        if account not in conversation.members:
+            raise self._error(404, "not_found", "channel not found")
+        member = self.hub._member(conversation.organization_id, account)
+        shown = Channel(
+            id=conversation.id,
+            organization_id=conversation.organization_id,
+            name=conversation.title or "direct",
+            created_by=conversation.created_by,
+            created_at=conversation.created_at,
+        )
+        return shown, member
+
+    def _audience(self, channel_id: str) -> frozenset[str] | None:
+        conversation = self.conversations.get(channel_id)
+        return None if conversation is None else frozenset(conversation.members)
+
+    def _say(self, channel: Channel, event: HubEvent) -> None:
+        """An event of a chat: to the organization, or to a conversation's members only."""
+        self._emit(channel.organization_id, event, self._audience(channel.id))
 
     def _open_channel(self, channel_id: str, account: str) -> tuple[Channel, OrgMember]:
         channel, member = self._channel(channel_id, account)
@@ -233,12 +262,21 @@ class Chat:
             author_account_id=account,
             body=asked.body,
             reply_to=asked.reply_to,
-            mentions=self._mentions(channel.organization_id, asked.mentions),
+            mentions=tuple(
+                a
+                for a in self._mentions(channel.organization_id, asked.mentions)
+                if (audience := self._audience(channel.id)) is None or a in audience
+            ),
             created_at=self._now(),
         )
         self.messages[message.id] = message
         thread.append(message.id)
-        self._emit(channel.organization_id, MessageEvent(message=message))
+        self._say(channel, MessageEvent(message=message))
+        conversation = self.conversations.get(channel.id)
+        if conversation is not None:
+            conversation = conversation.model_copy(update={"last_message_at": message.created_at})
+            self.conversations[conversation.id] = conversation
+            self._say(channel, ConversationEvent(conversation=conversation))
         if topic is not None:
             topic = topic.model_copy(
                 update={
@@ -247,7 +285,7 @@ class Chat:
                 }
             )
             self.topics[topic.id] = topic
-            self._emit(channel.organization_id, TopicEvent(topic=topic))
+            self._say(channel, TopicEvent(topic=topic))
         return message
 
     def _page(self, request: Request, ids: list[str]) -> MessagePage:
@@ -369,7 +407,7 @@ class Chat:
         asked = await self.hub._body(request, MessageEdit)
         changed = message.model_copy(update={"body": asked.body, "edited_at": self._now()})
         self.messages[message.id] = changed
-        self._emit(channel.organization_id, MessageEvent(message=changed))
+        self._say(channel, MessageEvent(message=changed))
         return self.hub._json(changed)
 
     async def delete_message(self, request: Request) -> Response:
@@ -391,7 +429,7 @@ class Chat:
                 }
             )
             self.messages[message.id] = changed
-            self._emit(channel.organization_id, MessageEvent(message=changed))
+            self._say(channel, MessageEvent(message=changed))
         return Response(status_code=204)
 
     async def react(self, request: Request) -> Response:
@@ -418,7 +456,7 @@ class Chat:
             }
         )
         self.messages[message.id] = changed
-        self._emit(channel.organization_id, MessageEvent(message=changed))
+        self._say(channel, MessageEvent(message=changed))
         return self.hub._json(changed)
 
     async def typing(self, request: Request) -> Response:
@@ -429,8 +467,8 @@ class Chat:
             topic, _, _ = self._topic(asked.topic_id, account)
             if topic.channel_id != channel.id:
                 raise self._error(404, "not_found", "topic not found")
-        self._emit(
-            channel.organization_id,
+        self._say(
+            channel,
             TypingEvent(
                 account_id=account,
                 channel_id=channel.id,
@@ -474,11 +512,11 @@ class Chat:
             created_at=self._now(),
         )
         self.topics[topic.id] = topic
-        self._emit(channel.organization_id, TopicEvent(topic=topic))
+        self._say(channel, TopicEvent(topic=topic))
         if starter is not None:
             linked = starter.model_copy(update={"thread_id": topic.id})
             self.messages[starter.id] = linked
-            self._emit(channel.organization_id, MessageEvent(message=linked))
+            self._say(channel, MessageEvent(message=linked))
         if asked.body is not None:
             self._post(channel, topic, account, MessageCreate(body=asked.body))
         return self.hub._remember(token, self.topics[topic.id], 201)
@@ -496,7 +534,7 @@ class Chat:
             update["archived_at"] = self._now() if asked.archived else None
         changed = topic.model_copy(update=update)
         self.topics[topic.id] = changed
-        self._emit(channel.organization_id, TopicEvent(topic=changed))
+        self._say(channel, TopicEvent(topic=changed))
         return self.hub._json(changed)
 
     async def delete_topic(self, request: Request) -> Response:
@@ -512,13 +550,57 @@ class Chat:
         if starter is not None and starter.thread_id == topic.id:
             unlinked = starter.model_copy(update={"thread_id": None})
             self.messages[starter.id] = unlinked
-            self._emit(channel.organization_id, MessageEvent(message=unlinked))
-        self._emit(
-            channel.organization_id, RemovedEvent(what="topic", id=topic.id, channel_id=channel.id)
-        )
+            self._say(channel, MessageEvent(message=unlinked))
+        self._say(channel, RemovedEvent(what="topic", id=topic.id, channel_id=channel.id))
         return Response(status_code=204)
 
+    async def conversations_of(self, request: Request) -> Response:
+        """This person's conversations in the organization, the latest first."""
+        account, _, _ = await self.hub._identity(request)
+        organization_id = str(request.path_params["organization"])
+        self.hub._member(organization_id, account)
+        mine = [
+            c
+            for c in self.conversations.values()
+            if c.organization_id == organization_id and account in c.members
+        ]
+        mine.sort(key=lambda c: c.last_message_at or c.created_at, reverse=True)
+        return self.hub._json(ConversationPage(items=tuple(mine[:200])))
+
+    async def start_conversation(self, request: Request) -> Response:
+        account, _, _ = await self.hub._identity(request)
+        organization_id = str(request.path_params["organization"])
+        self.hub._member(organization_id, account)
+        asked = await self.hub._body(request, ConversationCreate)
+        members = tuple(sorted({account, *asked.members}))
+        if len(members) < 2:
+            raise self._error(422, "alone", "name someone else to write to")
+        for who in members:
+            if (organization_id, who) not in self.hub.members:
+                raise self._error(404, "not_found", "member not found")
+        if len(members) == 2:
+            for known in self.conversations.values():
+                if known.organization_id == organization_id and known.members == members:
+                    return self.hub._json(known)
+        conversation = Conversation(
+            id=self.hub._id("dm"),
+            organization_id=organization_id,
+            members=members,
+            title=(asked.title or "").strip() or None if len(members) > 2 else None,
+            created_by=account,
+            created_at=self._now(),
+        )
+        self.conversations[conversation.id] = conversation
+        self._emit(
+            organization_id, ConversationEvent(conversation=conversation), frozenset(members)
+        )
+        return self.hub._json(conversation, 201)
+
     def forget_organization(self, organization_id: str, channels: set[str]) -> None:
+        dms = {c.id for c in self.conversations.values() if c.organization_id == organization_id}
+        for dm in dms:
+            del self.conversations[dm]
+        channels = channels | dms
         for key in [key for key in self.threads if key[0] in channels]:
             for message_id in self.threads.pop(key):
                 self.messages.pop(message_id, None)
@@ -622,4 +704,10 @@ class Chat:
             Route("/v1/messages/{message}", self.edit_message, methods=["PATCH"]),
             Route("/v1/messages/{message}", self.delete_message, methods=["DELETE"]),
             Route("/v1/messages/{message}/reactions", self.react, methods=["POST"]),
+            Route("/v1/orgs/{organization}/conversations", self.conversations_of, methods=["GET"]),
+            Route(
+                "/v1/orgs/{organization}/conversations",
+                self.start_conversation,
+                methods=["POST"],
+            ),
         ]

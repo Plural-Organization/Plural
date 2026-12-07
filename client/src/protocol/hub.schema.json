@@ -1086,6 +1086,144 @@
       ],
       "type": "string"
     },
+    "Conversation": {
+      "description": "Direct messages: one person with another, or a small group, outside the channels (plan\nstage 2). Only its members know it exists; admins do not read it (open decision 9). Its\nmessages, topics, attachments and typing use the channel chat's routes with this id.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "last_message_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "members": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 9,
+          "minItems": 2,
+          "type": "array"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "members",
+        "title",
+        "created_by",
+        "created_at",
+        "last_message_at"
+      ],
+      "type": "object"
+    },
+    "ConversationCreate": {
+      "additionalProperties": false,
+      "description": "Starts direct messages with these people. With one other person it is the same\nconversation every time.",
+      "properties": {
+        "members": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "members"
+      ],
+      "type": "object"
+    },
+    "ConversationEvent": {
+      "description": "A conversation started or with a new message; told to its members only.",
+      "properties": {
+        "conversation": {
+          "$ref": "#/$defs/Conversation"
+        },
+        "kind": {
+          "const": "conversation",
+          "default": "conversation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "conversation"
+      ],
+      "type": "object"
+    },
+    "ConversationPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Conversation"
+          },
+          "maxItems": 200,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
     "CustomStatus": {
       "properties": {
         "emoji": {
@@ -1155,6 +1293,7 @@
               "mapping": {
                 "channel": "#/$defs/ChannelEvent",
                 "context": "#/$defs/ContextEvent",
+                "conversation": "#/$defs/ConversationEvent",
                 "member": "#/$defs/MemberEvent",
                 "message": "#/$defs/MessageEvent",
                 "profile": "#/$defs/ProfileEvent",
@@ -1189,6 +1328,9 @@
               },
               {
                 "$ref": "#/$defs/RoomRequestEvent"
+              },
+              {
+                "$ref": "#/$defs/ConversationEvent"
               },
               {
                 "$ref": "#/$defs/RemovedEvent"
@@ -2723,7 +2865,8 @@
       "description": "Who in the channel may join a shared room (plan stage 2). A private room is still listed,\nwith its title, owner and status, but the hub gives a pass only to who the owner let in.",
       "enum": [
         "open",
-        "private"
+        "private",
+        "hidden"
       ],
       "type": "string"
     },
@@ -3416,6 +3559,15 @@
     "context_search_page": {
       "$ref": "#/$defs/ContextSearchPage"
     },
+    "conversation": {
+      "$ref": "#/$defs/Conversation"
+    },
+    "conversation_create": {
+      "$ref": "#/$defs/ConversationCreate"
+    },
+    "conversation_page": {
+      "$ref": "#/$defs/ConversationPage"
+    },
     "hub_event_page": {
       "$ref": "#/$defs/HubEventPage"
     },
@@ -3562,6 +3714,9 @@
     "room_entry_ask",
     "room_entry_request",
     "room_entry_request_page",
+    "conversation",
+    "conversation_create",
+    "conversation_page",
     "problem",
     "profile",
     "profile_update",

@@ -18,6 +18,7 @@ import { hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { useOrgChat } from "./state/chat";
 import { ChannelChat } from "./components/hub/ChannelChat";
 import { ContextPanel } from "./components/hub/ContextPanel";
+import { ContextTarget, ConversationFace, conversationName } from "./components/hub/DirectMessages";
 import { ProfileStudio } from "./components/hub/ProfileStudio";
 import { asShown, nameOf } from "./components/hub/people";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -350,13 +351,22 @@ export function App() {
     if (chat === null || channelIds === "") return;
     for (const channel of channelIds.split(",")) void chat.loadTopics(channel).catch(() => undefined);
   }, [chat, channelIds]);
-  const chatChannel = chatAt === null ? undefined : organization.data?.channels.find((channel) => channel.id === chatAt.channel);
+  const [contextFromDirect, setContextFromDirect] = useState<ChatMessage | null>(null);
   const myMember = organization.data?.members.find((member) => member.account_id === view?.me.account_id);
   // Each person as this organization sees them: what they set for it over their profile.
   const shownProfiles = useMemo(
     () => Object.fromEntries(Object.entries(chatState.profiles).map(([account, profile]) => [account, asShown(profile, organization.data?.members.find((member) => member.account_id === account))!])),
     [chatState.profiles, organization.data?.members],
   );
+  const chatDirect = chatAt === null ? undefined : chatState.conversations.find((conversation) => conversation.id === chatAt.channel);
+  const memberName = (account: string) => nameOf(account, organization.data?.members ?? [], shownProfiles);
+  // A conversation is shown as a channel of its own: the chat is the same.
+  const chatChannel =
+    chatAt === null
+      ? undefined
+      : chatDirect !== undefined
+        ? { id: chatDirect.id, organization_id: chatDirect.organization_id, name: conversationName(chatDirect, view?.me.account_id ?? "", memberName), description: null, created_by: chatDirect.created_by, created_at: chatDirect.created_at, archived_at: null }
+        : organization.data?.channels.find((channel) => channel.id === chatAt.channel);
   const chooseOrganization = (id: string | null) => {
     setChatAt(null);
     setOrgId(id);
@@ -619,6 +629,12 @@ export function App() {
                     topics={chatState.topics}
                     unread={chatState.unread}
                     entries={chatState.entries}
+                    conversations={chatState.conversations}
+                    onDirect={(conversation) => setChatAt({ channel: conversation, topic: null })}
+                    onStarted={(conversation) => {
+                      chat?.started(conversation);
+                      setChatAt({ channel: conversation.id, topic: null });
+                    }}
                     onChannel={(channel) => {
                       setSettings(null);
                       setMission(false);
@@ -801,10 +817,11 @@ export function App() {
                   channel={chatChannel}
                   topic={chatAt.topic}
                   onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
-                  onContext={(from) => setContextFor({ channel: chatAt.channel, from })}
+                  onContext={(from) => (chatDirect !== undefined ? from !== null && setContextFromDirect(from) : setContextFor({ channel: chatAt.channel, from }))}
+                  direct={chatDirect === undefined ? undefined : { group: chatDirect.members.length > 2, face: (size) => <ConversationFace conversation={chatDirect} me={view.me.account_id} nameOf={memberName} size={size} /> }}
                   people={{
                     me: view.me.account_id,
-                    members: organization.data?.members ?? [],
+                    members: (organization.data?.members ?? []).filter((member) => chatDirect === undefined || chatDirect.members.includes(member.account_id)),
                     profiles: shownProfiles,
                     manages: view.me.role === "owner" || view.me.role === "admin",
                     onEditProfile: () => setEditingProfile(true),
@@ -815,6 +832,16 @@ export function App() {
           ) : null}
         </main>
       </div>
+      {contextFromDirect !== null ? (
+        <ContextTarget
+          channels={organization.data?.channels ?? []}
+          onPick={(channel) => {
+            setContextFor({ channel, from: contextFromDirect });
+            setContextFromDirect(null);
+          }}
+          onClose={() => setContextFromDirect(null)}
+        />
+      ) : null}
       {contextFor !== null && view !== null ? (
         <ContextPanel
           organization={{ id: view.organization.id, name: view.organization.name }}

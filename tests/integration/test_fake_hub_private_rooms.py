@@ -86,3 +86,26 @@ def test_a_person_put_out_loses_the_room_and_a_no_is_an_answer() -> None:
     hub.send("a_own", "PATCH", path, {"visibility": "open"}, machine="m_own")
     assert ask(hub, "a_eve", path).status_code == 200
     assert code(hub.send("a_eve", "POST", f"{path}/requests", {})) == "already_allowed"
+
+
+def test_a_hidden_room_is_not_there_for_anyone_not_let_in() -> None:
+    hub, org, channel, path = team()
+    hub.add("a_own", org, "a_adm", role="admin")
+    hidden = {"visibility": "hidden"}
+    assert hub.send("a_own", "PATCH", path, hidden, machine="m_own").status_code == 200
+
+    rooms = f"/v1/channels/{channel}/rooms"
+    # Not listed, not asked into, not passed into: to them, admins included, there is no room.
+    for who in ("a_mem", "a_adm"):
+        assert hub.send(who, "GET", rooms).json()["items"] == []
+        assert code(ask(hub, who, path)) == "not_found"
+        assert code(hub.send(who, "POST", f"{path}/requests", {})) == "not_found"
+    archive = {"status": "archived"}
+    assert code(hub.send("a_adm", "PATCH", path, archive)) == "not_found"
+    assert code(hub.send("a_adm", "DELETE", path)) == "not_found"
+
+    # Let in by the owner, they see it and may come in.
+    hub.send("a_own", "PUT", f"{path}/people/a_mem")
+    assert seen(hub, "a_mem", channel)["entry"] == "allowed"
+    assert ask(hub, "a_mem", path).status_code == 200
+    assert hub.send("a_adm", "GET", rooms).json()["items"] == []

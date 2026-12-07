@@ -52,7 +52,7 @@ export type RoomStatus = "idle" | "running" | "waiting" | "offline" | "archived"
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "RoomVisibility".
  */
-export type RoomVisibility = "open" | "private";
+export type RoomVisibility = "open" | "private" | "hidden";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "Presence".
@@ -85,6 +85,9 @@ export interface HubSchema {
   context_entry_update: ContextEntryUpdate;
   context_revision_page: ContextRevisionPage;
   context_search_page: ContextSearchPage;
+  conversation: Conversation;
+  conversation_create: ConversationCreate;
+  conversation_page: ConversationPage;
   hub_event_page: HubEventPage;
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
@@ -795,6 +798,68 @@ export interface ContextHit {
   snippet: string;
 }
 /**
+ * Direct messages: one person with another, or a small group, outside the channels (plan
+ * stage 2). Only its members know it exists; admins do not read it (open decision 9). Its
+ * messages, topics, attachments and typing use the channel chat's routes with this id.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Conversation".
+ */
+export interface Conversation {
+  created_at: string;
+  created_by: string;
+  id: string;
+  last_message_at: string | null;
+  /**
+   * @minItems 2
+   * @maxItems 9
+   */
+  members:
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string];
+  organization_id: string;
+  title: string | null;
+}
+/**
+ * Starts direct messages with these people. With one other person it is the same
+ * conversation every time.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConversationCreate".
+ */
+export interface ConversationCreate {
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  members:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string];
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConversationPage".
+ */
+export interface ConversationPage {
+  /**
+   * @maxItems 200
+   */
+  items: Conversation[];
+}
+/**
  * What happened in an organization after `after`. The hub holds the request open until
  * something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
  * A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
@@ -816,6 +881,7 @@ export interface HubEventPage {
     | ChannelEvent
     | ContextEvent
     | RoomRequestEvent
+    | ConversationEvent
     | RemovedEvent
   )[];
   reset: boolean;
@@ -967,6 +1033,16 @@ export interface RoomEntryRequest {
   room_id: string;
   room_title: string | null;
   status: EntryStatus;
+}
+/**
+ * A conversation started or with a new message; told to its members only.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConversationEvent".
+ */
+export interface ConversationEvent {
+  conversation: Conversation;
+  kind: "conversation";
 }
 /**
  * Something deleted for good: a topic with its messages, or a page of the context.
@@ -1340,7 +1416,7 @@ export interface SharedRoom {
    * Who in the channel may join a shared room (plan stage 2). A private room is still listed,
    * with its title, owner and status, but the hub gives a pass only to who the owner let in.
    */
-  visibility: "open" | "private";
+  visibility: "open" | "private" | "hidden";
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
