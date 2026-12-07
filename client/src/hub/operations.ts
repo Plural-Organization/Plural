@@ -5,7 +5,6 @@ import type {
   AttachmentData,
   ChatMessage,
   ContextEntry,
-  ContextKind,
   ContextRevision,
   ContextSearchPage,
   ContextSource,
@@ -120,22 +119,28 @@ export interface NewTopic {
 
 export type ChosenPresence = "online" | "idle" | "dnd" | "invisible";
 
+/** A new page; an empty one is fine. Without `position` it goes last among its siblings. */
 export interface NewContextEntry {
-  title: string;
+  title?: string;
   body?: string;
-  kind?: ContextKind;
-  /** A file entry's file: an id from `upload` to the same channel. */
-  attachmentId?: string | null;
+  icon?: string | null;
+  /** The page it goes under, in the same context. */
+  parentId?: string | null;
+  position?: number;
   pinned?: boolean;
   source?: ContextSource | null;
   /** Suggest it: it waits in "proposed" until somebody takes it in. */
   proposed?: boolean;
 }
 
-/** Only the fields given change. `status: "active"` takes in a proposal; `"archived"` puts it away. */
+/** Only the fields given change. `status: "active"` takes in a proposal or brings a page back;
+ * `"archived"` puts it away with the pages under it. `icon` and `parent_id` are cleared with null. */
 export interface ContextChange {
   title?: string;
   body?: string;
+  icon?: string | null;
+  parent_id?: string | null;
+  position?: number;
   pinned?: boolean;
   status?: "active" | "archived";
 }
@@ -532,10 +537,11 @@ export function createHub(transport: HubTransport) {
         method: "POST",
         path,
         body: {
-          title: entry.title,
+          title: entry.title ?? "",
           body: entry.body ?? "",
-          ...(entry.kind ? { kind: entry.kind } : {}),
-          ...(entry.attachmentId ? { attachment_id: entry.attachmentId } : {}),
+          ...(entry.icon ? { icon: entry.icon } : {}),
+          ...(entry.parentId ? { parent_id: entry.parentId } : {}),
+          ...(entry.position !== undefined ? { position: entry.position } : {}),
           ...(entry.pinned ? { pinned: true } : {}),
           ...(entry.source ? { source: entry.source } : {}),
           ...(entry.proposed ? { proposed: true } : {}),

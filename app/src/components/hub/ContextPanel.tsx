@@ -1,40 +1,24 @@
-// What an organization and a channel know (ADR 0027), full screen: the entries down the left, with
-// search and what waits to be taken in; the one picked on the right, as it reads, as it is edited and
-// as it was. Every entry says who wrote it and where it came from, so nothing in it is a mystery.
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, FileTextIcon, HashIcon, HistoryIcon, LightbulbIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, ScaleIcon, SearchIcon, StickyNoteIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import type { ContextEntry, ContextKind, ContextStatus, HubChannel } from "@plural/client";
+// What an organization and a channel know (ADR 0027), as a notebook: a tree of pages down the left,
+// the open page on the right, written in place and saved as you type. Every page says who wrote it
+// and where it came from, and keeps its versions, so nothing in the context is a mystery.
+import type { Editor } from "@tiptap/react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, XIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import type { ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
-import { idempotency, PINNED_MAX, pinnedSize, useContextEntries, useContextHistory, useContextSearch, type ContextScope } from "~/state/knowledge";
-import { Markdown } from "../chat/Markdown";
+import { between, idempotency, pageTree, PINNED_MAX, pinnedSize, trail, useContextEntries, useContextHistory, useContextSearch, type ContextScope, type PageNode } from "~/state/knowledge";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
-import { Textarea } from "../ui/textarea";
-import { Attachments } from "./Attachments";
-
-const KINDS: { kind: Exclude<ContextKind, "file">; label: () => string; Icon: typeof StickyNoteIcon }[] = [
-  { kind: "note", label: () => t("Note"), Icon: StickyNoteIcon },
-  { kind: "decision", label: () => t("Decision"), Icon: ScaleIcon },
-  { kind: "fact", label: () => t("Fact"), Icon: LightbulbIcon },
-];
-const KIND_ICON: Record<ContextKind, typeof StickyNoteIcon> = { note: StickyNoteIcon, decision: ScaleIcon, fact: LightbulbIcon, file: FileTextIcon };
-const kindLabel = (kind: ContextKind): string => (kind === "file" ? t("File") : KINDS.find((item) => item.kind === kind)!.label());
-
-/** An entry's text without its markdown marks, for a line in the list. */
-const plain = (text: string): string =>
-  text
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
-    .replace(/(\*\*|__|\*|_|`|~~)/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+import { PageEditor } from "./context/PageEditor";
 
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const titled = (entry: { title: string }): string => entry.title.trim() || t("Untitled");
+const ICONS = ["📄", "📌", "📘", "📗", "📙", "🧭", "🗺️", "🧠", "💡", "✅", "⚖️", "🔑", "🔒", "🛠️", "⚙️", "🧪", "🐛", "🚀", "📦", "🗄️", "🌐", "📈", "💬", "👥", "🏷️", "📅", "⏱️", "⚠️", "❤️", "⭐"];
+// Typing is sent this long after the last key.
+const QUIET_MS = 700;
 
 export interface ContextPanelProps {
   organization: { id: string; name: string };
@@ -49,60 +33,105 @@ export interface ContextPanelProps {
   onClose: () => void;
 }
 
-type Picked = { kind: "entry"; id: string } | { kind: "new" } | null;
+type Shelf = "pages" | "proposed" | "archived";
+type Open = { kind: "page"; id: string; fresh?: boolean } | { kind: "draft" } | null;
 
 export function ContextPanel({ organization, channel, version, me, manages, nameOf, onClose }: ContextPanelProps) {
   const [onChannel, setOnChannel] = useState(channel !== null);
   const scope: ContextScope = onChannel && channel ? { channel: channel.id } : { organization: organization.id };
-  const [status, setStatus] = useState<ContextStatus>("active");
+  const [shelf, setShelf] = useState<Shelf>("pages");
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<Picked>(null);
+  const [open, setOpen] = useState<Open>(null);
   const [asked, setAsked] = useState(0);
+  const [mine, setMine] = useState<Map<string, ContextEntry>>(new Map());
+  const [problem, setProblem] = useState<string | null>(null);
   const seen = version + asked;
-  const entries = useContextEntries(scope, status, seen);
-  const proposed = useContextEntries(scope, "proposed", seen);
   const active = useContextEntries(scope, "active", seen);
-  const found = useContextSearch(organization.id, onChannel && channel ? channel.id : null, status === "active" ? query : "", seen);
+  const proposed = useContextEntries(scope, "proposed", seen);
+  const archived = useContextEntries(scope, "archived", seen);
+  const found = useContextSearch(organization.id, onChannel && channel ? channel.id : null, query, seen);
   // The organization's context is written by owners and admins; a channel's by anyone in it.
   const writes = onChannel || manages;
 
+  // What this person just saved shows at once, until the hub's list catches up with it.
+  const fresh = useCallback(
+    (items: ContextEntry[] | null) =>
+      items?.map((entry) => {
+        const saved = mine.get(entry.id);
+        return saved && saved.updated_at >= entry.updated_at ? saved : entry;
+      }) ?? null,
+    [mine],
+  );
+  const pages = useMemo(() => fresh(active.items), [fresh, active.items]);
+  const waiting = useMemo(() => fresh(proposed.items), [fresh, proposed.items]);
+  const away = useMemo(() => fresh(archived.items), [fresh, archived.items]);
+  const listed = useMemo(() => [...(pages ?? []), ...(waiting ?? []), ...(away ?? [])], [pages, waiting, away]);
+  const current = open?.kind === "page" ? (listed.find((entry) => entry.id === open.id) ?? found.hits?.find((hit) => hit.entry.id === open.id)?.entry ?? mine.get(open.id) ?? null) : null;
+  const pinned = pinnedSize(pages ?? []);
+
+  const saved = useCallback((entry: ContextEntry) => {
+    setMine((was) => new Map(was).set(entry.id, entry));
+  }, []);
+  const refresh = () => setAsked((count) => count + 1);
+
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement)) onClose();
+      const target = event.target as HTMLElement | null;
+      if (event.key === "Escape" && !target?.closest("input, textarea, [contenteditable=true]")) onClose();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
-  useEffect(() => setPicked(null), [onChannel, status]);
+  useEffect(() => {
+    setOpen(null);
+    setShelf("pages");
+    setQuery("");
+  }, [onChannel]);
 
-  const shown = useMemo(() => {
-    if (status === "active" && query.trim()) {
-      // Search keeps only this scope's entries; the organization's show up in a channel's search too.
-      return found.hits?.map((hit) => ({ entry: hit.entry, snippet: hit.snippet })) ?? null;
+  async function create(parent: string | null) {
+    setProblem(null);
+    if (!writes) {
+      setOpen({ kind: "draft" });
+      return;
     }
-    const words = query.trim().toLowerCase();
-    const items = entries.items?.filter((entry) => !words || `${entry.title} ${entry.body}`.toLowerCase().includes(words));
-    return items?.map((entry) => ({ entry, snippet: null as string | null })) ?? null;
-  }, [status, query, found.hits, entries.items]);
+    try {
+      const made = await hub().addContext(scope, { parentId: parent }, idempotency());
+      saved(made);
+      setShelf("pages");
+      setQuery("");
+      setOpen({ kind: "page", id: made.id, fresh: true });
+      refresh();
+    } catch (error) {
+      setProblem(reason(error));
+    }
+  }
 
-  const all = [...(entries.items ?? []), ...(found.hits?.map((hit) => hit.entry) ?? []), ...(proposed.items ?? []), ...(active.items ?? [])];
-  const current = picked?.kind === "entry" ? all.find((entry) => entry.id === picked.id) ?? null : null;
-  const pinned = pinnedSize(active.items ?? []);
-  const changed = () => setAsked((count) => count + 1);
+  async function change(entry: ContextEntry, update: ContextChange) {
+    setProblem(null);
+    try {
+      saved(await hub().changeContext(entry.id, update));
+      refresh();
+    } catch (error) {
+      setProblem(reason(error));
+    }
+  }
+
+  const openId = open?.kind === "page" ? open.id : null;
+  const shelfName = (value: Shelf) => (value === "pages" ? t("Pages") : value === "proposed" ? t("Proposed") : t("Archived"));
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Context")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
-        <aside className="flex w-[24rem] shrink-0 flex-col border-e">
-          <div className="flex flex-col gap-3 border-b px-5 pt-5 pb-4">
-            <div className="flex items-center gap-2">
-              <BookOpenIcon className="size-5 text-primary" />
-              <h2 className="text-lg font-semibold">{t("Context")}</h2>
+      <div role="dialog" aria-modal="true" aria-label={t("Context")} className="relative flex h-full max-h-[56rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
+        <aside className="flex w-[17.5rem] shrink-0 flex-col border-e bg-muted/30">
+          <div className="flex flex-col gap-2.5 px-3 pt-4 pb-2">
+            <div className="flex items-center gap-2 px-1.5">
+              <BookOpenIcon className="size-4.5 text-primary" />
+              <h2 className="text-sm font-semibold">{t("Context")}</h2>
             </div>
             {channel ? (
-              <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+              <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-0.5">
                 {[false, true].map((value) => (
-                  <button key={String(value)} type="button" role="tab" aria-selected={onChannel === value} onClick={() => setOnChannel(value)} className={cn("flex min-w-0 items-center justify-center gap-1 truncate rounded-md px-2 py-1.5 text-xs font-medium transition-colors", onChannel === value ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                  <button key={String(value)} type="button" role="tab" aria-selected={onChannel === value} onClick={() => setOnChannel(value)} className={cn("flex min-w-0 items-center justify-center gap-1 truncate rounded-md px-2 py-1 text-xs font-medium transition-colors", onChannel === value ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
                     {value ? (
                       <>
                         <HashIcon className="size-3.5 shrink-0" />
@@ -115,103 +144,124 @@ export function ContextPanel({ organization, channel, version, me, manages, name
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">{organization.name}</p>
+              <p className="px-1.5 text-xs text-muted-foreground">{organization.name}</p>
             )}
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {onChannel ? t("What agents in this channel know. Pinned entries go to every room in whole; the rest is found by search.") : t("What every agent in the organization knows. Pinned entries go to every room in whole; the rest is found by search.")}
-            </p>
-            <div className="flex flex-col gap-1">
+            <label className="relative">
+              <SearchIcon className="pointer-events-none absolute start-2 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search the context")} aria-label={t("Search the context")} className="h-8 w-full rounded-md border bg-background ps-7 pe-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
+            </label>
+          </div>
+
+          <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" aria-label={t("Pages")}>
+            {query.trim() ? (
+              <Hits hits={found.hits} error={found.error} openId={openId} onOpen={(id) => setOpen({ kind: "page", id })} />
+            ) : shelf === "pages" ? (
+              <>
+                <div className="flex items-center justify-between px-1.5 pt-2 pb-1">
+                  <span className="text-2xs font-medium text-muted-foreground">{onChannel ? t("Channel pages") : t("Organization pages")}</span>
+                  <button type="button" onClick={() => void create(null)} title={writes ? t("New page") : t("Suggest a page")} aria-label={writes ? t("New page") : t("Suggest a page")} className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground">
+                    <PlusIcon className="size-3.5" />
+                  </button>
+                </div>
+                {pages === null ? (
+                  <Spinner className="mx-auto mt-6" />
+                ) : pages.length === 0 ? (
+                  <button type="button" onClick={() => void create(null)} className="mx-1 mt-1 flex w-[calc(100%-0.5rem)] items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent">
+                    <PlusIcon className="size-4" />
+                    {writes ? t("New page") : t("Suggest a page")}
+                  </button>
+                ) : (
+                  <Tree items={pages} writes={writes} openId={openId} onOpen={(id) => setOpen({ kind: "page", id })} onAdd={(parent) => void create(parent)} onMove={(entry, update) => void change(entry, update)} />
+                )}
+              </>
+            ) : (
+              <>
+                <p className="px-1.5 pt-2 pb-1 text-2xs font-medium text-muted-foreground">{shelfName(shelf)}</p>
+                <Shelved items={shelf === "proposed" ? waiting : away} empty={shelf === "proposed" ? t("Nothing waits to be taken in.") : t("Nothing is archived.")} openId={openId} nameOf={nameOf} onOpen={(id) => setOpen({ kind: "page", id })} />
+              </>
+            )}
+          </nav>
+
+          <div className="flex flex-col gap-0.5 border-t px-2 py-2">
+            {(["pages", "proposed", "archived"] as const).map((value) => {
+              const Icon = value === "pages" ? FileTextIcon : value === "proposed" ? InboxIcon : ArchiveIcon;
+              const count = value === "proposed" ? (waiting?.length ?? 0) : 0;
+              const on = shelf === value && !query.trim();
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    setShelf(value);
+                    setQuery("");
+                  }}
+                  className={cn("flex items-center gap-2 rounded-md px-2 py-1 text-sm transition-colors", on ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}
+                >
+                  <Icon className="size-4" />
+                  <span className="flex-1 text-start">{shelfName(value)}</span>
+                  {count > 0 ? <span className="rounded-full bg-primary px-1.5 text-2xs text-primary-foreground tabular-nums">{count}</span> : null}
+                </button>
+              );
+            })}
+            <div className="mt-1.5 flex flex-col gap-1 px-2" title={t("Pinned pages go to every room in whole; the rest is found by search.")}>
               <div className="flex justify-between text-2xs text-muted-foreground">
                 <span>{t("Pinned")}</span>
                 <span className="tabular-nums">{t("{used} of {max} characters", { used: pinned.toLocaleString(), max: PINNED_MAX.toLocaleString() })}</span>
               </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                <div className={cn("h-full rounded-full", pinned > PINNED_MAX * 0.9 ? "bg-warning" : "bg-primary")} style={{ width: `${Math.min(100, (pinned / PINNED_MAX) * 100)}%` }} />
+              <div className="h-1 overflow-hidden rounded-full bg-muted">
+                <div className={cn("h-full rounded-full", pinned > PINNED_MAX * 0.9 ? "bg-warning" : "bg-primary")} style={{ width: `${Math.max(1, Math.min(100, (pinned / PINNED_MAX) * 100))}%` }} />
               </div>
             </div>
           </div>
-          <div className="flex flex-col gap-2 border-b px-3 py-3">
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-              {(["active", "proposed", "archived"] as const).map((value) => (
-                <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className={cn("flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors", status === value ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-                  {value === "active" ? t("In use") : value === "proposed" ? t("Proposed") : t("Archived")}
-                  {value === "proposed" && (proposed.items?.length ?? 0) > 0 ? <span className="rounded-full bg-primary px-1.5 text-2xs text-primary-foreground tabular-nums">{proposed.items!.length}</span> : null}
-                </button>
-              ))}
-            </div>
-            <div className="relative">
-              <SearchIcon className="pointer-events-none absolute start-2.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search the context")} aria-label={t("Search the context")} className="ps-8" />
-            </div>
-            <Button size="sm" variant={picked?.kind === "new" ? "secondary" : "default"} onClick={() => setPicked({ kind: "new" })}>
-              <PlusIcon /> {writes ? t("Add to context") : t("Suggest an entry")}
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {shown === null ? (
-              entries.error ?? found.error ? (
-                <p className="p-3 text-xs text-destructive-foreground">{reason((entries.error ?? found.error)!)}</p>
-              ) : (
-                <div className="flex justify-center p-6">
-                  <Spinner />
-                </div>
-              )
-            ) : shown.length === 0 ? (
-              <p className="p-4 text-center text-xs leading-relaxed text-muted-foreground">
-                {query.trim() ? t("Nothing found.") : status === "proposed" ? t("Nothing waits to be taken in.") : status === "archived" ? t("Nothing is archived.") : t("Nothing here yet. Add what an agent should know: what the team builds, the rules it keeps, what it decided.")}
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-0.5">
-                {shown.map(({ entry, snippet }) => {
-                  const Icon = KIND_ICON[entry.kind];
-                  return (
-                    <li key={entry.id}>
-                      <button type="button" onClick={() => setPicked({ kind: "entry", id: entry.id })} aria-current={current?.id === entry.id} className={cn("flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-start transition-colors", current?.id === entry.id ? "bg-accent" : "hover:bg-accent/60")}>
-                        <span className="flex items-center gap-1.5">
-                          <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                          <span className="min-w-0 flex-1 truncate text-sm font-medium">{entry.title}</span>
-                          {entry.pinned ? <PinIcon className="size-3.5 shrink-0 text-primary" aria-label={t("Pinned")} /> : null}
-                          {entry.channel_id === null && onChannel ? <span className="shrink-0 rounded bg-muted px-1 text-2xs text-muted-foreground">{t("Organization")}</span> : null}
-                        </span>
-                        <span className="line-clamp-2 text-xs text-muted-foreground">{snippet !== null ? plain(snippet) : entry.kind === "file" ? entry.attachment?.name : plain(entry.body)}</span>
-                        <span className="text-2xs text-muted-foreground/80">
-                          {nameOf(entry.updated_by)} · {when(entry.updated_at)}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
         </aside>
+
         <section className="relative flex min-w-0 flex-1 flex-col">
-          <Button size="icon-sm" variant="ghost" className="absolute end-3 top-3 z-10" aria-label={t("Close")} title={t("Close")} onClick={onClose}>
-            <XIcon />
-          </Button>
-          {picked?.kind === "new" ? (
-            <EntryEditor
-              key="new"
-              title={writes ? t("Add to context") : t("Suggest an entry")}
-              hint={writes ? null : t("Owners and admins write the organization's context. Your entry waits in Proposed until one of them takes it in.")}
-              initial={{ title: "", body: "", kind: "note", pinned: false }}
-              pinRoom={PINNED_MAX - pinned}
-              canPin={writes}
-              onCancel={() => setPicked(null)}
-              onSave={async (draft) => {
-                const made = await hub().addContext(scope, { ...draft, proposed: !writes }, idempotency());
-                changed();
-                if (!writes) setStatus("proposed");
-                setPicked({ kind: "entry", id: made.id });
+          <button type="button" onClick={onClose} aria-label={t("Close")} className="absolute end-3 top-2.5 z-10 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground">
+            <XIcon className="size-4" />
+          </button>
+          {problem ? (
+            <p role="alert" className="mx-6 me-12 mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {problem}
+            </p>
+          ) : null}
+          {open?.kind === "draft" ? (
+            <Draft
+              key="draft"
+              channel={onChannel && channel ? channel.id : null}
+              onCancel={() => setOpen(null)}
+              onSend={async (title, body, icon) => {
+                try {
+                  const made = await hub().addContext(scope, { title, body, icon, proposed: true }, idempotency());
+                  saved(made);
+                  setShelf("proposed");
+                  setOpen({ kind: "page", id: made.id });
+                  refresh();
+                } catch (error) {
+                  setProblem(reason(error));
+                }
               }}
+              onError={setProblem}
             />
           ) : current ? (
-            <EntryView key={current.id} entry={current} me={me} manages={manages} writes={current.channel_id === null ? manages : true} pinRoom={PINNED_MAX - pinnedSize(active.items ?? [], current.id)} nameOf={nameOf} version={seen} onChanged={changed} />
+            <Page
+              key={current.id}
+              entry={current}
+              path={trail(pages ?? [], current.id)}
+              fresh={open?.kind === "page" && open.fresh === true}
+              channel={onChannel && channel ? channel.id : null}
+              version={seen}
+              writes={writes}
+              archives={current.channel_id === null ? manages : current.created_by === me || manages}
+              room={PINNED_MAX - pinnedSize(pages ?? [], current.id)}
+              nameOf={nameOf}
+              onOpen={(id) => setOpen({ kind: "page", id })}
+              onSaved={saved}
+              onChange={(update) => change(current, update)}
+              onError={setProblem}
+            />
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-              <BookOpenIcon className="size-10 text-muted-foreground/60" />
-              <p className="max-w-sm text-sm text-muted-foreground">{t("Pick an entry to read it, see where it came from and every version of it.")}</p>
-            </div>
+            <Empty writes={writes} scope={onChannel && channel ? `#${channel.name}` : organization.name} onCreate={() => void create(null)} />
           )}
         </section>
       </div>
@@ -219,240 +269,554 @@ export function ContextPanel({ organization, channel, version, me, manages, name
   );
 }
 
-interface Draft {
-  title: string;
-  body: string;
-  kind: Exclude<ContextKind, "file">;
-  pinned: boolean;
-}
-
-function EntryEditor({ title, hint, initial, canPin, pinRoom, onCancel, onSave, file = false }: { title: string; hint: string | null; initial: Draft; canPin: boolean; pinRoom: number; onCancel: () => void; onSave: (draft: Draft) => Promise<void>; file?: boolean }) {
-  const [draft, setDraft] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const tooBig = draft.pinned && draft.body.length > pinRoom;
-  const valid = draft.title.trim() !== "" && (file || draft.body.trim() !== "") && !tooBig;
-  const save = async () => {
-    if (!valid || busy) return;
-    setBusy(true);
-    setProblem(null);
-    try {
-      await onSave({ ...draft, title: draft.title.trim() });
-    } catch (error) {
-      setProblem(reason(error));
-    } finally {
-      setBusy(false);
-    }
-  };
+function Empty({ writes, scope, onCreate }: { writes: boolean; scope: string; onCreate: () => void }) {
   return (
-    <form
-      className="flex min-h-0 flex-1 flex-col"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-8 pt-8 pb-4">
-        <h3 className="text-xl font-semibold">{title}</h3>
-        {hint ? <p className="-mt-2 text-sm text-muted-foreground">{hint}</p> : null}
-        {!file ? (
-          <div className="flex gap-1.5" role="radiogroup" aria-label={t("Kind")}>
-            {KINDS.map(({ kind, label, Icon }) => (
-              <button key={kind} type="button" role="radio" aria-checked={draft.kind === kind} onClick={() => setDraft({ ...draft, kind })} className={cn("flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors", draft.kind === kind ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
-                <Icon className="size-3.5" /> {label()}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">{t("Title")}</span>
-          <Input value={draft.title} maxLength={120} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder={t("How we version the API")} autoFocus />
-        </label>
-        {!file ? (
-          <label className="flex min-h-0 flex-1 flex-col gap-1.5">
-            <span className="text-sm font-medium">{t("What an agent should know")}</span>
-            <Textarea value={draft.body} maxLength={20_000} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder={t("Markdown works. Write it as you would tell a new colleague.")} className="min-h-60 flex-1 font-mono text-xs" />
-            <span className="self-end text-2xs text-muted-foreground tabular-nums">{draft.body.length.toLocaleString()} / 20,000</span>
-          </label>
-        ) : null}
-        {canPin ? (
-          <label className="flex items-start gap-2.5 rounded-lg border p-3">
-            <input type="checkbox" checked={draft.pinned} onChange={(event) => setDraft({ ...draft, pinned: event.target.checked })} className="mt-0.5 size-4 accent-primary" />
-            <span className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">{t("Pin it")}</span>
-              <span className="text-xs text-muted-foreground">{tooBig ? t("Too long to pin: {room} characters of pinned context are left.", { room: Math.max(0, pinRoom).toLocaleString() }) : t("Every room gets it in whole, without searching. Keep pinned entries short.")}</span>
-            </span>
-          </label>
-        ) : null}
-        {problem ? <p className="text-sm text-destructive-foreground">{problem}</p> : null}
-      </div>
-      <div className="flex justify-end gap-2 border-t px-8 py-4">
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>
-          {t("Cancel")}
-        </Button>
-        <Button type="submit" disabled={!valid || busy}>
-          {busy ? <Spinner size="sm" /> : <CheckIcon />} {t("Save")}
-        </Button>
-      </div>
-    </form>
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-10 text-center">
+      <BookOpenIcon className="size-9 text-muted-foreground/60" strokeWidth={1.5} />
+      <p className="max-w-sm text-sm text-muted-foreground">{t("Pages of {scope}: what every agent here should know. Open one on the left, or start a new one.", { scope })}</p>
+      <Button size="sm" onClick={onCreate}>
+        <PlusIcon />
+        {writes ? t("New page") : t("Suggest a page")}
+      </Button>
+    </div>
   );
 }
 
-function sourceOf(entry: ContextEntry): string | null {
-  const source = entry.source;
-  if (!source) return null;
-  const by = source.by === "agent" ? t("suggested by an agent") : null;
-  const where = source.room_id ? t("from a room") : source.message_id ? t("from a chat message") : null;
-  return [where, by].filter(Boolean).join(", ") || null;
-}
+// -- The tree -------------------------------------------------------------------------------------
 
-function EntryView({ entry, me, manages, writes, pinRoom, nameOf, version, onChanged }: { entry: ContextEntry; me: string; manages: boolean; writes: boolean; pinRoom: number; nameOf: (account: string) => string; version: number; onChanged: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const history = useContextHistory(showHistory ? entry.id : null, version + entry.version);
-  const Icon = KIND_ICON[entry.kind];
-  // The organization's context is put away by owners and admins; a channel's also by the author.
-  const archives = entry.channel_id === null ? manages : entry.created_by === me || manages;
+type Drop = { id: string; where: "before" | "inside" | "after" } | null;
 
-  const change = async (body: Parameters<ReturnType<typeof hub>["changeContext"]>[1]) => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await hub().changeContext(entry.id, body);
-      onChanged();
-    } catch (error) {
-      setProblem(reason(error));
-    } finally {
-      setBusy(false);
+function Tree({ items, writes, openId, onOpen, onAdd, onMove }: { items: ContextEntry[]; writes: boolean; openId: string | null; onOpen: (id: string) => void; onAdd: (parent: string) => void; onMove: (entry: ContextEntry, update: ContextChange) => void }) {
+  const tree = useMemo(() => pageTree(items), [items]);
+  const [shut, setShut] = useState<Set<string>>(new Set());
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [drop, setDrop] = useState<Drop>(null);
+  const openPath = useMemo(() => (openId ? new Set(trail(items, openId).map((entry) => entry.id)) : new Set<string>()), [items, openId]);
+
+  /** Whether `under` sits somewhere inside `id`. */
+  const inside = (id: string, under: string): boolean => trail(items, under).some((entry) => entry.id === id);
+
+  function land(target: ContextEntry, where: "before" | "inside" | "after") {
+    const moving = items.find((entry) => entry.id === dragged);
+    setDragged(null);
+    setDrop(null);
+    if (!moving || moving.id === target.id || inside(moving.id, target.id)) return;
+    if (where === "inside") {
+      if (moving.parent_id !== target.id) onMove(moving, { parent_id: target.id });
+      setShut((was) => {
+        const next = new Set(was);
+        next.delete(target.id);
+        return next;
+      });
+      return;
     }
-  };
-
-  if (editing) {
-    return (
-      <EntryEditor
-        title={t("Edit entry")}
-        hint={null}
-        file={entry.kind === "file"}
-        initial={{ title: entry.title, body: entry.body, kind: entry.kind === "file" ? "note" : entry.kind, pinned: entry.pinned }}
-        canPin
-        pinRoom={pinRoom}
-        onCancel={() => setEditing(false)}
-        onSave={async (draft) => {
-          const body: { title?: string; body?: string; pinned?: boolean } = {};
-          if (draft.title !== entry.title) body.title = draft.title;
-          if (entry.kind !== "file" && draft.body !== entry.body) body.body = draft.body;
-          if (draft.pinned !== entry.pinned) body.pinned = draft.pinned;
-          if (Object.keys(body).length > 0) await hub().changeContext(entry.id, body);
-          onChanged();
-          setEditing(false);
-        }}
-      />
-    );
+    const parent = target.parent_id ?? null;
+    const siblings = items.filter((entry) => (entry.parent_id ?? null) === parent && entry.id !== moving.id).sort((a, b) => a.position - b.position);
+    const at = siblings.findIndex((entry) => entry.id === target.id);
+    const position = where === "before" ? between(siblings[at - 1]?.position ?? null, target.position) : between(target.position, siblings[at + 1]?.position ?? null);
+    onMove(moving, { ...((moving.parent_id ?? null) !== parent ? { parent_id: parent } : {}), position });
   }
 
-  const origin = sourceOf(entry);
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-8 pt-8 pb-6">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1 rounded-full border px-2 py-0.5">
-            <Icon className="size-3.5" /> {kindLabel(entry.kind)}
-          </span>
-          {entry.pinned ? (
-            <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-primary">
-              <PinIcon className="size-3.5" /> {t("Pinned")}
-            </span>
+  const toggle = (id: string) =>
+    setShut((was) => {
+      const next = new Set(was);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const row = (node: PageNode, depth: number) => {
+    const { entry } = node;
+    const closed = shut.has(entry.id) && !openPath.has(entry.id);
+    const zone = drop?.id === entry.id ? drop.where : null;
+    const over = (event: DragEvent<HTMLDivElement>) => {
+      if (!dragged || dragged === entry.id) return;
+      event.preventDefault();
+      const box = event.currentTarget.getBoundingClientRect();
+      const y = (event.clientY - box.top) / box.height;
+      setDrop({ id: entry.id, where: y < 0.28 ? "before" : y > 0.72 ? "after" : "inside" });
+    };
+    return (
+      <li key={entry.id}>
+        <div
+          draggable={writes}
+          onDragStart={(event) => {
+            setDragged(entry.id);
+            event.dataTransfer.effectAllowed = "move";
+          }}
+          onDragEnd={() => {
+            setDragged(null);
+            setDrop(null);
+          }}
+          onDragOver={over}
+          onDragLeave={() => setDrop((was) => (was?.id === entry.id ? null : was))}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (zone) land(entry, zone);
+          }}
+          className={cn(
+            "group/row relative flex h-7 items-center gap-1 rounded-md pe-1 text-sm transition-colors",
+            openId === entry.id ? "bg-accent font-medium text-foreground" : "text-foreground/85 hover:bg-accent/60",
+            zone === "inside" && "bg-primary/15 ring-1 ring-primary/40",
+            dragged === entry.id && "opacity-50",
+          )}
+          style={{ paddingInlineStart: `${depth * 14 + 2}px` }}
+        >
+          {zone === "before" ? <span className="absolute inset-x-1 -top-px h-0.5 rounded bg-primary" /> : null}
+          {zone === "after" ? <span className="absolute inset-x-1 -bottom-px h-0.5 rounded bg-primary" /> : null}
+          <button type="button" aria-label={closed ? t("Expand") : t("Collapse")} onClick={() => toggle(entry.id)} className={cn("flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent", node.children.length === 0 && "invisible")}>
+            <ChevronRightIcon className={cn("size-3.5 transition-transform", !closed && "rotate-90")} />
+          </button>
+          <button type="button" onClick={() => onOpen(entry.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-start">
+            <span className="flex size-4.5 shrink-0 items-center justify-center text-[0.9rem] leading-none">{entry.icon ?? <FileTextIcon className="size-4 text-muted-foreground" />}</span>
+            <span className={cn("truncate", !entry.title.trim() && "text-muted-foreground")}>{titled(entry)}</span>
+          </button>
+          {entry.pinned ? <PinIcon className="size-3 shrink-0 text-primary" aria-label={t("Pinned")} /> : null}
+          {writes ? (
+            <button type="button" onClick={() => onAdd(entry.id)} title={t("Add a page inside")} aria-label={t("Add a page inside")} className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100">
+              <PlusIcon className="size-3.5" />
+            </button>
           ) : null}
-          {entry.status === "proposed" ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-warning">{t("Proposed")}</span> : null}
-          {entry.status === "archived" ? <span className="rounded-full bg-muted px-2 py-0.5">{t("Archived")}</span> : null}
         </div>
-        <h3 className="mt-3 pe-10 text-2xl font-semibold tracking-tight">{entry.title}</h3>
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          {t("Added by {name}", { name: nameOf(entry.created_by) })} · {when(entry.created_at)}
-          {origin ? ` · ${origin}` : ""}
-          {entry.version > 1 ? ` · ${t("changed by {name}", { name: nameOf(entry.updated_by) })} · ${when(entry.updated_at)}` : ""}
-        </p>
-        <div className="mt-6">{entry.kind === "file" && entry.attachment ? <Attachments items={[entry.attachment]} /> : <Markdown text={entry.body} />}</div>
-        {showHistory ? (
-          <div className="mt-8 flex flex-col gap-2">
-            <h4 className="text-sm font-semibold">{t("Versions")}</h4>
-            {history === null ? (
-              <Spinner />
-            ) : (
-              <ol className="flex flex-col gap-2">
-                {history.map((revision) => (
-                  <li key={revision.version} className="rounded-lg border p-3">
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">{t("Version {n}", { n: revision.version })}</span>
-                      <span>
-                        {nameOf(revision.edited_by)} · {when(revision.edited_at)}
-                      </span>
-                      <span className="flex-1" />
-                      {revision.version !== entry.version && writes ? (
-                        <Button size="xs" variant="ghost" disabled={busy} onClick={() => void change({ title: revision.title, ...(entry.kind === "file" ? {} : { body: revision.body }), pinned: revision.pinned })}>
-                          {t("Restore this version")}
-                        </Button>
-                      ) : revision.version === entry.version ? (
-                        <span className="text-2xs">{t("Current")}</span>
-                      ) : null}
-                    </div>
-                    <p className="mt-1 text-sm font-medium">{revision.title}</p>
-                    <p className="mt-0.5 line-clamp-3 text-xs whitespace-pre-wrap text-muted-foreground">{revision.body}</p>
-                  </li>
-                ))}
-              </ol>
-            )}
+        {node.children.length > 0 && !closed ? <ul>{node.children.map((child) => row(child, depth + 1))}</ul> : null}
+      </li>
+    );
+  };
+
+  return <ul className="flex flex-col gap-px">{tree.map((node) => row(node, 0))}</ul>;
+}
+
+function Hits({ hits, error, openId, onOpen }: { hits: { entry: ContextEntry; snippet: string }[] | null; error: Error | null; openId: string | null; onOpen: (id: string) => void }) {
+  if (error) return <p className="px-2 pt-3 text-xs text-destructive">{error.message}</p>;
+  if (hits === null) return <Spinner className="mx-auto mt-6" />;
+  if (hits.length === 0) return <p className="px-2 pt-3 text-xs text-muted-foreground">{t("Nothing found.")}</p>;
+  return (
+    <ul className="flex flex-col gap-0.5 pt-1">
+      {hits.map(({ entry, snippet }) => (
+        <li key={entry.id}>
+          <button type="button" onClick={() => onOpen(entry.id)} className={cn("flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-start", openId === entry.id ? "bg-accent" : "hover:bg-accent/60")}>
+            <span className="flex items-center gap-1.5 text-sm font-medium">
+              <span className="text-[0.9rem] leading-none">{entry.icon ?? "📄"}</span>
+              <span className="truncate">{titled(entry)}</span>
+            </span>
+            <span className="line-clamp-2 text-2xs text-muted-foreground">{snippet}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Shelved({ items, empty, openId, nameOf, onOpen }: { items: ContextEntry[] | null; empty: string; openId: string | null; nameOf: (account: string) => string; onOpen: (id: string) => void }) {
+  if (items === null) return <Spinner className="mx-auto mt-6" />;
+  if (items.length === 0) return <p className="px-2 pt-1 text-xs text-muted-foreground">{empty}</p>;
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {items.map((entry) => (
+        <li key={entry.id}>
+          <button type="button" onClick={() => onOpen(entry.id)} className={cn("flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-start", openId === entry.id ? "bg-accent" : "hover:bg-accent/60")}>
+            <span className="flex items-center gap-1.5 text-sm font-medium">
+              <span className="text-[0.9rem] leading-none">{entry.icon ?? "📄"}</span>
+              <span className="truncate">{titled(entry)}</span>
+            </span>
+            <span className="text-2xs text-muted-foreground">
+              {entry.source?.by === "agent" ? t("suggested by an agent") : nameOf(entry.created_by)} · {when(entry.updated_at)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// -- A page ---------------------------------------------------------------------------------------
+
+function IconPicker({ icon, onPick, onClose }: { icon: string | null; onPick: (icon: string | null) => void; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node)) onClose();
+    };
+    window.addEventListener("mousedown", away);
+    return () => window.removeEventListener("mousedown", away);
+  }, [onClose]);
+  return (
+    <div ref={box} className="absolute top-full z-30 mt-1 w-[17rem] rounded-xl border bg-popover p-2 shadow-lg">
+      <div className="grid grid-cols-8 gap-0.5">
+        {ICONS.map((item) => (
+          <button key={item} type="button" onClick={() => onPick(item)} className={cn("flex size-8 items-center justify-center rounded-md text-lg hover:bg-accent", item === icon && "bg-accent")}>
+            {item}
+          </button>
+        ))}
+      </div>
+      {icon ? (
+        <button type="button" onClick={() => onPick(null)} className="mt-1.5 w-full rounded-md px-2 py-1 text-start text-xs text-muted-foreground hover:bg-accent">
+          {t("Remove the icon")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function Title({ value, editable, autoFocus, onChange, onDown }: { value: string; editable: boolean; autoFocus: boolean; onChange: (value: string) => void; onDown: () => void }) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = "0px";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  useEffect(() => {
+    if (autoFocus) area.current?.focus();
+  }, [autoFocus]);
+  return (
+    <textarea
+      ref={area}
+      data-page-title=""
+      value={value}
+      readOnly={!editable}
+      rows={1}
+      maxLength={120}
+      placeholder={t("Untitled")}
+      aria-label={t("Page title")}
+      onChange={(event) => onChange(event.target.value.replace(/\n/g, ""))}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || (event.key === "ArrowDown" && event.currentTarget.selectionStart === event.currentTarget.value.length)) {
+          event.preventDefault();
+          onDown();
+        }
+      }}
+      className="w-full resize-none overflow-hidden bg-transparent text-[2rem] leading-tight font-bold tracking-tight outline-none placeholder:text-muted-foreground/45"
+    />
+  );
+}
+
+function Cover({ icon, editable, onPick }: { icon: string | null; editable: boolean; onPick: (icon: string | null) => void }) {
+  const [picking, setPicking] = useState(false);
+  const close = useCallback(() => setPicking(false), []);
+  return (
+    <div className="group/cover relative mb-1 flex min-h-8 items-end">
+      {icon ? (
+        <button type="button" disabled={!editable} onClick={() => setPicking(true)} className="rounded-lg p-1 text-5xl leading-none enabled:hover:bg-accent" aria-label={t("Change the icon")}>
+          {icon}
+        </button>
+      ) : editable ? (
+        <button type="button" onClick={() => setPicking(true)} className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/cover:opacity-100 hover:bg-accent focus-visible:opacity-100">
+          <SmileIcon className="size-3.5" />
+          {t("Add an icon")}
+        </button>
+      ) : null}
+      {picking ? (
+        <IconPicker
+          icon={icon}
+          onClose={close}
+          onPick={(picked) => {
+            setPicking(false);
+            onPick(picked);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+interface PageProps {
+  entry: ContextEntry;
+  path: ContextEntry[];
+  fresh: boolean;
+  channel: string | null;
+  version: number;
+  writes: boolean;
+  archives: boolean;
+  /** Characters left for pinned pages besides this one. */
+  room: number;
+  nameOf: (account: string) => string;
+  onOpen: (id: string) => void;
+  onSaved: (entry: ContextEntry) => void;
+  onChange: (update: ContextChange) => Promise<void>;
+  onError: (message: string | null) => void;
+}
+
+function Page({ entry, path, fresh, channel, version, writes, archives, room, nameOf, onOpen, onSaved, onChange, onError }: PageProps) {
+  const editable = writes && entry.status !== "archived";
+  const [title, setTitle] = useState(entry.title);
+  const [icon, setIcon] = useState(entry.icon ?? null);
+  const [state, setState] = useState<"saved" | "waiting" | "saving" | "failed">("saved");
+  const [versions, setVersions] = useState(false);
+  const [looking, setLooking] = useState<ContextRevision | null>(null);
+  const editor = useRef<Editor | null>(null);
+  const waiting = useRef<ContextChange>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const body = useRef(entry.body);
+
+  const flush = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const update = waiting.current;
+    waiting.current = {};
+    if (Object.keys(update).length === 0) return;
+    setState("saving");
+    try {
+      onSaved(await hub().changeContext(entry.id, update));
+      setState(Object.keys(waiting.current).length > 0 ? "waiting" : "saved");
+    } catch (error) {
+      waiting.current = { ...update, ...waiting.current };
+      setState("failed");
+      onError(reason(error));
+    }
+  }, [entry.id, onSaved, onError]);
+
+  const typed = (update: ContextChange) => {
+    waiting.current = { ...waiting.current, ...update };
+    setState("waiting");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush(), QUIET_MS);
+  };
+
+  // What is still waiting goes out when the page closes.
+  useEffect(() => () => void flush(), [flush]);
+  // Somebody else renamed it: take their title, unless this person is typing one.
+  useEffect(() => {
+    if (!("title" in waiting.current)) setTitle(entry.title);
+    if (!("icon" in waiting.current)) setIcon(entry.icon ?? null);
+  }, [entry.title, entry.icon]);
+
+  const history = useContextHistory(versions ? entry.id : null, version + entry.version);
+  const pinTooBig = !entry.pinned && entry.title.length + entry.body.length > room;
+  const focusBody = useCallback(() => editor.current?.chain().focus("start").run(), []);
+  const ready = useCallback((made: Editor) => {
+    editor.current = made;
+  }, []);
+  const settle = (then: ContextChange) => void flush().then(() => onChange(then));
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-11 shrink-0 items-center gap-1.5 ps-5 pe-12 text-sm">
+          <ol className="flex min-w-0 flex-1 items-center gap-0.5 text-muted-foreground">
+            {path.map((above) => (
+              <li key={above.id} className="flex min-w-0 items-center gap-0.5">
+                <button type="button" onClick={() => onOpen(above.id)} className="max-w-40 truncate rounded px-1 py-0.5 hover:bg-accent hover:text-foreground">
+                  {above.icon ? `${above.icon} ` : ""}
+                  {titled(above)}
+                </button>
+                <span className="text-muted-foreground/50">/</span>
+              </li>
+            ))}
+            <li className="truncate px-1 text-foreground">
+              {icon ? `${icon} ` : ""}
+              {title.trim() || t("Untitled")}
+            </li>
+          </ol>
+          <span className="me-1 shrink-0 text-2xs text-muted-foreground" aria-live="polite">
+            {state === "saving" || state === "waiting" ? t("Saving…") : state === "failed" ? t("Not saved") : ""}
+          </span>
+          {entry.status === "active" && writes ? (
+            <Button size="icon-sm" variant="ghost" disabled={pinTooBig} title={entry.pinned ? t("Unpin: agents find it by search") : pinTooBig ? t("Not enough room among pinned pages") : t("Pin: every agent reads it in whole")} aria-pressed={entry.pinned} onClick={() => settle({ pinned: !entry.pinned })}>
+              {entry.pinned ? <PinOffIcon /> : <PinIcon />}
+            </Button>
+          ) : null}
+          <Button
+            size="icon-sm"
+            variant={versions ? "secondary" : "ghost"}
+            title={t("Versions")}
+            aria-pressed={versions}
+            onClick={() => {
+              setVersions((was) => !was);
+              setLooking(null);
+            }}
+          >
+            <HistoryIcon />
+          </Button>
+          {entry.status === "active" && archives ? (
+            <Button size="icon-sm" variant="ghost" title={t("Archive with the pages inside")} onClick={() => settle({ status: "archived" })}>
+              <ArchiveIcon />
+            </Button>
+          ) : null}
+        </header>
+
+        {entry.status === "proposed" ? (
+          <div className="mx-auto mt-1 flex w-[calc(100%-3rem)] max-w-3xl items-center gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
+            <InboxIcon className="size-4 shrink-0" />
+            <span className="flex-1">{entry.source?.by === "agent" ? t("An agent suggested this page. Agents use it once somebody takes it in.") : t("{name} suggested this page. Agents use it once somebody takes it in.", { name: nameOf(entry.created_by) })}</span>
+            {writes ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={() => settle({ status: "archived" })}>
+                  <XIcon />
+                  {t("Decline")}
+                </Button>
+                <Button size="sm" onClick={() => settle({ status: "active" })}>
+                  <CheckIcon />
+                  {t("Take it in")}
+                </Button>
+              </>
+            ) : null}
+          </div>
+        ) : entry.status === "archived" ? (
+          <div className="mx-auto mt-1 flex w-[calc(100%-3rem)] max-w-3xl items-center gap-3 rounded-lg border bg-muted/60 px-4 py-2 text-sm">
+            <ArchiveIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="flex-1 text-muted-foreground">{t("This page is archived. Agents do not see it.")}</span>
+            {archives ? (
+              <Button size="sm" variant="secondary" onClick={() => void onChange({ status: "active" })}>
+                <ArchiveRestoreIcon />
+                {t("Bring back")}
+              </Button>
+            ) : null}
           </div>
         ) : null}
-        {problem ? <p className="mt-4 text-sm text-destructive-foreground">{problem}</p> : null}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 border-t px-8 py-4">
-        <Button variant="ghost" size="sm" onClick={() => setShowHistory((now) => !now)} aria-pressed={showHistory}>
-          <HistoryIcon /> {t("Versions")}
-        </Button>
-        <span className="flex-1" />
-        {entry.status === "proposed" ? (
-          writes ? (
-            <>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void change({ status: "archived" })}>
-                <XIcon /> {t("Decline")}
-              </Button>
-              <Button size="sm" disabled={busy} onClick={() => void change({ status: "active" })}>
-                <CheckIcon /> {t("Take it in")}
-              </Button>
-            </>
-          ) : null
-        ) : (
-          <>
-            {entry.status === "archived" ? (
-              writes ? (
-                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void change({ status: "active" })}>
-                  <ArchiveRestoreIcon /> {t("Bring back")}
-                </Button>
-              ) : null
+
+        <div data-page-scroll="" className="relative min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-3xl px-14 pt-10">
+            {looking ? (
+              <>
+                <div className="mb-6 flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm">
+                  <HistoryIcon className="size-4 shrink-0 text-primary" />
+                  <span className="flex-1">{t("Version {n} by {name}, {when}", { n: looking.version, name: nameOf(looking.edited_by), when: when(looking.edited_at) })}</span>
+                  <Button size="sm" variant="ghost" onClick={() => setLooking(null)}>
+                    {t("Back to the page")}
+                  </Button>
+                  {editable ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        const back = looking;
+                        setLooking(null);
+                        settle({ title: back.title, body: back.body, icon: back.icon ?? null });
+                      }}
+                    >
+                      {t("Restore this version")}
+                    </Button>
+                  ) : null}
+                </div>
+                {looking.icon ? <p className="mb-1 p-1 text-5xl leading-none">{looking.icon}</p> : null}
+                <h1 className="text-[2rem] leading-tight font-bold tracking-tight">{titled(looking)}</h1>
+                <div className="mt-5">
+                  <PageEditor key={`v${looking.version}`} body={looking.body} editable={false} channel={channel} onChange={() => {}} onError={onError} />
+                </div>
+              </>
             ) : (
               <>
-                {archives ? (
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => void change({ status: "archived" })}>
-                    <ArchiveIcon /> {t("Archive")}
-                  </Button>
-                ) : null}
-                {writes ? (
-                  <>
-                    <Button variant="ghost" size="sm" disabled={busy || (!entry.pinned && entry.body.length > pinRoom)} title={!entry.pinned && entry.body.length > pinRoom ? t("Too long to pin: {room} characters of pinned context are left.", { room: Math.max(0, pinRoom).toLocaleString() }) : undefined} onClick={() => void change({ pinned: !entry.pinned })}>
-                      {entry.pinned ? <PinOffIcon /> : <PinIcon />} {entry.pinned ? t("Unpin") : t("Pin")}
-                    </Button>
-                    <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-                      <PencilIcon /> {t("Edit")}
-                    </Button>
-                  </>
-                ) : null}
+                <Cover
+                  icon={icon}
+                  editable={editable}
+                  onPick={(picked) => {
+                    setIcon(picked);
+                    typed({ icon: picked });
+                  }}
+                />
+                <Title
+                  value={title}
+                  editable={editable}
+                  autoFocus={fresh}
+                  onDown={focusBody}
+                  onChange={(value) => {
+                    setTitle(value);
+                    typed({ title: value });
+                  }}
+                />
+                <p className="mt-1 mb-5 text-xs text-muted-foreground">
+                  {t("Added by {name}", { name: nameOf(entry.created_by) })} · {when(entry.created_at)}
+                  {entry.source ? ` · ${entry.source.room_id ? t("from a room") : t("from the chat")}${entry.source.by === "agent" ? `, ${t("suggested by an agent")}` : ""}` : ""}
+                  {entry.version > 1 ? ` · ${t("changed by {name}", { name: nameOf(entry.updated_by) })} · ${when(entry.updated_at)}` : ""}
+                </p>
+                <PageEditor
+                  body={entry.body}
+                  editable={editable}
+                  channel={channel}
+                  onReady={ready}
+                  onLeaveTop={() => document.querySelector<HTMLTextAreaElement>("textarea[data-page-title]")?.focus()}
+                  onChange={(markdown) => {
+                    if (markdown === body.current) return;
+                    body.current = markdown;
+                    typed({ body: markdown });
+                  }}
+                  onError={onError}
+                />
               </>
             )}
-          </>
-        )}
+          </div>
+        </div>
+      </div>
+
+      {versions ? (
+        <aside className="flex w-60 shrink-0 flex-col border-s bg-muted/20" aria-label={t("Versions")}>
+          <h3 className="px-4 pt-12 pb-2 text-xs font-semibold text-muted-foreground">{t("Versions")}</h3>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {history === null ? (
+              <Spinner className="mx-auto mt-4" />
+            ) : (
+              <ul className="flex flex-col gap-0.5">
+                {history.map((revision) => (
+                  <li key={revision.version}>
+                    <button type="button" onClick={() => setLooking(revision.version === entry.version ? null : revision)} className={cn("flex w-full flex-col rounded-md px-2.5 py-1.5 text-start", (looking?.version ?? entry.version) === revision.version ? "bg-accent" : "hover:bg-accent/60")}>
+                      <span className="flex items-center justify-between text-sm font-medium">
+                        {t("Version {n}", { n: revision.version })}
+                        {revision.version === entry.version ? <span className="text-2xs font-normal text-muted-foreground">{t("Current")}</span> : null}
+                      </span>
+                      <span className="text-2xs text-muted-foreground">
+                        {nameOf(revision.edited_by)} · {when(revision.edited_at)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
+      ) : null}
+    </div>
+  );
+}
+
+/** A page suggested by somebody who cannot write this context: nothing is kept until it is sent. */
+function Draft({ channel, onCancel, onSend, onError }: { channel: string | null; onCancel: () => void; onSend: (title: string, body: string, icon: string | null) => Promise<void>; onError: (message: string | null) => void }) {
+  const [title, setTitle] = useState("");
+  const [icon, setIcon] = useState<string | null>(null);
+  const [written, setWritten] = useState(false);
+  const [sending, setSending] = useState(false);
+  const body = useRef("");
+  const editor = useRef<Editor | null>(null);
+  const ready = useCallback((made: Editor) => {
+    editor.current = made;
+  }, []);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex h-11 shrink-0 items-center gap-2 ps-5 pe-12 text-sm">
+        <span className="flex-1 text-muted-foreground">{t("Suggest a page")}</span>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          {t("Cancel")}
+        </Button>
+        <Button
+          size="sm"
+          disabled={sending || (!title.trim() && !written)}
+          onClick={() => {
+            setSending(true);
+            void onSend(title.trim(), body.current, icon).finally(() => setSending(false));
+          }}
+        >
+          {sending ? <Spinner size="sm" /> : <SendIcon />}
+          {t("Send the suggestion")}
+        </Button>
+      </header>
+      <div data-page-scroll="" className="relative min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl px-14 pt-8">
+          <p className="mb-5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{t("Owners and admins write the organization's context. Your page waits for one of them to take it in.")}</p>
+          <Cover icon={icon} editable onPick={setIcon} />
+          <Title value={title} editable autoFocus onChange={setTitle} onDown={() => editor.current?.chain().focus("start").run()} />
+          <div className="mt-5">
+            <PageEditor
+              body=""
+              editable
+              channel={channel}
+              onReady={ready}
+              onChange={(markdown) => {
+                body.current = markdown;
+                setWritten(markdown.trim() !== "");
+              }}
+              onError={onError}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

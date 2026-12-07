@@ -35,7 +35,6 @@ export type {
   ContextEntry,
   ContextEvent,
   ContextHit,
-  ContextKind,
   ContextRevision,
   ContextSearchPage,
   ContextSource,

@@ -79,9 +79,52 @@ export function useContextHistory(entry: string | null, version: number): Contex
   return state.entry === entry ? state.items : null;
 }
 
-/** How many characters the pinned active entries of a list take, besides `except`. */
+/** How many characters the pinned active pages of a list take, besides `except`. */
 export function pinnedSize(items: readonly ContextEntry[], except: string | null = null): number {
-  return items.reduce((sum, entry) => sum + (entry.pinned && entry.status === "active" && entry.id !== except ? entry.body.length : 0), 0);
+  return items.reduce((sum, entry) => sum + (entry.pinned && entry.status === "active" && entry.id !== except ? entry.title.length + entry.body.length : 0), 0);
+}
+
+export interface PageNode {
+  entry: ContextEntry;
+  children: PageNode[];
+}
+
+/** The pages as a tree, each level in order. A page whose parent is not in the list stands at the top. */
+export function pageTree(items: readonly ContextEntry[]): PageNode[] {
+  const nodes = new Map(items.map((entry) => [entry.id, { entry, children: [] as PageNode[] }]));
+  const top: PageNode[] = [];
+  for (const node of nodes.values()) {
+    const parent = node.entry.parent_id ? nodes.get(node.entry.parent_id) : undefined;
+    (parent ? parent.children : top).push(node);
+  }
+  const order = (level: PageNode[]) => {
+    level.sort((a, b) => a.entry.position - b.entry.position);
+    level.forEach((node) => order(node.children));
+  };
+  order(top);
+  return top;
+}
+
+/** The pages above `id`, from the top. */
+export function trail(items: readonly ContextEntry[], id: string): ContextEntry[] {
+  const byId = new Map(items.map((entry) => [entry.id, entry]));
+  const path: ContextEntry[] = [];
+  let at = byId.get(id)?.parent_id ?? null;
+  while (at && !path.some((entry) => entry.id === at)) {
+    const entry = byId.get(at);
+    if (!entry) break;
+    path.unshift(entry);
+    at = entry.parent_id ?? null;
+  }
+  return path;
+}
+
+/** Where a page goes between two neighbours, or after the last. */
+export function between(before: number | null, after: number | null): number {
+  if (before === null && after === null) return 1;
+  if (before === null) return after! - 1;
+  if (after === null) return before + 1;
+  return (before + after) / 2;
 }
 
 const once = (): string => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;

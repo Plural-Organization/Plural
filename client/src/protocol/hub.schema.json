@@ -540,22 +540,11 @@
       "type": "object"
     },
     "ContextEntry": {
-      "description": "One piece of what an organization or a channel knows. `channel_id` is null for the\norganization's own context. Pinned entries go to every agent in whole; the rest are found by\nsearch.",
+      "description": "One page of what an organization or a channel knows: a title, an icon and a markdown body.\n`channel_id` is null for the organization's own context. Pages nest under `parent_id` within\ntheir scope and are ordered among their siblings by `position`. Files and pictures live in the\nbody as links to attachments (`plural-attachment:<id>`). Pinned pages go to every agent in\nwhole; the rest are found by search.",
       "properties": {
-        "attachment": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Attachment"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
         "body": {
           "default": "",
-          "maxLength": 20000,
+          "maxLength": 50000,
           "type": "string"
         },
         "channel_id": {
@@ -582,14 +571,24 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "icon": {
+          "anyOf": [
+            {
+              "maxLength": 16,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "id": {
           "maxLength": 64,
           "minLength": 3,
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/ContextKind"
         },
         "organization_id": {
           "maxLength": 64,
@@ -597,9 +596,26 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "parent_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "pinned": {
           "default": false,
           "type": "boolean"
+        },
+        "position": {
+          "type": "number"
         },
         "source": {
           "anyOf": [
@@ -616,8 +632,8 @@
           "$ref": "#/$defs/ContextStatus"
         },
         "title": {
+          "default": "",
           "maxLength": 120,
-          "minLength": 1,
           "type": "string"
         },
         "updated_at": {
@@ -639,10 +655,11 @@
         "id",
         "organization_id",
         "channel_id",
-        "kind",
+        "parent_id",
+        "position",
+        "icon",
         "title",
         "body",
-        "attachment",
         "pinned",
         "status",
         "source",
@@ -656,8 +673,27 @@
     },
     "ContextEntryCreate": {
       "additionalProperties": false,
+      "description": "A new page; an empty one is fine, as in a notebook. Without `position` it goes last among\nits siblings.",
       "properties": {
-        "attachment_id": {
+        "body": {
+          "default": "",
+          "maxLength": 50000,
+          "type": "string"
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "maxLength": 16,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "parent_id": {
           "anyOf": [
             {
               "maxLength": 64,
@@ -671,18 +707,20 @@
           ],
           "default": null
         },
-        "body": {
-          "default": "",
-          "maxLength": 20000,
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/ContextKind",
-          "default": "note"
-        },
         "pinned": {
           "default": false,
           "type": "boolean"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "proposed": {
           "default": false,
@@ -700,14 +738,11 @@
           "default": null
         },
         "title": {
+          "default": "",
           "maxLength": 120,
-          "minLength": 1,
           "type": "string"
         }
       },
-      "required": [
-        "title"
-      ],
       "type": "object"
     },
     "ContextEntryPage": {
@@ -716,7 +751,7 @@
           "items": {
             "$ref": "#/$defs/ContextEntry"
           },
-          "maxItems": 200,
+          "maxItems": 500,
           "type": "array"
         },
         "next_cursor": {
@@ -741,12 +776,39 @@
     },
     "ContextEntryUpdate": {
       "additionalProperties": false,
-      "description": "Only the fields sent change. `status: active` takes in a proposal or brings an entry back;\n`status: archived` puts it away. Nothing is deleted: every version stays in the history.",
+      "description": "Only the fields sent change. `status: active` takes in a proposal or brings a page back;\n`status: archived` puts it away with the pages under it. `icon` and `parent_id` are cleared\nwith null. Nothing is deleted: every version stays in the history.",
       "properties": {
         "body": {
           "anyOf": [
             {
-              "maxLength": 20000,
+              "maxLength": 50000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "maxLength": 16,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
               "type": "string"
             },
             {
@@ -759,6 +821,17 @@
           "anyOf": [
             {
               "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "number"
             },
             {
               "type": "null"
@@ -781,7 +854,6 @@
           "anyOf": [
             {
               "maxLength": 120,
-              "minLength": 1,
               "type": "string"
             },
             {
@@ -811,7 +883,7 @@
       "type": "object"
     },
     "ContextHit": {
-      "description": "A search result: the entry, and the lines of it that matched.",
+      "description": "A search result: the page, and the lines of it that matched.",
       "properties": {
         "entry": {
           "$ref": "#/$defs/ContextEntry"
@@ -832,21 +904,12 @@
       ],
       "type": "object"
     },
-    "ContextKind": {
-      "enum": [
-        "note",
-        "decision",
-        "fact",
-        "file"
-      ],
-      "type": "string"
-    },
     "ContextRevision": {
-      "description": "An entry as it was at `version`, and who made it so.",
+      "description": "A page as it was at `version`, and who made it so.",
       "properties": {
         "body": {
           "default": "",
-          "maxLength": 20000,
+          "maxLength": 50000,
           "type": "string"
         },
         "edited_at": {
@@ -859,6 +922,19 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "icon": {
+          "anyOf": [
+            {
+              "maxLength": 16,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "pinned": {
           "type": "boolean"
         },
@@ -866,8 +942,8 @@
           "$ref": "#/$defs/ContextStatus"
         },
         "title": {
+          "default": "",
           "maxLength": 120,
-          "minLength": 1,
           "type": "string"
         },
         "version": {
@@ -877,6 +953,7 @@
       },
       "required": [
         "version",
+        "icon",
         "title",
         "body",
         "pinned",
@@ -917,7 +994,7 @@
       "type": "object"
     },
     "ContextSource": {
-      "description": "Where an entry came from, besides who wrote it: a message of the chat, or a room.",
+      "description": "Where a page came from, besides who wrote it: a message of the chat, or a room.",
       "properties": {
         "by": {
           "default": "person",

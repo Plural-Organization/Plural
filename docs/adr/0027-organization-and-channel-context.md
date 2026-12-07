@@ -12,16 +12,22 @@ whole, and is open to everyone who reads it: what is in it, who added it, from w
 
 ## Decision
 
-### Entries in two scopes
+### Pages in two scopes
 
 The hub keeps `ContextEntry` records: the organization's own (`channel_id` null) and one set per
-channel. An entry is a note, a decision, a fact or a file, with a title, a markdown body of up to
-20 000 characters, and a file only in a channel (uploaded like a chat attachment). It records who
-created it and who changed it last, and where it came from (`source`: a chat message or a room, and
-whether a person or an agent wrote it there).
+channel. Every entry is a page in one format: an optional emoji icon, a title and a markdown body of
+up to 50 000 characters. Pages nest under `parent_id` within their scope and are ordered among their
+siblings by `position`, so each scope reads as a tree, like a notebook. Headings, lists, to-dos,
+quotes, code and dividers are markdown; pictures and files are links to the channel's attachments
+(`plural-attachment:<id>`). Markdown is what agents, search and versions read, and what the app's
+block editor writes. A page records who created it and who changed it last, and where it came from
+(`source`: a chat message or a room, and whether a person or an agent wrote it there).
 
-Nothing is deleted. Every change makes a new version, and `GET /v1/context/{entry}/history` returns
-them all. An entry is put away with `status: archived` and brought back with `status: active`.
+Nothing is deleted. The app saves a page as it is typed; edits by one person within ten minutes of
+their last version join it, so the history keeps versions people can tell apart rather than one per
+word. Pinning, moving and archiving always make a version of their own.
+`GET /v1/context/{entry}/history` returns them all. A page is put away with `status: archived`,
+together with the pages under it, and brought back with `status: active`.
 
 ### Pinned and searched
 
@@ -57,5 +63,5 @@ free text, limited in length and to printable characters.
   over the rest (next step of the plan).
 - A suggestion from an agent never reaches the context without a person, so the context stays what
   the team agreed.
-- Files in the organization's own context need an upload of their own; until then they live in a
-  channel.
+- Pictures and files in the organization's own pages need an upload of their own; until then they
+  live in channel pages.

@@ -560,17 +560,14 @@ class TopicPage(Model):
 
 # -- Context (ADR 0027) ---------------------------------------------------------------------------
 
-# What one entry may hold, and how much of a scope's pinned entries an agent reads in whole.
-CONTEXT_BODY_MAX = 20_000
+# What one page may hold, and how much of a scope's pinned pages an agent reads in whole.
+CONTEXT_BODY_MAX = 50_000
 CONTEXT_PINNED_MAX = 8_000
-ContextTitle = Annotated[str, Field(min_length=1, max_length=120)]
-
-
-class ContextKind(StrEnum):
-    NOTE = "note"
-    DECISION = "decision"
-    FACT = "fact"
-    FILE = "file"
+# Edits by one person this close together make one version, so typing does not fill the history.
+CONTEXT_VERSION_GAP_S = 600
+ContextTitle = Annotated[str, Field(max_length=120)]
+# One emoji, or a short run of them; an empty page icon is null.
+ContextIcon = Annotated[str, Field(min_length=1, max_length=16)]
 
 
 class ContextStatus(StrEnum):
@@ -581,7 +578,7 @@ class ContextStatus(StrEnum):
 
 
 class ContextSource(Model):
-    """Where an entry came from, besides who wrote it: a message of the chat, or a room."""
+    """Where a page came from, besides who wrote it: a message of the chat, or a room."""
 
     message_id: ResourceId | None = None
     room_id: ResourceId | None = None
@@ -590,18 +587,20 @@ class ContextSource(Model):
 
 
 class ContextEntry(Model):
-    """One piece of what an organization or a channel knows. `channel_id` is null for the
-    organization's own context. Pinned entries go to every agent in whole; the rest are found by
-    search."""
+    """One page of what an organization or a channel knows: a title, an icon and a markdown body.
+    `channel_id` is null for the organization's own context. Pages nest under `parent_id` within
+    their scope and are ordered among their siblings by `position`. Files and pictures live in the
+    body as links to attachments (`plural-attachment:<id>`). Pinned pages go to every agent in
+    whole; the rest are found by search."""
 
     id: ResourceId
     organization_id: ResourceId
     channel_id: ResourceId | None = None
-    kind: ContextKind
-    title: ContextTitle
+    parent_id: ResourceId | None = None
+    position: float
+    icon: ContextIcon | None = None
+    title: ContextTitle = ""
     body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
-    # A file entry's file, uploaded to the channel like a chat attachment.
-    attachment: Attachment | None = None
     pinned: bool = False
     status: ContextStatus
     source: ContextSource | None = None
@@ -609,37 +608,35 @@ class ContextEntry(Model):
     created_at: AwareDatetime
     updated_by: ResourceId
     updated_at: AwareDatetime
-    # Counts every change, from 1; the history keeps each version.
+    # How many versions the history keeps, from 1.
     version: int = Field(ge=1)
 
 
 class ContextEntryCreate(HubWrite):
-    kind: ContextKind = ContextKind.NOTE
-    title: ContextTitle
+    """A new page; an empty one is fine, as in a notebook. Without `position` it goes last among
+    its siblings."""
+
+    title: ContextTitle = ""
     body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
-    attachment_id: ResourceId | None = None
+    icon: ContextIcon | None = None
+    parent_id: ResourceId | None = None
+    position: float | None = None
     pinned: bool = False
     source: ContextSource | None = None
     # A suggestion waits in "proposed" until somebody takes it in.
     proposed: bool = False
 
-    @model_validator(mode="after")
-    def says_something(self) -> "ContextEntryCreate":
-        if self.kind == ContextKind.FILE and self.attachment_id is None:
-            raise ValueError("a file entry needs its file")
-        if self.kind != ContextKind.FILE and self.attachment_id is not None:
-            raise ValueError("only a file entry carries a file")
-        if self.kind != ContextKind.FILE and not self.body.strip():
-            raise ValueError("write what the entry says")
-        return self
-
 
 class ContextEntryUpdate(HubWrite):
-    """Only the fields sent change. `status: active` takes in a proposal or brings an entry back;
-    `status: archived` puts it away. Nothing is deleted: every version stays in the history."""
+    """Only the fields sent change. `status: active` takes in a proposal or brings a page back;
+    `status: archived` puts it away with the pages under it. `icon` and `parent_id` are cleared
+    with null. Nothing is deleted: every version stays in the history."""
 
     title: ContextTitle | None = None
     body: str | None = Field(default=None, max_length=CONTEXT_BODY_MAX)
+    icon: ContextIcon | None = None
+    parent_id: ResourceId | None = None
+    position: float | None = None
     pinned: bool | None = None
     status: ContextStatus | None = None
 
@@ -648,24 +645,25 @@ class ContextEntryUpdate(HubWrite):
         sent = self.model_fields_set
         if not sent:
             raise ValueError("name something to change")
-        for field in sent:
+        for field in sent - {"icon", "parent_id"}:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be cleared")
         if self.status == ContextStatus.PROPOSED:
-            raise ValueError("an entry cannot go back to proposed")
+            raise ValueError("a page cannot go back to proposed")
         return self
 
 
 class ContextEntryPage(Model):
-    items: tuple[ContextEntry, ...] = Field(max_length=200)
+    items: tuple[ContextEntry, ...] = Field(max_length=500)
     next_cursor: Cursor | None = None
 
 
 class ContextRevision(Model):
-    """An entry as it was at `version`, and who made it so."""
+    """A page as it was at `version`, and who made it so."""
 
     version: int = Field(ge=1)
-    title: ContextTitle
+    icon: ContextIcon | None = None
+    title: ContextTitle = ""
     body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
     pinned: bool
     status: ContextStatus
@@ -678,7 +676,7 @@ class ContextRevisionPage(Model):
 
 
 class ContextHit(Model):
-    """A search result: the entry, and the lines of it that matched."""
+    """A search result: the page, and the lines of it that matched."""
 
     entry: ContextEntry
     snippet: str = Field(max_length=600)

@@ -1,27 +1,36 @@
-"""What an organization and its channels know (ADR 0027), on the public fake."""
+"""What an organization and its channels know, as pages (ADR 0027), on the public fake."""
 
+from datetime import timedelta
 from typing import Any
 
 from tests.integration.test_fake_hub_chat import events, org_with_two
 from tests.integration.test_fake_hub_orgs import Hub
 
 
-def note(hub: Hub, who: str, path: str, title: str, body: str, **extra: object) -> Any:
+def page(hub: Hub, who: str, path: str, title: str = "", body: str = "", **extra: object) -> Any:
     return hub.send(who, "POST", path, {"title": title, "body": body, **extra})
+
+
+def change(hub: Hub, who: str, entry: str, **fields: object) -> Any:
+    return hub.send(who, "PATCH", f"/v1/context/{entry}", fields)
+
+
+def history(hub: Hub, who: str, entry: str) -> list[Any]:
+    return hub.send(who, "GET", f"/v1/context/{entry}/history").json()["items"]
 
 
 def test_only_admins_write_the_organization_context_but_anyone_may_propose() -> None:
     hub, org, _ = org_with_two()
     path = f"/v1/orgs/{org}/context"
 
-    made = note(hub, "a_own", path, "What we make", "Plural: multiplayer for coding agents.")
+    made = page(hub, "a_own", path, "What we make", "Plural: multiplayer for coding agents.")
     assert made.status_code == 201
     assert made.json()["status"] == "active"
     assert made.json()["channel_id"] is None
     assert made.json()["version"] == 1
 
-    assert note(hub, "a_bob", path, "Ours", "Something").status_code == 403
-    proposed = note(hub, "a_bob", path, "Release day", "We ship on Thursdays.", proposed=True)
+    assert page(hub, "a_bob", path, "Ours", "Something").status_code == 403
+    proposed = page(hub, "a_bob", path, "Release day", "We ship on Thursdays.", proposed=True)
     assert proposed.status_code == 201
     assert proposed.json()["status"] == "proposed"
 
@@ -31,46 +40,85 @@ def test_only_admins_write_the_organization_context_but_anyone_may_propose() -> 
     assert [e["title"] for e in waiting] == ["Release day"]
 
     entry = proposed.json()["id"]
-    assert (
-        hub.send("a_bob", "PATCH", f"/v1/context/{entry}", {"status": "active"}).status_code == 403
-    )
-    taken = hub.send("a_own", "PATCH", f"/v1/context/{entry}", {"status": "active"})
+    assert change(hub, "a_bob", entry, status="active").status_code == 403
+    taken = change(hub, "a_own", entry, status="active")
     assert taken.json()["status"] == "active"
     assert taken.json()["version"] == 2
 
     assert hub.send("a_stranger", "GET", path).status_code == 404
 
 
-def test_any_member_writes_a_channel_context_and_every_version_is_kept() -> None:
+def test_a_page_starts_empty_and_typing_makes_one_version_until_a_pause() -> None:
     hub, _, channel = org_with_two()
-    path = f"/v1/channels/{channel}/context"
-    made = note(hub, "a_bob", path, "API style", "Version the API in the path: /v1, /v2.")
+    made = page(hub, "a_bob", f"/v1/channels/{channel}/context", icon="🔑")
     assert made.status_code == 201
+    assert (made.json()["title"], made.json()["body"], made.json()["icon"]) == ("", "", "🔑")
     entry = made.json()["id"]
 
-    hub.send("a_own", "PATCH", f"/v1/context/{entry}", {"body": "Version in the path. No headers."})
-    hub.send("a_bob", "PATCH", f"/v1/context/{entry}", {"pinned": True})
-    history = hub.send("a_own", "GET", f"/v1/context/{entry}/history").json()["items"]
-    assert [r["version"] for r in history] == [3, 2, 1]
-    assert [r["edited_by"] for r in history] == ["a_bob", "a_own", "a_bob"]
-    assert history[2]["body"] == "Version the API in the path: /v1, /v2."
+    hub.now += timedelta(seconds=2)
+    change(hub, "a_bob", entry, title="API style")
+    hub.now += timedelta(seconds=2)
+    change(hub, "a_bob", entry, body="Version the API in the path.")
+    assert [r["version"] for r in history(hub, "a_bob", entry)] == [1]
 
-    assert hub.send("a_bob", "PATCH", f"/v1/context/{entry}", {}).status_code == 422
-    assert hub.send("a_bob", "PATCH", f"/v1/context/{entry}", {"title": None}).status_code == 422
-    assert hub.send("a_bob", "PATCH", f"/v1/context/{entry}", {"body": "  "}).status_code == 422
-    back = hub.send("a_bob", "PATCH", f"/v1/context/{entry}", {"status": "proposed"})
-    assert back.status_code == 422
+    # Somebody else's edit is a version of its own, and so is the same person's after a pause.
+    change(hub, "a_own", entry, body="Version in the path. No headers.")
+    hub.now += timedelta(minutes=11)
+    last = change(hub, "a_own", entry, body="Version in the path, /v1 and /v2. No headers.")
+    assert last.json()["version"] == 3
+    kept = history(hub, "a_own", entry)
+    assert [(r["version"], r["edited_by"]) for r in kept] == [
+        (3, "a_own"),
+        (2, "a_own"),
+        (1, "a_bob"),
+    ]
+    assert kept[2]["title"] == "API style"
+    assert kept[2]["body"] == "Version the API in the path."
+
+    # Pinning is not typing: it always makes a version.
+    assert change(hub, "a_own", entry, pinned=True).json()["version"] == 4
+    assert change(hub, "a_own", entry, icon=None).json()["icon"] is None
+
+    assert change(hub, "a_bob", entry).status_code == 422
+    assert change(hub, "a_bob", entry, title=None).status_code == 422
+    assert change(hub, "a_bob", entry, status="proposed").status_code == 422
 
 
-def test_only_the_author_or_an_admin_puts_an_entry_away() -> None:
+def test_pages_nest_in_their_own_context_and_go_away_together() -> None:
+    hub, org, channel = org_with_two()
+    path = f"/v1/channels/{channel}/context"
+    backend = page(hub, "a_bob", path, "Backend").json()["id"]
+    api = page(hub, "a_bob", path, "API", parent_id=backend).json()
+    auth = page(hub, "a_bob", path, "Auth", parent_id=backend).json()
+    deep = page(hub, "a_bob", path, "Versioning", parent_id=api["id"]).json()
+    assert api["parent_id"] == backend
+    assert auth["position"] > api["position"]
+
+    other = page(hub, "a_own", f"/v1/orgs/{org}/context", "Company").json()["id"]
+    assert page(hub, "a_bob", path, "Lost", parent_id=other).status_code == 422
+    assert change(hub, "a_bob", backend, parent_id=deep["id"]).status_code == 422
+    moved = change(hub, "a_bob", auth["id"], parent_id=api["id"])
+    assert moved.json()["parent_id"] == api["id"]
+    assert change(hub, "a_bob", auth["id"], parent_id=None).json()["parent_id"] is None
+
+    assert change(hub, "a_bob", backend, status="archived").status_code == 200
+    archived = hub.send("a_bob", "GET", f"{path}?status=archived").json()["items"]
+    assert {e["title"] for e in archived} == {"Backend", "API", "Versioning"}
+    assert page(hub, "a_bob", path, "Late", parent_id=backend).status_code == 409
+
+    change(hub, "a_bob", backend, status="active")
+    active = hub.send("a_bob", "GET", path).json()["items"]
+    assert {e["title"] for e in active} == {"Backend", "API", "Auth", "Versioning"}
+
+
+def test_only_the_author_or_an_admin_puts_a_page_away() -> None:
     hub, _, channel = org_with_two()
-    entry = note(hub, "a_own", f"/v1/channels/{channel}/context", "Owner's", "Rule").json()["id"]
-    away = {"status": "archived"}
-    assert hub.send("a_bob", "PATCH", f"/v1/context/{entry}", away).status_code == 403
-    assert hub.send("a_own", "PATCH", f"/v1/context/{entry}", away).json()["status"] == "archived"
+    entry = page(hub, "a_own", f"/v1/channels/{channel}/context", "Owner's", "Rule").json()["id"]
+    assert change(hub, "a_bob", entry, status="archived").status_code == 403
+    assert change(hub, "a_own", entry, status="archived").json()["status"] == "archived"
 
-    mine = note(hub, "a_bob", f"/v1/channels/{channel}/context", "Bob's", "Rule").json()["id"]
-    assert hub.send("a_bob", "PATCH", f"/v1/context/{mine}", away).status_code == 200
+    mine = page(hub, "a_bob", f"/v1/channels/{channel}/context", "Bob's", "Rule").json()["id"]
+    assert change(hub, "a_bob", mine, status="archived").status_code == 200
     archived = hub.send("a_bob", "GET", f"/v1/channels/{channel}/context?status=archived")
     assert {e["id"] for e in archived.json()["items"]} == {entry, mine}
 
@@ -78,45 +126,24 @@ def test_only_the_author_or_an_admin_puts_an_entry_away() -> None:
 def test_pinned_context_has_a_size_limit_per_scope() -> None:
     hub, org, channel = org_with_two()
     path = f"/v1/channels/{channel}/context"
-    assert note(hub, "a_own", path, "Big", "x" * 6000, pinned=True).status_code == 201
-    assert note(hub, "a_own", path, "Too much", "y" * 2500, pinned=True).status_code == 422
-    unpinned = note(hub, "a_own", path, "Searchable", "y" * 2500)
+    assert page(hub, "a_own", path, "Big", "x" * 6000, pinned=True).status_code == 201
+    assert page(hub, "a_own", path, "Too much", "y" * 2500, pinned=True).status_code == 422
+    unpinned = page(hub, "a_own", path, "Searchable", "y" * 2500)
     assert unpinned.status_code == 201
-    pin = {"pinned": True}
-    assert (
-        hub.send("a_own", "PATCH", f"/v1/context/{unpinned.json()['id']}", pin).status_code == 422
-    )
+    assert change(hub, "a_own", unpinned.json()["id"], pinned=True).status_code == 422
     # Another scope has its own room.
     org_path = f"/v1/orgs/{org}/context"
-    assert note(hub, "a_own", org_path, "Org", "z" * 6000, pinned=True).status_code == 201
+    assert page(hub, "a_own", org_path, "Org", "z" * 6000, pinned=True).status_code == 201
 
 
-def test_a_file_entry_carries_a_file_uploaded_to_its_channel() -> None:
-    hub, org, channel = org_with_two()
-    upload = {"kind": "file", "name": "api.md", "mime": "text/markdown", "data": "IyBBUEk="}
-    file = hub.send("a_bob", "POST", f"/v1/channels/{channel}/attachments", upload).json()
-    path = f"/v1/channels/{channel}/context"
-
-    assert note(hub, "a_bob", path, "API doc", "", kind="file").status_code == 422
-    made = note(hub, "a_bob", path, "API doc", "", kind="file", attachment_id=file["id"])
-    assert made.status_code == 201
-    assert made.json()["attachment"]["name"] == "api.md"
-    again = note(hub, "a_bob", path, "Again", "", kind="file", attachment_id=file["id"])
-    assert again.status_code == 409
-    in_org = note(
-        hub, "a_own", f"/v1/orgs/{org}/context", "Doc", "", kind="file", attachment_id=file["id"]
-    )
-    assert in_org.status_code == 422
-
-
-def test_search_ranks_active_entries_of_the_organization_and_the_asked_channel() -> None:
+def test_search_ranks_active_pages_of_the_organization_and_the_asked_channel() -> None:
     hub, org, backend = org_with_two()
     frontend = hub.channel("a_own", org, "frontend").json()["id"]
-    note(hub, "a_own", f"/v1/orgs/{org}/context", "Company", "We build Plural for teams.")
-    note(hub, "a_bob", f"/v1/channels/{backend}/context", "Auth tokens", "Tokens expire in a day.")
-    note(hub, "a_bob", f"/v1/channels/{frontend}/context", "Tokens in the UI", "Show token age.")
-    gone = note(hub, "a_bob", f"/v1/channels/{backend}/context", "Old tokens", "Tokens never.")
-    hub.send("a_bob", "PATCH", f"/v1/context/{gone.json()['id']}", {"status": "archived"})
+    page(hub, "a_own", f"/v1/orgs/{org}/context", "Company", "We build Plural for teams.")
+    page(hub, "a_bob", f"/v1/channels/{backend}/context", "Auth tokens", "Tokens expire in a day.")
+    page(hub, "a_bob", f"/v1/channels/{frontend}/context", "Tokens in the UI", "Show token age.")
+    gone = page(hub, "a_bob", f"/v1/channels/{backend}/context", "Old tokens", "Tokens never.")
+    change(hub, "a_bob", gone.json()["id"], status="archived")
 
     everywhere = hub.send("a_bob", "GET", f"/v1/orgs/{org}/context/search?q=tokens").json()
     assert [h["entry"]["title"] for h in everywhere["items"]] == ["Auth tokens", "Tokens in the UI"]
@@ -134,11 +161,11 @@ def test_search_ranks_active_entries_of_the_organization_and_the_asked_channel()
 def test_every_change_reaches_the_event_stream_and_an_archived_channel_is_read_only() -> None:
     hub, org, channel = org_with_two()
     start = events(hub, "a_bob", org)["cursor"]
-    made = note(hub, "a_own", f"/v1/channels/{channel}/context", "Rule", "Review before merge.")
+    made = page(hub, "a_own", f"/v1/channels/{channel}/context", "Rule", "Review before merge.")
     seen = events(hub, "a_bob", org, start)["items"]
     assert [(e["kind"], e["entry"]["id"]) for e in seen] == [("context", made.json()["id"])]
 
     hub.send("a_own", "DELETE", f"/v1/orgs/{org}/channels/{channel}")
-    late = note(hub, "a_own", f"/v1/channels/{channel}/context", "Late", "Too late.")
+    late = page(hub, "a_own", f"/v1/channels/{channel}/context", "Late", "Too late.")
     assert late.status_code == 409
     assert hub.send("a_bob", "GET", f"/v1/channels/{channel}/context").status_code == 200

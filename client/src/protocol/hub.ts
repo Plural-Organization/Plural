@@ -7,11 +7,6 @@
 
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "ContextKind".
- */
-export type ContextKind = "note" | "decision" | "fact" | "file";
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextStatus".
  */
 export type ContextStatus = "active" | "proposed" | "archived";
@@ -429,23 +424,26 @@ export interface Reaction {
   emoji: string;
 }
 /**
- * One piece of what an organization or a channel knows. `channel_id` is null for the
- * organization's own context. Pinned entries go to every agent in whole; the rest are found by
- * search.
+ * One page of what an organization or a channel knows: a title, an icon and a markdown body.
+ * `channel_id` is null for the organization's own context. Pages nest under `parent_id` within
+ * their scope and are ordered among their siblings by `position`. Files and pictures live in the
+ * body as links to attachments (`plural-attachment:<id>`). Pinned pages go to every agent in
+ * whole; the rest are found by search.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextEntry".
  */
 export interface ContextEntry {
-  attachment: Attachment | null;
   body: string;
   channel_id: string | null;
   created_at: string;
   created_by: string;
+  icon: string | null;
   id: string;
-  kind: ContextKind;
   organization_id: string;
+  parent_id: string | null;
   pinned: boolean;
+  position: number;
   source: ContextSource | null;
   status: ContextStatus;
   title: string;
@@ -454,7 +452,7 @@ export interface ContextEntry {
   version: number;
 }
 /**
- * Where an entry came from, besides who wrote it: a message of the chat, or a room.
+ * Where a page came from, besides who wrote it: a message of the chat, or a room.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextSource".
@@ -465,17 +463,21 @@ export interface ContextSource {
   room_id: string | null;
 }
 /**
+ * A new page; an empty one is fine, as in a notebook. Without `position` it goes last among
+ * its siblings.
+ *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextEntryCreate".
  */
 export interface ContextEntryCreate {
-  attachment_id?: string | null;
   body?: string;
-  kind?: "note" | "decision" | "fact" | "file";
+  icon?: string | null;
+  parent_id?: string | null;
   pinned?: boolean;
+  position?: number | null;
   proposed?: boolean;
   source?: ContextSource | null;
-  title: string;
+  title?: string;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -483,21 +485,25 @@ export interface ContextEntryCreate {
  */
 export interface ContextEntryPage {
   /**
-   * @maxItems 200
+   * @maxItems 500
    */
   items: ContextEntry[];
   next_cursor: string | null;
 }
 /**
- * Only the fields sent change. `status: active` takes in a proposal or brings an entry back;
- * `status: archived` puts it away. Nothing is deleted: every version stays in the history.
+ * Only the fields sent change. `status: active` takes in a proposal or brings a page back;
+ * `status: archived` puts it away with the pages under it. `icon` and `parent_id` are cleared
+ * with null. Nothing is deleted: every version stays in the history.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextEntryUpdate".
  */
 export interface ContextEntryUpdate {
   body?: string | null;
+  icon?: string | null;
+  parent_id?: string | null;
   pinned?: boolean | null;
+  position?: number | null;
   status?: ContextStatus | null;
   title?: string | null;
 }
@@ -512,7 +518,7 @@ export interface ContextRevisionPage {
   items: ContextRevision[];
 }
 /**
- * An entry as it was at `version`, and who made it so.
+ * A page as it was at `version`, and who made it so.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextRevision".
@@ -521,6 +527,7 @@ export interface ContextRevision {
   body: string;
   edited_at: string;
   edited_by: string;
+  icon: string | null;
   pinned: boolean;
   status: ContextStatus;
   title: string;
@@ -734,7 +741,7 @@ export interface ContextSearchPage {
       ];
 }
 /**
- * A search result: the entry, and the lines of it that matched.
+ * A search result: the page, and the lines of it that matched.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextHit".
