@@ -1,7 +1,7 @@
 import { preferences } from "~/state/preferences";
 import { t, useLang } from "~/i18n";
 import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon } from "lucide-react";
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MissionControl } from "./components/MissionControl";
 import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
@@ -40,7 +40,7 @@ import { Intro, introSeen } from "./components/Intro";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import { Onboarding } from "./components/setup/Onboarding";
-import { Settings, type Section as SettingsSection } from "./components/setup/Settings";
+import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
@@ -56,6 +56,18 @@ import { agoPhrase, shell, folderName, reason, type Hosted, type SavedSession, t
 
 const FOLDERS_KEY = "plural.desktop.folders";
 const ORG_KEY = "plural.desktop.org";
+
+// Settings is not part of the common startup path. Loading it on demand keeps its
+// forms and provider integrations out of the desktop shell.
+const Settings = lazy(() => import("./components/setup/Settings").then((module) => ({ default: module.Settings })));
+
+function DeferredScreen() {
+  return (
+    <div aria-busy="true" className="fixed inset-0 z-50 grid place-items-center bg-black/40">
+      <Spinner />
+    </div>
+  );
+}
 
 function savedOrganization(): string | null {
   try {
@@ -540,6 +552,9 @@ export function App() {
 
   const agent = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset) ?? null;
   const rail = organizations.data !== null;
+  // Keep the sidebar at its full inner width while its shell collapses. That avoids
+  // reflowing every row during the transition and preserves its state while hidden.
+  const sidebarShellWidth = `calc(${sidebarWidth}px${rail ? " + 4.5rem" : ""})`;
 
   return (
     <SetupContext.Provider value={setup}>
@@ -557,8 +572,24 @@ export function App() {
         end={<TitleActivity cards={cards} onOpen={openCard} />}
       />
       <div className="flex min-h-0 flex-1">
-        {sidebarHidden ? null : (
-          <div data-app-sidebar className="relative flex shrink-0 flex-col bg-sidebar text-sidebar-foreground">
+        <div
+          data-sidebar-shell
+          aria-hidden={sidebarHidden || undefined}
+          inert={sidebarHidden || undefined}
+          className={cn(
+            "relative shrink-0 overflow-hidden transition-[width] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
+            sidebarHidden && "pointer-events-none",
+          )}
+          style={{ width: sidebarHidden ? 0 : sidebarShellWidth }}
+        >
+          <div
+            data-app-sidebar
+            className={cn(
+              "relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[transform,opacity] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
+              sidebarHidden && "-translate-x-2 opacity-0",
+            )}
+            style={{ width: sidebarShellWidth }}
+          >
             <div className="flex min-h-0 flex-1">
               {organizations.data !== null ? (
                 <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
@@ -638,7 +669,7 @@ export function App() {
               <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
             )}
           </div>
-        )}
+        </div>
         <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden border-t bg-background surface-grain", !sidebarHidden && "border-s")}>
           {problem !== null ? (
             <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
@@ -660,20 +691,22 @@ export function App() {
             />
           ) : null}
           {settings !== null ? (
-            <Settings
-              setup={setup}
-              initial={settings}
-              onClose={() => setSettings(null)}
-              onOpenRoom={(link) => {
-                addJoined(link, me?.name || savedName());
-                openJoined(link.room);
-              }}
-              onRunSetup={() => {
-                markOnboarded(false);
-                setSettings(null);
-                setTouring(true);
-              }}
-            />
+            <Suspense fallback={<DeferredScreen />}>
+              <Settings
+                setup={setup}
+                initial={settings}
+                onClose={() => setSettings(null)}
+                onOpenRoom={(link) => {
+                  addJoined(link, me?.name || savedName());
+                  openJoined(link.room);
+                }}
+                onRunSetup={() => {
+                  markOnboarded(false);
+                  setSettings(null);
+                  setTouring(true);
+                }}
+              />
+            </Suspense>
           ) : null}
           {mounted.map((room) => {
             const entry = hosted.find((item) => item.room === room);
