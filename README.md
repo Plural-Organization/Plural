@@ -40,6 +40,14 @@ curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/ins
 
 macos and linux, arm64 and x64. windows through wsl. the script downloads two checksummed programs side by side, the `plural` client and the `plural-host` host (a frozen build with Python and the Anthropic and OpenAI sdks inside, so there is no uv, Python or dependency resolve at install time). Claude Code and Codex CLI need no key. to install the host from a package index instead, set `PLURAL_HOST_PACKAGE`.
 
+**the desktop app, on a mac.** the app carries its own engine, so it needs nothing else:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/install.sh | sh -s -- --app
+```
+
+it downloads the latest `Plural-Code-<arch>.dmg`, checks its checksum and copies `Plural.app` to `/Applications` (or `~/Applications`). a file saved by `curl` has no quarantine mark, so macos does not warn about an app that is not notarized the way it does for one downloaded in a browser.
+
 ## quick start
 
 **from the web.** open [plrl.host/app](https://plrl.host/app), sign in, then on your computer:

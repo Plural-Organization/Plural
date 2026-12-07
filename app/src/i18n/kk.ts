@@ -1,4 +1,11 @@
 export const kk: Record<string, string> = {
+  "Updates": "Жаңартулар",
+  "Plural is up to date.": "Plural соңғы нұсқада.",
+  "Plural {version} is available.": "Plural {version} нұсқасы қолжетімді.",
+  "Check for updates": "Жаңартуларды тексеру",
+  "Update and restart": "Жаңартып, қайта іске қосу",
+  "Updating…": "Жаңартылуда…",
+  "Plural on this computer is too old to share a room, so nothing was shared. Run plural update, then plural stop: it starts again with the new version.": "Бұл компьютердегі Plural ортақ бөлме ашу үшін тым ескі, сондықтан ештеңе ашылған жоқ. plural update, содан кейін plural stop орындаңыз: ол жаңа нұсқамен қайта іске қосылады.",
   // Organizations, channels and shared rooms
   "Organizations": "Ұйымдар",
   "My sessions": "Менің сессияларым",

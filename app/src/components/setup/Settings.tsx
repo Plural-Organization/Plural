@@ -641,6 +641,54 @@ function Privacy() {
   );
 }
 
+type UpdateState = Awaited<ReturnType<ReturnType<typeof shell>["updateCheck"]>>;
+
+/** The installed desktop app can replace itself with the newest release; nothing is shown where it cannot. */
+function Updates() {
+  const [state, setState] = useState<UpdateState | null>(null);
+  const [busy, setBusy] = useState<"checking" | "installing" | null>("checking");
+  const [failed, setFailed] = useState<string | null>(null);
+  const check = async () => {
+    setBusy("checking");
+    setFailed(null);
+    try {
+      setState(await shell().updateCheck());
+    } finally {
+      setBusy(null);
+    }
+  };
+  useEffect(() => {
+    void check();
+  }, []);
+  if (state === null || !state.supported) return null;
+  const install = async () => {
+    setBusy("installing");
+    setFailed(null);
+    try {
+      // The app quits when this works; an answer means it did not.
+      setFailed((await shell().updateInstall()).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const note = failed ?? state.problem ?? (state.latest === null ? t("Plural is up to date.") : t("Plural {version} is available.", { version: state.latest }));
+  return (
+    <Section title="Updates">
+      <Row title="Plural for desktop" note={note}>
+        {state.latest === null ? (
+          <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void check()}>
+            {busy === "checking" ? <Spinner size="xs" tone="muted" /> : <RotateCcwIcon />} {t("Check for updates")}
+          </Button>
+        ) : (
+          <Button size="sm" disabled={busy !== null} onClick={() => void install()}>
+            {busy === "installing" ? <Spinner size="xs" tone="muted" /> : <DownloadIcon />} {busy === "installing" ? t("Updating…") : t("Update and restart")}
+          </Button>
+        )}
+      </Row>
+    </Section>
+  );
+}
+
 function About({ setup, onRunSetup }: { setup: Setup; onRunSetup: () => void }) {
   const version = /plural\/([\w.-]+)/.exec(navigator.userAgent)?.[1] ?? null;
   const engine = setup.engine;
@@ -670,6 +718,7 @@ function About({ setup, onRunSetup }: { setup: Setup; onRunSetup: () => void }) 
           </Button>
         </Row>
       </Section>
+      <Updates />
       <Section title="Credits">
         <Row title="Interface" note="Adapted from T3 Code (MIT License)." />
       </Section>

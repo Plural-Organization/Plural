@@ -71,7 +71,7 @@ function Ask({ title, description, fields = [], submit, danger = false, blocked 
     try {
       await onSubmit(trimmed, once.current.key);
     } catch (error) {
-      setProblem(reason(error));
+      setProblem(t(reason(error)));
     } finally {
       setBusy(false);
     }
