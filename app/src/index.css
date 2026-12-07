@@ -818,6 +818,18 @@ code {
 .drag-region input {
   -webkit-app-region: no-drag;
 }
+/* Electron moves the window from a titlebar even under what lies above it, so a close button
+   near the top of a dialog, a sheet or a menu would not take the click. Overlays opt out. */
+[data-base-ui-portal] *,
+[role="dialog"],
+[role="dialog"] *,
+[role="alertdialog"],
+[role="menu"],
+[role="listbox"],
+.overlay,
+.overlay * {
+  -webkit-app-region: no-drag;
+}
 
 html,
 body,

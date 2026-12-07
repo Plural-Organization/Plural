@@ -810,6 +810,7 @@ export function App() {
         name={me?.name || savedName()}
         view={view}
         members={organization.data?.members ?? []}
+        channels={organization.data?.channels.map((channel) => channel.name) ?? []}
         sessions={shareable}
         onAsk={setAsking}
         onOrganization={(id) => {

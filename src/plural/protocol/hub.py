@@ -19,6 +19,10 @@ Cursor = Annotated[str, Field(min_length=1, max_length=512)]
 # Where clients open a room (ADR 0025). The hub takes only addresses on its own relays.
 RoomUrl = Annotated[str, Field(max_length=300, pattern=r"^wss?://[^\s?#]+$")]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+# A banner picture the app has already cut to 5:2, about 960 px wide.
+BannerImage = Annotated[
+    str, Field(max_length=400_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+]
 # A small picture the app has already cut to a square: about 256 px, a few tens of kilobytes.
 AvatarImage = Annotated[
     str, Field(max_length=200_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
@@ -79,6 +83,11 @@ class Organization(Model):
     id: ResourceId
     name: DisplayName
     logo: Logo | None = None
+    # What the organization is about, shown to members and to people invited in.
+    description: str | None = Field(default=None, max_length=300)
+    # The colour behind its name in the app, and of its logo when there is none.
+    banner_color: HexColor = "#743ed8"
+    banner_image: BannerImage | None = None
     plan: OrgPlan
     trial_started_at: AwareDatetime | None = None
     trial_ends_at: AwareDatetime | None = None
@@ -111,10 +120,13 @@ class OrganizationCreate(HubWrite):
 
 
 class OrganizationUpdate(HubWrite):
-    """Only the fields sent change; `logo: null` removes the logo."""
+    """Only the fields sent change; `logo`, `description` and `banner_image` clear with null."""
 
     name: DisplayName | None = None
     logo: Logo | None = None
+    description: str | None = Field(default=None, max_length=300)
+    banner_color: HexColor | None = None
+    banner_image: BannerImage | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "OrganizationUpdate":
@@ -122,6 +134,8 @@ class OrganizationUpdate(HubWrite):
             raise ValueError("name something to change")
         if "name" in self.model_fields_set and self.name is None:
             raise ValueError("an organization keeps a name")
+        if "banner_color" in self.model_fields_set and self.banner_color is None:
+            raise ValueError("an organization keeps a banner colour")
         return self
 
 
@@ -227,6 +241,10 @@ class SharedRoom(Model):
     status: RoomStatus
     # None: the room cannot be joined from outside the host's computer.
     url: RoomUrl | None = None
+    # What the agent is doing or last said, in one line, for a preview in the channel's list.
+    activity: str | None = Field(default=None, max_length=160)
+    # How many people are in the room now, the host included.
+    people: int = Field(default=0, ge=0)
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
@@ -237,13 +255,15 @@ class SharedRoomPublish(HubWrite):
     repo: str | None = Field(default=None, max_length=200)
     status: RoomStatus
     url: RoomUrl | None = None
+    activity: str | None = Field(default=None, max_length=160)
+    people: int = Field(default=0, ge=0)
 
 
 class SharedRoomUpdate(HubWrite):
     """A change to a room that is already shared; it never creates one.
 
     A host sends its heartbeat this way, so it cannot bring back a room that was made private.
-    Only the fields sent change; `title`, `repo` and `url` are cleared with `null`.
+    Only the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.
     `owner_account_id` hands the room over and is sent alone.
     """
 
@@ -253,13 +273,15 @@ class SharedRoomUpdate(HubWrite):
     host_machine: ResourceId | None = None
     owner_account_id: ResourceId | None = None
     url: RoomUrl | None = None
+    activity: str | None = Field(default=None, max_length=160)
+    people: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def changes_something(self) -> "SharedRoomUpdate":
         sent = self.model_fields_set
         if not sent:
             raise ValueError("name something to change")
-        for field in ("status", "host_machine", "owner_account_id"):
+        for field in ("status", "host_machine", "owner_account_id", "people"):
             if field in sent and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be cleared")
         if "owner_account_id" in sent and len(sent) > 1:
@@ -327,10 +349,6 @@ class HubProblem(Model):
 
 # Two colours a profile card is painted with, top to bottom.
 Theme = Annotated[tuple[HexColor, ...], Field(min_length=2, max_length=2)]
-# A banner picture the app has already cut to 5:2, about 960 px wide.
-BannerImage = Annotated[
-    str, Field(max_length=400_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
-]
 Emoji = Annotated[str, Field(min_length=1, max_length=32)]
 MessageBody = Annotated[str, Field(min_length=1, max_length=4000)]
 TopicTitle = Annotated[str, Field(min_length=1, max_length=100)]

@@ -13,7 +13,7 @@ import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { asShown, PersonAvatar, ProfileCard } from "./people";
 
-const BANNERS = ["#743ed8", "#5b6ee1", "#2f9e6e", "#d9822b", "#d6409f", "#c2410c", "#0e7490", "#27272a"];
+export const BANNERS = ["#743ed8", "#5b6ee1", "#2f9e6e", "#d9822b", "#d6409f", "#c2410c", "#0e7490", "#27272a"];
 const THEMES: [string, string][] = [
   ["#2a1650", "#743ed8"],
   ["#0b3d2e", "#2f9e6e"],
@@ -27,7 +27,7 @@ const THEMES: [string, string][] = [
 const ABOUT_MAX = 190;
 
 /** The picture cut from its centre to `width`×`height`, small enough for the hub to keep. */
-async function crop(file: File, width: number, height: number, limit: number): Promise<string> {
+export async function crop(file: File, width: number, height: number, limit: number): Promise<string> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.max(width / bitmap.width, height / bitmap.height);
   const canvas = document.createElement("canvas");
@@ -45,7 +45,7 @@ async function crop(file: File, width: number, height: number, limit: number): P
   throw new Error(t("That picture is too detailed to keep. Try a simpler one."));
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+export function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2 border-b px-5 py-4 last:border-b-0">
       <h3 className="text-sm font-semibold">{title}</h3>
@@ -55,11 +55,11 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-function PictureTile({ label, picture, round, onPick, onClear }: { label: string; picture: ReactNode; round?: boolean; onPick: (file: File) => void; onClear: (() => void) | null }) {
+export function PictureTile({ label, picture, round, square, onPick, onClear }: { label: string; picture: ReactNode; round?: boolean; square?: boolean; onPick: (file: File) => void; onClear: (() => void) | null }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="flex items-center gap-3">
-      <button type="button" aria-label={label} onClick={() => input.current?.click()} className={cn("group/tile relative flex shrink-0 items-center justify-center overflow-hidden border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring", round ? "size-20 rounded-full" : "h-20 w-[12.5rem] rounded-xl")}>
+      <button type="button" aria-label={label} onClick={() => input.current?.click()} className={cn("group/tile relative flex shrink-0 items-center justify-center overflow-hidden border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring", round ? "size-20 rounded-full" : square ? "size-20 rounded-2xl" : "h-20 w-[12.5rem] rounded-xl")}>
         {picture}
         <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white opacity-0 transition-opacity group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100">
           <ImagePlusIcon className="size-5" />
@@ -164,7 +164,7 @@ export function ProfileStudio({ me, member, organization, onSave, onClose }: {
   const visible = { ...shown!, presence: me.presence === "invisible" ? ("offline" as const) : me.presence };
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
+    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
       <div role="dialog" aria-modal="true" aria-label={t("Edit profile")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
         <aside className="flex w-[24rem] shrink-0 flex-col border-e">
           <div className="border-b px-5 pt-5 pb-3">

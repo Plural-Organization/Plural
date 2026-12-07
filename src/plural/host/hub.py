@@ -34,7 +34,7 @@ from plural.protocol.hub import (
     SharedRoomPublish,
     SharedRoomUpdate,
 )
-from plural.protocol.models import SessionState
+from plural.protocol.models import EntryKind, SessionState
 from plural.protocol.relay import USER_AGENT
 from plural.security.identity import authorization
 from plural.storage.sessions import HUB_CHANNEL
@@ -52,7 +52,7 @@ RETRY_MAX_S = 60.0
 # sign-in among them, is tried again.
 GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
 
-Card = dict[str, str | None]
+Card = dict[str, str | int | None]
 Send = Callable[..., tuple[int, bytes]]
 
 
@@ -172,6 +172,36 @@ class HubClient:
         raise HubRefused(status, problem.code, problem.message)
 
 
+ACTIVITY_CHARS = 160
+
+
+def _line(text: str) -> str:
+    """The first line worth showing, cut to fit a preview."""
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    first = first.lstrip("#>*- ").strip()
+    if len(first) > ACTIVITY_CHARS:
+        first = first[: ACTIVITY_CHARS - 1].rstrip() + "…"
+    return first
+
+
+def activity_of(state: SessionState) -> str | None:
+    """What a colleague sees of the room before opening it: what waits for a person, what the
+    agent is running, or the last thing said."""
+    if state.approvals:
+        call = next(iter(state.approvals.values())).call
+        return _line(f"Waits for approval: {call.name} {call.subject}".strip())
+    if state.questions:
+        return "Waits for an answer"
+    for entry in reversed(state.transcript):
+        if entry.kind is EntryKind.TOOL and entry.tool is not None:
+            if state.run is None:
+                continue
+            return _line(f"Running {entry.tool.name} {entry.tool.subject}".strip())
+        if entry.kind in (EntryKind.ASSISTANT, EntryKind.PROMPT) and entry.text.strip():
+            return _line(entry.text) or None
+    return None
+
+
 class HubPresence:
     def __init__(
         self,
@@ -279,10 +309,13 @@ class HubPresence:
             self._repo = await repo_facts(self._settings.workspace)
             self._repo_at = self._clock()
         # `url` is always said, so an address the room no longer has is cleared.
+        state = self._state()
         card: Card = {
-            "status": status_of(self._state()).value,
+            "status": status_of(state).value,
             "repo": self._repo.name[:200],
             "url": self._url,
+            "activity": activity_of(state),
+            "people": sum(1 for p in state.participants.values() if p.connected),
         }
         # A resumed session has no title of its own: the one the hub has stays.
         if self._settings.title:

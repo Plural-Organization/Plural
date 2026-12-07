@@ -1783,9 +1783,39 @@
     },
     "Organization": {
       "properties": {
+        "banner_color": {
+          "default": "#743ed8",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "type": "string"
+        },
+        "banner_image": {
+          "anyOf": [
+            {
+              "maxLength": 400000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "created_at": {
           "format": "date-time",
           "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "entitlements": {
           "$ref": "#/$defs/OrgEntitlements"
@@ -1846,6 +1876,9 @@
         "id",
         "name",
         "logo",
+        "description",
+        "banner_color",
+        "banner_image",
         "plan",
         "trial_started_at",
         "trial_ends_at",
@@ -1961,8 +1994,45 @@
     },
     "OrganizationUpdate": {
       "additionalProperties": false,
-      "description": "Only the fields sent change; `logo: null` removes the logo.",
+      "description": "Only the fields sent change; `logo`, `description` and `banner_image` clear with null.",
       "properties": {
+        "banner_color": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "banner_image": {
+          "anyOf": [
+            {
+              "maxLength": 400000,
+              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "logo": {
           "anyOf": [
             {
@@ -2496,6 +2566,18 @@
     },
     "SharedRoom": {
       "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "channel_id": {
           "maxLength": 64,
           "minLength": 3,
@@ -2523,6 +2605,11 @@
           "minLength": 3,
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
+        },
+        "people": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
         },
         "repo": {
           "anyOf": [
@@ -2578,6 +2665,8 @@
         "repo",
         "status",
         "url",
+        "activity",
+        "people",
         "created_at",
         "updated_at"
       ],
@@ -2615,11 +2704,28 @@
     "SharedRoomPublish": {
       "additionalProperties": false,
       "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "host_machine": {
           "maxLength": 64,
           "minLength": 3,
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
+        },
+        "people": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
         },
         "repo": {
           "anyOf": [
@@ -2670,8 +2776,20 @@
     },
     "SharedRoomUpdate": {
       "additionalProperties": false,
-      "description": "A change to a room that is already shared; it never creates one.\n\nA host sends its heartbeat this way, so it cannot bring back a room that was made private.\nOnly the fields sent change; `title`, `repo` and `url` are cleared with `null`.\n`owner_account_id` hands the room over and is sent alone.",
+      "description": "A change to a room that is already shared; it never creates one.\n\nA host sends its heartbeat this way, so it cannot bring back a room that was made private.\nOnly the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.\n`owner_account_id` hands the room over and is sent alone.",
       "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "host_machine": {
           "anyOf": [
             {
@@ -2693,6 +2811,18 @@
               "minLength": 3,
               "pattern": "^[a-z]+_[A-Za-z0-9]+$",
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "people": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
             },
             {
               "type": "null"

@@ -1071,7 +1071,10 @@ export interface OrgProfileUpdate {
  * via the `definition` "Organization".
  */
 export interface Organization {
+  banner_color: string;
+  banner_image: string | null;
   created_at: string;
+  description: string | null;
   entitlements: OrgEntitlements;
   id: string;
   logo: string | null;
@@ -1118,12 +1121,15 @@ export interface OrganizationView {
   organization: Organization;
 }
 /**
- * Only the fields sent change; `logo: null` removes the logo.
+ * Only the fields sent change; `logo`, `description` and `banner_image` clear with null.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrganizationUpdate".
  */
 export interface OrganizationUpdate {
+  banner_color?: string | null;
+  banner_image?: string | null;
+  description?: string | null;
   logo?: string | null;
   name?: string | null;
 }
@@ -1233,11 +1239,13 @@ export interface RoomPassRequest {
  * via the `definition` "SharedRoom".
  */
 export interface SharedRoom {
+  activity: string | null;
   channel_id: string;
   created_at: string;
   host_machine: string;
   id: string;
   owner_account_id: string;
+  people: number;
   repo: string | null;
   status: RoomStatus;
   title: string | null;
@@ -1260,7 +1268,9 @@ export interface SharedRoomPage {
  * via the `definition` "SharedRoomPublish".
  */
 export interface SharedRoomPublish {
+  activity?: string | null;
   host_machine: string;
+  people?: number;
   repo?: string | null;
   status: RoomStatus;
   title?: string | null;
@@ -1270,15 +1280,17 @@ export interface SharedRoomPublish {
  * A change to a room that is already shared; it never creates one.
  *
  * A host sends its heartbeat this way, so it cannot bring back a room that was made private.
- * Only the fields sent change; `title`, `repo` and `url` are cleared with `null`.
+ * Only the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.
  * `owner_account_id` hands the room over and is sent alone.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SharedRoomUpdate".
  */
 export interface SharedRoomUpdate {
+  activity?: string | null;
   host_machine?: string | null;
   owner_account_id?: string | null;
+  people?: number | null;
   repo?: string | null;
   status?: RoomStatus | null;
   title?: string | null;

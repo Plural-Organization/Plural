@@ -639,6 +639,8 @@ class FakeHub:
             repo=asked.repo,
             status=asked.status,
             url=asked.url,
+            activity=asked.activity,
+            people=asked.people,
             created_at=existing.created_at if existing is not None else now,
             updated_at=now,
         )

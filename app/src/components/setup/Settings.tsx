@@ -115,7 +115,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
   }, [onClose, query]);
 
   return createPortal(
-    <div className="settings-sheet fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+    <div className="overlay settings-sheet fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
       <div className="settings-scrim absolute inset-0 bg-black/55 backdrop-blur-[3px]" onClick={onClose} />
       <div
         ref={panel}

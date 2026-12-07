@@ -150,7 +150,7 @@ export function ContextPanel({ organization, channel, version, me, manages, name
   const shelfName = (value: Shelf) => (value === "pages" ? t("Pages") : value === "proposed" ? t("Proposed") : t("Archived"));
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={t("Context")} className="relative flex h-full max-h-[56rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
         <aside className="flex w-[17.5rem] shrink-0 flex-col border-e bg-muted/30">
           <div className="flex flex-col gap-2.5 px-3 pt-4 pb-2">
