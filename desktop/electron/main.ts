@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
-import { forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
+import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
@@ -134,8 +134,7 @@ function backgroundColor(): string {
   return nativeTheme.shouldUseDarkColors ? "#000000" : "#fcfcfc";
 }
 
-/** `quiet` opens the window without showing it: the app was started at login, and what it is for then is the engine. */
-function createWindow(quiet = false): BrowserWindow {
+function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     title: "Plural",
     // Development aid: PLURAL_GUI_SIZE=930x600 opens the window at that size.
@@ -155,9 +154,7 @@ function createWindow(quiet = false): BrowserWindow {
       sandbox: true,
     },
   });
-  window.once("ready-to-show", () => {
-    if (!quiet) window.show();
-  });
+  window.once("ready-to-show", () => window.show());
   window.on("closed", () => {
     if (main === window) main = null;
     // The page that watched approvals is gone; the tray must not offer stale ones.
@@ -419,8 +416,13 @@ app.whenReady().then(async () => {
   analytics = new Analytics(join(app.getPath("userData"), "analytics.json"), app.getVersion(), analyticsAllowed(app.isPackaged), { os: process.platform, arch: process.arch });
   menu();
   if (usesBundledHost) await replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
-  // Started at login, the app only brings the engine up for the web page and waits in the menu bar.
-  main = createWindow(startedAtLogin);
+  // Started at login, the app only brings the engine up for the web page and waits in the menu bar:
+  // no window yet, so no renderer in memory until it is opened (the tray, the dock, a shortcut).
+  if (startedAtLogin) {
+    void ensureDaemon().then((problem) => {
+      if (problem !== null) console.warn(`could not start the engine: ${problem}`);
+    });
+  } else main = createWindow();
   tray = new PluralTray(
     (action: TrayAction) => {
       if (action.action === "mission") toPage("mission");

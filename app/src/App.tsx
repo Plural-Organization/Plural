@@ -2,12 +2,11 @@ import { preferences } from "~/state/preferences";
 import { t, useLang } from "~/i18n";
 import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MissionControl } from "./components/MissionControl";
 import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
 import { useMissionTargets } from "./state/missionBridge";
 import { AppSidebar, type Project } from "./components/AppSidebar";
-import { HubDialogs, type HubAsk, type Shareable } from "./components/HubDialogs";
+import type { HubAsk, Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
 import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
@@ -15,11 +14,9 @@ import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
 import { hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
-import { useOrgChat } from "./state/chat";
+import { useChat, useOrgChat } from "./state/chat";
 import { ChannelChat } from "./components/hub/ChannelChat";
-import { ContextPanel } from "./components/hub/ContextPanel";
 import { ContextTarget, ConversationFace, conversationName } from "./components/hub/DirectMessages";
-import { ProfileStudio } from "./components/hub/ProfileStudio";
 import { asShown, nameOf } from "./components/hub/people";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
@@ -40,7 +37,6 @@ import { ProviderLogo } from "./components/ProviderLogo";
 import { Intro, introSeen } from "./components/Intro";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
-import { Onboarding } from "./components/setup/Onboarding";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
@@ -61,6 +57,12 @@ const ORG_KEY = "plural.desktop.org";
 // Settings is not part of the common startup path. Loading it on demand keeps its
 // forms and provider integrations out of the desktop shell.
 const Settings = lazy(() => import("./components/setup/Settings").then((module) => ({ default: module.Settings })));
+// Panels that open on demand. ContextPanel alone carries the whole page editor.
+const MissionControl = lazy(() => import("./components/MissionControl").then((module) => ({ default: module.MissionControl })));
+const HubDialogs = lazy(() => import("./components/HubDialogs").then((module) => ({ default: module.HubDialogs })));
+const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
+const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
+const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
 
 function DeferredScreen() {
   return (
@@ -345,7 +347,12 @@ export function App() {
   const [editingProfile, setEditingProfile] = useState(false);
   // The context page, and the channel it was opened from (null: the organization's own).
   const [contextFor, setContextFor] = useState<{ channel: string | null; from?: ChatMessage | null } | null>(null);
-  const { chat, state: chatState } = useOrgChat(view?.organization.id ?? null, organization.refresh);
+  const chat = useOrgChat(view?.organization.id ?? null, organization.refresh);
+  // Only what this shell draws: a message in a channel renders the chat itself, not the whole app.
+  const chatMe = useChat(chat, (state) => state.me);
+  const chatProfiles = useChat(chat, (state) => state.profiles);
+  const chatConversations = useChat(chat, (state) => state.conversations);
+  const contextAt = useChat(chat, (state) => state.contextAt);
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
     if (chat === null || channelIds === "") return;
@@ -355,10 +362,10 @@ export function App() {
   const myMember = organization.data?.members.find((member) => member.account_id === view?.me.account_id);
   // Each person as this organization sees them: what they set for it over their profile.
   const shownProfiles = useMemo(
-    () => Object.fromEntries(Object.entries(chatState.profiles).map(([account, profile]) => [account, asShown(profile, organization.data?.members.find((member) => member.account_id === account))!])),
-    [chatState.profiles, organization.data?.members],
+    () => Object.fromEntries(Object.entries(chatProfiles).map(([account, profile]) => [account, asShown(profile, organization.data?.members.find((member) => member.account_id === account))!])),
+    [chatProfiles, organization.data?.members],
   );
-  const chatDirect = chatAt === null ? undefined : chatState.conversations.find((conversation) => conversation.id === chatAt.channel);
+  const chatDirect = chatAt === null ? undefined : chatConversations.find((conversation) => conversation.id === chatAt.channel);
   const memberName = (account: string) => nameOf(account, organization.data?.members ?? [], shownProfiles);
   // A conversation is shown as a channel of its own: the chat is the same.
   const chatChannel =
@@ -537,6 +544,7 @@ export function App() {
   if ((touring && !guest) || needsEngine) {
     return (
       <div className="h-full bg-background">
+        <Suspense fallback={<DeferredScreen />}>
         <Onboarding
           setup={setup}
           onFinish={() => {
@@ -554,6 +562,7 @@ export function App() {
               : undefined
           }
         />
+        </Suspense>
         {intro ? <Intro onDone={endIntro} /> : null}
         <UsageNotice firstRunOver={false} />
       </div>
@@ -626,11 +635,8 @@ export function App() {
                     onJoinLink={() => setJoining(true)}
                     mission={missionToggle}
                     chatAt={chatAt}
-                    topics={chatState.topics}
-                    unread={chatState.unread}
-                    entries={chatState.entries}
-                    consents={chatState.consents}
-                    conversations={chatState.conversations}
+                    chat={chat}
+                    conversations={chatConversations}
                     onDirect={(conversation) => setChatAt({ channel: conversation, topic: null })}
                     onStarted={(conversation) => {
                       chat?.started(conversation);
@@ -672,11 +678,11 @@ export function App() {
                 )}
               </div>
             </div>
-            {view !== null && chatState.me !== null ? (
+            {view !== null && chatMe !== null ? (
               // In an organization, you as its people see you: your status, your profile, the settings.
               <div className="no-drag absolute inset-x-0 bottom-0 z-30 p-2">
                 <UserPanel
-                  me={chatState.me}
+                  me={chatMe}
                   nickname={view.me.name}
                   onPresence={(presence) => void chat?.setPresence(presence).catch((error: unknown) => setProblem(reason(error)))}
                   onEditProfile={() => setEditingProfile(true)}
@@ -699,6 +705,7 @@ export function App() {
             </div>
           ) : null}
           {mission ? (
+            <Suspense fallback={null}>
             <MissionControl
               mac={me?.platform === "darwin"}
               onClose={() => setMission(false)}
@@ -707,6 +714,7 @@ export function App() {
               onJoin={() => setJoining(true)}
               onQuickPrompt={() => setQuick(true)}
             />
+            </Suspense>
           ) : null}
           {settings !== null ? (
             <Suspense fallback={<DeferredScreen />}>
@@ -729,9 +737,11 @@ export function App() {
           {mounted.map((room) => {
             const entry = hosted.find((item) => item.room === room);
             const guest = entry === undefined ? joinedList.find((item) => item.room === room) : undefined;
+            // Mission control covers the session; hide it so its side panels do not show through.
+            const shown = active === room && !mission && !newOne;
             if (guest !== undefined) {
               return (
-                <div key={room} className={active === room && !mission && !newOne ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+                <div key={room} className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
                   <ErrorBoundary>
                     <SessionView
                       source={{ kind: "joined", room, link: connectLink(guest) }}
@@ -749,14 +759,13 @@ export function App() {
                         leave(room);
                         setProblem(text);
                       }}
+                      active={shown}
                     />
                   </ErrorBoundary>
                 </div>
               );
             }
             if (entry === undefined) return null;
-            // Mission control covers the session; hide it so its side panels do not show through.
-            const shown = active === room && !mission && !newOne;
             return (
               <div key={room} className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
                 <ErrorBoundary>
@@ -814,7 +823,6 @@ export function App() {
               <ErrorBoundary>
                 <ChannelChat
                   chat={chat}
-                  state={chatState}
                   channel={chatChannel}
                   topic={chatAt.topic}
                   onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
@@ -844,20 +852,23 @@ export function App() {
         />
       ) : null}
       {contextFor !== null && view !== null ? (
+        <Suspense fallback={null}>
         <ContextPanel
           organization={{ id: view.organization.id, name: view.organization.name }}
           channel={contextFor.channel === null ? null : (organization.data?.channels.find((item) => item.id === contextFor.channel) ?? null)}
-          version={chatState.contextAt}
+          version={contextAt}
           from={contextFor.from ?? null}
           me={view.me.account_id}
           manages={view.me.role === "owner" || view.me.role === "admin"}
           nameOf={(account) => nameOf(account, organization.data?.members ?? [], shownProfiles)}
           onClose={() => setContextFor(null)}
         />
+        </Suspense>
       ) : null}
-      {editingProfile && chat !== null && chatState.me !== null ? (
+      {editingProfile && chat !== null && chatMe !== null ? (
+        <Suspense fallback={null}>
         <ProfileStudio
-          me={chatState.me}
+          me={chatMe}
           member={myMember}
           organization={view?.organization.name ?? null}
           onClose={() => setEditingProfile(false)}
@@ -866,7 +877,10 @@ export function App() {
             if (Object.keys(org).length > 0) await chat.updateOrgProfile(org);
           }}
         />
+        </Suspense>
       ) : null}
+      {asking !== null ? (
+        <Suspense fallback={null}>
       <HubDialogs
         ask={asking}
         name={me?.name || savedName()}
@@ -889,6 +903,8 @@ export function App() {
         }}
         onShare={shareRoom}
       />
+        </Suspense>
+      ) : null}
       <UsageNotice firstRunOver />
       <SearchPalette
         open={searching}

@@ -1293,6 +1293,13 @@ body:has(.usage-notice) .onboarding-body {
   contain-intrinsic-size: auto 72px;
 }
 
+/* The body of a channel message: same idea as .tl-row. Only the body is skipped, not the row, so the
+   hover toolbar that sticks out above the row is not clipped by the containment. */
+.chat-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+
 /* Placeholders for content that is still loading (components/ui/skeleton.tsx). */
 .skeleton {
   position: relative;

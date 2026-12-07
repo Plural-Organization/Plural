@@ -1,6 +1,6 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
 import { BookOpenIcon, CheckIcon, ChevronDownIcon, PanelLeftCloseIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
-import type { ChosenPresence, ConnectorConsent, Conversation, OrganizationView, Profile, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
+import type { ChosenPresence, Conversation, OrganizationView, Profile, RoomVisibility, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
@@ -16,8 +16,9 @@ import { ChannelBlock, useFolded } from "./hub/ChannelBlock";
 import { AskIn, RoomPeople } from "./hub/RoomEntry";
 import { DirectList, NewMessage } from "./hub/DirectMessages";
 import { ConsentAsk } from "./hub/HubConnectors";
-import { OrgBanner } from "./hub/OrgStudio";
+import { OrgBanner } from "./hub/OrgBanner";
 import { hub } from "~/state/hub";
+import { useChat, type OrgChat } from "~/state/chat";
 import { useState } from "react";
 
 /** Who this person is here, how they show, and the way to their profile and the settings. */
@@ -77,10 +78,7 @@ export function OrgSidebar({
   onJoinLink,
   mission,
   chatAt,
-  topics,
-  unread,
-  entries,
-  consents,
+  chat,
   conversations,
   onDirect,
   onStarted,
@@ -109,12 +107,8 @@ export function OrgSidebar({
   mission: Mission;
   /** The chat on screen, if any. */
   chatAt: { channel: string; topic: string | null } | null;
-  topics: Record<string, Topic[]>;
-  unread: Record<string, true>;
-  /** Asks into private rooms not answered yet (plan stage 2). */
-  entries: RoomEntryRequest[];
-  /** Rooms asking to use this person's own connectors (ADR 0030). */
-  consents: ConnectorConsent[];
+  /** The organization's chat: its topics, what is unread, the asks and consents waiting. */
+  chat: OrgChat | null;
   /** This person's direct messages (plan stage 2). */
   conversations: Conversation[];
   onDirect: (conversation: string) => void;
@@ -125,6 +119,12 @@ export function OrgSidebar({
   onContext: (channel: string | null) => void;
 }) {
   const manages = view.me.role === "owner" || view.me.role === "admin";
+  const topics = useChat(chat, (state) => state.topics);
+  const unread = useChat(chat, (state) => state.unread);
+  // Asks into private rooms not answered yet (plan stage 2).
+  const entries = useChat(chat, (state) => state.entries);
+  // Rooms asking to use this person's own connectors (ADR 0030).
+  const consents = useChat(chat, (state) => state.consents);
   const { data, error } = organization;
   const owner = (account: string) => data?.members.find((member) => member.account_id === account)?.name ?? "";
   const fold = useFolded();

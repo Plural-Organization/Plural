@@ -8,7 +8,7 @@ import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { prepare, record, type Pending, type Recording } from "~/state/attachments";
-import { threadOf, typers, type ChatSnapshot, type OrgChat } from "~/state/chat";
+import { threadOf, typers, useChat, type ChatSnapshot, type OrgChat } from "~/state/chat";
 import { hub } from "~/state/hub";
 import { Attachments, PendingTray, RecordingBar } from "./Attachments";
 import { Button } from "../ui/button";
@@ -163,7 +163,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
           <span className="truncate">{replied.deleted_at ? t("Message deleted") : replied.body || (replied.attachments.some((item) => item.kind === "audio") ? t("Voice message") : t("Attachment"))}</span>
         </div>
       ) : null}
-      <div className="flex gap-3">
+      <div className="chat-row flex gap-3">
         <div className="w-10 shrink-0">
           {grouped ? (
             <span className="block pt-1 text-end text-2xs text-muted-foreground opacity-0 group-hover/msg:opacity-100">{clock(message.created_at)}</span>
@@ -792,9 +792,8 @@ function MemberList({ people }: { people: ChatPeople }) {
   );
 }
 
-export function ChannelChat({ chat, state, channel, topic, people, onTopic, onContext, direct }: {
+export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct }: {
   chat: OrgChat;
-  state: ChatSnapshot;
   channel: HubChannel;
   topic: string | null;
   people: ChatPeople;
@@ -803,6 +802,8 @@ export function ChannelChat({ chat, state, channel, topic, people, onTopic, onCo
   /** Direct messages shown in place of a channel: their face, and no channel context. */
   direct?: { face: (size: number) => React.ReactNode; group: boolean };
 }) {
+  // This view reads the whole chat: it is the one that shows each message and typing mark.
+  const state = useChat(chat, (snapshot) => snapshot);
   const [members, setMembers] = useState(true);
   const [starting, setStarting] = useState<{ from: ChatMessage | null } | null>(null);
   const [listing, setListing] = useState(false);

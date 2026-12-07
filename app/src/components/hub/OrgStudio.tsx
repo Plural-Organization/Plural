@@ -14,7 +14,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
-import { BANNERS, crop, PictureTile, Section } from "./ProfileStudio";
+import { OrgBanner } from "./OrgBanner";
+import { BANNERS, crop, PictureTile, Section } from "./studioParts";
 import { PersonAvatar } from "./people";
 
 const ABOUT_MAX = 300;
@@ -28,11 +29,6 @@ const lookOf = (organization: Organization): Look => ({
   banner_color: organization.banner_color,
   banner_image: organization.banner_image ?? null,
 });
-
-/** The organization's banner: its picture over its colour. */
-export function OrgBanner({ look, className }: { look: Pick<Look, "banner_color" | "banner_image">; className?: string }) {
-  return <div aria-hidden className={cn("bg-cover bg-center", className)} style={{ backgroundColor: look.banner_color, backgroundImage: look.banner_image ? `url("${look.banner_image}")` : undefined }} />;
-}
 
 /** What a member sees of the organization: banner, logo, name, what it is about. */
 function OrgCard({ look, members, channels }: { look: Look; members: OrgMember[]; channels: string[] }) {

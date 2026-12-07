@@ -313,8 +313,8 @@ export class OrgChat {
   }
 }
 
-/** The chat of `organization`, live while it is shown. */
-export function useOrgChat(organization: string | null, onRoster: () => void): { chat: OrgChat | null; state: ChatSnapshot } {
+/** The chat of `organization`, live while it is shown. It does not render for what it says: read it with `useChat`. */
+export function useOrgChat(organization: string | null, onRoster: () => void): OrgChat | null {
   // `onRoster` is a fresh function each render; the chat keeps the first one, which refreshes the same organization.
   const chat = useMemo(() => (organization === null ? null : new OrgChat(organization, onRoster)), [organization]);
   useEffect(() => {
@@ -322,12 +322,18 @@ export function useOrgChat(organization: string | null, onRoster: () => void): {
     chat.start();
     return () => chat.stop();
   }, [chat]);
-  const state = useSyncExternalStore(chat?.subscribe ?? noop, chat?.snapshot ?? empty);
-  return { chat, state };
+  return chat;
+}
+
+/**
+ * One part of the chat. The parts keep their identity until an event changes them, so a view
+ * renders for what it shows and not for each message, typing mark or profile in the stream.
+ */
+export function useChat<T>(chat: OrgChat | null, pick: (state: ChatSnapshot) => T): T {
+  return useSyncExternalStore(chat?.subscribe ?? noop, () => pick(chat === null ? EMPTY : chat.snapshot()));
 }
 
 const noop = () => () => undefined;
-const empty = () => EMPTY;
 
 /** The names of who types in `key` now. */
 export function typers(state: ChatSnapshot, key: string, now: number): string[] {
