@@ -1276,6 +1276,7 @@ export const zh: Record<string, string> = {
   "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} 将无法在 {organization} 中共享房间。已共享的房间仍会列出，但不再更新。",
   "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "你暂时无法在 {organization} 中共享会话。请让所有者或管理员在“成员”中开启。",
   // Context (ADR 0027)
+  "Archive": "归档",
   "Type {name} to confirm": "输入 {name} 以确认",
   "Delete topic": "删除话题",
   "Delete this topic?": "删除此话题？",

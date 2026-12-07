@@ -137,6 +137,16 @@ export function ContextPanel({ organization, channel, version, me, manages, name
   }
 
   const openId = open?.kind === "page" ? open.id : null;
+  // Who puts a page away may delete it: its author or an admin; the organization's, admins only.
+  const may = useCallback((entry: ContextEntry) => (entry.channel_id === null ? manages : entry.created_by === me || manages), [manages, me]);
+  const [removing, setRemoving] = useState<ContextEntry | null>(null);
+  async function remove(entry: ContextEntry) {
+    // The hub deletes only what is put away, so a live page goes to the archive first.
+    if (entry.status === "active") await hub().changeContext(entry.id, { status: "archived" });
+    await hub().deleteContext(entry.id);
+    if (openId !== null && trail([...(pages ?? []), ...(away ?? []), ...(waiting ?? [])], openId).some((above) => above.id === entry.id)) setOpen(null);
+    refresh();
+  }
   const shelfName = (value: Shelf) => (value === "pages" ? t("Pages") : value === "proposed" ? t("Proposed") : t("Archived"));
 
   return (
@@ -191,13 +201,13 @@ export function ContextPanel({ organization, channel, version, me, manages, name
                     {writes ? t("New page") : t("Suggest a page")}
                   </button>
                 ) : (
-                  <Tree items={pages} writes={writes} openId={openId} onOpen={(id) => setOpen({ kind: "page", id })} onAdd={(parent) => void create(parent)} onMove={(entry, update) => void change(entry, update)} />
+                  <Tree items={pages} writes={writes} openId={openId} may={may} onOpen={(id) => setOpen({ kind: "page", id })} onAdd={(parent) => void create(parent)} onMove={(entry, update) => void change(entry, update)} onArchive={(entry) => void change(entry, { status: "archived" })} onRemove={setRemoving} />
                 )}
               </>
             ) : (
               <>
                 <p className="px-1.5 pt-2 pb-1 text-2xs font-medium text-muted-foreground">{shelfName(shelf)}</p>
-                <Shelved items={shelf === "proposed" ? waiting : away} empty={shelf === "proposed" ? t("Nothing waits to be taken in.") : t("Nothing is archived.")} openId={openId} nameOf={nameOf} onOpen={(id) => setOpen({ kind: "page", id })} />
+                <Shelved items={shelf === "proposed" ? waiting : away} empty={shelf === "proposed" ? t("Nothing waits to be taken in.") : t("Nothing is archived.")} openId={openId} nameOf={nameOf} may={may} onOpen={(id) => setOpen({ kind: "page", id })} onRemove={setRemoving} />
               </>
             )}
           </nav>
@@ -289,6 +299,17 @@ export function ContextPanel({ organization, channel, version, me, manages, name
           )}
         </section>
       </div>
+      <ConfirmDelete
+        open={removing !== null}
+        layer="z-[130]"
+        title={t("Delete this page for good?")}
+        description={t("“{page}” and the pages under it are deleted with all their versions. This cannot be undone.", { page: removing ? titled(removing) : "" })}
+        action={t("Delete forever")}
+        onConfirm={async () => {
+          if (removing) await remove(removing);
+        }}
+        onClose={() => setRemoving(null)}
+      />
     </div>
   );
 }
@@ -310,12 +331,18 @@ function Empty({ writes, scope, onCreate }: { writes: boolean; scope: string; on
 
 type Drop = { id: string; where: "before" | "inside" | "after" } | null;
 
-function Tree({ items, writes, openId, onOpen, onAdd, onMove }: { items: ContextEntry[]; writes: boolean; openId: string | null; onOpen: (id: string) => void; onAdd: (parent: string) => void; onMove: (entry: ContextEntry, update: ContextChange) => void }) {
+function Tree({ items, writes, openId, may, onOpen, onAdd, onMove, onArchive, onRemove }: { items: ContextEntry[]; writes: boolean; openId: string | null; may: (entry: ContextEntry) => boolean; onOpen: (id: string) => void; onAdd: (parent: string) => void; onMove: (entry: ContextEntry, update: ContextChange) => void; onArchive: (entry: ContextEntry) => void; onRemove: (entry: ContextEntry) => void }) {
   const tree = useMemo(() => pageTree(items), [items]);
   const [shut, setShut] = useState<Set<string>>(new Set());
   const [dragged, setDragged] = useState<string | null>(null);
   const [drop, setDrop] = useState<Drop>(null);
-  const openPath = useMemo(() => (openId ? new Set(trail(items, openId).map((entry) => entry.id)) : new Set<string>()), [items, openId]);
+  // Opening a page unfolds the pages above it once; after that the arrows fold them again.
+  useEffect(() => {
+    if (!openId) return;
+    const above = trail(items, openId).map((entry) => entry.id);
+    setShut((was) => (above.some((id) => was.has(id)) ? new Set([...was].filter((id) => !above.includes(id))) : was));
+    // Only when another page opens, not each time the list is asked again.
+  }, [openId]);
 
   /** Whether `under` sits somewhere inside `id`. */
   const inside = (id: string, under: string): boolean => trail(items, under).some((entry) => entry.id === id);
@@ -351,7 +378,7 @@ function Tree({ items, writes, openId, onOpen, onAdd, onMove }: { items: Context
 
   const row = (node: PageNode, depth: number) => {
     const { entry } = node;
-    const closed = shut.has(entry.id) && !openPath.has(entry.id);
+    const closed = shut.has(entry.id);
     const zone = drop?.id === entry.id ? drop.where : null;
     const over = (event: DragEvent<HTMLDivElement>) => {
       if (!dragged || dragged === entry.id) return;
@@ -401,6 +428,16 @@ function Tree({ items, writes, openId, onOpen, onAdd, onMove }: { items: Context
               <PlusIcon className="size-3.5" />
             </button>
           ) : null}
+          {may(entry) ? (
+            <>
+              <button type="button" onClick={() => onArchive(entry)} title={t("Archive")} aria-label={t("Archive")} className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100">
+                <ArchiveIcon className="size-3.5" />
+              </button>
+              <button type="button" onClick={() => onRemove(entry)} title={t("Delete forever")} aria-label={t("Delete forever")} className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-destructive-foreground focus-visible:opacity-100">
+                <Trash2Icon className="size-3.5" />
+              </button>
+            </>
+          ) : null}
         </div>
         {node.children.length > 0 && !closed ? <ul>{node.children.map((child) => row(child, depth + 1))}</ul> : null}
       </li>
@@ -431,14 +468,19 @@ function Hits({ hits, error, openId, onOpen }: { hits: { entry: ContextEntry; sn
   );
 }
 
-function Shelved({ items, empty, openId, nameOf, onOpen }: { items: ContextEntry[] | null; empty: string; openId: string | null; nameOf: (account: string) => string; onOpen: (id: string) => void }) {
+function Shelved({ items, empty, openId, nameOf, may, onOpen, onRemove }: { items: ContextEntry[] | null; empty: string; openId: string | null; nameOf: (account: string) => string; may: (entry: ContextEntry) => boolean; onOpen: (id: string) => void; onRemove: (entry: ContextEntry) => void }) {
   if (items === null) return <Spinner className="mx-auto mt-6" />;
   if (items.length === 0) return <p className="px-2 pt-1 text-xs text-muted-foreground">{empty}</p>;
   return (
     <ul className="flex flex-col gap-0.5">
       {items.map((entry) => (
-        <li key={entry.id}>
-          <button type="button" onClick={() => onOpen(entry.id)} className={cn("flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-start", openId === entry.id ? "bg-accent" : "hover:bg-accent/60")}>
+        <li key={entry.id} className="group/row relative">
+          {may(entry) ? (
+            <button type="button" onClick={() => onRemove(entry)} title={t("Delete forever")} aria-label={t("Delete forever")} className="absolute end-1.5 top-1.5 z-10 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-destructive-foreground focus-visible:opacity-100">
+              <Trash2Icon className="size-3.5" />
+            </button>
+          ) : null}
+          <button type="button" onClick={() => onOpen(entry.id)} className={cn("flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 pe-8 text-start", openId === entry.id ? "bg-accent" : "hover:bg-accent/60")}>
             <span className="flex items-center gap-1.5 text-sm font-medium">
               <span className="text-[0.9rem] leading-none">{entry.icon ?? "📄"}</span>
               <span className="truncate">{titled(entry)}</span>
