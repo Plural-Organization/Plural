@@ -2504,8 +2504,8 @@ class SessionActor:
         return Helper(guest, person.name, self._state.helpers[guest].agent)
 
     async def _peer_ask(self, participant: Participant, text: str, from_repo: str | None) -> None:
-        if member_id_of(participant.id) is None:
-            raise Forbidden("only the team's other sessions ask this session's agent")
+        if member_id_of(participant.id) is None and account_of(participant.id) is None:
+            raise Forbidden("only another session of the organization asks this session's agent")
         if self._state.briefing_sharing is BriefingSharing.OFF:
             raise Conflict("this session does not take asks from the team")
         if any(ask.participant_id == participant.id for ask in self._state.peer_requests.values()):

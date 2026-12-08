@@ -12,19 +12,16 @@ from typing import Final
 import structlog
 
 from plural.agent.tools.extra.sessions import NoAnswer, TeamSession
-from plural.client.connection import CommandRejected
 from plural.client.reconnect import JoinLink, SessionClient
+from plural.host.org_sessions import CLIENT, converse
 from plural.host.team import DirectoryClient, TeamError, TeamStore
-from plural.protocol.commands import ClientInfo, PeerAsk, TeamProof
-from plural.protocol.events import PeerAnswered, PeerResolved, ToolStarted
+from plural.protocol.commands import TeamProof
 from plural.protocol.team import EndpointKind, SessionCard
 from plural.security.identity import build_team_proof
 
 log = structlog.get_logger(__name__)
 
 REFRESH_S: Final = 30.0
-ANSWER_WAIT_S: Final = 30 * 60
-CLIENT: Final = ClientInfo(kind="session", version="1")
 
 
 class TeamSessions:
@@ -89,53 +86,7 @@ class TeamSessions:
             client=CLIENT,
             team=prove,
         )
-        waiting = asyncio.ensure_future(self._converse(client, session, text, emit))
-        stopped = asyncio.ensure_future(cancel.wait())
-        try:
-            done, _ = await asyncio.wait(
-                {waiting, stopped}, timeout=ANSWER_WAIT_S, return_when=asyncio.FIRST_COMPLETED
-            )
-            if waiting in done:
-                return waiting.result()
-            raise NoAnswer(
-                "the run was stopped"
-                if cancel.is_set()
-                else f"{session.label} did not answer in 30 minutes"
-            )
-        finally:
-            stopped.cancel()
-            # Cancelling the conversation ends its connection.
-            waiting.cancel()
-
-    async def _converse(
-        self, client: SessionClient, session: TeamSession, text: str, emit: Callable[[str], None]
-    ) -> str:
-        asked = False
-        try:
-            async for event in client.events():
-                me = client.projection.me_id
-                if not asked and me is not None:
-                    asked = True
-                    await client.send(PeerAsk(text=text, from_repo=self._repo()))
-                    emit("waiting for them to let it in\n")
-                match event:
-                    case PeerResolved(participant_id=who, granted=granted) if who == me:
-                        if not granted:
-                            raise NoAnswer(f"{session.owner} did not let the ask in")
-                        emit(f"{session.owner} let it in\n")
-                    case ToolStarted(call=call) if asked:
-                        emit(f"· {call.name} {call.subject}\n")
-                    case PeerAnswered(to=to, text=answer, error=error) if to == me:
-                        if error or not answer:
-                            raise NoAnswer(
-                                f"{session.label} could not answer: {error or 'no answer'}"
-                            )
-                        return answer
-                    case _:
-                        pass
-        except CommandRejected as rejected:
-            raise NoAnswer(f"{session.label} refused the ask: {rejected.error.message}") from None
-        raise NoAnswer(f"the connection to {session.label} closed before it answered")
+        return await converse(client, session, text, self._repo(), emit, cancel)
 
 
 def _session(card: SessionCard) -> TeamSession:

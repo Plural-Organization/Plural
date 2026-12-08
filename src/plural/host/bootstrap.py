@@ -56,6 +56,7 @@ from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, RelayStateChange
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
+from plural.host.org_sessions import OrgSessions
 from plural.host.people_desk import InboxPeople
 from plural.host.plugins import PluginHost
 from plural.host.policy_gate import HostPolicyGate
@@ -428,6 +429,14 @@ async def _assemble(
             repo=lambda: settings.workspace.name,
         )
         tools.register(AskSessionTool(sessions))
+    # A room shown in a channel asks the other rooms of its organization (ADR 0032).
+    org_sessions = (
+        OrgSessions(hub_client, room=room, repo=lambda: settings.workspace.name)
+        if shared and not settings.team
+        else None
+    )
+    if org_sessions is not None:
+        tools.register(AskSessionTool(org_sessions))
     tools.register(ToolSearchTool(tools))
     code_mode = await _code_mode(tools) if settings.code_mode else None
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
@@ -505,6 +514,8 @@ async def _assemble(
             connectors.follow(lambda: presence.channel)
         if team_skills is not None:
             team_skills.follow(lambda: presence.channel)
+        if org_sessions is not None:
+            org_sessions.follow(lambda: presence.channel)
     hub = (
         await _hub_admission(settings, store, clock, room, shown, hub_client)
         if shown is not None
