@@ -87,7 +87,7 @@ export const kk: Record<string, string> = {
   "The language of the app. Agents answer in the language you write to them.": "Қолданба тілі. Агенттер сіз жазған тілде жауап береді.",
   Notifications: "Хабарламалар",
   Alerts: "Ескертулер",
-  "A system alert when the agent finishes, fails, or waits for your approval.": "Агент аяқтағанда, қателескенде немесе рұқсатыңызды күткенде жүйелік ескерту.",
+  "A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.": "Агент аяқтағанда, қателескенде немесе рұқсатыңызды күткенде, сондай-ақ әріптес бірдеңе жібергенде жүйелік ескерту.",
   Off: "Өшірулі",
   "In the background": "Фонда",
   Always: "Әрқашан",
@@ -1430,4 +1430,5 @@ export const kk: Record<string, string> = {
   "That is you": "Бұл өзіңіз",
   "You are not in an organization yet": "Сіз әзірге ұйымда емессіз",
   "Not sent: {reason}": "Жіберілмеді: {reason}",
+  "{count} new in your inbox": "Кірісте жаңасы: {count}",
 };

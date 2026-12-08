@@ -10,7 +10,18 @@ export function waitingItems(items: readonly HubInboxItem[], now: number): HubIn
   return items.filter((item) => OPEN.has(item.state) || due(item, now)).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
-export const unseenCount = (items: readonly HubInboxItem[], now: number): number => items.filter((item) => item.state === "new" || due(item, now)).length;
+const unseen = (items: readonly HubInboxItem[], now: number) => items.filter((item) => item.state === "new" || due(item, now));
+
+export const unseenCount = (items: readonly HubInboxItem[], now: number): number => unseen(items, now).length;
+
+/**
+ * What became unseen since the last look: an item that came, or one put off whose time came. `before`
+ * null is the first look, which announces nothing: the count already shows what was waiting.
+ */
+export function arrivals(before: ReadonlySet<string> | null, items: readonly HubInboxItem[], now: number): { fresh: HubInboxItem[]; ids: Set<string> } {
+  const found = unseen(items, now);
+  return { fresh: before === null ? [] : found.filter((item) => !before.has(item.id)), ids: new Set(found.map((item) => item.id)) };
+}
 
 /**
  * Accepts on the hub first, which refuses a withdrawn item, then hands the prompt to the room. An item

@@ -87,7 +87,7 @@ export const zh: Record<string, string> = {
   "The language of the app. Agents answer in the language you write to them.": "应用的界面语言。智能体会用你写给它的语言回答。",
   Notifications: "通知",
   Alerts: "提醒",
-  "A system alert when the agent finishes, fails, or waits for your approval.": "智能体完成、出错或等待你批准时发出系统提醒。",
+  "A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.": "智能体完成、出错或等待你批准时，以及同事给你发来内容时发出系统提醒。",
   Off: "关闭",
   "In the background": "在后台时",
   Always: "始终",
@@ -1430,4 +1430,5 @@ export const zh: Record<string, string> = {
   "That is you": "这是您自己",
   "You are not in an organization yet": "您还没有加入组织",
   "Not sent: {reason}": "未发送：{reason}",
+  "{count} new in your inbox": "收件箱有 {count} 条新内容",
 };

@@ -15,6 +15,7 @@ import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
 import { hub, useInbox, useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { unseenCount } from "./state/inbox";
+import { useInboxAlerts } from "./state/useInboxAlerts";
 import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
 import { ChannelChat } from "./components/hub/ChannelChat";
@@ -363,6 +364,7 @@ export function App() {
     if (inboxAt) inbox.refresh();
   }, [inboxAt]);
   const [inboxOpen, setInboxOpen] = useState(false);
+  useInboxAlerts(inbox.data, () => setInboxOpen(true));
   const inboxEntry = inbox.data === null ? undefined : { waiting: unseenCount(inbox.data.items, Date.now()), onOpen: () => setInboxOpen(true) };
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {

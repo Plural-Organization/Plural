@@ -19,8 +19,8 @@ export interface Polled<T> {
   refresh: () => void;
 }
 
-/** `load` once, then again every little while the page is looked at; `key` null asks nothing. */
-function usePolled<T>(key: string | null, load: () => Promise<T>): Polled<T> {
+/** `load` once, then again every little while the page is looked at (`unseen`: also while it is not); `key` null asks nothing. */
+function usePolled<T>(key: string | null, load: () => Promise<T>, unseen = false): Polled<T> {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: Error | null }>({ key, data: null, error: null });
   const [asked, setAsked] = useState(0);
   const refresh = useCallback(() => setAsked((count) => count + 1), []);
@@ -32,7 +32,7 @@ function usePolled<T>(key: string | null, load: () => Promise<T>): Polled<T> {
     let asking = true;
     const run = async (): Promise<void> => {
       let wait = POLL_MS;
-      if (asking || !document.hidden) {
+      if (asking || unseen || !document.hidden) {
         asking = false;
         try {
           const data = await load();
@@ -75,7 +75,8 @@ export function useInbox(who: string | null): Polled<Inbox> {
     const organizations = [...new Set(items.map((item) => item.organization_id))];
     const members = await Promise.all(organizations.map((id) => found.members(id)));
     return { items, members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
-  });
+    // Asked while the window is covered or minimised too: that is when an alert matters.
+  }, true);
 }
 
 export interface Organized {

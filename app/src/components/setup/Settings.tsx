@@ -262,7 +262,7 @@ function General() {
         <Row title="Interface language" note="The language of the app. Agents answer in the language you write to them.">
           <Pick value={current} label="Language" options={LANGUAGES.map((item) => ({ value: item.value, label: item.native }))} onChange={(value) => setLang(value as Lang)} />
         </Row>
-        <Row title="Alerts" note="A system alert when the agent finishes, fails, or waits for your approval.">
+        <Row title="Alerts" note="A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.">
           <Pick
             label="Alerts"
             value={prefs.notify}

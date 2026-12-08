@@ -56,7 +56,7 @@ export const ru: Record<string, string> = {
   "The language of the app. Agents answer in the language you write to them.": "Язык приложения. Агенты отвечают на том языке, на котором вы им пишете.",
   Notifications: "Уведомления",
   Alerts: "Оповещения",
-  "A system alert when the agent finishes, fails, or waits for your approval.": "Системное оповещение, когда агент закончил, упал или ждёт вашего одобрения.",
+  "A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.": "Системное оповещение, когда агент закончил, упал или ждёт вашего одобрения, и когда коллега вам что-то прислал.",
   Off: "Выкл.",
   "In the background": "В фоне",
   Always: "Всегда",
@@ -1430,4 +1430,5 @@ export const ru: Record<string, string> = {
   "That is you": "Это вы сами",
   "You are not in an organization yet": "Вы пока не состоите в организации",
   "Not sent: {reason}": "Не отправлено: {reason}",
+  "{count} new in your inbox": "Новых во входящих: {count}",
 };

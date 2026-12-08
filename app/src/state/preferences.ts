@@ -8,7 +8,7 @@ export type SendKey = "enter" | "mod-enter";
 export type ChatMode = "all" | "mention";
 
 export interface Preferences {
-  /** System alerts when the agent finishes, fails, or waits for an approval. */
+  /** System alerts when the agent finishes, fails, or waits for an approval, and when the inbox gets something. */
   notify: NotifyWhen;
   /** Sessions listed under each project before "Show more". */
   perProject: number;
@@ -78,14 +78,14 @@ export function usePreferences(): Preferences {
   );
 }
 
-/** A system notification, if the person wants one now. Clicking it brings the window forward. */
-export function notify(title: string, body: string, onClick?: () => void): void {
+/** A system notification, if the person wants one now. Clicking it brings the window forward. `silent`: the caller made its own sound. */
+export function notify(title: string, body: string, onClick?: () => void, silent = false): void {
   const when = current.notify;
   if (when === "off") return;
   if (when === "background" && document.hasFocus()) return;
   if (typeof Notification === "undefined") return;
   const show = () => {
-    const note = new Notification(title, { body, silent: false });
+    const note = new Notification(title, { body, silent });
     note.onclick = () => {
       window.focus();
       onClick?.();
