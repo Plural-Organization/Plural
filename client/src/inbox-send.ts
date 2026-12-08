@@ -17,7 +17,8 @@ const MAX_TEXT = 8_000;
 
 /** `argument` is what follows the command: `@Aigerim look at the handler`, or `@"Aigerim K" look...`. Null if it does not fit. */
 export function parseSend(name: SendCommand, argument: string): ParsedSend | null {
-  const match = /^@(?:"([^"]+)"|(\S+))\s+([\s\S]+)$/.exec(argument.trim());
+  // One \s, not \s+: next to [\s\S]+ it backtracks over every run of spaces. The text is trimmed below.
+  const match = /^@(?:"([^"]+)"|(\S+))\s([\s\S]+)$/.exec(argument.trim());
   if (match === null) return null;
   const text = match[3]!.trim();
   if (text === "" || text.length > MAX_TEXT) return null;

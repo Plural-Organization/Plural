@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findColleague, isSendCommand, parseSend } from "./inbox-send";
 import type { OrgMember } from "./protocol/hub";
 
-const member = (account_id: string, name: string): OrgMember => ({ organization_id: "org_1", account_id, name, role: "member", billing_role: "guest", seat_status: "none", joined_at: "2026-12-06T00:00:00Z", invite_id: null });
+const member = (account_id: string, name: string): OrgMember => ({ organization_id: "org_1", account_id, name, role: "member", billing_role: "guest", seat_status: "none", joined_at: "2026-12-06T00:00:00Z", invite_id: null, about: null, avatar: null, pronouns: null });
 const people = [member("acc_me", "Vlad"), member("acc_a", "Aigerim"), member("acc_b", "Tamirlan"), member("acc_c", "aigerim")];
 
 describe("inbox commands", () => {

@@ -6,7 +6,7 @@ Status: proposed.
 
 ADR 0021 gives every person an inbox that lives on the hub, and says `peer.ask` and teammate delegation
 become kinds of inbox item. Nothing in the code does this yet. Today `ask_session` finds another live session
-of the team and sends it `peer.ask`; the host of that session turns it into a request inside that one
+of the organization and sends it `peer.ask`; the host of that session turns it into a request inside that one
 room (`PeerAsked`, `SessionState.peer_requests`). The question is lost if the room is not running, the
 addressee is the room and not the person, and the answer returns only as a tool result.
 
@@ -61,7 +61,7 @@ The name resolves among members of the organization of the current channel; an a
 sender to choose. The command goes to the sender's own host, which signs the request to the hub as this
 computer, so the hub can name the sender's room.
 
-The agent gets one tool, `ask_colleague(person, text, kind)`, that replaces `ask_session`. It goes
+The agent gets one tool, `ask_colleague(person, text, kind)`, beside `ask_session`. It goes
 through `PolicyGate` with the rule `ask`, so the human sees the exact text and addressee before anything
 leaves the computer. Without the human's yes an agent cannot write to a colleague.
 
@@ -121,8 +121,10 @@ admins cannot read other people's items, and the hub writes no item text to logs
 
 ### Moving off `peer.ask`
 
-`peer.ask` and `ask_session` keep working for v1 teams until the v2 layout replaces teams. After that the
-command and the tool are removed, and `PeerAsked` stays in the log schema so old sessions read.
+v1 teams are gone (ADR 0032), and `ask_session` now asks the other rooms of the organization with
+`peer.ask`. The agent keeps it for a question a running room can answer; `ask_colleague` is for a person.
+Folding `peer.ask` into the inbox, and removing the command and the tool, comes after the inbox works on the
+real hub. `PeerAsked` stays in the log schema so old sessions read.
 Teammate delegation (`teammate`) keeps its own flow in v2.0; a `task` item is the way to ask a person.
 
 ## Consequences

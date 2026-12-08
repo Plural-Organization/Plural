@@ -37,8 +37,9 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
       return;
     }
     // Said once per session: the text is kept on the hub until the colleague has dealt with it.
-    if (!inboxToldFor.has(session)) {
-      inboxToldFor.add(session);
+    // Keyed by `send`: it lives as long as the session, the `session` object only as long as a render.
+    if (!inboxToldFor.has(send)) {
+      inboxToldFor.add(send);
       notify("dim", t("What you send to a colleague is kept on the hub until they have dealt with it."));
     }
     void sendToColleague(hub(), parsed, null, crypto.randomUUID()).then((sent) => {
