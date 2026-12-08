@@ -22,6 +22,9 @@ def is_guest_originated(provenance: Provenance) -> bool:
 
 
 def merge(current: Provenance, incoming: Provenance) -> Provenance:
+    # An inbox item outranks other guests: danger mode may trust them, never it.
+    if current.origin is not Origin.INBOX and incoming.origin is Origin.INBOX:
+        return incoming
     if is_guest_originated(current) or not is_guest_originated(incoming):
         return current
     return incoming

@@ -2106,6 +2106,9 @@ class SessionActor:
         sender = Participant(
             id=f"p_inbox_{command.from_account}", name=command.from_name, role=Role.VIEWER
         )
+        # Never connected, but known: the transcript, the queue and a resumed session name them.
+        if sender.id not in self._state.participants:
+            await self._emit(ParticipantJoined(participant=sender), actor_id=sender.id)
         await self._accept(
             sender,
             text=command.text,

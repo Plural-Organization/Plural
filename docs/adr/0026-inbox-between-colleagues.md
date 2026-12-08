@@ -100,7 +100,7 @@ This is the part that must not be weakened.
 
 - A prompt made from an item is a prompt of a **guest** in the addressee's room, under the addressee's
   policy and approvals (ADR 0004, `core/provenance.py`). Rules that auto-allow writes or commands do
-  not apply to a run it starts. The item gets its own provenance source, `inbox`, so the log and the UI
+  not apply to a run it starts or joins, and neither does danger mode. The item gets its own provenance source, `inbox`, so the log and the UI
   say where the prompt came from and who sent it.
 - The agent starts on an item only after the person acts on it (or a rule they set for `message` and
   `ask`). Opening a card, or the hub delivering it, never starts a run.

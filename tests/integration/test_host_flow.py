@@ -30,6 +30,7 @@ from plural.protocol.events import (
     AttachmentAdded,
     ErrorRaised,
     Event,
+    ParticipantJoined,
     ParticipantTyping,
     PromptAccepted,
     ProposalCreated,
@@ -340,6 +341,8 @@ async def test_an_inbox_item_starts_as_a_guests_prompt_and_asks_before_the_tool(
     assert accepted is not None
     assert accepted.provenance.origin is Origin.INBOX
     assert owner.first(ToolEnded) is None, "nothing ran before the host answered"
+    names = [e.participant.name for e in owner.events() if isinstance(e, ParticipantJoined)]
+    assert "Aigerim" in names, "the room knows the author by name, not by the synthetic id"
 
     send(
         host,
