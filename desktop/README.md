@@ -20,10 +20,10 @@ It is an Electron app with React 19, Tailwind CSS v4 and HeroUI v3. Its layout a
 
 ## Download
 
-- Apple silicon (M1 and newer): [Plural-Code-arm64.dmg](https://github.com/Plural-Organization/plural-code/releases/latest/download/Plural-Code-arm64.dmg)
-- Intel: [Plural-Code-x64.dmg](https://github.com/Plural-Organization/plural-code/releases/latest/download/Plural-Code-x64.dmg)
+- Apple silicon (M1 and newer): [Plural-Code-arm64.dmg](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-arm64.dmg)
+- Intel: [Plural-Code-x64.dmg](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-x64.dmg)
 
-Open the `.dmg` and drag Plural to Applications. The app runs sessions in Plural's engine, `plural-host`; if it is not installed, the first-run setup offers to install it. All versions are on the [releases page](https://github.com/Plural-Organization/plural-code/releases).
+Open the `.dmg` and drag Plural to Applications. The app carries Plural's engine, `plural-host`, so there is nothing else to install. All versions are on the [releases page](https://github.com/Plural-Organization/Plural/releases).
 
 ### How to open the first time
 
