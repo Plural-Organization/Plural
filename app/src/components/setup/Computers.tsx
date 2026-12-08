@@ -349,9 +349,9 @@ function RemoteComputer({ computer, onOpen }: { computer: PairedComputer; onOpen
             </Row>
           ))}
           {found.projects.length === 0 ? (
-            <Row title="Start a room" note={t("Share a folder on {name} first, under Computers.", { name: computer.name })} />
+            <Row title="Start a session" note={t("Share a folder on {name} first, under Computers.", { name: computer.name })} />
           ) : chosen === null ? (
-            <Row title="Start a room" note={t("No agent is ready on {name}. Set one up there.", { name: computer.name })} />
+            <Row title="Start a session" note={t("No agent is ready on {name}. Set one up there.", { name: computer.name })} />
           ) : (
             <>
               <Row title="Agent" note="The computer's own comes first.">

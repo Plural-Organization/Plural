@@ -1077,7 +1077,7 @@ function Welcome({
           </div>
           {rooms.length > 0 ? (
             <div className="flex min-w-0 flex-col gap-1">
-              <p className="text-xs font-medium text-foreground/70">{t("Rooms you were in")}</p>
+              <p className="text-xs font-medium text-foreground/70">{t("Sessions you were in")}</p>
               {rooms.slice(0, 3).map((saved) => (
                 <button
                   key={saved.room}

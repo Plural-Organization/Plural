@@ -281,7 +281,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
             <CornerUpLeftIcon />
           </Button>
           {actions.onContext ? (
-            <Button size="icon-xs" variant="ghost" title={t("Add to context")} aria-label={t("Add to context")} onClick={() => actions.onContext!(message)}>
+            <Button size="icon-xs" variant="ghost" title={t("Save as a page")} aria-label={t("Save as a page")} onClick={() => actions.onContext!(message)}>
               <BookPlusIcon />
             </Button>
           ) : null}
@@ -873,7 +873,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
         {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
         <div className="no-drag flex items-center gap-0.5">
           {direct ? null : (
-            <Button size="icon-sm" variant="ghost" title={t("Channel context")} aria-label={t("Channel context")} onClick={() => onContext(null)}>
+            <Button size="icon-sm" variant="ghost" title={t("Channel pages")} aria-label={t("Channel pages")} onClick={() => onContext(null)}>
               <BookOpenIcon />
             </Button>
           )}

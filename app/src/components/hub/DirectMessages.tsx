@@ -162,7 +162,7 @@ export function ContextTarget({ channels, onPick, onClose }: { channels: HubChan
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>{t("Add to which channel's context?")}</DialogTitle>
+          <DialogTitle>{t("Save to which channel's pages?")}</DialogTitle>
           <DialogDescription>{t("The page shows to everyone in that channel. The rest of this conversation stays private.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel>

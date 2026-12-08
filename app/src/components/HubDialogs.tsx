@@ -192,7 +192,7 @@ function Share({ organizationName, allowed, sessions, onShare, onClose }: {
   const labelled = (item: Shareable) => `${item.title} · ${folderName(item.folder)}`;
   return (
     <Ask
-      title={t("Share a room in this channel")}
+      title={t("Share a session in this channel")}
       blocked={!allowed}
       description={!allowed ? t("You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.", { organization: organizationName }) : t("Everyone in {organization}, new members too, will be able to read the whole room, past included: the conversation, diffs and command output, attachments, the board and team chat except private messages. They come in as viewers; writing needs your yes. The agent and your files stay on this computer.", { organization: organizationName })}
       submit={session === null ? t("Choose a folder and share") : t("Share this session")}
@@ -299,7 +299,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
       <Ask
         key="archive-channel"
         title={t("Archive #{name}?", { name: ask.name })}
-        description={t("The channel and the rooms shared in it leave everyone's list, and it cannot be brought back. The sessions stay on their hosts' computers.")}
+        description={t("The channel and the sessions shared in it leave everyone's list, and it cannot be brought back. The sessions stay on their hosts' computers.")}
         submit={t("Archive channel")}
         danger
         onClose={close}
@@ -316,7 +316,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
       <Ask
         key="channel"
         title={t("New channel")}
-        description={t("A channel is where a team shares rooms. Everyone in the organization sees it.")}
+        description={t("A channel is where a team shares sessions. Everyone in the organization sees it.")}
         fields={[{ key: "name", label: t("Name") }]}
         submit={t("Create")}
         onClose={close}
@@ -355,7 +355,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     <Ask
       key="create"
       title={t("New organization")}
-      description={t("A space for your team: channels, and the rooms people share in them.")}
+      description={t("A space for your team: channels, and the sessions people share in them.")}
       fields={[{ key: "name", label: t("Name") }]}
       submit={t("Create")}
       extra={switcher}

@@ -193,7 +193,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
             </span>
           ) : null}
         </button>
-        <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100" title={t("Share a new room here")} aria-label={t("Share a new room here")} onClick={() => onShare(channel.id)}>
+        <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100" title={t("Share a new session here")} aria-label={t("Share a new session here")} onClick={() => onShare(channel.id)}>
           <PlusIcon />
         </Button>
         <Menu>
@@ -202,7 +202,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
           </MenuTrigger>
           <MenuPopup align="end" className="min-w-48">
             <MenuItem onClick={() => onContext(channel.id)}>
-              <BookOpenIcon /> {t("Channel context")}
+              <BookOpenIcon /> {t("Channel pages")}
             </MenuItem>
             <MenuItem onClick={() => onAsk({ kind: "channel-connectors", channel, may: manages || channel.created_by === me })}>
               <PlugIcon /> {t("Connectors")}

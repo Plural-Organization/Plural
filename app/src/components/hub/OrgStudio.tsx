@@ -189,7 +189,7 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
             </Section>
             {owner ? (
               <Section title={t("Danger zone")}>
-                <p className="-mt-1 text-xs text-muted-foreground">{t("Deleting the organization takes its channels, chat, topics, context and invites with it.")}</p>
+                <p className="-mt-1 text-xs text-muted-foreground">{t("Deleting the organization takes its channels, chat, topics, pages and invites with it.")}</p>
                 <Button type="button" size="sm" variant="destructive-outline" className="self-start" onClick={() => setRemoving(true)}>
                   <Trash2Icon /> {t("Delete organization")}
                 </Button>
@@ -229,7 +229,7 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
         open={removing}
         layer="z-[130]"
         title={t("Delete {organization}?", { organization: organization.name })}
-        description={t("Its channels, chat, topics, context, invites and shared rooms are deleted for everyone in it. Sessions stay on the computers that run them. This cannot be undone.")}
+        description={t("Its channels, chat, topics, pages, invites and shared sessions are deleted for everyone in it. The sessions themselves stay on the computers that run them. This cannot be undone.")}
         action={t("Delete organization")}
         typed={organization.name}
         onConfirm={async () => {

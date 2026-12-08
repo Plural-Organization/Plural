@@ -59,7 +59,7 @@ export function AssistantDialog({ organization, may, onClose }: { organization: 
             </span>
             {t("Plural in the chat")}
           </DialogTitle>
-          <DialogDescription>{t("Mention @Plural in a channel, a topic or a direct chat, and it answers there from the chat, the team's context and the channel's connectors.")}</DialogDescription>
+          <DialogDescription>{t("Mention @Plural in a channel, a topic or a direct chat, and it answers there from the chat, the team's pages and the channel's connectors.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4">
           {shown === null && problem === null ? <Spinner /> : null}

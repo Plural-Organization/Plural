@@ -151,12 +151,12 @@ export function ContextPanel({ organization, channel, version, me, manages, name
 
   return (
     <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Context")} className="relative flex h-full max-h-[56rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={t("Pages")} className="relative flex h-full max-h-[56rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
         <aside className="flex w-[17.5rem] shrink-0 flex-col border-e bg-muted/30">
           <div className="flex flex-col gap-2.5 px-3 pt-4 pb-2">
             <div className="flex items-center gap-2 px-1.5">
               <BookOpenIcon className="size-4.5 text-primary" />
-              <h2 className="text-sm font-semibold">{t("Context")}</h2>
+              <h2 className="text-sm font-semibold">{t("Pages")}</h2>
             </div>
             {channel ? (
               <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-0.5">
@@ -178,7 +178,7 @@ export function ContextPanel({ organization, channel, version, me, manages, name
             )}
             <label className="relative">
               <SearchIcon className="pointer-events-none absolute start-2 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search the context")} aria-label={t("Search the context")} className="h-8 w-full rounded-md border bg-background ps-7 pe-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search the pages")} aria-label={t("Search the pages")} className="h-8 w-full rounded-md border bg-background ps-7 pe-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
             </label>
           </div>
 
@@ -234,7 +234,7 @@ export function ContextPanel({ organization, channel, version, me, manages, name
                 </button>
               );
             })}
-            <div className="mt-1.5 flex flex-col gap-1 px-2" title={t("Pinned pages go to every room in whole; the rest is found by search.")}>
+            <div className="mt-1.5 flex flex-col gap-1 px-2" title={t("Pinned pages go to every session in whole; the rest is found by search.")}>
               <div className="flex justify-between text-2xs text-muted-foreground">
                 <span>{t("Pinned")}</span>
                 <span className="tabular-nums">{t("{used} of {max} characters", { used: pinned.toLocaleString(), max: PINNED_MAX.toLocaleString() })}</span>
@@ -802,7 +802,7 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
                 />
                 <p className="mt-1 mb-5 text-xs text-muted-foreground">
                   {t("Added by {name}", { name: nameOf(entry.created_by) })} · {when(entry.created_at)}
-                  {entry.source ? ` · ${entry.source.room_id ? t("from a room") : t("from the chat")}${entry.source.by === "agent" ? `, ${t("suggested by an agent")}` : ""}` : ""}
+                  {entry.source ? ` · ${entry.source.room_id ? t("from a session") : t("from the chat")}${entry.source.by === "agent" ? `, ${t("suggested by an agent")}` : ""}` : ""}
                   {entry.version > 1 ? ` · ${t("changed by {name}", { name: nameOf(entry.updated_by) })} · ${when(entry.updated_at)}` : ""}
                 </p>
                 <PageEditor
@@ -898,7 +898,7 @@ function Draft({ channel, onCancel, onSend, onError }: { channel: string | null;
       </header>
       <div data-page-scroll="" className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-14 pt-8">
-          <p className="mb-5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{t("Owners and admins write the organization's context. Your page waits for one of them to take it in.")}</p>
+          <p className="mb-5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{t("Owners and admins write the organization's pages. Your page waits for one of them to take it in.")}</p>
           <Cover icon={icon} editable onPick={setIcon} />
           <Title value={title} editable autoFocus onChange={setTitle} onDown={() => editor.current?.chain().focus("start").run()} />
           <div className="mt-5">

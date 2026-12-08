@@ -37,10 +37,10 @@ function actionName(action: MemberAction): string {
 
 /** What is asked before a change that cannot be taken back from here. */
 function warning(action: MemberAction, member: OrgMember, organization: string): string | null {
-  if (action === "unshare") return t("{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.", { name: member.name, organization });
+  if (action === "unshare") return t("{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating.", { name: member.name, organization });
   if (action === "owner") return t("{name} becomes the owner of {organization} and you become an admin. Only they can give it back.", { name: member.name, organization });
-  if (action === "remove") return t("{name} loses access to {organization}. The rooms they shared there are archived.", { name: member.name, organization });
-  if (action === "leave") return t("You lose access to {organization}. The rooms you shared there are archived.", { organization });
+  if (action === "remove") return t("{name} loses access to {organization}. The sessions they shared there are archived.", { name: member.name, organization });
+  if (action === "leave") return t("You lose access to {organization}. The sessions you shared there are archived.", { organization });
   return null;
 }
 

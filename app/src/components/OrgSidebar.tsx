@@ -159,7 +159,7 @@ export function OrgSidebar({
                 <UsersIcon /> {t("Members")}
               </MenuItem>
               <MenuItem onClick={() => onContext(null)}>
-                <BookOpenIcon /> {t("Organization context")}
+                <BookOpenIcon /> {t("Organization pages")}
               </MenuItem>
               <MenuItem onClick={() => onAsk({ kind: "connectors" })}>
                 <PlugIcon /> {t("Connectors")}

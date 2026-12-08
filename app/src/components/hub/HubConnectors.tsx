@@ -312,7 +312,7 @@ export function ChannelConnectorsDialog({ channel, organization, may, onManage, 
           <DialogTitle className="flex items-center gap-1.5">
             <HashIcon className="size-4 text-muted-foreground" /> {channel.name} · {t("Connectors")}
           </DialogTitle>
-          <DialogDescription>{t("Rooms in this channel get the tools of what is on here. Their agents call them through the hub, with no keys on anyone's computer.")}</DialogDescription>
+          <DialogDescription>{t("Sessions in this channel get the tools of what is on here. Their agents call them through the hub, with no keys on anyone's computer.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-2">
           {list.data === null || on === null ? <Spinner /> : null}
