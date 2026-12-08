@@ -1280,7 +1280,7 @@
       "type": "object"
     },
     "PeerAsk": {
-      "description": "Sent by another session of the team: a question or task for this session's agent.",
+      "description": "Sent by another session of the organization: a question or task for this session's agent.",
       "properties": {
         "from_repo": {
           "anyOf": [

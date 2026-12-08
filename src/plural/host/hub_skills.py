@@ -1,5 +1,5 @@
-"""A room's team skills (ADR 0031): the organization's, its channel's and its own, kept on the hub
-and written here as SKILL.md files the skill library reads like any other.
+"""A room's skills from the hub (ADR 0031): the organization's, its channel's and its own, kept on
+the hub and written here as SKILL.md files the skill library reads like any other.
 
 Only a room shown in a channel has them. The host asks every half minute, so a skill added to the
 channel reaches the room's next run; the folder holds exactly what the hub says, nothing else.
@@ -14,20 +14,20 @@ from typing import Final
 import structlog
 
 from plural.host.hub import HubRefused, HubUnreachable
-from plural.host.team_context import Forward
-from plural.protocol.hub import RoomSkills, TeamSkill
+from plural.host.org_context import Forward
+from plural.protocol.hub import HubSkill, RoomSkills
 
 log = structlog.get_logger(__name__)
 
 REFRESH_S: Final = 30.0
 
 
-def skill_file(skill: TeamSkill) -> str:
+def skill_file(skill: HubSkill) -> str:
     description = " ".join(skill.description.split()).replace('"', "'")
     return f'---\nname: {skill.name}\ndescription: "{description}"\n---\n\n{skill.body.strip()}\n'
 
 
-def write_skills(folder: Path, skills: tuple[TeamSkill, ...]) -> None:
+def write_skills(folder: Path, skills: tuple[HubSkill, ...]) -> None:
     """Make `folder` hold exactly these skills, one directory each."""
     folder.mkdir(parents=True, exist_ok=True)
     wanted = {skill.name: skill_file(skill) for skill in skills}
@@ -41,7 +41,7 @@ def write_skills(folder: Path, skills: tuple[TeamSkill, ...]) -> None:
             target.write_text(text, encoding="utf-8")
 
 
-class TeamSkills:
+class HubSkills:
     def __init__(
         self,
         client: Forward,
@@ -56,7 +56,7 @@ class TeamSkills:
         self._folder = folder
         self._channel = channel
         self._on_change = on_change
-        self._last: tuple[TeamSkill, ...] | None = None
+        self._last: tuple[HubSkill, ...] | None = None
 
     @property
     def folder(self) -> Path:
@@ -68,15 +68,15 @@ class TeamSkills:
     async def refresh(self) -> None:
         channel = self._channel()
         if not channel:
-            skills: tuple[TeamSkill, ...] = ()
+            skills: tuple[HubSkill, ...] = ()
         else:
             try:
                 reply = await self._client.forward(
                     "GET", f"/v1/channels/{channel}/rooms/{self._room}/skills"
                 )
             except (HubUnreachable, HubRefused) as error:
-                # The last skills stay: one added a minute ago is still the team's.
-                log.warning("team_skills.not_refreshed", reason=str(error))
+                # The last skills stay: one added a minute ago is still the organization's.
+                log.warning("hub_skills.not_refreshed", reason=str(error))
                 return
             skills = RoomSkills.model_validate_json(reply).skills
         if skills == self._last:

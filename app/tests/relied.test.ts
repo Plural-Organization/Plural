@@ -10,5 +10,5 @@ test("names each page once, with its scope", () => {
     { id: "ctx_1", title: "🔑 Token refresh", scope: "channel" },
     { id: "ctx_2", title: "Company", scope: "organization" },
   ]);
-  expect(reliedOn("No page of the team's context matches 'x'.")).toEqual([]);
+  expect(reliedOn("No page of the organization's context matches 'x'.")).toEqual([]);
 });

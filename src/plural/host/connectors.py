@@ -23,7 +23,7 @@ from plural.agent.tools.base import PreparedCall, ToolCtx, ToolError, ToolResult
 from plural.agent.tools.truncation import truncate_head
 from plural.host.hub import HubRefused, HubUnreachable
 from plural.host.hub_admission import account_of
-from plural.host.team_context import Forward
+from plural.host.org_context import Forward
 from plural.protocol.hub import ConnectorCall, ConnectorResult, ConnectorTool, ConnectorToolPage
 from plural.protocol.models import ToolRisk
 

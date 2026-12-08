@@ -679,7 +679,7 @@ export interface DelegationFinish {
   type?: "delegation.finish";
 }
 /**
- * Sent by another session of the team: a question or task for this session's agent.
+ * Sent by another session of the organization: a question or task for this session's agent.
  *
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PeerAsk".

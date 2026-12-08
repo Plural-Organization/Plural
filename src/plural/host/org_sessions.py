@@ -14,7 +14,7 @@ from typing import Final, Protocol
 import structlog
 from pydantic import ValidationError
 
-from plural.agent.tools.extra.sessions import NoAnswer, TeamSession
+from plural.agent.tools.extra.sessions import NoAnswer, OrgSession
 from plural.client.connection import CommandRejected
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.host.hub import HubRefused, HubUnreachable
@@ -78,7 +78,7 @@ class OrgSessions:
         self._repo = repo
         self._channel = channel
         # Room id → the channel it is shown in, and how the agent names it.
-        self._rooms: dict[str, tuple[str, TeamSession]] = {}
+        self._rooms: dict[str, tuple[str, OrgSession]] = {}
         self._at = float("-inf")
         self._refreshing: asyncio.Task[object] | None = None
 
@@ -86,7 +86,7 @@ class OrgSessions:
         """Where the room is shown, once the host knows; None when the hub stops showing it."""
         self._channel = channel
 
-    def known(self) -> tuple[TeamSession, ...]:
+    def known(self) -> tuple[OrgSession, ...]:
         # The list is read when the tool is described; a stale one refreshes in the background.
         if time.monotonic() - self._at > REFRESH_S and (
             self._refreshing is None or self._refreshing.done()
@@ -95,10 +95,10 @@ class OrgSessions:
                 self._refreshing = asyncio.get_running_loop().create_task(self.refresh())
         return self.known_now()
 
-    def known_now(self) -> tuple[TeamSession, ...]:
+    def known_now(self) -> tuple[OrgSession, ...]:
         return tuple(session for _, session in self._rooms.values())
 
-    async def refresh(self) -> tuple[TeamSession, ...]:
+    async def refresh(self) -> tuple[OrgSession, ...]:
         channel = self._channel()
         if not channel:
             self._rooms = {}
@@ -110,7 +110,7 @@ class OrgSessions:
             log.warning("org_sessions.refresh_failed", error=str(error))
         return self.known_now()
 
-    async def _listed(self, channel: str) -> dict[str, tuple[str, TeamSession]]:
+    async def _listed(self, channel: str) -> dict[str, tuple[str, OrgSession]]:
         # shortcut: the hub has no "channel → organization" read, so every organization's
         # channels are read until this one is found; add that read when organizations grow many.
         for view in await self._all("/v1/orgs", OrganizationPage.model_validate_json):
@@ -125,7 +125,7 @@ class OrgSessions:
             f"/v1/orgs/{organization}/members", OrgMemberPage.model_validate_json
         )
         names = {member.account_id: member.name for member in members}
-        found: dict[str, tuple[str, TeamSession]] = {}
+        found: dict[str, tuple[str, OrgSession]] = {}
         for item in channels:
             if item.archived_at is not None:
                 continue
@@ -138,7 +138,7 @@ class OrgSessions:
                     or room.entry not in ENTERED
                 ):
                     continue
-                session = TeamSession(
+                session = OrgSession(
                     room=room.id,
                     owner=names.get(room.owner_account_id, "someone"),
                     repo=room.repo or room.title or room.id,
@@ -161,7 +161,7 @@ class OrgSessions:
                 return items
 
     async def ask(
-        self, session: TeamSession, text: str, emit: Callable[[str], None], cancel: asyncio.Event
+        self, session: OrgSession, text: str, emit: Callable[[str], None], cancel: asyncio.Event
     ) -> str:
         shown = self._rooms.get(session.room)
         if shown is None:
@@ -182,7 +182,7 @@ class OrgSessions:
 
 async def converse(
     client: SessionClient,
-    session: TeamSession,
+    session: OrgSession,
     text: str,
     repo: str | None,
     emit: Callable[[str], None],
@@ -211,7 +211,7 @@ async def converse(
 
 async def _answer(
     client: SessionClient,
-    session: TeamSession,
+    session: OrgSession,
     text: str,
     repo: str | None,
     emit: Callable[[str], None],

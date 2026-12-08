@@ -342,7 +342,7 @@ class ContextPartKind(StrEnum):
     AGENTS = "agents"
     PLUGINS = "plugins"
     # What the organization and the room's channel pinned (ADR 0027).
-    TEAM_CONTEXT = "team_context"
+    ORG_CONTEXT = "team_context"
     # The declared tools' schemas.
     TOOLS = "tools"
     # The conversation.
@@ -557,7 +557,7 @@ class AccessRequestView(Model):
 class BriefingSharing(StrEnum):
     OFF = "off"
     ASK = "ask"
-    TEAM = "team"
+    ORGANIZATION = "team"
 
 
 class BriefingDecision(StrEnum):
@@ -660,7 +660,8 @@ class DelegationView(Model):
 
 
 class PeerRequestView(Model):
-    """Another session of the team asks this session's agent, and waits for the host to let it."""
+    """Another session of the organization asks this session's agent, and waits for the host to let
+    it."""
 
     id: str
     participant_id: str
