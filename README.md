@@ -21,7 +21,7 @@
 
 Plural Workspaces is for engineering teams where everyone already works with a coding agent such as Claude Code or Codex. It gives them shared context, task handoff between agents and live rooms in channels, while each agent stays on its owner's computer with its owner's login.
 
-- **task handoff** — a teammate lends their agent to your room. your agent gives it a task, it runs on their computer with their model, and the report comes back. they can turn it down.
+- **task handoff** — a teammate lends their agent to your room. your agent gives it a task, it runs on their computer with their model, and the report comes back. they can turn it down. you can also hand over the whole room, conversation included, to a teammate's computer.
 - **rooms** — a live session with an agent. everyone sees each reply, tool call and diff as it happens, and who is doing what.
 - **organizations and channels** — a channel for each area of work. share a room to it and members join in one click; a private room is entered on the owner's yes.
 - **chat** — channel chat with topics, files and voice messages, and direct messages.
