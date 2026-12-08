@@ -37,6 +37,36 @@ describe("what a page may ask of the daemon", () => {
     expect(routeOf("POST", "/v1/hub/orgs?cursor=a")).toBeNull();
   });
 
+  test("the event stream takes where it continues and how long to wait, and chat takes an older page", () => {
+    const events = routeOf("GET", "/v1/hub/orgs/org_1/events?after=12&wait=25");
+    expect(events?.timeoutMs).toBeGreaterThan(30_000);
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/events")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/events?after=x")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/events?wait=25&after=1")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?before=50")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/messages?cursor=a")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/topics?before=1")).toBeNull();
+  });
+
+  test("context lists take a status, and search takes its words and a channel", () => {
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/context?status=proposed")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/channels/ch_1/context?status=deleted")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=auth%20tokens")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=%D1%82%D0%BE%D0%BA%D0%B5%D0%BD&channel=ch_1")).not.toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=a&limit=5")).toBeNull();
+    expect(routeOf("GET", "/v1/hub/orgs/org_1/context/search?q=a&b")).toBeNull();
+    // A page is deleted for good only once put away; the hub checks that.
+    expect(routeOf("DELETE", "/v1/hub/context/ctx_1")).not.toBeNull();
+    expect(routeOf("DELETE", "/v1/hub/context/ctx_1/history")).toBeNull();
+  });
+
+  test("an attachment and a profile with its pictures may be larger than other requests", () => {
+    expect(routeOf("POST", "/v1/hub/channels/ch_1/attachments")?.maxBytes).toBeGreaterThan(5 * 1024 * 1024 * 4 / 3);
+    expect(routeOf("PATCH", "/v1/hub/me/profile")?.maxBytes).toBeGreaterThan(600_000);
+    expect(routeOf("POST", "/v1/hub/channels/ch_1/messages")?.maxBytes).toBeUndefined();
+  });
+
   test("the hub routes here are the ones the daemon forwards", () => {
     const daemon = readFileSync(new URL("../../src/plural/daemon/hub.py", import.meta.url), "utf8");
     const forwarded = [...daemon.matchAll(/^ {4}\("([A-Z]+)", "([^"]+)"\),$/gm)].map(([, method, path]) => `${method} /v1/hub/${path!.replaceAll("{id}", "x_1")}`);
@@ -86,6 +116,7 @@ describe("the shared client and the list agree", () => {
   const agent = { preset: "p", model: "m", baseUrl: "", contextWindow: "", fastModel: "" };
   const calls: (() => Promise<unknown>)[] = [
     () => daemon.status(),
+    () => daemon.requireSharing(),
     () => daemon.account(),
     () => daemon.pickFolder(),
     () => daemon.registerFolder("/x"),
@@ -98,7 +129,6 @@ describe("the shared client and the list agree", () => {
     () => daemon.resumeSession("r"),
     () => daemon.deleteSession("r"),
     () => daemon.settings(),
-    () => daemon.teams(),
     () => daemon.agentCatalog(),
     () => daemon.saveAgent(agent),
     () => daemon.saveKey("p", "k"),
@@ -124,6 +154,7 @@ describe("the shared client and the list agree", () => {
     () => hub.organizations(),
     () => hub.createOrganization("Acme", "idempotency-1"),
     () => hub.updateOrganization("org_1", { name: "Acme" }),
+    () => hub.deleteOrganization("org_1"),
     () => hub.members("org_1"),
     () => hub.updateMember("org_1", "a_1", { role: "admin" }),
     () => hub.removeMember("org_1", "a_1"),
@@ -139,15 +170,73 @@ describe("the shared client and the list agree", () => {
     () => hub.updateRoom("ch_1", "r_1", { title: "t" }),
     () => hub.roomPass("ch_1", "r_1", "k"),
     () => hub.removeRoom("ch_1", "r_1"),
+    () => hub.askToEnter("ch_1", "r_1", "please"),
+    () => hub.conversations("org_1"),
+    () => hub.startConversation("org_1", ["a_2"]),
+    () => hub.connectors("org_1"),
+    () => hub.addConnector("org_1", { name: "github", title: "GitHub", url: "https://x.example/mcp" }),
+    () => hub.removeConnector("conn_1"),
+    () => hub.channelConnectors("ch_1"),
+    () => hub.turnOnConnector("ch_1", "conn_1"),
+    () => hub.turnOffConnector("ch_1", "conn_1"),
+    () => hub.connectorCalls("org_1", "100"),
+    () => hub.connectorConsents("org_1"),
+    () => hub.allowConnector("ccon_1"),
+    () => hub.declineConnector("ccon_1"),
+    () => hub.orgSkills("org_1"),
+    () => hub.addOrgSkill("org_1", { name: "deploy", description: "d", body: "b" }),
+    () => hub.channelSkills("ch_1"),
+    () => hub.addChannelSkill("ch_1", { name: "deploy", description: "d", body: "b" }),
+    () => hub.roomSkills("ch_1", "r_1"),
+    () => hub.addRoomSkill("ch_1", "r_1", { name: "deploy", description: "d", body: "b" }),
+    () => hub.turnOffSkill("ch_1", "r_1", "skill_1"),
+    () => hub.turnOnSkill("ch_1", "r_1", "skill_1"),
+    () => hub.updateSkill("skill_1", { body: "b" }),
+    () => hub.removeSkill("skill_1"),
+    () => hub.roomRequests("ch_1", "r_1"),
+    () => hub.roomRequestsIn("org_1"),
+    () => hub.letIn("ch_1", "r_1", "a_1"),
+    () => hub.keepOut("ch_1", "r_1", "a_1"),
+    () => hub.profile(),
+    () => hub.updateProfile({ about: "hi" }),
+    () => hub.setPresence("dnd"),
+    () => hub.profiles("org_1"),
+    () => hub.updateOrgProfile("org_1", { name: "Bek" }),
+    () => hub.upload("ch_1", { kind: "image", name: "a.png", mime: "image/png", data: "AAAA" }),
+    () => hub.attachment("att_1"),
+    () => hub.events("org_1", "12", 25),
+    () => hub.messages("ch_1", "50"),
+    () => hub.send("ch_1", { body: "hi" }, "idempotency-4"),
+    () => hub.typing("ch_1"),
+    () => hub.topics("ch_1"),
+    () => hub.createTopic("ch_1", { title: "t" }, "idempotency-5"),
+    () => hub.updateTopic("tp_1", { title: "t" }),
+    () => hub.deleteTopic("tp_1"),
+    () => hub.topicMessages("tp_1"),
+    () => hub.sendInTopic("tp_1", { body: "hi" }, "idempotency-6"),
+    () => hub.editMessage("msg_1", "hi"),
+    () => hub.deleteMessage("msg_1"),
+    () => hub.react("msg_1", "👀", true),
+    () => hub.context({ organization: "org_1" }),
+    () => hub.addContext({ organization: "org_1" }, { title: "Company", body: "Plural" }, "idempotency-8"),
+    () => hub.changeContext("ctx_1", { pinned: true }),
+    () => hub.deleteContext("ctx_1"),
+    () => hub.contextHistory("ctx_1"),
+    () => hub.searchContext("org_1", "auth tokens", "ch_1"),
     () => hub.inbox(),
-    () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-4"),
-    () => hub.actOnInboxItem("itm_1", { verb: "accept" }, "idempotency-5"),
+    () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-10"),
+    () => hub.actOnInboxItem("itm_1", { verb: "accept" }, "idempotency-11"),
+  ];
+  // The same operations again, on the other route they reach: a channel's context besides the organization's.
+  const otherRoutes: (() => Promise<unknown>)[] = [
+    () => hub.context({ channel: "ch_1" }, "proposed"),
+    () => hub.addContext({ channel: "ch_1" }, { title: "Rule", body: "Review" }, "idempotency-9"),
   ];
   const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders") || request.path.startsWith("/v1/remote");
 
   test("each call is listed or left out on purpose", async () => {
-    for (const call of [...calls, ...hubCalls]) await call();
-    expect(sent.length).toBe(calls.length + hubCalls.length);
+    for (const call of [...calls, ...hubCalls, ...otherRoutes]) await call();
+    expect(sent.length).toBe(calls.length + hubCalls.length + otherRoutes.length);
     const unlisted = sent.filter((request) => routeOf(request.method, request.path) === null && !left_out(request));
     expect(unlisted).toEqual([]);
   });

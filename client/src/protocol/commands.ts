@@ -168,7 +168,6 @@ export interface SessionHello {
   join?: string | null;
   name?: string | null;
   since?: number | null;
-  team?: TeamProof | null;
   token?: string | null;
   type?: "session.hello";
 }
@@ -191,17 +190,6 @@ export interface HubProof {
   nonce: string;
   proof: string;
   room_pass: string;
-  ts: number;
-  url: string;
-}
-/**
- * This interface was referenced by `CommandsSchema`'s JSON-Schema
- * via the `definition` "TeamProof".
- */
-export interface TeamProof {
-  certificate: string;
-  nonce: string;
-  proof: string;
   ts: number;
   url: string;
 }
@@ -692,7 +680,7 @@ export interface DelegationFinish {
   type?: "delegation.finish";
 }
 /**
- * Sent by another session of the team: a question or task for this session's agent.
+ * Sent by another session of the organization: a question or task for this session's agent.
  *
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PeerAsk".

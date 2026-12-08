@@ -135,6 +135,7 @@ export type ContextPartKind =
   | "skills"
   | "agents"
   | "plugins"
+  | "team_context"
   | "tools"
   | "messages"
   | "tool_results"
@@ -1531,7 +1532,8 @@ export interface PeerAsked {
   type: "peer.asked";
 }
 /**
- * Another session of the team asks this session's agent, and waits for the host to let it.
+ * Another session of the organization asks this session's agent, and waits for the host to let
+ * it.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PeerRequestView".

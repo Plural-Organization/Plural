@@ -3,7 +3,15 @@ from typing import Final, Self
 
 from plural.core.policy.rules import DEFAULT_RULES, RuleSet
 from plural.core.provenance import is_guest_originated
-from plural.protocol.models import Model, PermissionMode, PolicyAction, Provenance, ToolRisk, Usage
+from plural.protocol.models import (
+    Model,
+    Origin,
+    PermissionMode,
+    PolicyAction,
+    Provenance,
+    ToolRisk,
+    Usage,
+)
 
 COMPOUND_SHELL: Final = re.compile(r"[;&|`$<>()\n]")
 PLAN_MODE: Final = (
@@ -61,7 +69,8 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         if (
             invocation.risk in policy.guest_taint
             and is_guest_originated(provenance)
-            and policy.mode is not PermissionMode.DANGER
+            # Danger mode lets a guest's turn go unasked, never a colleague's inbox item (ADR 0026).
+            and (policy.mode is not PermissionMode.DANGER or provenance.origin is Origin.INBOX)
         ):
             action, reason = PolicyAction.ASK, "guest-originated turn"
         elif (

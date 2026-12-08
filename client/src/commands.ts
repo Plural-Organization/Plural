@@ -49,7 +49,7 @@ const SPECS = [
   },
   { name: "import", usage: "/import", description: "the address that lets Claude, ChatGPT or Grok send a chat's context to this session", hostOnly: true, kind: "local" },
   { name: "brief", usage: "/brief share off|ask|team", description: "who may ask your agent for a briefing of this session", hostOnly: true, kind: "local", unlisted: ["tui"] },
-  { name: "ask", usage: "/ask @name <question> · /ask give", description: "ask a teammate's agent about their session, then hand the answer to yours (host: /ask share off|ask|team)", kind: "local", describe: { web: "send a question to a colleague's inbox; they pick how to handle it" } },
+  { name: "ask", usage: "/ask <question> · /ask give", description: "ask the host's agent about this session, then hand the answer to yours (host: /ask share off|ask|team)", kind: "local", describe: { web: "send a question to a colleague's inbox: /ask @name <question>" } },
   { name: "task", usage: "/task @name <work>", description: "send work to a colleague's inbox; it runs only when they start it, under their approvals", kind: "local", surfaces: ["web"] },
   { name: "review", usage: "/review @name <what to check>", description: "ask a colleague to check a branch, a diff or a room", kind: "local", surfaces: ["web"] },
   { name: "tell", usage: "/tell @name <message>", description: "leave a note in a colleague's inbox; nothing is asked of them", kind: "local", surfaces: ["web"] },

@@ -24,7 +24,7 @@ from plural.host.config import (
 )
 from plural.protocol.envelope import PROTOCOL_VERSION
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
-from plural.relay.limits import RelayLimits, TeamLimits
+from plural.relay.limits import RelayLimits
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
 
@@ -33,10 +33,9 @@ if TYPE_CHECKING:
 
 
 class _Group(LazyGroup):
-    """These commands pull in accounts, teams, agent setup and the bridge: loaded when run."""
+    """These commands pull in accounts, agent setup and the bridge: loaded when run."""
 
     lazy: ClassVar[Mapping[str, LazyCommand]] = {
-        "ls": LazyCommand("plural.cli.team", "ls"),
         "login": LazyCommand(
             "plural.cli.account",
             "login",
@@ -57,7 +56,6 @@ class _Group(LazyGroup):
         "whoami": LazyCommand(
             "plural.cli.account", "whoami", "Show the account this computer is linked to."
         ),
-        "team": LazyCommand("plural.cli.team", "team_app"),
         "agent": LazyCommand("plural.cli.agent", "agent_app"),
         "remote": LazyCommand("plural.cli.remote", "remote_app"),
         "bridge": LazyCommand(
@@ -98,7 +96,6 @@ def escape(text: str) -> str:
 
 
 DEFAULT_LIMITS = RelayLimits()
-DEFAULT_TEAM_LIMITS = TeamLimits()
 
 
 @app.command()
@@ -110,7 +107,7 @@ def host(
     port: Annotated[int | None, typer.Option(help="Port for direct mode.")] = None,
     relay: Annotated[
         str | None,
-        typer.Option(help="Relay URL. Default: your team's relay, else the Plural relay."),
+        typer.Option(help="Relay URL. Default: the Plural relay."),
     ] = None,
     local: Annotated[
         bool, typer.Option("--local", help="Stay on this machine: no relay, direct mode.")
@@ -144,21 +141,6 @@ def host(
         AdmissionMode | None,
         typer.Option(help="approve: the host lets in whoever uses the room link; open: anyone."),
     ] = None,
-    team: Annotated[
-        bool,
-        typer.Option(
-            "--team",
-            help="Show this session to your team. Needs --relay, --public-url or a tunnel.",
-        ),
-    ] = False,
-    team_id: Annotated[
-        str | None,
-        typer.Option(
-            "--team-id",
-            help="Show this session to this one of your teams (implies --team).",
-            envvar="PLURAL_TEAM_ID",
-        ),
-    ] = None,
     channel: Annotated[
         str | None,
         typer.Option(
@@ -181,8 +163,6 @@ def host(
     ] = False,
 ) -> None:
     given: dict[str, Any] = {
-        "team": True if team or team_id else None,
-        "team_id": team_id,
         "workspace": workspace,
         "bind_host": bind,
         "port": port,
@@ -214,12 +194,11 @@ def host(
         if settings.mcp_url is None:
             settings = settings.model_copy(update={"mcp_url": DEFAULT_MCP_URL})
         if _wants_relay(settings):
-            settings = settings.model_copy(update={"relay_url": _default_relay(settings)})
+            settings = settings.model_copy(update={"relay_url": DEFAULT_RELAY_URL})
     from plural.host.account_gate import AccountRequired
     from plural.host.handover import HandedAway
     from plural.host.providers import ConfigError
     from plural.host.takeover import TakeoverError
-    from plural.host.team_presence import PresenceUnavailable
 
     try:
         asyncio.run(_host(settings, machine=machine))
@@ -233,7 +212,7 @@ def host(
         # On stderr, where the daemon and the terminal client read why a host stopped at start.
         _error_console().print(f"[red]{error}[/red]", highlight=False)
         raise typer.Exit(1) from error
-    except (ConfigError, PresenceUnavailable) as error:
+    except ConfigError as error:
         console.print(f"[red]{error}[/red]")
         raise typer.Exit(1) from error
     except AccountRequired as error:
@@ -290,13 +269,6 @@ def _wants_relay(settings: HostSettings) -> bool:
     """A host with no address of its own goes through a relay; --bind and --public-url opt out."""
     direct = settings.public_url or "bind_host" in settings.model_fields_set
     return settings.relay_url is None and not direct
-
-
-def _default_relay(settings: HostSettings) -> str:
-    from plural.host.team import TeamStore
-
-    profile = TeamStore(settings.state_dir, settings.team_id).load() if settings.team else None
-    return profile.relay if profile is not None else DEFAULT_RELAY_URL
 
 
 def _saved_workspace(room: str) -> Path:
@@ -361,8 +333,6 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     from plural.host.account_gate import AccountRequired, ensure_signed_in
     from plural.host.bootstrap import build_host
     from plural.host.takeover import Takeover
-    from plural.host.team import TeamStore
-    from plural.host.team_presence import TeamPresence, ensure_ready
 
     _configure_logging(settings.state_dir / "logs" / "host.log" if machine else None)
     taking = (
@@ -377,8 +347,6 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         await ensure_signed_in(settings)
         if settings.channel and await AccountStore(settings.state_dir).certificate() is None:
             raise AccountRequired("sharing a room needs this computer signed in: run plural login")
-        if settings.team:
-            ensure_ready(settings, TeamStore(settings.state_dir, settings.team_id))
         plural_host = await build_host(settings)
         if taking is not None:
             await taking.finish(plural_host)
@@ -427,15 +395,6 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         )
     else:
         print(plain_links(plural_host.room, room_link, plural_host.host_link), flush=True)
-    presence = (
-        asyncio.create_task(
-            TeamPresence(
-                plural_host, settings, TeamStore(settings.state_dir, settings.team_id)
-            ).run()
-        )
-        if settings.team
-        else None
-    )
     from plural.storage.running import announce, withdraw
 
     reporting = asyncio.create_task(shown.run()) if shown is not None else None
@@ -454,10 +413,6 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
             await plural_host.serve()
     finally:
         withdraw(announced)
-        if presence is not None:
-            presence.cancel()
-            with suppress(asyncio.CancelledError):
-                await presence
         if reporting is not None:
             reporting.cancel()
             with suppress(asyncio.CancelledError):
@@ -523,21 +478,6 @@ def relay(
             min=1, help="Guests one address may bring.", envvar="PLURAL_RELAY_GUESTS_PER_PEER"
         ),
     ] = DEFAULT_LIMITS.max_guests_per_peer,
-    teams: Annotated[
-        Path | None,
-        typer.Option(
-            help="SQLite file for the team directory. Without it the relay serves no teams.",
-            envvar="PLURAL_RELAY_TEAMS",
-        ),
-    ] = None,
-    teams_per_owner: Annotated[
-        int,
-        typer.Option(
-            min=1,
-            help="Teams one key may own. A relay run for one person can raise it.",
-            envvar="PLURAL_RELAY_TEAMS_PER_OWNER",
-        ),
-    ] = DEFAULT_TEAM_LIMITS.max_teams_per_owner,
     clients_only: Annotated[
         bool,
         typer.Option(
@@ -567,7 +507,7 @@ def relay(
         bool,
         typer.Option(
             "--require-account",
-            help="Refuse to open a room, or create a team, for a host without a valid "
+            help="Refuse to open a room for a host without a valid "
             "certificate from --accounts-url. Guests are never asked for one.",
             envvar="PLURAL_RELAY_REQUIRE_ACCOUNT",
         ),
@@ -590,8 +530,6 @@ def relay(
         create_app(
             limits,
             proxy_hops=proxy_hops,
-            teams=teams,
-            team_limits=TeamLimits(max_teams_per_owner=teams_per_owner),
             clients_only=clients_only,
             web_origins=[item.strip() for item in web_origins.split(",") if item.strip()],
             accounts_url=accounts_url.strip() or None,
@@ -661,8 +599,6 @@ def daemon(
             AccountsKey(linked.accounts if linked else DEFAULT_ACCOUNTS_URL),
             port=port,
             origins=tuple(item.strip() for item in origins.split(",") if item.strip()),
-            # Where the `team` commands look too (PLURAL_RELAY_URL), so a test setup stays home.
-            team_relay=settings.relay_url or DEFAULT_RELAY_URL,
         ),
         port=port,
         socket_path=socket_file or (socket_path(settings.state_dir) if supported() else None),
@@ -699,9 +635,8 @@ def sessions(
         console.print("No sessions yet.")
         return
     for info in found:
-        where = f"[cyan]team {escape(info.team)}[/cyan]  " if info.team else ""
         console.print(
-            f"[bold]{escape(info.title)}[/bold]  {where}"
+            f"[bold]{escape(info.title)}[/bold]  "
             f"[dim]{info.prompts} prompts · {ago(info.updated_at)}[/dim]",
             soft_wrap=True,
         )

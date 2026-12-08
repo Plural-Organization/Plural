@@ -1,5 +1,4 @@
 export * from "./activity";
-export * from "./ask";
 export * from "./attach";
 export * from "./board";
 export * from "./chat";
@@ -29,7 +28,6 @@ export * from "./selection";
 export * from "./session";
 export * from "./slash";
 export * from "./takeover";
-export * from "./team";
 export * from "./tools";
 export * from "./trace";
 export * from "./upload";

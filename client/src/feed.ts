@@ -11,7 +11,7 @@ export type Tone = "dim" | "ok" | "warn" | "danger" | "accent";
 export type ToolStatus = "running" | "ok" | "failed";
 
 export type FeedItem =
-  | { kind: "banner"; id: string; room: string; version: string; guestLink: string | null; teamLink?: string | null }
+  | { kind: "banner"; id: string; room: string; version: string; guestLink: string | null }
   | {
       kind: "user";
       id: string;
@@ -77,12 +77,6 @@ export function withNotice(feed: Feed, tone: Tone, text: string, action?: "done"
   return { ...feed, counter, items: [...feed.items, { kind: "notice", id: `n${counter}`, tone, text, ...(action ? { action } : {}), ...(code ? { code } : {}) }] };
 }
 
-// A briefing a teammate's agent wrote for this person, fetched from outside the session the feed belongs to.
-export function withBriefing(feed: Feed, briefing: { from: string; text: string; asOf: number; update: boolean }): Feed {
-  const counter = feed.counter + 1;
-  return { ...feed, counter, items: [...feed.items, { kind: "briefing", id: `b${counter}`, ...briefing }] };
-}
-
 export function lastReply(feed: Feed): string {
   const parts: string[] = [];
   for (let index = feed.items.length - 1; index >= 0; index -= 1) {
@@ -144,12 +138,11 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
           ),
         ],
       };
+    // Who comes and goes is in the people list, not in the chat: a connection that drops and comes back
+    // would fill the conversation with "joined" and "left".
     case "participant.joined":
-      return event.participant.id === projection.meId
-        ? feed
-        : note("dim", `${label(state, event.participant)} joined as ${event.participant.role}`);
     case "participant.left":
-      return note("dim", `${nameOf(event.participant_id)} left`);
+      return feed;
     case "participant.role_changed":
       return note("dim", `${nameOf(event.participant_id)} is now ${event.role}`);
     case "participant.revoked":

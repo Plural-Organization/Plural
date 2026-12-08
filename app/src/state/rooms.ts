@@ -85,6 +85,9 @@ export async function listSessions(): Promise<SavedSession[]> {
   return rows.map(toSession);
 }
 
+/** Throws when this computer's host cannot share a room in a channel, before anything is stopped or chosen. */
+export const requireSharing = (): Promise<void> => daemon().requireSharing();
+
 /**
  * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this
  * computer, which a helper's private work needs; with `channel` it is shared there, a saved session

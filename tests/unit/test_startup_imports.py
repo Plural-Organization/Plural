@@ -20,9 +20,9 @@ def test_the_cli_does_not_load_a_subcommand_until_it_runs() -> None:
     code = (
         "import sys\n"
         "import plural.cli.main\n"
-        "lazy = ('plural.cli.account', 'plural.cli.agent', 'plural.cli.team',\n"
+        "lazy = ('plural.cli.account', 'plural.cli.agent',\n"
         "        'plural.cli.remote', 'plural.cli.bridge', 'plural.cli.stop',\n"
-        "        'plural.host.team', 'plural.storage.sqlite_store')\n"
+        "        'plural.storage.sqlite_store')\n"
         "print([name for name in lazy if name in sys.modules])"
     )
     result = subprocess.run(
@@ -37,7 +37,7 @@ def test_help_lists_every_lazy_command_without_loading_them() -> None:
         "from typer.testing import CliRunner\n"
         "from plural.cli.main import app\n"
         "out = CliRunner().invoke(app, ['--help']).output\n"
-        "print(all(n in out for n in ('login', 'logout', 'whoami', 'stop', 'team', 'agent',\n"
+        "print(all(n in out for n in ('login', 'logout', 'whoami', 'stop', 'agent',\n"
         "          'remote', 'bridge', 'host')), 'plural.cli.account' in sys.modules)"
     )
     result = subprocess.run(

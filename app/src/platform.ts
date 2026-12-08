@@ -67,26 +67,6 @@ export interface StepResult {
   message: string;
 }
 
-export interface TeamInfo {
-  id: string;
-  name: string;
-  as: string;
-  role: string;
-  /** The relay the team lives on, "" when unknown. */
-  relay: string;
-  current: boolean;
-}
-
-/** Why a team command failed: "signin" needs a Plural account, "bad-code" a fresh invite code. */
-export type TeamProblem = "signin" | "bad-code" | "name-taken" | "owner" | "full" | "unreachable" | "no-team" | "not-member" | "expired" | "tunnel-closed" | "bad-name" | "other";
-
-export type TeamFailure = { ok: false; problem: TeamProblem; message: string };
-
-export interface TeamMember {
-  name: string;
-  role: "owner" | "member";
-}
-
 export type ChangeGroup = "modified" | "added" | "deleted" | "untracked";
 
 export interface ChangedFile {
@@ -149,16 +129,11 @@ export interface PluralDesktop {
   setTray(payload: TrayPayload): void;
   openUrl(url: string): Promise<void>;
   engine(): Promise<{ engine: Engine; account: Account }>;
-  teams(): Promise<TeamInfo[]>;
-  useTeam(id: string): Promise<{ ok: boolean; message: string }>;
-  teamCreate(name: string, member: string): Promise<{ ok: true; team: string; code: string; relay: string } | TeamFailure>;
-  teamJoin(code: string, member: string, relay: string | null): Promise<{ ok: true; message: string } | TeamFailure>;
-  /** Invite codes are reusable; `permanent` says it does not expire. */
-  teamInvite(): Promise<{ ok: true; code: string; command: string; permanent: boolean } | TeamFailure>;
-  teamMembers(): Promise<{ ok: true; team: string; members: TeamMember[] } | TeamFailure>;
-  /** `local`: the relay had already dropped this computer, so the team was only forgotten here. */
-  teamLeave(): Promise<{ ok: true; message: string; local: boolean } | TeamFailure>;
   installEngine(): Promise<{ opened: boolean; command: string }>;
+  /** Looks for a newer release of this app; `supported` is false where the app cannot replace itself (not an installed Mac app). */
+  updateCheck(): Promise<{ supported: boolean; current: string; latest: string | null; problem: string | null }>;
+  /** Downloads and installs the release `updateCheck` found, and restarts the app; it answers only when that failed. */
+  updateInstall(): Promise<{ ok: false; message: string }>;
   login(): Promise<void>;
   loginCancel(): Promise<void>;
   logout(): Promise<void>;
@@ -190,8 +165,6 @@ declare global {
 export interface Capabilities {
   /** Read and change the git folder of a session. */
   git: boolean;
-  /** The v1 teams, kept by the command line until organizations replace them. */
-  teams: boolean;
   /** Show a folder in the file manager. */
   reveal: boolean;
   /** List and remove the computers linked to the Plural account, which the browser does with the accounts service. */
@@ -233,7 +206,7 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { git: true, teams: true, reveal: true, computers: false, device: false, remote: false, hub: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { git: true, reveal: true, computers: false, device: false, remote: false, hub: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account.linked, email: account.email };
         }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }

@@ -2,7 +2,7 @@ import { withDefaults } from "./reduce";
 import { decodeEvent, decodeRecord, ProtocolError } from "./decode";
 import type { JoinLink } from "./link";
 import { Projection } from "./projection";
-import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof, TeamProof } from "./protocol";
+import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof } from "./protocol";
 import { CommandRejected, ConnectionClosed, Wire } from "./wire";
 
 const INITIAL_DELAY_MS = 250;
@@ -15,8 +15,6 @@ export interface SessionOptions {
   name: string;
   client: ClientInfo;
   onWelcome?: (welcome: { room: string; token: string }) => void;
-  // Proves team membership on the first join; a browser signs asynchronously.
-  team?: (room: string, url: string) => TeamProof | Promise<TeamProof>;
   /** Joins a shared room as a member of its organization (ADR 0025): asked only while there is no token, each time with a fresh pass. */
   hub?: (room: string, url: string) => Promise<HubProof>;
   /** What an earlier connection to this room knew: the client continues from its last event instead of replaying the history. */
@@ -141,7 +139,6 @@ export class SessionClient implements Session {
       name: this.options.name,
       invite: this.token === null ? this.link.invite : null,
       join: this.token === null ? this.link.join : null,
-      team: this.token === null && this.options.team ? await this.options.team(this.link.room, this.link.url) : null,
       // Sent only when there is one: a host from before ADR 0025 refuses a field it does not know.
       ...(hub === null ? {} : { hub }),
       token: this.token,

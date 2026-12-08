@@ -132,8 +132,8 @@ async def test_when_the_host_shares_with_the_team_nobody_has_to_answer(
 ) -> None:
     session, _ = room
     owner = await worked_session(session)
-    await owner.client.send(BriefingSharingSet(mode=BriefingSharing.TEAM))
-    assert (await owner.next(BriefingSharingChanged)).mode is BriefingSharing.TEAM
+    await owner.client.send(BriefingSharingSet(mode=BriefingSharing.ORGANIZATION))
+    assert (await owner.next(BriefingSharingChanged)).mode is BriefingSharing.ORGANIZATION
     cleo = await session.guest("Cleo", Role.VIEWER)
     await cleo.client.send(BriefingRequest())
     assert (await cleo.next(BriefingResolved)).decision is BriefingDecision.GRANTED
@@ -161,7 +161,7 @@ async def test_an_update_tells_the_model_what_the_reader_already_has(
 ) -> None:
     session, provider = room
     owner = await worked_session(session)
-    await owner.client.send(BriefingSharingSet(mode=BriefingSharing.TEAM))
+    await owner.client.send(BriefingSharingSet(mode=BriefingSharing.ORGANIZATION))
     await owner.next(BriefingSharingChanged)
     cleo = await session.guest("Cleo", Role.VIEWER)
 
@@ -184,7 +184,7 @@ async def test_a_model_that_cannot_write_it_says_so(tmp_path: Path) -> None:
     provider = worked(reply(""), reply(""))
     async with running_session(tmp_path, relayed=False, provider=provider) as session:
         owner = await worked_session(session)
-        await owner.client.send(BriefingSharingSet(mode=BriefingSharing.TEAM))
+        await owner.client.send(BriefingSharingSet(mode=BriefingSharing.ORGANIZATION))
         await owner.next(BriefingSharingChanged)
         cleo = await session.guest("Cleo", Role.VIEWER)
         await cleo.client.send(BriefingRequest())

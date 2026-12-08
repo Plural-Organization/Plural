@@ -3,7 +3,8 @@
 from datetime import timedelta
 from typing import Any
 
-from test_fake_hub_orgs import START, Hub, code
+from tests.integration.test_fake_hub_chat import events
+from tests.integration.test_fake_hub_orgs import START, Hub, code
 
 
 def team() -> tuple[Hub, str]:
@@ -164,7 +165,7 @@ def test_work_is_done_only_after_it_is_accepted() -> None:
 
 def test_one_sender_cannot_flood_one_person() -> None:
     hub, org = team()
-    ids = [send(hub, "a_own", org, "a_col", "message").json()["id"] for _ in range(20)]
+    ids = [send(hub, "a_own", org, "a_col").json()["id"] for _ in range(20)]
     assert code(send(hub, "a_own", org, "a_col")) == "open_limit"
     assert send(hub, "a_col", org, "a_own").status_code == 201, "the other way is its own count"
 
@@ -172,7 +173,7 @@ def test_one_sender_cannot_flood_one_person() -> None:
         assert act(hub, "a_col", item, verb="decline").status_code == 200
     for _ in range(2):
         for _ in range(20):
-            assert send(hub, "a_own", org, "a_col", "message").status_code == 201
+            assert send(hub, "a_own", org, "a_col").status_code == 201
         for item in inbox(hub, "a_col", "new"):
             act(hub, "a_col", item["id"], verb="decline")
     assert code(send(hub, "a_own", org, "a_col")) == "daily_limit"
@@ -190,3 +191,41 @@ def test_an_inbox_takes_only_so_many_open_items() -> None:
             assert send(hub, who, org, "a_col", "message").status_code == 201
     hub.add("a_own", org, "a_late")
     assert code(send(hub, "a_late", org, "a_col")) == "inbox_full"
+
+
+def test_only_the_two_people_are_told_of_an_item() -> None:
+    hub, org = team()
+    hub.add("a_own", org, "a_third")
+    cursors = {who: events(hub, who, org)["cursor"] for who in ("a_own", "a_col", "a_third")}
+    item = send(hub, "a_own", org, "a_col").json()["id"]
+    act(hub, "a_col", item, verb="accept")
+    told = {
+        who: [e for e in events(hub, who, org, at)["items"] if e["kind"] == "inbox"]
+        for who, at in cursors.items()
+    }
+    for who in ("a_own", "a_col"):
+        assert [(e["item"]["id"], e["item"]["state"]) for e in told[who]] == [(item, "accepted")]
+    assert told["a_third"] == []
+
+
+def test_a_message_is_put_away_without_a_word_back() -> None:
+    hub, org = team()
+    item = send(hub, "a_own", org, "a_col", "message").json()["id"]
+    assert code(act(hub, "a_col", item, verb="decline")) == "bad_state"
+    assert act(hub, "a_col", item, verb="done").json()["state"] == "done"
+    assert inbox(hub, "a_own") == []
+
+
+def test_a_reply_says_what_it_answers() -> None:
+    hub, org = team()
+    item = send(hub, "a_own", org, "a_col").json()["id"]
+    act(hub, "a_col", item, verb="answer", text="auth.py")
+    (reply,) = inbox(hub, "a_own")
+    assert reply["attachments"] == [{"type": "quote", "text": "look at it", "source": "ask"}]
+
+
+def test_leaving_the_organization_takes_the_items_along() -> None:
+    hub, org = team()
+    send(hub, "a_own", org, "a_col")
+    assert hub.send("a_col", "DELETE", f"/v1/orgs/{org}/members/a_col").status_code == 204
+    assert inbox(hub, "a_col") == []

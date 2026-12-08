@@ -411,11 +411,53 @@ prune_cache() {
   find "$CACHE" -mindepth 1 -maxdepth 1 -type d ! -name install.lock -mtime +7 -exec rm -rf {} + >/dev/null 2>&1 || true
 }
 
+# The desktop app, for a Mac: `curl -fsSL .../install.sh | sh -s -- --app`. A file curl saves has no quarantine mark, so
+# macOS does not stop the app the first time the way it does for one downloaded in a browser (the app is not notarized).
+# Folder: /Applications, or ~/Applications when that is not writable; PLURAL_APP_DIR names another.
+install_app() {
+  [ "$(detect_os)" = darwin ] || fail "the desktop app is for macOS. Run this installer without --app for the terminal client"
+  need hdiutil
+  need ditto
+  asset="Plural-Code-$(detect_arch).dmg"
+  target="${PLURAL_APP_DIR:-/Applications}"
+  [ -n "${PLURAL_APP_DIR:-}" ] || [ -w "$target" ] || target="$HOME/Applications"
+  mkdir -p "$target"
+  if pgrep -f "$target/Plural.app/Contents/MacOS/" >/dev/null 2>&1; then
+    fail "Plural is open. Quit it, then run this again"
+  fi
+  work="$(mktemp -d)"
+  mount="$work/image"
+  trap 'hdiutil detach -quiet "$mount" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
+  fetch_small "$asset.sha256" "$work/$asset.sha256" || fail "this release has no checksum for $asset. Download the app from $RELEASES instead"
+  step "Downloading $asset"
+  download "$(asset_url "$asset")" "$work/$asset" || fail "could not download $asset from $RELEASES, run the installer again"
+  (cd "$work" && sha256_check "$asset.sha256") || fail "checksum mismatch for $asset, run the installer again"
+  mkdir "$mount"
+  hdiutil attach -nobrowse -readonly -noverify -mountpoint "$mount" "$work/$asset" >/dev/null || fail "could not open $asset"
+  [ -d "$mount/Plural.app" ] || fail "$asset has no Plural.app"
+  step "Installing Plural.app in $target"
+  # Copied beside the old one and swapped in whole, so a failed copy leaves the app that was there.
+  rm -rf "$target/Plural.app.new"
+  ditto "$mount/Plural.app" "$target/Plural.app.new"
+  rm -rf "$target/Plural.app"
+  mv "$target/Plural.app.new" "$target/Plural.app"
+  xattr -dr com.apple.quarantine "$target/Plural.app" >/dev/null 2>&1 || true
+  say ""
+  say "${BOLD}Plural is installed in $target${RESET}"
+  say "  open -a \"$target/Plural.app\""
+}
+
 if [ "${PLURAL_INSTALL_SOURCE_ONLY:-}" = 1 ]; then
   return 0 2>/dev/null || exit 0
 fi
 
 need curl
+if [ "${1:-}" = "--app" ]; then
+  install_app
+  exit 0
+fi
 need tar
 ORIGINAL_PATH="$PATH"
 

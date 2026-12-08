@@ -11,11 +11,9 @@ from plural import __version__
 from plural.cli import main
 from plural.cli.main import app
 from plural.host.config import DEFAULT_MCP_URL, DEFAULT_RELAY_URL, HostSettings
-from plural.host.team import TeamProfile, TeamStore
 from plural.protocol.envelope import PROTOCOL_VERSION
 from plural.protocol.events import ParticipantLeft
 from plural.protocol.models import ChatMode, PromptMode
-from plural.protocol.team import MemberView, TeamRole
 from plural.relay import app as relay_app
 from plural.relay.limits import RelayLimits
 from plural.storage.sqlite_store import SqliteEventStore
@@ -252,27 +250,6 @@ def test_the_environment_can_give_a_host_its_own_address(
     assert host_settings(monkeypatch, ["--workspace", str(tmp_path)]).relay_url is None
 
 
-def test_a_team_host_uses_the_relay_of_its_team(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    clean_address_environment(monkeypatch, tmp_path)
-    member = MemberView(
-        id="m_1", name="ann", key="k", role=TeamRole.OWNER, joined_at=datetime.now(UTC)
-    )
-    TeamStore(tmp_path / "data").save(
-        TeamProfile(
-            relay="wss://team.example.com",
-            team_id="t_1",
-            team_name="core",
-            team_key="k",
-            certificate="c",
-            member=member,
-        )
-    )
-    settings = host_settings(monkeypatch, ["--workspace", str(tmp_path), "--team"])
-    assert settings.relay_url == "wss://team.example.com"
-
-
 def test_relay_listens_on_the_port_the_platform_assigns(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, object] = {}
 
@@ -329,36 +306,13 @@ def test_the_relay_can_require_an_account_to_host(monkeypatch: pytest.MonkeyPatc
     assert seen["accounts_url"] == "https://accounts.example"
 
 
-def test_a_relay_for_one_person_can_own_more_teams_per_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: list[object] = []
-
-    def fake_create_app(_limits: object = None, **options: object) -> object:
-        seen.append(options["team_limits"])
-        return object()
-
-    def fake_run(_app: object, **_options: object) -> None:
-        return None
-
-    monkeypatch.setattr(relay_app, "create_app", fake_create_app)
-    monkeypatch.setattr(uvicorn, "run", fake_run)
-    assert runner.invoke(app, ["relay"]).exit_code == 0
-    assert runner.invoke(app, ["relay", "--teams-per-owner", "1000"]).exit_code == 0
-    assert [getattr(limits, "max_teams_per_owner") for limits in seen] == [3, 1000]  # noqa: B009
-
-
 def test_relay_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[tuple[RelayLimits | None, int, Path | None]] = []
+    seen: list[tuple[RelayLimits | None, int]] = []
 
     def fake_create_app(
-        limits: RelayLimits | None = None,
-        *,
-        proxy_hops: int = 0,
-        teams: Path | None = None,
-        **_: object,
+        limits: RelayLimits | None = None, *, proxy_hops: int = 0, **_: object
     ) -> object:
-        seen.append((limits, proxy_hops, teams))
+        seen.append((limits, proxy_hops))
         return object()
 
     def fake_run(_app: object, **_options: object) -> None:
@@ -370,12 +324,7 @@ def test_relay_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("PLURAL_RELAY_ROOMS_PER_PEER", "2")
     monkeypatch.setenv("PLURAL_RELAY_GUESTS_PER_PEER", "9")
     monkeypatch.setenv("PLURAL_RELAY_PROXY_HOPS", "1")
+    # A relay deployed with a team directory still starts: the setting is not read any more.
     monkeypatch.setenv("PLURAL_RELAY_TEAMS", "/data/teams.db")
     assert runner.invoke(app, ["relay"]).exit_code == 0
-    assert seen == [
-        (
-            RelayLimits(max_rooms=7, max_rooms_per_peer=2, max_guests_per_peer=9),
-            1,
-            Path("/data/teams.db"),
-        )
-    ]
+    assert seen == [(RelayLimits(max_rooms=7, max_rooms_per_peer=2, max_guests_per_peer=9), 1)]

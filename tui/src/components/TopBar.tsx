@@ -4,18 +4,11 @@ import { theme } from "@plural/engine/theme";
 import type { UpdateState } from "../update";
 import { UpdateDot } from "./UpdateDot";
 
-export function TopBar({ state, update, team, sharing, onSettings }: { state: SessionState; update: UpdateState | null; team: string | null; sharing: boolean; onSettings: () => void }) {
+export function TopBar({ state, update, onSettings }: { state: SessionState; update: UpdateState | null; onSettings: () => void }) {
   const [hover, setHover] = useState(false);
   return (
     <box flexDirection="row" paddingX={2} height={1} flexShrink={0} backgroundColor={theme.panel}>
-      <box flexGrow={1} flexBasis={0}>
-        {team ? (
-          <text selectable={false} fg={theme.accent} wrapMode="none">
-            ◆ {team}
-            {sharing ? null : <span fg={theme.dim}> · this session is private</span>}
-          </text>
-        ) : null}
-      </box>
+      <box flexGrow={1} flexBasis={0} />
       <text selectable={false} fg={theme.text}>
         <b>Plural</b>
       </text>

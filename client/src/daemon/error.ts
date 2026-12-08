@@ -13,7 +13,6 @@ export class DaemonError extends Error {
 const REASONS: Record<string, string> = {
   no_session: "This computer no longer has that session.",
   folder_missing: "The folder this session worked in is gone, so it cannot be continued here.",
-  unknown_team: "This computer is not in the team this session belongs to.",
   no_ticket: "Sign in again, then retry.",
   signin: "Sign in to Plural to use this computer.",
   accounts_unreachable: "Plural accounts cannot be reached right now.",
@@ -30,6 +29,7 @@ const REASONS: Record<string, string> = {
   local_only: "Only the apps on this computer may do that.",
   session_busy: "A host on this computer still serves that session. Stop it first.",
   bad_folder: "That is not a folder on this computer.",
+  host_too_old: "Plural on this computer is too old to share a room, so nothing was shared. Run plural update, then plural stop: it starts again with the new version.",
 };
 
 export function daemonMessage(error: DaemonError, signedInAs: string | null = null): string {

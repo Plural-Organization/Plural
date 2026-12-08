@@ -1,0 +1,167 @@
+// Pictures, voice messages and files in a channel's chat (ADR 0026): made ready on this computer,
+// uploaded when the message is sent, and fetched once when shown.
+import { useEffect, useState } from "react";
+import type { NewAttachment } from "@plural/client";
+import { t } from "~/i18n";
+import { hub } from "./hub";
+
+export const MAX_BYTES = 5 * 1024 * 1024;
+const PICTURE_SIDE = 2560;
+const WAVE_STEPS = 48;
+
+/** Something picked or recorded, ready to upload with the next message. */
+export interface Pending {
+  key: string;
+  file: NewAttachment;
+  /** A local address to show it before it is sent. */
+  preview: string | null;
+  size: number;
+}
+
+function base64(bytes: ArrayBuffer): string {
+  const view = new Uint8Array(bytes);
+  let text = "";
+  for (let at = 0; at < view.length; at += 0x8000) text += String.fromCharCode(...view.subarray(at, at + 0x8000));
+  return btoa(text);
+}
+
+const key = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+
+/** A picture too large to send is made smaller; any other file must already fit. */
+async function picture(file: File): Promise<Pending> {
+  const bitmap = await createImageBitmap(file);
+  let { width, height } = bitmap;
+  let blob: Blob = file;
+  if (file.size > MAX_BYTES || Math.max(width, height) > PICTURE_SIDE * 1.5) {
+    const scale = Math.min(1, PICTURE_SIDE / Math.max(width, height));
+    width = Math.round(width * scale);
+    height = Math.round(height * scale);
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, width, height);
+    blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.86 });
+  }
+  bitmap.close();
+  if (blob.size > MAX_BYTES) throw new Error(t("{name} is larger than 5 MB.", { name: file.name }));
+  const mime = blob.type || file.type;
+  return {
+    key: key(),
+    size: blob.size,
+    preview: URL.createObjectURL(blob),
+    file: { kind: "image", name: blob === file ? file.name : file.name.replace(/\.[^.]+$/, "") + ".webp", mime, data: base64(await blob.arrayBuffer()), width, height },
+  };
+}
+
+export async function prepare(file: File): Promise<Pending> {
+  if (/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return picture(file);
+  if (file.size > MAX_BYTES) throw new Error(t("{name} is larger than 5 MB.", { name: file.name }));
+  if (file.size === 0) throw new Error(t("{name} is empty.", { name: file.name }));
+  const mime = /^[a-z]+\/[A-Za-z0-9.+-]+$/.test(file.type) ? file.type : "application/octet-stream";
+  return {
+    key: key(),
+    size: file.size,
+    preview: null,
+    file: { kind: mime.startsWith("audio/") ? "audio" : "file", name: file.name.slice(0, 200) || "file", mime, data: base64(await file.arrayBuffer()) },
+  };
+}
+
+/** A voice message being recorded: its loudness so far, to draw, and a way to finish or drop it. */
+export interface Recording {
+  levels: () => number[];
+  elapsed: () => number;
+  stop: () => Promise<Pending>;
+  cancel: () => void;
+}
+
+export async function record(): Promise<Recording> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  const context = new AudioContext();
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 512;
+  context.createMediaStreamSource(stream).connect(analyser);
+  const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
+  const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32_000 } : {});
+  const chunks: Blob[] = [];
+  const levels: number[] = [];
+  const samples = new Uint8Array(analyser.fftSize);
+  const began = performance.now();
+  recorder.ondataavailable = (event) => chunks.push(event.data);
+  recorder.start(250);
+  const sampling = setInterval(() => {
+    analyser.getByteTimeDomainData(samples);
+    let peak = 0;
+    for (const sample of samples) peak = Math.max(peak, Math.abs(sample - 128));
+    levels.push(Math.min(100, Math.round((peak / 128) * 180)));
+  }, 100);
+  const close = () => {
+    clearInterval(sampling);
+    stream.getTracks().forEach((track) => track.stop());
+    void context.close();
+  };
+  return {
+    levels: () => levels,
+    elapsed: () => (performance.now() - began) / 1000,
+    cancel: () => {
+      recorder.onstop = null;
+      if (recorder.state !== "inactive") recorder.stop();
+      close();
+    },
+    stop: () =>
+      new Promise((resolve, reject) => {
+        recorder.onstop = async () => {
+          close();
+          const blob = new Blob(chunks, { type: (recorder.mimeType || "audio/webm").split(";")[0] });
+          if (blob.size > MAX_BYTES) return reject(new Error(t("That voice message is too long.")));
+          const duration = (performance.now() - began) / 1000;
+          resolve({ key: key(), size: blob.size, preview: URL.createObjectURL(blob), file: { kind: "audio", name: "voice-message.webm", mime: blob.type, data: base64(await blob.arrayBuffer()), durationS: Math.round(duration * 10) / 10, waveform: squeeze(levels, WAVE_STEPS) } });
+        };
+        recorder.stop();
+      }),
+  };
+}
+
+/** `levels` in `steps` buckets, each the loudest of its part. */
+export function squeeze(levels: number[], steps: number): number[] {
+  if (levels.length === 0) return [];
+  return Array.from({ length: Math.min(steps, levels.length) }, (_, index) => {
+    const from = Math.floor((index * levels.length) / Math.min(steps, levels.length));
+    const to = Math.max(from + 1, Math.floor(((index + 1) * levels.length) / Math.min(steps, levels.length)));
+    return Math.max(...levels.slice(from, to));
+  });
+}
+
+const loaded = new Map<string, Promise<string>>();
+
+/** A local address for an attachment's bytes, fetched once per window. */
+export function useAttachment(id: string): { url: string | null; error: boolean } {
+  const [state, setState] = useState<{ url: string | null; error: boolean }>({ url: null, error: false });
+  useEffect(() => {
+    let alive = true;
+    let found = loaded.get(id);
+    if (found === undefined) {
+      found = hub()
+        .attachment(id)
+        .then(({ mime, data }) => {
+          const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+          return URL.createObjectURL(new Blob([bytes], { type: mime }));
+        });
+      found.catch(() => loaded.delete(id));
+      loaded.set(id, found);
+    }
+    found.then(
+      (url) => alive && setState({ url, error: false }),
+      () => alive && setState({ url: null, error: true }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  return state;
+}
+
+export function sizeOf(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 102.4) / 10} KB`;
+  return `${Math.round(bytes / 104857.6) / 10} MB`;
+}
+
+export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
