@@ -1276,6 +1276,11 @@ export const kk: Record<string, string> = {
   "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} енді {organization} ішінде бөлме аша алмайды. Бұрын ашылғандары тізімде қалады, бірақ жаңармайды.",
   "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "Сіз әзірге {organization} ішінде сессиямен бөлісе алмайсыз. Иесінен немесе админнен «Қатысушылар» бөлімінде рұқсат беруін сұраңыз.",
   // Context (ADR 0027)
+  "Joins sessions, does not share": "Сессияларға кіреді, өзінікін ашпайды",
+  "No open invites. Invite someone with a link.": "Ашық шақырулар жоқ. Біреуді сілтеме арқылы шақырыңыз.",
+  "People who share sessions": "Сессиялармен бөлісетіндер",
+  "Shares sessions": "Сессиялармен бөліседі",
+  "{used} of {limit}": "{limit} ішінен {used}",
   "Answers when mentioned": "Атап өткенде жауап береді",
   "Based on": "Негізі",
   "It stays on the hub and is never shown again. Every answer is paid from it.": "Кілт hub-та сақталады және қайта көрсетілмейді. Әр жауап соның есебінен төленеді.",

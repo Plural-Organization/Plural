@@ -1276,6 +1276,11 @@ export const zh: Record<string, string> = {
   "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} 将无法在 {organization} 中共享房间。已共享的房间仍会列出，但不再更新。",
   "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "你暂时无法在 {organization} 中共享会话。请让所有者或管理员在“成员”中开启。",
   // Context (ADR 0027)
+  "Joins sessions, does not share": "可加入会话，不共享自己的",
+  "No open invites. Invite someone with a link.": "没有未使用的邀请。用链接邀请别人。",
+  "People who share sessions": "共享会话的人",
+  "Shares sessions": "共享会话",
+  "{used} of {limit}": "{used} / {limit}",
   "Answers when mentioned": "被提及时回答",
   "Based on": "依据",
   "It stays on the hub and is never shown again. Every answer is paid from it.": "密钥保存在 hub 上，不会再显示。每个回答都由它付费。",

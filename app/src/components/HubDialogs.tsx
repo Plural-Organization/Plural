@@ -257,7 +257,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} onClose={close} />;
   }
   if (ask.kind === "members") {
-    return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;
+    return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onInvite={() => onAsk({ kind: "invite", organization: view.organization.id })} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;
   }
   if (ask.kind === "edit-organization") {
     if (view === null) return null;

@@ -1276,6 +1276,11 @@ export const ru: Record<string, string> = {
   "{name} will not be able to share rooms in {organization}. Rooms they already shared stay listed but stop updating.": "{name} больше не сможет открывать комнаты в {organization}. Уже открытые останутся в списке, но перестанут обновляться.",
   "You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.": "Вы пока не можете делиться сессиями в {organization}. Попросите владельца или админа разрешить это в «Участниках».",
   // Context (ADR 0027)
+  "Joins sessions, does not share": "Заходит в сессии, свои не открывает",
+  "No open invites. Invite someone with a link.": "Открытых приглашений нет. Пригласите кого-нибудь по ссылке.",
+  "People who share sessions": "Делятся сессиями",
+  "Shares sessions": "Делится сессиями",
+  "{used} of {limit}": "{used} из {limit}",
   "Answers when mentioned": "Отвечает, когда упоминают",
   "Based on": "Опирается на",
   "It stays on the hub and is never shown again. Every answer is paid from it.": "Ключ хранится на hub и больше не показывается. Каждый ответ оплачивается с него.",
