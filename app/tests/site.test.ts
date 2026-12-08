@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import type { FeedItem } from "@plural/client";
 import { canvasDocs } from "../src/lib/canvas";
 import { buildSite, localTarget, packageUrl, rewriteImports, siteEntries, siteFiles } from "../src/lib/site";
+import { SITE_SANDBOX } from "../src/lib/siteSandbox";
 
 let counter = 0;
 function tool(name: string, args: Record<string, unknown>, status: "ok" | "failed" | "running" = "ok"): FeedItem {
@@ -20,6 +21,15 @@ function tool(name: string, args: Record<string, unknown>, status: "ok" | "faile
 
 const decode = (url: string) => new TextDecoder().decode(Uint8Array.from(atob(url.split(",")[1]!), (char) => char.charCodeAt(0)));
 const importMap = (html: string) => JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(html)![1]!).imports as Record<string, string>;
+
+test("an agent-written site has script execution but none of the app's authority", () => {
+  const capabilities = SITE_SANDBOX.split(" ");
+  expect(capabilities).toContain("allow-scripts");
+  expect(capabilities).not.toContain("allow-same-origin");
+  expect(capabilities).not.toContain("allow-top-navigation");
+  expect(capabilities).not.toContain("allow-popups");
+  expect(capabilities).not.toContain("allow-downloads");
+});
 
 test("the files are what the agent's writes and edits that went through left", () => {
   const site = siteFiles([

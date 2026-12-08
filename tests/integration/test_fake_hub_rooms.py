@@ -59,7 +59,7 @@ def test_the_host_updates_its_room_without_sending_everything_again() -> None:
     assert code(update(hub, "a_dev", channel, "m_other", status="running")) == "wrong_machine"
     assert update(hub, "a_dev", channel, "m_dev").status_code == 422
     assert update(hub, "a_dev", channel, "m_dev", status=None).status_code == 422
-    assert update(hub, "a_dev", channel, "m_dev", visibility="private").status_code == 422
+    assert update(hub, "a_dev", channel, "m_dev", visibility="secret").status_code == 422
 
 
 def test_a_manager_may_only_archive_someone_elses_room() -> None:

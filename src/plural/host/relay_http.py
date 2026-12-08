@@ -10,6 +10,7 @@ import ssl
 import time
 from http.client import HTTPConnection, HTTPSConnection
 from typing import Any
+from urllib.parse import urlsplit
 from urllib.request import HTTPHandler, HTTPSHandler, OpenerDirector, Request, build_opener
 
 CONNECT_BUDGET_S = 6.0
@@ -79,3 +80,12 @@ _OPENER: OpenerDirector = build_opener(_HttpHandler, _HttpsHandler)
 
 def urlopen(request: Request, *, timeout: float) -> Any:
     return _OPENER.open(request, timeout=timeout)
+
+
+def http_base(relay: str) -> str:
+    """The relay's HTTP address for its `ws://` or `wss://` one."""
+    parts = urlsplit(relay.strip())
+    scheme = {"ws": "http", "wss": "https", "http": "http", "https": "https"}.get(parts.scheme)
+    if scheme is None or not parts.netloc:
+        raise ValueError(f"{relay} is not a relay address, use wss://host or ws://host:port")
+    return f"{scheme}://{parts.netloc}"

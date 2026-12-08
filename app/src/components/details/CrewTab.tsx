@@ -80,7 +80,7 @@ function Segmented({ value, onChange, disabled }: { value: PolicyAction; onChang
   );
 }
 
-function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (on: boolean) => void; disabled: boolean; label: string }) {
+export function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (on: boolean) => void; disabled: boolean; label: string }) {
   return (
     <button
       type="button"
@@ -235,8 +235,8 @@ export function CrewTab({ projection, isHost, send, items }: { projection: Proje
 
       <Section
         icon={<GlobeIcon className="size-3.5" />}
-        title={t("The team's other sessions")}
-        note={t("The agent may ask another session of your team, which answers from its own repository.")}
+        title={t("The organization's other sessions")}
+        note={t("The agent may ask another session of your organization, which answers from its own repository.")}
         action={<Segmented value={actionFor(projection, "ask_session")} disabled={!isHost} onChange={(action) => setAction(projection, "ask_session", action, send)} />}
       >
         {null}

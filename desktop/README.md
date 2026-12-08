@@ -152,15 +152,22 @@ Other scripts:
 
 The packaged app is signed ad hoc and not notarized yet, so macOS asks for confirmation the first time it opens. See [docs/development.md](docs/development.md#packaging-and-signing).
 
+## Updating
+
+On a Mac the installed app updates itself: **Settings, About, Updates** and **File, Check for Updates…** look at the newest release of Plural, and **Update and restart** downloads the zip of this chip, checks it against the release's `.sha256`, unpacks it beside the app and swaps it in after the app quits. The built-in Electron updater needs a Developer ID signature; this one does not, and a file the app downloads itself carries no quarantine mark. It needs the folder holding `Plural.app` to be writable (Applications is, for an admin), and a release without a checksum file is announced but not installed. The new app replaces the engine's daemon when it opens.
+
 ## How the app finds the engine
 
 Every session and every account, team, agent action goes through `plural-host`. The app looks for it in this order:
 
 1. `PLURAL_HOST_CMD`, if set: the command to run, split on spaces, so it can carry arguments (`uv run plural-host`).
 2. The engine of the repository this app is in, at `.venv/bin/plural-host` (the app is the repository's `desktop/` folder), or of the checkout `PLURAL_REPO` names. Use this while developing, since the checkout has the newest protocol.
-3. `plural-host` on `PATH`. Opened from the Dock, an app gets a short `PATH`, so the app adds `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, where the installer puts it.
+3. The engine the installed app carries (`plural-host` in the app's resources, the same release as the app). A daemon that is still running from an older engine, for instance after the app was updated, is ended when the app opens (after a yes, if sessions run on it) and the engine of the app starts instead; a daemon at the same version or newer is never touched.
+4. `plural-host` on `PATH`. Opened from the Dock, an app gets a short `PATH`, so the app adds `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, where the installer puts it.
 
 If none is found, the first-run setup offers to install it in a Terminal window you can watch.
+
+The engine's daemon is also what the web page at plrl.host talks to, and it starts with the app. **File, Open at Login** (macOS and Windows, installed app) opens the app, without its window, when you log in, so the page finds the engine running after a restart. It is off until you turn it on.
 
 ## Languages
 
@@ -177,6 +184,12 @@ On Windows and Linux, `⌘` is `Ctrl`.
 | `⌘⇧M` | Anywhere | Show or hide mission control |
 | `⌥Space` | Anywhere on the Mac | Quick prompt. `PLURAL_QUICK_SHORTCUT` picks another accelerator, `off` turns it off |
 | `⌘B` | Anywhere | Show or hide the sidebar |
+| `⌥↑` `⌥↓` | Anywhere | Previous or next channel, discussion, session or message in the sidebar; it opens when you let go, `Esc` cancels |
+| `⇧↑` `⇧↓` | Outside a field with text | The same |
+| `⌥⇧↑` `⌥⇧↓` | Anywhere | Previous or next unread channel, discussion or message |
+| `⌘⌥↑` `⌘⌥↓` | Anywhere | Previous or next organization, your own sessions included |
+| `Ctrl Tab` `Ctrl ⇧Tab` | Desktop app | Next or previous organization |
+| `⌘1` to `⌘9` | Desktop app | `⌘1` your own sessions, `⌘2` onward the organizations in order |
 | `⌘I` | Session | Show or hide session details |
 | `⌘⇧P` | Session | Show or hide the preview |
 | `⌘⇧B` | Session | Show or hide the board |

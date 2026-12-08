@@ -123,14 +123,3 @@ class Throttle:
         if bucket is None:
             bucket = self._buckets[peer] = TokenBucket(self._rate, self._burst, self._clock)
         return bucket.take()
-
-
-@dataclass(frozen=True, slots=True)
-class TeamLimits:
-    max_teams: int = 500
-    max_teams_per_owner: int = 3
-    max_members: int = 50
-    certificate_ttl_s: int = 30 * 86_400
-    clock_skew_s: int = 60
-    # Devices of one account in one team: a browser or computer each.
-    max_keys_per_member: int = 20

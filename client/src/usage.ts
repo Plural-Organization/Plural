@@ -26,6 +26,7 @@ const PART_LABELS: Record<ContextPartKind, string> = {
   skills: "skills",
   agents: "sub-agents",
   plugins: "plugins",
+  team_context: "organization context",
   tools: "tool definitions",
   messages: "messages",
   tool_results: "tool results",

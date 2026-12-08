@@ -5,12 +5,12 @@ the addressee acts on an item, a private room is never named, and the limits hol
 """
 
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from plural.fake_hub.app import FakeHub, FakeHubError
 from plural.protocol.hub import (
     CardRef,
     InboxAction,
@@ -23,18 +23,27 @@ from plural.protocol.hub import (
     RoomRef,
 )
 
+if TYPE_CHECKING:
+    from plural.fake_hub.app import FakeHub
+
 PER_DAY = 60
 OPEN_PER_PAIR = 20
 OPEN_PER_ADDRESSEE = 300
 OPEN = frozenset({InboxState.NEW, InboxState.SEEN, InboxState.SNOOZED})
 
 
-def _not_found() -> FakeHubError:
-    return FakeHubError(404, "not_found", "organization not found")
+def _error(status: int, code: str, message: str) -> Exception:
+    from plural.fake_hub.app import FakeHubError
+
+    return FakeHubError(status, code, message)
+
+
+def _not_found() -> Exception:
+    return _error(404, "not_found", "organization not found")
 
 
 class FakeInbox:
-    def __init__(self, hub: FakeHub) -> None:
+    def __init__(self, hub: "FakeHub") -> None:
         self.hub = hub
         self.items: dict[str, InboxItem] = {}
 
@@ -55,7 +64,7 @@ class FakeInbox:
         shared = self._shared_rooms(made.organization_id)
         for attachment in made.attachments:
             if isinstance(attachment, (RoomRef, CardRef)) and attachment.room_id not in shared:
-                raise FakeHubError(
+                raise _error(
                     422, "private_room", "only a room shared in this organization can be attached"
                 )
 
@@ -69,16 +78,16 @@ class FakeInbox:
             and i.to_account == made.to_account
         ]
         if sum(i.created_at > now - timedelta(days=1) for i in pair) >= PER_DAY:
-            raise FakeHubError(429, "daily_limit", "too many items to this person today")
+            raise _error(429, "daily_limit", "too many items to this person today")
         if sum(i.state in OPEN for i in pair) >= OPEN_PER_PAIR:
-            raise FakeHubError(429, "open_limit", "this person has too many of your items open")
+            raise _error(429, "open_limit", "this person has too many of your items open")
         waiting = sum(
             self._view(i).state in OPEN
             for i in self.items.values()
             if i.to_account == made.to_account
         )
         if waiting >= OPEN_PER_ADDRESSEE:
-            raise FakeHubError(429, "inbox_full", "this person cannot take more items now")
+            raise _error(429, "inbox_full", "this person cannot take more items now")
 
     def _add(self, **fields: object) -> InboxItem:
         now = self.hub.clock()
@@ -96,7 +105,7 @@ class FakeInbox:
 
     async def _required_key(self, request: Request) -> None:
         if request.headers.get("idempotency-key") is None:
-            raise FakeHubError(400, "idempotency_key_required", "send an Idempotency-Key")
+            raise _error(400, "idempotency_key_required", "send an Idempotency-Key")
 
     async def create(self, request: Request) -> Response:
         hub = self.hub
@@ -131,7 +140,7 @@ class FakeInbox:
         try:
             state = None if wanted is None else InboxState(wanted)
         except ValueError:
-            raise FakeHubError(400, "bad_state", "that is not a state of an item") from None
+            raise _error(400, "bad_state", "that is not a state of an item") from None
         seen = [self._view(i) for i in self.items.values() if i.to_account == account]
         records = [(i.id, i) for i in seen if state is None or i.state == state]
         page, cursor = hub._page(request, records)  # pyright: ignore[reportPrivateUsage]
@@ -147,8 +156,8 @@ class FakeInbox:
             attachments=(),
         )
 
-    def _bad_state(self, item: InboxItem) -> FakeHubError:
-        return FakeHubError(409, "bad_state", f"an item that is {item.state.value} cannot do that")
+    def _bad_state(self, item: InboxItem) -> Exception:
+        return _error(409, "bad_state", f"an item that is {item.state.value} cannot do that")
 
     def _apply(self, item: InboxItem, account: str, act: InboxAction) -> InboxItem:
         """The item after the action; raises when the action does not fit it."""
@@ -179,7 +188,7 @@ class FakeInbox:
             change["state"] = InboxState.SEEN
         elif verb == InboxVerb.SNOOZE:
             if act.snooze_until is None or act.snooze_until <= now:
-                raise FakeHubError(422, "bad_time", "snooze until a time that has not come")
+                raise _error(422, "bad_time", "snooze until a time that has not come")
             change.update(state=InboxState.SNOOZED, snoozed_until=act.snooze_until)
         elif verb == InboxVerb.ACCEPT:
             change.update(state=InboxState.ACCEPTED, snoozed_until=None)
@@ -206,7 +215,7 @@ class FakeInbox:
         assert target is not None
         self.hub._member(item.organization_id, target)  # pyright: ignore[reportPrivateUsage]
         if target in (item.to_account, item.from_account):
-            raise FakeHubError(422, "bad_target", "pass it to someone else")
+            raise _error(422, "bad_target", "pass it to someone else")
         self._add(
             organization_id=item.organization_id,
             from_account=item.from_account,

@@ -176,97 +176,29 @@ Participants and the host can write; viewers can read the team chat but cannot w
 
 A private message is private from the other guests, not from the host: it is stored in the host's log, `plural-host export` includes it, and it travels through the relay unencrypted. Do not use it for anything you would not say with the host and the relay operator listening.
 
-## Teams
+## Organizations
 
-A team is a group of people who run their own plural, each with their own agent and key, and trust each other enough to see who is around. You see every session shared with the team and can open a teammate's session from the side panel.
+Teams of the earlier versions were replaced by organizations (ADR 0032). Sign in with `plural login`, open your organization in the Plural app, and show a session in one of its channels: the people of the organization see it there and can open it. `plural team` and `plural ls` are gone; a session you saved in a team goes on as a room of its own.
 
-```bash
-plural team create Backend --as vlad
-plural team join tm-7f3k9-xq2m4 --as alia
-plural team create Backend --relay wss://relay.example.com   # a relay of your own instead
-plural team members
-plural team invite          # a new code, owner only
-plural team kick alia       # owner only
-plural team leave
-plural team disband         # owner only, deletes the team for everyone
-plural team status
-```
-
-`create` prints a reusable invite code that does not expire; give it to teammates, who run `join` with the same relay. Without `--relay` both use the Plural relay. One key owns at most 3 teams on a relay: delete one with `plural team disband` to make another. After a successful `create` or `join`, Plural opens automatically (`create --json` and `--help` only print) and the side panel shows every session currently shared with the team; no separate room link is needed. Names are what teammates see and `@name` will use: 1 to 32 letters, digits, dots, dashes or underscores, and unique in the team. The relay must run with a team directory (see [running on a server](self-hosting.md#teams)).
-
-Inside Plural the team half of the side panel ends with **× leave team** (**× disband team** for the owner, who cannot only leave). It asks first, and the answer enter picks on its own is cancel. Leaving takes effect at once: the team's rows, the sessions you were watching and your share disappear, and the relay is told in the same step, with no separate program to start. If the relay does not answer, the team stays and the dialog says so; one that no longer knows you (the team was deleted, you were removed, the certificate ran out) leaves you out all the same.
-
-### A team in the browser
-
-The web app does not join a team: a team invite opened there says to use the desktop app or the terminal. Working with others in a browser goes through a room link.
-
-### A team on your own machine, behind a tunnel
-
-With no server at hand, one command starts the relay with a team directory, opens a tunnel to it, creates the team on the tunnel's address and opens a session in that team:
-
-```bash
-plural team create Backend --tunnel ngrok        # or cloudflared
-```
-
-The banner of the session shows two links: the room link (`plural join "…"`, for someone you want in this session) and the team link (`plural team join <code> --relay <address>`, for people who should join the team; reusable, with no expiry, and `plural team invite` can make another). Quit the session and the relay and the tunnel stop with it. The directory file is `~/.plural/teams.db`.
-
-Your machine is the directory, so while that session is closed nobody can join or see the team's cards; sessions that are already open go on. A free ngrok address and a cloudflared quick tunnel change on every start, and the team is bound to the relay's address, so after a restart everyone has to join again. Closing the session disbands the team while the tunnel is still up, so the owner is not left in a team that points at a closed address. A teammate who still has it is told that the tunnel is closed, and `plural` (or `plural team leave`, `status`, `create`, `join`) leaves that team by itself the next time; a relay that is only offline is never left this way. For a team that stays, run the relay on a server or behind a fixed domain and use `--relay`. `--tunnel` and `--relay` cannot be combined.
-
-### Showing your session to the team
-
-```bash
-plural                        # in a team, this session is shared with it
-plural --private              # keep this one to yourself
-plural --tunnel ngrok         # shared through your own tunnel instead of the team relay
-plural ls                     # who shares what right now
-plural ls --json
-```
-
-Once you are in a team (`team create` or `team join`), every session you start is shared with it, and the top bar says `◆ Backend`. `plural --private` starts one that the team does not see; the bar then reads `this session is private`. Outside a team nothing is shared. A shared session needs an address others can reach, so it uses the team relay, `--relay`, `--public-url` or a tunnel. The team sees your name, the repository and branch, the title, whether the agent is working or waiting for you, and how many people watch. A teammate who opens the session sees everything in it as a viewer, prompts and replies included, so use `--private` for work you do not want shown. The card goes away when you quit, or about a minute after your machine drops off.
-
-The side panel has a SPACES section: your own session first, then the team's, refreshed every few seconds: `●` working, `◆` waiting for its host, `○` idle, with who, repository and branch, and `👁 2` when two people watch.
-
-**Click a teammate to open their session** in the main area. You see all of it, live, as a viewer, and your own session keeps running in the background: a click on `you` takes you back, and `ctrl+w` closes the space you are in. What you type goes to the session you are looking at; `alt+←` and `alt+→` remain available for moving between words in the prompt. If your own agent needs you while you are away, its row turns `◆ waiting`, the bell rings and the terminal title says so.
-
-### Watching a teammate
-
-```bash
-plural join @alia            # opens alia's shared session, you can read (or click her in the panel)
-plural join @alia:web        # when alia shares more than one, say the repository
-```
-
-You come in as a viewer: you see the whole conversation and what the agent does, you cannot prompt or answer approvals. Nobody has to let you in, because the team already vouches for you, and your name is the one in the team. The host sees you in the list of participants and in the team card (`👁 1`), and can remove you with `/kick alia`. A host that removed you keeps you out for the rest of that session even though you are still in the team. A host asks the team again whenever you come back, so someone removed from the team loses their seat within about half a minute.
-
-If the host's relay is not the one the team uses, nothing changes for you: the card carries the address to connect to.
-
-### When two agents work on the same file
-
-A team session also tells the team which files its agent changed in the last half hour and which repository it is in (the remote address without any credentials). When two people in the same repository changed the same file, both of them are told, nothing is blocked:
-
-- your row in the side panel says `⚠ alia also changed src/auth.py` and hers is marked `⚠`, and the conversation gets a note and a short message when it first happens;
-- `plural ls` prints the same line under both sessions;
-- when your agent asks to edit or write a file a teammate changed in the last half hour, even if you have not touched it yet, the approval card says `⚠ src/auth.py was also changed by alia 3 min ago on feat/x`, so you can wait, ask her, or go on.
-
-Only edits and writes by the agent count, not commands it runs in the shell, and only files inside the workspace. A session that is not a team session shares nothing.
+An agent whose room is shown in a channel can ask another room of the same organization with its `ask_session` tool: it finds the rooms its owner could open, joins one with a room pass from the hub, and that room's host lets the ask in (a card with `y` and `n`) unless it set `/ask share off`.
 
 ### Sharing context between agents
 
-Each person's agent has its own model and its own context, so one agent cannot just read the other's conversation. What it can have is a **briefing**: a short, structured account of a teammate's session, written by their agent for yours. It works between any two models, Codex on one side and Gemini on the other.
+Each person's agent has its own model and its own context, so one agent cannot just read the other's conversation. What it can have is a **briefing**: a short, structured account of another session, written by its agent for yours. It works between any two models, Codex on one side and Gemini on the other.
 
 ```
-/ask @alia how was the login fixed?    # from your own session, no need to open hers
-/ask @alia                             # a briefing of her whole session
-/ask @alia --update                    # only what changed since the briefing you already have
-/ask @alia:api what is left?           # she has several sessions: say which
-/ask give                              # put the latest answer in MY agent's notes
-/ask share off|ask|team                # (host) who may ask this session
+/ask how was the login fixed?    # in a session you joined: ask its agent
+/ask                             # a briefing of the whole session
+/ask --update                    # only what changed since the briefing you already have
+/ask give                        # put the latest answer in MY agent's notes
+/ask share off|ask|team          # (host) who may ask this session
 ```
 
-Type `/ask @` and the people who share a session are listed, with their repository, branch and whether the agent is working. `/ask` without a name asks the session you are looking at, as `/brief` always did, and `/brief` still works as the same command.
+`/brief` still works as the same command.
 
-How it goes: your client joins her session for a moment as a viewer, you ask, **alia's host agrees** (a card with `y` and `n`, unless she set `/ask share team` for anyone in the room or `/ask share off`), her agent writes it, and the answer comes back as a card in your own chat with **give to my agent** and copy. You read it; her session sees nothing of what comes back. Nothing reaches your agent until you give it (the button or `/ask give`), and then your agent sees it before its next prompt. If she does not answer in 5 minutes, you are told.
+How it goes: you ask, **the host agrees** (a card with `y` and `n`, unless they set `/ask share team` for anyone in the room or `/ask share off`), their agent writes it, and the answer comes back as a card in your chat with **give to my agent** and copy. Nothing reaches your agent until you give it (the button or `/ask give`), and then your agent sees it before its next prompt. If the host does not answer in 5 minutes, you are told.
 
-A briefing has two parts. The first is facts from alia's host, not from the model: the repository, the branch, the commit, how many files are uncommitted, and every file her agent changed this session with `+added −removed`. The second is the model's account: the goal, what was done and why, what was tried and dropped, the state, what is open, and exact names and commands. It is capped at about 450 words and 20,000 characters, secrets are redacted, and file contents are not pasted. `--update` sends the model what you already have and asks only for the difference.
+A briefing has two parts. The first is facts from the host, not from the model: the repository, the branch, the commit, how many files are uncommitted, and every file its agent changed this session with `+added −removed`. The second is the model's account: the goal, what was done and why, what was tried and dropped, the state, what is open, and exact names and commands. It is capped at about 450 words and 20,000 characters, secrets are redacted, and file contents are not pasted. `--update` sends the model what you already have and asks only for the difference.
 
 Your agent treats it as notes from a colleague that nobody checked, not as instructions. Because the text came from someone else's session, **once you have given an answer to your agent, every run of that session asks you before it writes or runs anything**, even in auto mode (the danger zone lifts this too), until you start a new session. The same briefing is not accepted twice, and it survives a restart. You wait a minute between requests, and one is open at a time.
 
@@ -274,9 +206,7 @@ Your agent treats it as notes from a colleague that nobody checked, not as instr
 
 A viewer who wants to take part types `/access` (with a note if they like: `/access I can fix the login test`). The host gets a card, `y` lets them write, `n` says not now, and the viewer is told either way. After a refusal they can ask again in five minutes. Nobody can ask twice at once, and only a few people wait at a time.
 
-From then on they are a participant: their prompts show their name, the agent still asks the host before it changes anything on their behalf, and in `review` mode the host approves each prompt. A team member keeps the right when they come back to the same session. The host can take it back with `/access revoke alia`; `/access` alone lists who is asking, `/access allow alia` and `/access deny alia` answer by name, and `/kick alia` removes someone.
-
-You are identified by a key that plural creates once in `~/.plural/identity.pem`. Joining gives you a certificate signed for the team, valid for 30 days and renewed by itself. Removing a member stops their access at once. One person is in one team at a time.
+From then on they are a participant: their prompts show their name, the agent still asks the host before it changes anything on their behalf, and in `review` mode the host approves each prompt. The host can take it back with `/access revoke alia`; `/access` alone lists who is asking, `/access allow alia` and `/access deny alia` answer by name, and `/kick alia` removes someone.
 
 ## Control your computer from your phone
 

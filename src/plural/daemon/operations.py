@@ -9,7 +9,6 @@ from plural.agent_setup import AgentSetup, AgentSetupError, Choice
 from plural.client.reconnect import JoinLink
 from plural.daemon.rooms import RoomError, Rooms
 from plural.host.control import AgentConfig
-from plural.host.team import TeamError, TeamStore
 from plural.storage.running import running_rooms
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import (
@@ -35,11 +34,10 @@ class Problem(Exception):
 
 
 class Operations:
-    def __init__(self, state_dir: Path, rooms: Rooms, agent: AgentSetup, teams: TeamStore) -> None:
+    def __init__(self, state_dir: Path, rooms: Rooms, agent: AgentSetup) -> None:
         self._state = state_dir
         self.rooms = rooms
         self.agent = agent
-        self.teams = teams
 
     async def running(self, *, project: Project | None = None) -> list[dict[str, object]]:
         """Every room a host on this computer serves: the daemon's, and those started in a
@@ -123,7 +121,6 @@ class Operations:
                     "available": _existing_folder(info.workspace) is not None,
                     "prompts": info.prompts,
                     "people": info.people,
-                    "team": info.team,
                     "updated_at": info.updated_at.isoformat(),
                     "running": info.room in running,
                     "shared": info.shared,
@@ -151,23 +148,19 @@ class Operations:
         *,
         name: str,
         choice: Choice,
-        team: str | None = None,
         relay: str | None = None,
         local: bool = False,
         channel: str | None = None,
     ) -> dict[str, object]:
-        """A new room. `relay` is for a room of no team; a team room goes through the team's. A
-        `local` room stays on this computer and has neither."""
+        """A new room, through `relay`. A `local` room stays on this computer and has none."""
         config = self.agent_config(choice)
-        team = self.known_team(team)
         try:
             room = await self.rooms.start(
                 folder,
                 (title or "").strip()[:80] or None,
                 name=name,
                 agent=config,
-                relay=None if team is not None else relay,
-                team=team,
+                relay=relay,
                 local=local,
                 channel=channel,
             )
@@ -211,7 +204,6 @@ class Operations:
         if folder is None:
             raise Problem(409, "folder_missing", "the folder of this session is gone")
         config = self.agent_config(self.agent.store.current())
-        team = self.known_team(info.team)
         # The channel lists the room by name; a session without one of its own stays unnamed.
         title = info.title[:80] if channel and info.title != UNTITLED else None
         try:
@@ -220,8 +212,7 @@ class Operations:
                 title,
                 name=name,
                 agent=config,
-                relay=None if team is not None else (self.agent.store.relay() or None),
-                team=team,
+                relay=self.agent.store.relay() or None,
                 resume=room,
                 channel=channel,
             )
@@ -261,17 +252,6 @@ class Operations:
             return self.agent.config(choice)
         except AgentSetupError as error:
             raise Problem(409, "agent_not_ready", str(error)) from error
-
-    def known_team(self, asked: str | None) -> str | None:
-        if asked is None:
-            return None
-        try:
-            known = {profile.team_id for profile in self.teams.profiles()}
-        except TeamError as error:
-            raise Problem(409, "teams_damaged", str(error)) from error
-        if asked not in known:
-            raise Problem(400, "unknown_team", "this computer is not in that team")
-        return asked
 
 
 def _existing_folder(workspace: str | None) -> Path | None:

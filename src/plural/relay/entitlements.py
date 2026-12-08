@@ -55,7 +55,7 @@ class EntitlementWatch:
 
     @property
     def verifier(self) -> EntitlementVerifier | None:
-        """The accounts key, for other checks that trust the same service (team proofs)."""
+        """The accounts key, for other checks that trust the same service (computers)."""
         return self._key.verifier
 
     def suspect(self) -> None:

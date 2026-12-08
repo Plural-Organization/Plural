@@ -1,14 +1,16 @@
 // The questions an organization asks: make or join one, add a channel, invite people, and share a room
 // after saying what that shows (ADR 0025).
 import { ChevronDownIcon, CopyIcon } from "lucide-react";
+import { ChannelConnectorsDialog, ConnectorsDialog } from "./hub/HubConnectors";
+import { type SkillsAt, HubSkillsDialog } from "./hub/HubSkillsDialog";
 import { useRef, useState, type ReactNode } from "react";
-import type { Organization, OrganizationView, OrgMember } from "@plural/client";
+import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
-import { logoPicture } from "~/lib/picture";
 import { folderName, reason, shell } from "~/platform";
 import { canShare, hub, sharingFull } from "~/state/hub";
+import { OrgStudio } from "./hub/OrgStudio";
+import { ConfirmDelete } from "./ConfirmDelete";
 import { MembersDialog } from "./MembersDialog";
-import { OrgFace } from "./OrgRail";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -23,7 +25,10 @@ export type HubAsk =
   | { kind: "members" }
   | { kind: "edit-organization" }
   | { kind: "rename-channel"; channel: string; name: string }
-  | { kind: "archive-channel"; channel: string; name: string };
+  | { kind: "archive-channel"; channel: string; name: string }
+  | { kind: "connectors" }
+  | { kind: "channel-connectors"; channel: HubChannel; may: boolean }
+  | { kind: "skills"; at: SkillsAt };
 
 /** A session this computer keeps that could be shared. */
 export interface Shareable {
@@ -71,7 +76,7 @@ function Ask({ title, description, fields = [], submit, danger = false, blocked 
     try {
       await onSubmit(trimmed, once.current.key);
     } catch (error) {
-      setProblem(reason(error));
+      setProblem(t(reason(error)));
     } finally {
       setBusy(false);
     }
@@ -171,63 +176,6 @@ function Invite({ organization, full, limit, onClose }: {
 }
 
 /** An organization's name and logo. */
-function EditOrganization({ organization, onSaved, onClose }: { organization: Organization; onSaved: () => void; onClose: () => void }) {
-  // `undefined`: left as it is; `null`: taken away.
-  const [logo, setLogo] = useState<string | null | undefined>(undefined);
-  const [problem, setProblem] = useState<string | null>(null);
-  const file = useRef<HTMLInputElement>(null);
-  const shown = logo === undefined ? organization.logo : logo;
-  return (
-    <Ask
-      title={t("Organization settings")}
-      description={t("Everyone in it sees the new name and logo.")}
-      fields={[{ key: "name", label: t("Name"), initial: organization.name }]}
-      submit={t("Save")}
-      onClose={onClose}
-      onSubmit={async (values) => {
-        await hub().updateOrganization(organization.id, { name: values["name"]!, ...(logo === undefined ? {} : { logo }) });
-        onSaved();
-        onClose();
-      }}
-      extra={
-        <div className="flex items-center gap-3">
-          <span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-muted text-lg font-semibold">
-            <OrgFace name={organization.name} logo={shown} />
-          </span>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => file.current?.click()}>
-              {t("Upload logo")}
-            </Button>
-            {shown ? (
-              <Button type="button" size="sm" variant="ghost" onClick={() => setLogo(null)}>
-                {t("Remove logo")}
-              </Button>
-            ) : null}
-            {problem !== null ? <p role="alert" className="w-full text-xs text-destructive-foreground">{problem}</p> : null}
-          </div>
-          <input
-            ref={file}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={async (event) => {
-              const picked = event.target.files?.[0];
-              event.target.value = "";
-              if (!picked) return;
-              setProblem(null);
-              try {
-                setLogo(await logoPicture(picked));
-              } catch (error) {
-                setProblem(t(reason(error)));
-              }
-            }}
-          />
-        </div>
-      }
-    />
-  );
-}
-
 /** Shares a new room, or one of this computer's sessions with all it holds, after saying what that shows. */
 function Share({ organizationName, allowed, sessions, onShare, onClose }: {
   organizationName: string;
@@ -280,13 +228,15 @@ function Share({ organizationName, allowed, sessions, onShare, onClose }: {
   );
 }
 
-export function HubDialogs({ ask, name, view, members, sessions, onAsk, onOrganization, onChanged, onLeft, onShare }: {
+export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk, onOrganization, onChanged, onLeft, onShare }: {
   ask: HubAsk | null;
   /** What to call this person in an organization they join. */
   name: string;
   /** The organization on screen and who is in it. */
   view: OrganizationView | null;
   members: OrgMember[];
+  /** The names of the organization's channels, for the preview of its settings. */
+  channels: string[];
   /** The sessions of this computer that no channel here shows. */
   sessions: Shareable[];
   onAsk: (ask: HubAsk | null) => void;
@@ -309,7 +259,16 @@ export function HubDialogs({ ask, name, view, members, sessions, onAsk, onOrgani
   }
   if (ask.kind === "edit-organization") {
     if (view === null) return null;
-    return <EditOrganization key="edit-organization" organization={view.organization} onSaved={onChanged} onClose={close} />;
+    return <OrgStudio key="edit-organization" organization={view.organization} owner={view.me.role === "owner"} members={members} channels={channels} onSaved={onChanged} onDeleted={() => { close(); onLeft(); }} onClose={close} />;
+  }
+  if (ask.kind === "skills") {
+    return <HubSkillsDialog at={ask.at} onClose={close} />;
+  }
+  if (ask.kind === "connectors") {
+    return view === null ? null : <ConnectorsDialog view={view} members={members} onClose={close} />;
+  }
+  if (ask.kind === "channel-connectors") {
+    return view === null ? null : <ChannelConnectorsDialog channel={ask.channel} organization={view.organization.id} may={ask.may} onManage={() => onAsk({ kind: "connectors" })} onClose={close} />;
   }
   if (ask.kind === "rename-channel") {
     if (view === null) return null;

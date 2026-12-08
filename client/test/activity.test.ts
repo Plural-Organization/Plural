@@ -38,7 +38,7 @@ test("a running tool and a streaming reply name what the agent does", () => {
   expect(activity(projection({ run: running }), emptyFeed())?.text).toBe("Thinking");
 });
 
-test("waiting for a teammate's agent or a team session is said so", () => {
+test("waiting for a teammate's agent or another session is said so", () => {
   const wait = (name: string, args: Record<string, unknown>): FeedItem => ({ kind: "tool", id: "t2", call: { ...call, name, args } as never, status: "running", output: "", diff: null, live: "" });
   expect(activity(projection({ run: running }), feedOf(wait("teammate", { person: "Alia" })))?.text).toBe("Waiting for Alia's agent");
   expect(activity(projection({ run: running }), feedOf(wait("ask_session", { session: "docs" })))?.text).toBe("Waiting for docs");

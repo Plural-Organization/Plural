@@ -1,23 +1,45 @@
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from plural.protocol.models import Model
 from plural.protocol.remote import Key32
 
 ResourceId = Annotated[str, Field(min_length=3, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")]
 DisplayName = Annotated[str, Field(min_length=1, max_length=80)]
-# A small raster picture kept in the record itself: nothing to fetch, nowhere else to store it.
-# Not SVG.
-# shortcut: it travels with every read of the organization; keep it elsewhere when lists get heavy.
+# A picture is sent as a `data:` URL; the hub keeps it on the CDN and answers with the link
+# (`https://<cdn>/img/<random>.webp`), or with the `data:` URL itself when it has no CDN.
+# Sending back a link the hub gave leaves the picture as it is.
+_CDN_LINK = r"https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\.webp"
+# A small raster picture, not SVG.
 Logo = Annotated[
     str,
-    Field(max_length=48_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$"),
+    Field(
+        max_length=48_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={{0,2}}|{_CDN_LINK})$",
+    ),
 ]
 Cursor = Annotated[str, Field(min_length=1, max_length=512)]
 # Where clients open a room (ADR 0025). The hub takes only addresses on its own relays.
 RoomUrl = Annotated[str, Field(max_length=300, pattern=r"^wss?://[^\s?#]+$")]
+HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+# A banner picture the app has already cut to 5:2, about 960 px wide.
+BannerImage = Annotated[
+    str,
+    Field(
+        max_length=400_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|{_CDN_LINK})$",
+    ),
+]
+# A small picture the app has already cut to a square: about 256 px, a few tens of kilobytes.
+AvatarImage = Annotated[
+    str,
+    Field(
+        max_length=200_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|{_CDN_LINK})$",
+    ),
+]
 
 
 class HubWrite(BaseModel):
@@ -74,6 +96,11 @@ class Organization(Model):
     id: ResourceId
     name: DisplayName
     logo: Logo | None = None
+    # What the organization is about, shown to members and to people invited in.
+    description: str | None = Field(default=None, max_length=300)
+    # The colour behind its name in the app, and of its logo when there is none.
+    banner_color: HexColor = "#743ed8"
+    banner_image: BannerImage | None = None
     plan: OrgPlan
     trial_started_at: AwareDatetime | None = None
     trial_ends_at: AwareDatetime | None = None
@@ -90,6 +117,10 @@ class OrgMember(Model):
     seat_status: SeatStatus
     joined_at: AwareDatetime
     invite_id: ResourceId | None = None
+    # How the person shows in this organization only, over their profile (ADR 0026).
+    pronouns: str | None = Field(default=None, max_length=40)
+    about: str | None = Field(default=None, max_length=190)
+    avatar: AvatarImage | None = None
 
 
 class OrganizationView(Model):
@@ -102,10 +133,13 @@ class OrganizationCreate(HubWrite):
 
 
 class OrganizationUpdate(HubWrite):
-    """Only the fields sent change; `logo: null` removes the logo."""
+    """Only the fields sent change; `logo`, `description` and `banner_image` clear with null."""
 
     name: DisplayName | None = None
     logo: Logo | None = None
+    description: str | None = Field(default=None, max_length=300)
+    banner_color: HexColor | None = None
+    banner_image: BannerImage | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "OrganizationUpdate":
@@ -113,6 +147,8 @@ class OrganizationUpdate(HubWrite):
             raise ValueError("name something to change")
         if "name" in self.model_fields_set and self.name is None:
             raise ValueError("an organization keeps a name")
+        if "banner_color" in self.model_fields_set and self.banner_color is None:
+            raise ValueError("an organization keeps a banner colour")
         return self
 
 
@@ -208,6 +244,28 @@ class InviteAccept(HubWrite):
     name: DisplayName
 
 
+class RoomVisibility(StrEnum):
+    """Who in the channel may join a shared room (plan stage 2). A private room is still listed,
+    with its title, owner and status, but the hub gives a pass only to who the owner let in."""
+
+    OPEN = "open"
+    PRIVATE = "private"
+    # Not even listed to anyone but its owner and who they let in: to the rest of the
+    # organization, admins included, the room does not exist. Nobody can ask to join it.
+    HIDDEN = "hidden"
+
+
+class RoomEntry(StrEnum):
+    """What the person reading a room may do with it: the hub fills this per reader."""
+
+    OWNER = "owner"
+    # Anyone in an open room, or one the owner let into a private one.
+    ALLOWED = "allowed"
+    # Asked to come into a private room, not answered yet.
+    ASKED = "asked"
+    NONE = "none"
+
+
 class SharedRoom(Model):
     id: ResourceId
     channel_id: ResourceId
@@ -218,6 +276,14 @@ class SharedRoom(Model):
     status: RoomStatus
     # None: the room cannot be joined from outside the host's computer.
     url: RoomUrl | None = None
+    # What the agent is doing or last said, in one line, for a preview in the channel's list.
+    activity: str | None = Field(default=None, max_length=160)
+    # How many people are in the room now, the host included.
+    people: int = Field(default=0, ge=0)
+    visibility: RoomVisibility = RoomVisibility.OPEN
+    entry: RoomEntry = RoomEntry.ALLOWED
+    # Who the owner let into a private room; told to the owner only, empty to everyone else.
+    allowed: tuple[ResourceId, ...] = Field(default=(), max_length=200)
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
@@ -228,13 +294,17 @@ class SharedRoomPublish(HubWrite):
     repo: str | None = Field(default=None, max_length=200)
     status: RoomStatus
     url: RoomUrl | None = None
+    activity: str | None = Field(default=None, max_length=160)
+    people: int = Field(default=0, ge=0)
+    # None keeps what the room had, so a host sharing again after a restart does not open it.
+    visibility: RoomVisibility | None = None
 
 
 class SharedRoomUpdate(HubWrite):
     """A change to a room that is already shared; it never creates one.
 
     A host sends its heartbeat this way, so it cannot bring back a room that was made private.
-    Only the fields sent change; `title`, `repo` and `url` are cleared with `null`.
+    Only the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.
     `owner_account_id` hands the room over and is sent alone.
     """
 
@@ -244,13 +314,16 @@ class SharedRoomUpdate(HubWrite):
     host_machine: ResourceId | None = None
     owner_account_id: ResourceId | None = None
     url: RoomUrl | None = None
+    activity: str | None = Field(default=None, max_length=160)
+    people: int | None = Field(default=None, ge=0)
+    visibility: RoomVisibility | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "SharedRoomUpdate":
         sent = self.model_fields_set
         if not sent:
             raise ValueError("name something to change")
-        for field in ("status", "host_machine", "owner_account_id"):
+        for field in ("status", "host_machine", "owner_account_id", "people", "visibility"):
             if field in sent and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be cleared")
         if "owner_account_id" in sent and len(sent) > 1:
@@ -292,6 +365,35 @@ class RoomPassClaims(Model):
     holder: Key32
     iat: AwareDatetime
     exp: AwareDatetime
+
+
+class EntryStatus(StrEnum):
+    PENDING = "pending"
+    ALLOWED = "allowed"
+    DECLINED = "declined"
+
+
+class RoomEntryAsk(HubWrite):
+    """A member asking the owner of a private room to let them in."""
+
+    note: str | None = Field(default=None, max_length=300)
+
+
+class RoomEntryRequest(Model):
+    id: ResourceId
+    room_id: ResourceId
+    channel_id: ResourceId
+    room_title: str | None = Field(default=None, max_length=120)
+    account_id: ResourceId
+    name: DisplayName
+    note: str | None = Field(default=None, max_length=300)
+    status: EntryStatus
+    created_at: AwareDatetime
+    decided_at: AwareDatetime | None = None
+
+
+class RoomEntryRequestPage(Model):
+    items: tuple[RoomEntryRequest, ...] = Field(max_length=200)
 
 
 class RoomAccessRequest(HubWrite):
@@ -447,6 +549,692 @@ class HubProblem(Model):
     error: HubProblemDetail
 
 
+# Profiles, presence, channel chat and topics (ADR 0026). A person has one profile across Plural;
+# the name they go by inside an organization is their membership's `name`.
+
+# Two colours a profile card is painted with, top to bottom.
+Theme = Annotated[tuple[HexColor, ...], Field(min_length=2, max_length=2)]
+Emoji = Annotated[str, Field(min_length=1, max_length=32)]
+MessageBody = Annotated[str, Field(min_length=1, max_length=4000)]
+TopicTitle = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class Presence(StrEnum):
+    ONLINE = "online"
+    IDLE = "idle"
+    DND = "dnd"
+    # Chosen by the person: they look offline to everyone else.
+    INVISIBLE = "invisible"
+    OFFLINE = "offline"
+
+
+class CustomStatus(Model):
+    text: str | None = Field(default=None, max_length=128)
+    emoji: Emoji | None = None
+    expires_at: AwareDatetime | None = None
+
+
+class Profile(Model):
+    """What colleagues see when they open someone's card."""
+
+    account_id: ResourceId
+    display_name: DisplayName
+    avatar: AvatarImage | None = None
+    # The colour of the card's banner and of the avatar when there is no picture.
+    banner_color: HexColor = "#743ed8"
+    banner_image: BannerImage | None = None
+    # Two colours the card is painted with, top to bottom; none keeps the app's own.
+    theme: Theme | None = None
+    pronouns: str | None = Field(default=None, max_length=40)
+    about: str | None = Field(default=None, max_length=190)
+    # What others see: `invisible` reads as `offline` to everyone but the person.
+    presence: Presence = Presence.OFFLINE
+    custom_status: CustomStatus | None = None
+    updated_at: AwareDatetime
+
+
+class ProfileUpdate(HubWrite):
+    """Only the fields sent change. `avatar`, `pronouns`, `about` and `custom_status` clear
+    with null."""
+
+    display_name: DisplayName | None = None
+    avatar: AvatarImage | None = None
+    banner_color: HexColor | None = None
+    banner_image: BannerImage | None = None
+    theme: Theme | None = None
+    pronouns: str | None = Field(default=None, max_length=40)
+    about: str | None = Field(default=None, max_length=190)
+    custom_status: CustomStatus | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "ProfileUpdate":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        if "display_name" in self.model_fields_set and self.display_name is None:
+            raise ValueError("display_name cannot be cleared")
+        return self
+
+
+class PresenceUpdate(HubWrite):
+    """The status a person picks. `online` and `idle` also follow whether their app is open."""
+
+    presence: Literal["online", "idle", "dnd", "invisible"]
+
+
+class OrgProfileUpdate(HubWrite):
+    """How a person shows in one organization. Only the fields sent change; all but `name`
+    clear with null, and then the profile's own shows."""
+
+    name: DisplayName | None = None
+    pronouns: str | None = Field(default=None, max_length=40)
+    about: str | None = Field(default=None, max_length=190)
+    avatar: AvatarImage | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "OrgProfileUpdate":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("name cannot be cleared")
+        return self
+
+
+class ProfilePage(Model):
+    items: tuple[Profile, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
+class Reaction(Model):
+    emoji: Emoji
+    accounts: tuple[ResourceId, ...] = Field(max_length=100)
+
+
+AttachmentKind = Literal["image", "audio", "file"]
+# What a single attachment may hold: 5 MB, so that it comes back under the app's reply limit.
+ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024
+
+
+class Attachment(Model):
+    """A picture, a voice message or a file, uploaded to a channel and then sent in a message."""
+
+    id: ResourceId
+    channel_id: ResourceId
+    kind: AttachmentKind
+    name: str = Field(min_length=1, max_length=200)
+    mime: str = Field(min_length=3, max_length=100, pattern=r"^[a-z]+/[A-Za-z0-9.+-]+$")
+    size: int = Field(ge=1, le=ATTACHMENT_MAX_BYTES)
+    width: int | None = Field(default=None, ge=1, le=20_000)
+    height: int | None = Field(default=None, ge=1, le=20_000)
+    # A voice message: its length and its loudness, 0 to 100, in up to 64 steps.
+    duration_s: float | None = Field(default=None, ge=0, le=1800)
+    waveform: tuple[int, ...] | None = Field(default=None, max_length=64)
+
+
+class AttachmentUpload(HubWrite):
+    kind: AttachmentKind
+    name: str = Field(min_length=1, max_length=200)
+    mime: str = Field(min_length=3, max_length=100, pattern=r"^[a-z]+/[A-Za-z0-9.+-]+$")
+    # Base64 of the bytes.
+    data: str = Field(min_length=4, max_length=(ATTACHMENT_MAX_BYTES * 4) // 3 + 4)
+    width: int | None = Field(default=None, ge=1, le=20_000)
+    height: int | None = Field(default=None, ge=1, le=20_000)
+    duration_s: float | None = Field(default=None, ge=0, le=1800)
+    waveform: tuple[Annotated[int, Field(ge=0, le=100)], ...] | None = Field(
+        default=None, max_length=64
+    )
+
+
+class AttachmentData(Model):
+    """An attachment's bytes, for the app to show."""
+
+    id: ResourceId
+    mime: str
+    data: str
+
+
+class ChatMessage(Model):
+    """One message in a channel's chat, or in one of its topics (`topic_id`)."""
+
+    id: ResourceId
+    channel_id: ResourceId
+    topic_id: ResourceId | None = None
+    author_account_id: ResourceId
+    # Empty once deleted; the message stays so replies keep their place.
+    body: str = Field(max_length=4000)
+    reply_to: ResourceId | None = None
+    mentions: tuple[ResourceId, ...] = Field(default=(), max_length=50)
+    reactions: tuple[Reaction, ...] = Field(default=(), max_length=20)
+    attachments: tuple[Attachment, ...] = Field(default=(), max_length=10)
+    # The topic started from this message, shown under it in the channel.
+    thread_id: ResourceId | None = None
+    created_at: AwareDatetime
+    edited_at: AwareDatetime | None = None
+    deleted_at: AwareDatetime | None = None
+
+
+class MessageCreate(HubWrite):
+    """Text, attachments uploaded to the same channel, or both."""
+
+    body: str = Field(default="", max_length=4000)
+    reply_to: ResourceId | None = None
+    mentions: tuple[ResourceId, ...] = Field(default=(), max_length=50)
+    attachments: tuple[ResourceId, ...] = Field(default=(), max_length=10)
+
+    @model_validator(mode="after")
+    def says_something(self) -> "MessageCreate":
+        if not self.body.strip() and not self.attachments:
+            raise ValueError("a message needs text or an attachment")
+        return self
+
+
+class MessageEdit(HubWrite):
+    body: MessageBody
+
+
+class ReactionToggle(HubWrite):
+    emoji: Emoji
+    on: bool
+
+
+class MessagePage(Model):
+    """Oldest first. `before` asks for the page older than this one; null at the start."""
+
+    items: tuple[ChatMessage, ...] = Field(max_length=100)
+    before: Cursor | None = None
+
+
+class Topic(Model):
+    """A thread of a channel: its own chat with a title, started on its own or from a message."""
+
+    id: ResourceId
+    channel_id: ResourceId
+    title: TopicTitle
+    created_by: ResourceId
+    # The channel message it was started from.
+    starter_message_id: ResourceId | None = None
+    message_count: int = Field(default=0, ge=0)
+    last_message_at: AwareDatetime | None = None
+    created_at: AwareDatetime
+    archived_at: AwareDatetime | None = None
+
+
+class TopicCreate(HubWrite):
+    title: TopicTitle
+    from_message: ResourceId | None = None
+    # The first message in it, if any.
+    body: MessageBody | None = None
+
+
+class TopicUpdate(HubWrite):
+    title: TopicTitle | None = None
+    archived: bool | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "TopicUpdate":
+        if not self.model_fields_set:
+            raise ValueError("name something to change")
+        return self
+
+
+class TopicPage(Model):
+    items: tuple[Topic, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
+# -- Context (ADR 0027) ---------------------------------------------------------------------------
+
+# What one page may hold, and how much of a scope's pinned pages an agent reads in whole.
+CONTEXT_BODY_MAX = 50_000
+CONTEXT_PINNED_MAX = 8_000
+# Edits by one person this close together make one version, so typing does not fill the history.
+CONTEXT_VERSION_GAP_S = 600
+ContextTitle = Annotated[str, Field(max_length=120)]
+# One emoji, or a short run of them; an empty page icon is null.
+ContextIcon = Annotated[str, Field(min_length=1, max_length=16)]
+
+
+class ContextStatus(StrEnum):
+    ACTIVE = "active"
+    # Suggested, by a person or an agent, and waiting for somebody to take it in.
+    PROPOSED = "proposed"
+    ARCHIVED = "archived"
+
+
+class ContextSource(Model):
+    """Where a page came from, besides who wrote it: a message of the chat, or a room."""
+
+    message_id: ResourceId | None = None
+    room_id: ResourceId | None = None
+    # Who wrote it there: "agent" when an agent in that room or chat suggested it.
+    by: Literal["person", "agent"] = "person"
+
+
+class ContextEntry(Model):
+    """One page of what an organization or a channel knows: a title, an icon and a markdown body.
+    `channel_id` is null for the organization's own context. Pages nest under `parent_id` within
+    their scope and are ordered among their siblings by `position`. Files and pictures live in the
+    body as links to attachments (`plural-attachment:<id>`). Pinned pages go to every agent in
+    whole; the rest are found by search."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    channel_id: ResourceId | None = None
+    parent_id: ResourceId | None = None
+    position: float
+    icon: ContextIcon | None = None
+    title: ContextTitle = ""
+    body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
+    pinned: bool = False
+    status: ContextStatus
+    source: ContextSource | None = None
+    created_by: ResourceId
+    created_at: AwareDatetime
+    updated_by: ResourceId
+    updated_at: AwareDatetime
+    # How many versions the history keeps, from 1.
+    version: int = Field(ge=1)
+
+
+class ContextEntryCreate(HubWrite):
+    """A new page; an empty one is fine, as in a notebook. Without `position` it goes last among
+    its siblings."""
+
+    title: ContextTitle = ""
+    body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
+    icon: ContextIcon | None = None
+    parent_id: ResourceId | None = None
+    position: float | None = None
+    pinned: bool = False
+    source: ContextSource | None = None
+    # A suggestion waits in "proposed" until somebody takes it in.
+    proposed: bool = False
+
+
+class ContextEntryUpdate(HubWrite):
+    """Only the fields sent change. `status: active` takes in a proposal or brings a page back;
+    `status: archived` puts it away with the pages under it. `icon` and `parent_id` are cleared
+    with null. Nothing is deleted: every version stays in the history."""
+
+    title: ContextTitle | None = None
+    body: str | None = Field(default=None, max_length=CONTEXT_BODY_MAX)
+    icon: ContextIcon | None = None
+    parent_id: ResourceId | None = None
+    position: float | None = None
+    pinned: bool | None = None
+    status: ContextStatus | None = None
+
+    @model_validator(mode="after")
+    def changes_something(self) -> "ContextEntryUpdate":
+        sent = self.model_fields_set
+        if not sent:
+            raise ValueError("name something to change")
+        for field in sent - {"icon", "parent_id"}:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be cleared")
+        if self.status == ContextStatus.PROPOSED:
+            raise ValueError("a page cannot go back to proposed")
+        return self
+
+
+class ContextEntryPage(Model):
+    items: tuple[ContextEntry, ...] = Field(max_length=500)
+    next_cursor: Cursor | None = None
+
+
+class ContextRevision(Model):
+    """A page as it was at `version`, and who made it so."""
+
+    version: int = Field(ge=1)
+    icon: ContextIcon | None = None
+    title: ContextTitle = ""
+    body: str = Field(default="", max_length=CONTEXT_BODY_MAX)
+    pinned: bool
+    status: ContextStatus
+    edited_by: ResourceId
+    edited_at: AwareDatetime
+
+
+class ContextRevisionPage(Model):
+    items: tuple[ContextRevision, ...] = Field(max_length=200)
+
+
+class ContextHit(Model):
+    """A search result: the page, and the lines of it that matched."""
+
+    entry: ContextEntry
+    snippet: str = Field(max_length=600)
+    score: float = Field(ge=0)
+
+
+class ContextSearchPage(Model):
+    items: tuple[ContextHit, ...] = Field(max_length=20)
+
+
+class ContextBrief(Model):
+    """What every room of a channel starts with: the pinned pages of its organization, then of the
+    channel, each level in tree order. The channel's pages refine the organization's."""
+
+    organization_id: ResourceId
+    channel_id: ResourceId
+    organization: tuple[ContextEntry, ...] = Field(max_length=200)
+    channel: tuple[ContextEntry, ...] = Field(max_length=200)
+
+
+# -- Skills on the hub (ADR 0031) --------------------------------------------------------------
+
+HUB_SKILL_BODY_MAX = 50_000
+SkillName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
+
+
+class SkillLevel(StrEnum):
+    ORGANIZATION = "organization"
+    CHANNEL = "channel"
+    ROOM = "room"
+
+
+class HubSkill(Model):
+    """A skill an organization keeps on the hub: one SKILL.md, for the agents of the organization,
+    of one channel, or of one room. A room gets the organization's and its channel's and its own;
+    its owner may turn off what it inherits. Owners and admins add the organization's, the
+    channel's creator and admins the channel's, the room's owner the room's (open decision 4)."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    level: SkillLevel
+    channel_id: ResourceId | None = None
+    room_id: ResourceId | None = None
+    name: SkillName
+    description: str = Field(max_length=400)
+    # The instructions, as the body of SKILL.md below its frontmatter.
+    body: str = Field(max_length=HUB_SKILL_BODY_MAX)
+    created_by: ResourceId
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+
+
+class HubSkillCreate(HubWrite):
+    name: SkillName
+    description: str = Field(min_length=1, max_length=400)
+    body: str = Field(min_length=1, max_length=HUB_SKILL_BODY_MAX)
+
+
+class HubSkillUpdate(HubWrite):
+    description: str | None = Field(default=None, min_length=1, max_length=400)
+    body: str | None = Field(default=None, min_length=1, max_length=HUB_SKILL_BODY_MAX)
+
+
+class HubSkillPage(Model):
+    items: tuple[HubSkill, ...] = Field(max_length=500)
+
+
+class RoomSkills(Model):
+    """What a room's agent gets: the organization's, the channel's and the room's own skills, a
+    lower level's skill replacing a higher one of the same name; and the inherited ones its owner
+    turned off."""
+
+    room_id: ResourceId
+    skills: tuple[HubSkill, ...] = Field(max_length=500)
+    off: tuple[HubSkill, ...] = Field(default=(), max_length=500)
+
+
+# -- Connectors (ADR 0030) ---------------------------------------------------------------------
+
+# The name a connector's tools carry for the agent: `github__get_issue`.
+ConnectorName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
+ConnectorUrl = Annotated[str, Field(max_length=2048, pattern=r"^https?://[^\s]+$")]
+
+
+class Connector(Model):
+    """A service the organization's agents reach through the hub: an MCP server at an address,
+    with a key that stays on the hub. Agents get its tools, never its key, and nothing of it
+    lands on the computer running a room (open decision 1).
+
+    The organization's own are added by its owners and admins and turned on per channel
+    (decision 4). A personal one belongs to one person, who alone may have it used (decision 2).
+    """
+
+    id: ResourceId
+    organization_id: ResourceId
+    name: ConnectorName
+    title: DisplayName
+    url: ConnectorUrl
+    # Set for a personal connector: whose account it signs in as.
+    owner_account_id: ResourceId | None = None
+    has_token: bool
+    created_by: ResourceId
+    created_at: AwareDatetime
+
+
+class ConnectorCreate(HubWrite):
+    name: ConnectorName
+    title: DisplayName
+    url: ConnectorUrl
+    # Sent once, kept on the hub and never given back.
+    token: str | None = Field(default=None, min_length=1, max_length=4096)
+    personal: bool = False
+
+
+class ConnectorPage(Model):
+    items: tuple[Connector, ...] = Field(max_length=200)
+
+
+class ChannelConnectors(Model):
+    """The organization's connectors turned on in a channel; its rooms get their tools."""
+
+    channel_id: ResourceId
+    connectors: tuple[ResourceId, ...] = Field(max_length=200)
+
+
+class ConnectorTool(Model):
+    connector_id: ResourceId
+    connector: ConnectorName
+    # Who a personal connector belongs to; None for the organization's.
+    owner_account_id: ResourceId | None = None
+    name: str = Field(min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=4096)
+    input_schema: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+
+
+class ConnectorToolPage(Model):
+    """The tools a room's agent may call, and the connectors that did not answer."""
+
+    items: tuple[ConnectorTool, ...] = Field(max_length=2000)
+    unreachable: tuple[ResourceId, ...] = ()
+
+
+class ConnectorCall(HubWrite):
+    """A room's host asks the hub to call a connector's tool for its agent."""
+
+    connector_id: ResourceId
+    tool: str = Field(min_length=1, max_length=128)
+    arguments: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    # Who gave the agent the task this call is part of. A personal connector answers only its
+    # owner's requests.
+    on_behalf: ResourceId | None = None
+
+
+class ConnectorResult(Model):
+    text: str = Field(max_length=200_000)
+    is_error: bool = False
+
+
+class ConnectorCallRecord(Model):
+    """One call, for the organization's owners and admins: which connector, who, from which
+    room, when. What went in and came out is not kept."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    connector_id: ResourceId
+    connector: ConnectorName
+    tool: str
+    channel_id: ResourceId
+    room_id: ResourceId
+    # The room's owner, whose computer asked.
+    account_id: ResourceId
+    on_behalf: ResourceId | None = None
+    ok: bool
+    at: AwareDatetime
+
+
+class ConnectorCallPage(Model):
+    items: tuple[ConnectorCallRecord, ...] = Field(max_length=200)
+    next_cursor: Cursor | None = None
+
+
+class ConnectorConsent(Model):
+    """The owner's yes, or no, to their personal connector in one room. Asked the first time
+    their request there needs it; what it returns is seen by everyone in the room."""
+
+    id: ResourceId
+    connector_id: ResourceId
+    connector: DisplayName
+    owner_account_id: ResourceId
+    channel_id: ResourceId
+    room_id: ResourceId
+    room_title: str | None = Field(default=None, max_length=200)
+    tool: str
+    status: EntryStatus
+    asked_at: AwareDatetime
+    decided_at: AwareDatetime | None = None
+
+
+class ConnectorConsentPage(Model):
+    items: tuple[ConnectorConsent, ...] = Field(max_length=200)
+
+
+class Typing(HubWrite):
+    """Sent every few seconds while a person types; it lapses on its own."""
+
+    topic_id: ResourceId | None = None
+
+
+class MessageEvent(Model):
+    kind: Literal["message"] = "message"
+    message: ChatMessage
+
+
+class TopicEvent(Model):
+    kind: Literal["topic"] = "topic"
+    topic: Topic
+
+
+class TypingEvent(Model):
+    kind: Literal["typing"] = "typing"
+    account_id: ResourceId
+    channel_id: ResourceId
+    topic_id: ResourceId | None = None
+    until: AwareDatetime
+
+
+class ProfileEvent(Model):
+    kind: Literal["profile"] = "profile"
+    profile: Profile
+
+
+class MemberEvent(Model):
+    kind: Literal["member"] = "member"
+    member: OrgMember
+
+
+class ChannelEvent(Model):
+    kind: Literal["channel"] = "channel"
+    channel: Channel
+
+
+class ContextEvent(Model):
+    kind: Literal["context"] = "context"
+    entry: ContextEntry
+
+
+class Conversation(Model):
+    """Direct messages: one person with another, or a small group, outside the channels (plan
+    stage 2). Only its members know it exists; admins do not read it (open decision 9). Its
+    messages, topics, attachments and typing use the channel chat's routes with this id."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    # Everyone in it, the one who started it included, sorted.
+    members: tuple[ResourceId, ...] = Field(min_length=2, max_length=9)
+    # A group's name; none for two people, who see each other's name.
+    title: str | None = Field(default=None, max_length=80)
+    created_by: ResourceId
+    created_at: AwareDatetime
+    last_message_at: AwareDatetime | None = None
+
+
+class ConversationCreate(HubWrite):
+    """Starts direct messages with these people. With one other person it is the same
+    conversation every time."""
+
+    members: tuple[ResourceId, ...] = Field(min_length=1, max_length=8)
+    title: str | None = Field(default=None, max_length=80)
+
+
+class ConversationPage(Model):
+    items: tuple[Conversation, ...] = Field(max_length=200)
+
+
+class ConversationEvent(Model):
+    """A conversation started or with a new message; told to its members only."""
+
+    kind: Literal["conversation"] = "conversation"
+    conversation: Conversation
+
+
+class RoomRequestEvent(Model):
+    """A request to come into a private room, asked or answered. Only its owner and the person
+    who asked are told."""
+
+    kind: Literal["room_request"] = "room_request"
+    request: RoomEntryRequest
+
+
+class ConnectorConsentEvent(Model):
+    """A personal connector's owner is asked, or answered; told to the owner only."""
+
+    kind: Literal["connector_consent"] = "connector_consent"
+    consent: ConnectorConsent
+
+
+class RemovedEvent(Model):
+    """Something deleted for good: a topic with its messages, or a page of the context."""
+
+    kind: Literal["removed"] = "removed"
+    what: Literal["topic", "context"]
+    id: ResourceId
+    channel_id: ResourceId | None = None
+
+
+HubEvent = Annotated[
+    MessageEvent
+    | TopicEvent
+    | TypingEvent
+    | ProfileEvent
+    | MemberEvent
+    | ChannelEvent
+    | ContextEvent
+    | RoomRequestEvent
+    | ConversationEvent
+    | ConnectorConsentEvent
+    | RemovedEvent,
+    Field(discriminator="kind"),
+]
+
+
+class HubEventPage(Model):
+    """What happened in an organization after `after`. The hub holds the request open until
+    something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
+    A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
+
+    Events name what changed and carry it as it is: each thing shows once, as it was at its last
+    change, in the order of those changes, so a change that came and went in between is not
+    told. Typing notes come as they were sent."""
+
+    items: tuple[HubEvent, ...] = Field(max_length=500)
+    cursor: str = Field(min_length=1, max_length=64)
+    reset: bool = False
+
+
 class HubContract(BaseModel):
     """Schema root that keeps every Hub type reachable by the TS generator."""
 
@@ -474,8 +1262,55 @@ class HubContract(BaseModel):
     room_pass: RoomPass
     room_access_request: RoomAccessRequest
     room_access: RoomAccess
+    room_entry_ask: RoomEntryAsk
+    room_entry_request: RoomEntryRequest
+    room_entry_request_page: RoomEntryRequestPage
+    conversation: Conversation
+    conversation_create: ConversationCreate
+    conversation_page: ConversationPage
     inbox_item: InboxItem
     inbox_item_create: InboxItemCreate
     inbox_action: InboxAction
     inbox_page: InboxPage
     problem: HubProblem
+    profile: Profile
+    profile_update: ProfileUpdate
+    profile_page: ProfilePage
+    presence_update: PresenceUpdate
+    org_profile_update: OrgProfileUpdate
+    attachment: Attachment
+    attachment_upload: AttachmentUpload
+    attachment_data: AttachmentData
+    chat_message: ChatMessage
+    message_create: MessageCreate
+    message_edit: MessageEdit
+    reaction_toggle: ReactionToggle
+    message_page: MessagePage
+    topic: Topic
+    topic_create: TopicCreate
+    topic_update: TopicUpdate
+    topic_page: TopicPage
+    typing: Typing
+    hub_event_page: HubEventPage
+    context_entry: ContextEntry
+    context_entry_create: ContextEntryCreate
+    context_entry_update: ContextEntryUpdate
+    context_entry_page: ContextEntryPage
+    context_revision_page: ContextRevisionPage
+    context_search_page: ContextSearchPage
+    context_brief: ContextBrief
+    connector: Connector
+    connector_create: ConnectorCreate
+    connector_page: ConnectorPage
+    channel_connectors: ChannelConnectors
+    connector_tool_page: ConnectorToolPage
+    connector_call: ConnectorCall
+    connector_result: ConnectorResult
+    connector_call_page: ConnectorCallPage
+    connector_consent: ConnectorConsent
+    connector_consent_page: ConnectorConsentPage
+    hub_skill: HubSkill
+    hub_skill_create: HubSkillCreate
+    hub_skill_update: HubSkillUpdate
+    hub_skill_page: HubSkillPage
+    room_skills: RoomSkills

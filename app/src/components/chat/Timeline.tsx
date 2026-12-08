@@ -4,6 +4,7 @@
 import { segments, type Activity as Current, type FeedItem } from "@plural/client";
 import {
   AlertTriangleIcon,
+  BookOpenIcon,
   CheckIcon,
   ChevronRightIcon,
   FileDiffIcon,
@@ -228,7 +229,19 @@ const SEARCH_TOOLS = /^(grep|glob|search|find|ls|list|list_dir|list_files)$/i;
 const READ_TOOLS = /^(read|read_file|view|cat)$/i;
 const WEB_TOOLS = /^(web_?fetch|web_?search|fetch|http)$/i;
 
+const CONTEXT_TOOLS = /^context_(search|read)$/;
+// Each page in a context tool's answer starts "## <icon> <title> · page <id> · <scope>".
+const PAGE_HEADING = /^## (.+?) · page (ctx_[A-Za-z0-9]+) · (organization|channel)$/gm;
+
+/** The organization's pages a context tool's answer named, once each. */
+export function reliedOn(output: string): { id: string; title: string; scope: string }[] {
+  const pages = new Map<string, { id: string; title: string; scope: string }>();
+  for (const match of output.matchAll(PAGE_HEADING)) pages.set(match[2]!, { id: match[2]!, title: match[1]!, scope: match[3]! });
+  return [...pages.values()];
+}
+
 function toolIcon(name: string) {
+  if (CONTEXT_TOOLS.test(name)) return BookOpenIcon;
   if (name === "bash" || name === "shell" || name === "run") return SquareTerminalIcon;
   if (name === "ask_user") return CircleHelpIcon;
   if (EDIT_TOOLS.test(name)) return FileDiffIcon;
@@ -264,6 +277,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
   const showDiff = item.diff !== null && !running;
   const openDoc = use(OpenDoc);
   const asDoc = openDoc !== null && toolDoc(item) !== null;
+  const pages = useMemo(() => (CONTEXT_TOOLS.test(item.call.name) && item.status === "ok" ? reliedOn(item.output) : []), [item.call.name, item.status, item.output]);
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-center gap-0.5">
@@ -283,7 +297,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
           {running ? <Spinner size="sm" /> : failed ? <XIcon className="size-3.5" /> : <Icon className="size-3.5" />}
         </span>
         <span className={cn("shrink-0 font-medium", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>
-          {item.call.name === "ask_user" ? (running ? "Asking" : "Asked") : item.call.name}
+          {item.call.name === "ask_user" ? (running ? "Asking" : "Asked") : item.call.name === "context_search" ? t("Searched the organization's context") : item.call.name === "context_read" ? t("Read a page of the organization's context") : item.call.name}
         </span>
         <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{item.call.subject}</span>
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}
@@ -305,6 +319,16 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         </button>
       ) : null}
       </div>
+      {pages.length > 0 ? (
+        <div className="ms-7 mb-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span>{t("Relied on")}</span>
+          {pages.map((page) => (
+            <span key={page.id} title={page.scope === "organization" ? t("The organization's page") : t("The channel's page")} className="inline-flex max-w-60 items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 text-foreground/85">
+              <span className="truncate">{page.title}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
       {open && canOpen && diffText ? (
         <DiffView text={diffText} fallbackPath={item.call.subject} />
       ) : open && canOpen ? (

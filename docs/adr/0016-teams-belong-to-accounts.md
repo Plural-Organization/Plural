@@ -1,6 +1,6 @@
 # ADR 0016: teams belong to accounts, and the web client manages them
 
-Status: accepted.
+Status: superseded by ADR 0032.
 
 ## Context
 

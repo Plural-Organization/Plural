@@ -127,8 +127,8 @@ def test_a_request_goes_when_the_person_leaves_or_is_removed() -> None:
 
 
 def test_the_sharing_mode_and_what_was_given_to_the_agent_are_kept() -> None:
-    current = reduce(state(), record(1, BriefingSharingChanged(mode=BriefingSharing.TEAM)))
-    assert current.briefing_sharing is BriefingSharing.TEAM
+    current = reduce(state(), record(1, BriefingSharingChanged(mode=BriefingSharing.ORGANIZATION)))
+    assert current.briefing_sharing is BriefingSharing.ORGANIZATION
     for index in range(12):
         item = BriefingImportView(id=f"bi_{index}", source="alia", as_of_seq=index, chars=5, at=NOW)
         current = reduce(current, record(10 + index, BriefingImported(item=item, text="notes")))

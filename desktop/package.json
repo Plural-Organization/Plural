@@ -1,7 +1,7 @@
 {
   "name": "@plural/desktop",
   "productName": "Plural",
-  "version": "0.2.30",
+  "version": "0.4.3",
   "private": true,
   "description": "Plural Code: the desktop app for Plural's shared coding-agent sessions",
   "type": "module",
@@ -11,7 +11,7 @@
     "build": "vite build --config ../app/vite.config.ts --outDir ../desktop/dist --emptyOutDir && node scripts/build-electron.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
-    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --arm64 --x64 --publish never",
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
@@ -42,24 +42,13 @@
       "!node_modules/**",
       "!dist-electron/plural-speech"
     ],
+    "beforePack": "scripts/before-pack.cjs",
     "asar": true,
     "npmRebuild": false,
     "mac": {
       "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        }
+        "dmg",
+        "zip"
       ],
       "artifactName": "Plural-Code-${arch}.${ext}",
       "icon": "build/icon.icns",
@@ -71,6 +60,10 @@
         {
           "from": "dist-electron/plural-speech",
           "to": "plural-speech"
+        },
+        {
+          "from": "host/plural-host",
+          "to": "plural-host"
         }
       ],
       "extendInfo": {

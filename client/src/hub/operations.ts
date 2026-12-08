@@ -1,6 +1,28 @@
 import type {
   BillingRole,
   Channel,
+  Attachment,
+  AttachmentData,
+  ChatMessage,
+  ChannelConnectors,
+  Connector,
+  ConnectorCallPage,
+  ConnectorConsent,
+  ConnectorConsentPage,
+  ConnectorPage,
+  ContextEntry,
+  RoomSkills,
+  HubSkill,
+  HubSkillPage,
+  ContextRevision,
+  ContextSearchPage,
+  ContextSource,
+  ContextStatus,
+  CustomStatus,
+  HubEventPage,
+  MessagePage,
+  Profile,
+  Topic,
   InboxItem,
   InboxItemCreate,
   InboxKind,
@@ -12,7 +34,12 @@ import type {
   OrganizationView,
   OrgMember,
   OrgRole,
+  Conversation,
+  ConversationPage,
+  RoomEntryRequest,
+  RoomEntryRequestPage,
   RoomPass,
+  RoomVisibility,
   RoomStatus,
   SharedRoom,
 } from "../protocol/hub";
@@ -60,6 +87,83 @@ async function all<T>(transport: HubTransport, path: string): Promise<T[]> {
   return items;
 }
 
+/** Only the fields given change; `avatar`, `pronouns`, `about` and `customStatus` clear with null. */
+export interface ProfileChange {
+  displayName?: string;
+  avatar?: string | null;
+  bannerColor?: string;
+  bannerImage?: string | null;
+  /** Two colours for the card, top to bottom; null keeps the app's own. */
+  theme?: [string, string] | null;
+  pronouns?: string | null;
+  about?: string | null;
+  customStatus?: CustomStatus | null;
+}
+
+/** How a person shows in one organization; null clears a field back to the profile's own. */
+export interface OrgProfileChange {
+  name?: string;
+  pronouns?: string | null;
+  about?: string | null;
+  avatar?: string | null;
+}
+
+export interface NewAttachment {
+  kind: "image" | "audio" | "file";
+  name: string;
+  mime: string;
+  /** Base64 of the bytes. */
+  data: string;
+  width?: number;
+  height?: number;
+  durationS?: number;
+  waveform?: number[];
+}
+
+export interface NewMessage {
+  body: string;
+  replyTo?: string | null;
+  mentions?: string[];
+  /** Ids from `upload` to the same channel. */
+  attachments?: string[];
+}
+
+export interface NewTopic {
+  title: string;
+  /** The channel message it is started from. */
+  fromMessage?: string | null;
+  /** Its first message. */
+  body?: string | null;
+}
+
+export type ChosenPresence = "online" | "idle" | "dnd" | "invisible";
+
+/** A new page; an empty one is fine. Without `position` it goes last among its siblings. */
+export interface NewContextEntry {
+  title?: string;
+  body?: string;
+  icon?: string | null;
+  /** The page it goes under, in the same context. */
+  parentId?: string | null;
+  position?: number;
+  pinned?: boolean;
+  source?: ContextSource | null;
+  /** Suggest it: it waits in "proposed" until somebody takes it in. */
+  proposed?: boolean;
+}
+
+/** Only the fields given change. `status: "active"` takes in a proposal or brings a page back;
+ * `"archived"` puts it away with the pages under it. `icon` and `parent_id` are cleared with null. */
+export interface ContextChange {
+  title?: string;
+  body?: string;
+  icon?: string | null;
+  parent_id?: string | null;
+  position?: number;
+  pinned?: boolean;
+  status?: "active" | "archived";
+}
+
 export interface NewChannel {
   name: string;
   description?: string | null;
@@ -75,6 +179,21 @@ export interface ChannelChange {
  * A change to a room that is already shared. Only the fields given change. `ownerAccountId`
  * hands the room over and is given alone.
  */
+export interface NewSkill {
+  name: string;
+  description: string;
+  body: string;
+}
+
+export interface NewConnector {
+  name: string;
+  title: string;
+  url: string;
+  /** Kept on the hub; never shown again. */
+  token?: string;
+  personal?: boolean;
+}
+
 export interface RoomChange {
   status?: RoomStatus;
   title?: string | null;
@@ -82,6 +201,7 @@ export interface RoomChange {
   hostMachine?: string;
   ownerAccountId?: string;
   url?: string | null;
+  visibility?: RoomVisibility;
 }
 
 export interface NewInvite {
@@ -141,12 +261,17 @@ export function createHub(transport: HubTransport) {
     },
 
     /** Only what is given changes; `logo: null` removes the logo. */
-    updateOrganization(organization: string, change: { name?: string; logo?: string | null }): Promise<OrganizationView> {
+    updateOrganization(organization: string, change: { name?: string; logo?: string | null; description?: string | null; banner_color?: string; banner_image?: string | null }): Promise<OrganizationView> {
       return answer(transport, {
         method: "PATCH",
         path: `/v1/orgs/${part(organization)}`,
         body: change,
       });
+    },
+
+    /** Deletes the organization for good, with everything in it. Only its owner may. */
+    deleteOrganization(organization: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/orgs/${part(organization)}` });
     },
 
     members(organization: string): Promise<OrgMember[]> {
@@ -268,8 +393,186 @@ export function createHub(transport: HubTransport) {
             ? {}
             : { owner_account_id: change.ownerAccountId }),
           ...(change.url === undefined ? {} : { url: change.url }),
+          ...(change.visibility === undefined ? {} : { visibility: change.visibility }),
         },
       });
+    },
+
+    /** This person's direct messages in the organization, the latest first. */
+    conversations(organization: string): Promise<ConversationPage> {
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/conversations` });
+    },
+
+    /** Starts direct messages with these people; with one person, finds the one there is. */
+    startConversation(organization: string, members: string[], title?: string): Promise<Conversation> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/orgs/${part(organization)}/conversations`,
+        body: { members, ...(title ? { title } : {}) },
+      });
+    },
+
+    /** Asks the owner of a private room to let this person in. */
+    askToEnter(channel: string, room: string, note?: string): Promise<RoomEntryRequest> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/requests`,
+        body: note ? { note } : {},
+      });
+    },
+
+    /** What waits for the owner of this room. */
+    roomRequests(channel: string, room: string): Promise<RoomEntryRequestPage> {
+      return answer(transport, {
+        method: "GET",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/requests`,
+      });
+    },
+
+    /** Asks into this person's rooms that wait for them, and their own not yet answered. */
+    roomRequestsIn(organization: string): Promise<RoomEntryRequestPage> {
+      return answer(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/room-requests`,
+      });
+    },
+
+    /** The owner lets `account` into a private room, asked or not. */
+    letIn(channel: string, room: string, account: string): Promise<SharedRoom> {
+      return answer(transport, {
+        method: "PUT",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/people/${part(account)}`,
+      });
+    },
+
+    /** The owner says no to `account`, or takes back what they let in. */
+    keepOut(channel: string, room: string, account: string): Promise<SharedRoom> {
+      return answer(transport, {
+        method: "DELETE",
+        path: `/v1/channels/${part(channel)}/rooms/${part(room)}/people/${part(account)}`,
+      });
+    },
+
+    /** The organization's connectors, and this person's own; never their keys (ADR 0030). */
+    connectors(organization: string): Promise<ConnectorPage> {
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/connectors` });
+    },
+
+    /** Adds a connector: the organization's (owners and admins), or `personal`, this person's own. */
+    addConnector(organization: string, connector: NewConnector): Promise<Connector> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/orgs/${part(organization)}/connectors`,
+        body: {
+          name: connector.name,
+          title: connector.title,
+          url: connector.url,
+          ...(connector.token ? { token: connector.token } : {}),
+          personal: connector.personal ?? false,
+        },
+      });
+    },
+
+    /** Removes a connector everywhere it was on. */
+    removeConnector(connector: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/connectors/${part(connector)}` });
+    },
+
+    /** The organization's connectors turned on in this channel. */
+    channelConnectors(channel: string): Promise<ChannelConnectors> {
+      return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/connectors` });
+    },
+
+    /** Turns one of the organization's connectors on for this channel's rooms. */
+    turnOnConnector(channel: string, connector: string): Promise<ChannelConnectors> {
+      return answer(transport, {
+        method: "PUT",
+        path: `/v1/channels/${part(channel)}/connectors/${part(connector)}`,
+      });
+    },
+
+    /** Turns it off again; the channel's rooms lose its tools. */
+    turnOffConnector(channel: string, connector: string): Promise<ChannelConnectors> {
+      return answer(transport, {
+        method: "DELETE",
+        path: `/v1/channels/${part(channel)}/connectors/${part(connector)}`,
+      });
+    },
+
+    /** Who called which connector from where; for owners and admins. */
+    connectorCalls(organization: string, cursor?: string): Promise<ConnectorCallPage> {
+      return answer(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/connector-calls${cursor ? `?cursor=${part(cursor)}` : ""}`,
+      });
+    },
+
+    /** Rooms that asked to use this person's own connectors, and what they answered. */
+    connectorConsents(organization: string): Promise<ConnectorConsentPage> {
+      return answer(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/connector-consents`,
+      });
+    },
+
+    /** The owner allows their connector in that room. */
+    allowConnector(consent: string): Promise<ConnectorConsent> {
+      return answer(transport, { method: "PUT", path: `/v1/connector-consents/${part(consent)}` });
+    },
+
+    /** The owner says no; the room's agent does without it. */
+    declineConnector(consent: string): Promise<ConnectorConsent> {
+      return answer(transport, { method: "DELETE", path: `/v1/connector-consents/${part(consent)}` });
+    },
+
+    /** The organization's skills, for every room's agent (ADR 0031). */
+    orgSkills(organization: string): Promise<HubSkillPage> {
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/skills` });
+    },
+
+    /** Adds one for the whole organization; owners and admins. */
+    addOrgSkill(organization: string, skill: NewSkill): Promise<HubSkill> {
+      return answer(transport, { method: "POST", path: `/v1/orgs/${part(organization)}/skills`, body: skill });
+    },
+
+    /** The channel's own skills, for its rooms. */
+    channelSkills(channel: string): Promise<HubSkillPage> {
+      return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/skills` });
+    },
+
+    /** Adds one for this channel's rooms; its creator and admins. */
+    addChannelSkill(channel: string, skill: NewSkill): Promise<HubSkill> {
+      return answer(transport, { method: "POST", path: `/v1/channels/${part(channel)}/skills`, body: skill });
+    },
+
+    /** What a room's agent gets, and what its owner turned off. */
+    roomSkills(channel: string, room: string): Promise<RoomSkills> {
+      return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills` });
+    },
+
+    /** Adds one for this room alone; its owner. */
+    addRoomSkill(channel: string, room: string, skill: NewSkill): Promise<HubSkill> {
+      return answer(transport, { method: "POST", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills`, body: skill });
+    },
+
+    /** The room's owner turns off a skill it inherits. */
+    turnOffSkill(channel: string, room: string, skill: string): Promise<RoomSkills> {
+      return answer(transport, { method: "PUT", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills-off/${part(skill)}` });
+    },
+
+    /** Turns it back on. */
+    turnOnSkill(channel: string, room: string, skill: string): Promise<RoomSkills> {
+      return answer(transport, { method: "DELETE", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills-off/${part(skill)}` });
+    },
+
+    /** Changes a skill's description or instructions. */
+    updateSkill(skill: string, change: { description?: string; body?: string }): Promise<HubSkill> {
+      return answer(transport, { method: "PATCH", path: `/v1/skills/${part(skill)}`, body: change });
+    },
+
+    /** Removes a skill from its level, and so from every room that had it. */
+    removeSkill(skill: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/skills/${part(skill)}` });
     },
 
     /** A short pass into a shared room for the device that holds the private half of `key`. */
@@ -341,5 +644,221 @@ export function createHub(transport: HubTransport) {
         },
       });
     },
+
+    // -- Profiles, presence, chat and topics (ADR 0026) ---------------------------------------------
+
+    profile(): Promise<Profile> {
+      return answer(transport, { method: "GET", path: "/v1/me/profile" });
+    },
+
+    updateProfile(change: ProfileChange): Promise<Profile> {
+      const body: Record<string, unknown> = {};
+      if (change.displayName !== undefined) body["display_name"] = change.displayName;
+      if (change.avatar !== undefined) body["avatar"] = change.avatar;
+      if (change.bannerColor !== undefined) body["banner_color"] = change.bannerColor;
+      if (change.bannerImage !== undefined) body["banner_image"] = change.bannerImage;
+      if (change.theme !== undefined) body["theme"] = change.theme;
+      if (change.pronouns !== undefined) body["pronouns"] = change.pronouns;
+      if (change.about !== undefined) body["about"] = change.about;
+      if (change.customStatus !== undefined) body["custom_status"] = change.customStatus;
+      return answer(transport, { method: "PATCH", path: "/v1/me/profile", body });
+    },
+
+    setPresence(presence: ChosenPresence): Promise<Profile> {
+      return answer(transport, { method: "PUT", path: "/v1/me/presence", body: { presence } });
+    },
+
+    /** The profiles of an organization's members, with how each looks to this person now. */
+    async profiles(organization: string): Promise<Profile[]> {
+      const page = await answer<{ items: Profile[] }>(transport, {
+        method: "GET",
+        path: `/v1/orgs/${part(organization)}/profiles`,
+      });
+      return page.items;
+    },
+
+    /** How this person shows in one organization: the name they go by there, and more. */
+    updateOrgProfile(organization: string, change: OrgProfileChange): Promise<OrgMember> {
+      return answer(transport, {
+        method: "PATCH",
+        path: `/v1/orgs/${part(organization)}/me/profile`,
+        body: change,
+      });
+    },
+
+    /** Puts a picture, a voice message or a file on the hub, for a message to the channel. */
+    upload(channel: string, file: NewAttachment): Promise<Attachment> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/attachments`,
+        body: {
+          kind: file.kind,
+          name: file.name,
+          mime: file.mime,
+          data: file.data,
+          ...(file.width ? { width: file.width } : {}),
+          ...(file.height ? { height: file.height } : {}),
+          ...(file.durationS !== undefined ? { duration_s: file.durationS } : {}),
+          ...(file.waveform ? { waveform: file.waveform } : {}),
+        },
+      });
+    },
+
+    attachment(id: string): Promise<AttachmentData> {
+      return answer(transport, { method: "GET", path: `/v1/attachments/${part(id)}` });
+    },
+
+    /**
+     * What happened in an organization since `after`; without it, only where the stream is now.
+     * The hub waits up to `wait` seconds (25 by default) for something to happen.
+     */
+    events(organization: string, after?: string, wait?: number): Promise<HubEventPage> {
+      const path = `/v1/orgs/${part(organization)}/events`;
+      const query = after === undefined ? "" : `?after=${part(after)}${wait === undefined ? "" : `&wait=${wait}`}`;
+      return answer(transport, { method: "GET", path: `${path}${query}` });
+    },
+
+    /** The newest page of a channel's chat, oldest first; `before` asks for the page older than one. */
+    messages(channel: string, before?: string | null): Promise<MessagePage> {
+      const path = `/v1/channels/${part(channel)}/messages`;
+      return answer(transport, { method: "GET", path: before ? `${path}?before=${part(before)}` : path });
+    },
+
+    send(channel: string, message: NewMessage, idempotencyKey: string): Promise<ChatMessage> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/messages`,
+        body: wire(message),
+        idempotencyKey,
+      });
+    },
+
+    /** Says this person is typing; it lapses on its own after a few seconds. */
+    typing(channel: string, topic?: string | null): Promise<void> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/typing`,
+        body: topic ? { topic_id: topic } : {},
+      });
+    },
+
+    async topics(channel: string): Promise<Topic[]> {
+      const page = await answer<{ items: Topic[] }>(transport, {
+        method: "GET",
+        path: `/v1/channels/${part(channel)}/topics`,
+      });
+      return page.items;
+    },
+
+    createTopic(channel: string, topic: NewTopic, idempotencyKey: string): Promise<Topic> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/channels/${part(channel)}/topics`,
+        body: {
+          title: topic.title,
+          ...(topic.fromMessage ? { from_message: topic.fromMessage } : {}),
+          ...(topic.body ? { body: topic.body } : {}),
+        },
+        idempotencyKey,
+      });
+    },
+
+    updateTopic(topic: string, change: { title?: string; archived?: boolean }): Promise<Topic> {
+      return answer(transport, { method: "PATCH", path: `/v1/topics/${part(topic)}`, body: change });
+    },
+
+    /** Deletes a topic for good with its messages; the message it started from stays. */
+    deleteTopic(topic: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/topics/${part(topic)}` });
+    },
+
+    topicMessages(topic: string, before?: string | null): Promise<MessagePage> {
+      const path = `/v1/topics/${part(topic)}/messages`;
+      return answer(transport, { method: "GET", path: before ? `${path}?before=${part(before)}` : path });
+    },
+
+    sendInTopic(topic: string, message: NewMessage, idempotencyKey: string): Promise<ChatMessage> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/topics/${part(topic)}/messages`,
+        body: wire(message),
+        idempotencyKey,
+      });
+    },
+
+    editMessage(message: string, body: string): Promise<ChatMessage> {
+      return answer(transport, { method: "PATCH", path: `/v1/messages/${part(message)}`, body: { body } });
+    },
+
+    /** The author or a manager deletes it; it keeps its place with the text gone. */
+    deleteMessage(message: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/messages/${part(message)}` });
+    },
+
+    react(message: string, emoji: string, on: boolean): Promise<ChatMessage> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/messages/${part(message)}/reactions`,
+        body: { emoji, on },
+      });
+    },
+
+    // -- Context (ADR 0027) ---------------------------------------------------------------------------
+
+    /** The organization's own context (`channel` omitted) or a channel's, by status. */
+    async context(scope: { organization: string } | { channel: string }, status: ContextStatus = "active"): Promise<ContextEntry[]> {
+      const base = "organization" in scope ? `/v1/orgs/${part(scope.organization)}/context` : `/v1/channels/${part(scope.channel)}/context`;
+      const page = await answer<{ items: ContextEntry[] }>(transport, { method: "GET", path: status === "active" ? base : `${base}?status=${status}` });
+      return page.items;
+    },
+
+    addContext(scope: { organization: string } | { channel: string }, entry: NewContextEntry, idempotencyKey: string): Promise<ContextEntry> {
+      const path = "organization" in scope ? `/v1/orgs/${part(scope.organization)}/context` : `/v1/channels/${part(scope.channel)}/context`;
+      return answer(transport, {
+        method: "POST",
+        path,
+        body: {
+          title: entry.title ?? "",
+          body: entry.body ?? "",
+          ...(entry.icon ? { icon: entry.icon } : {}),
+          ...(entry.parentId ? { parent_id: entry.parentId } : {}),
+          ...(entry.position !== undefined ? { position: entry.position } : {}),
+          ...(entry.pinned ? { pinned: true } : {}),
+          ...(entry.source ? { source: entry.source } : {}),
+          ...(entry.proposed ? { proposed: true } : {}),
+        },
+        idempotencyKey,
+      });
+    },
+
+    changeContext(entry: string, change: ContextChange): Promise<ContextEntry> {
+      return answer(transport, { method: "PATCH", path: `/v1/context/${part(entry)}`, body: change });
+    },
+
+    /** Deletes a page put away, or a suggestion, for good with the pages under it. */
+    deleteContext(entry: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/context/${part(entry)}` });
+    },
+
+    /** Every version of an entry, newest first. */
+    async contextHistory(entry: string): Promise<ContextRevision[]> {
+      const page = await answer<{ items: ContextRevision[] }>(transport, { method: "GET", path: `/v1/context/${part(entry)}/history` });
+      return page.items;
+    },
+
+    /** Active entries of the organization and its channels, or of the organization and one channel. */
+    searchContext(organization: string, query: string, channel?: string | null): Promise<ContextSearchPage> {
+      const q = `q=${encodeURIComponent(query)}${channel ? `&channel=${part(channel)}` : ""}`;
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/context/search?${q}` });
+    },
+  };
+}
+
+function wire(message: NewMessage): Record<string, unknown> {
+  return {
+    body: message.body,
+    ...(message.replyTo ? { reply_to: message.replyTo } : {}),
+    ...(message.mentions?.length ? { mentions: message.mentions } : {}),
+    ...(message.attachments?.length ? { attachments: message.attachments } : {}),
   };
 }

@@ -13,7 +13,6 @@ import { NAV_LABEL, NAV_ROW, SidebarActions, type Mission } from "./SidebarActio
 import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
-import { TeamSwitch } from "./TeamSwitch";
 import { Avatar } from "./chat/Timeline";
 
 export interface Thread {
@@ -109,6 +108,7 @@ export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpe
                 <div key={item.room} className="group/row relative">
                   <button
                     type="button"
+                    data-nav
                     data-active={active === item.room || undefined}
                     onClick={() => onOpenJoined(item.room)}
                     title={item.host ? `Hosted by ${item.host}` : item.room}
@@ -219,7 +219,6 @@ export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpe
       </div>
 
 
-      {shell().can.teams ? <TeamSwitch /> : null}
     </aside>
   );
 }
@@ -266,6 +265,7 @@ function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, on
     <div className="group/row relative">
       <button
         type="button"
+        data-nav
         data-active={active || undefined}
         onClick={onOpen}
         style={{ paddingInlineStart: depth > 0 ? inset : undefined }}

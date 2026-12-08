@@ -56,6 +56,8 @@ class ContextBuilder:
     agents: SkillCatalog | None = None
     # What the host's plugins tell the agent, read again at the start of each run.
     plugins: SkillCatalog | None = None
+    # What the organization and the room's channel pinned, read again at the start of each run.
+    org: SkillCatalog | None = None
     # The declared tools' own rules, as in pi.
     tool_rules: tuple[str, ...] = ()
 
@@ -74,6 +76,7 @@ class ContextBuilder:
             (ContextPartKind.SKILLS, self.skills),
             (ContextPartKind.AGENTS, self.agents),
             (ContextPartKind.PLUGINS, self.plugins),
+            (ContextPartKind.ORG_CONTEXT, self.org),
         ):
             if catalog is not None and (text := catalog.describe()):
                 parts.append((kind, text))

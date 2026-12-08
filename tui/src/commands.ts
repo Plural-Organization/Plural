@@ -30,34 +30,16 @@ export function mentionHints(value: string, people: Mentionable[]): CommandHint[
   }));
 }
 
-/** A teammate's session `/ask` can reach: `name` is what follows the @, `detail` says where they are. */
-export interface AskTarget {
-  name: string;
-  detail: string;
-}
-
-export function askHints(value: string, targets: AskTarget[]): CommandHint[] | null {
-  const typing = /^(\/(?:ask|brief)\s+)@([^\s]*)$/i.exec(value);
-  if (typing === null) {
-    return null;
-  }
-  const prefix = (typing[2] ?? "").toLowerCase();
-  return targets
-    .filter((target) => target.name.toLowerCase().startsWith(prefix))
-    .map((target) => ({ name: target.name, usage: `@${target.name}`, description: target.detail, insert: `${typing[1] ?? ""}@${target.name} ` }));
-}
-
 export function suggestions(
   value: string,
   role: Role | undefined,
   people: Mentionable[] = [],
   plugins: CommandHint[] = [],
-  targets: AskTarget[] = [],
 ): CommandHint[] {
   if (value.startsWith("/") && !value.includes(" ") && !value.includes("\n")) {
     return suggestCommands("tui", value, role, plugins);
   }
-  return askHints(value, targets) ?? mentionHints(value, people);
+  return mentionHints(value, people);
 }
 
 export function visibleSuggestionWindow(

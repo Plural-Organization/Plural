@@ -3,7 +3,7 @@
 from datetime import timedelta
 from typing import Any
 
-from test_fake_hub_orgs import START, Hub, code
+from tests.integration.test_fake_hub_orgs import START, Hub, code
 
 
 def team() -> tuple[Hub, str]:

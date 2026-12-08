@@ -63,7 +63,6 @@ function readLoginError(): void {
 }
 
 const refused = (): Promise<never> => Promise.reject(new Error(NOT_HERE));
-const noTeams = async () => ({ ok: false as const, problem: "other" as const, message: NOT_HERE });
 const nothing = () => () => undefined;
 
 function download(name: string, data: Uint8Array, open: boolean): string {
@@ -126,14 +125,9 @@ const bridge: PluralDesktop = {
       account: ACCOUNTS_URL === "" ? { linked: status?.linked ?? false, email: null, expiresAt: null } : { linked: me !== null, email: me?.email ?? null, expiresAt: null },
     };
   },
-  teams: async () => [],
-  useTeam: async () => ({ ok: false, message: NOT_HERE }),
-  teamCreate: noTeams,
-  teamJoin: noTeams,
-  teamInvite: noTeams,
-  teamMembers: noTeams,
-  teamLeave: noTeams,
   installEngine: async () => ({ opened: false, command: INSTALL }),
+  updateCheck: async () => ({ supported: false, current: "", latest: null, problem: null }),
+  updateInstall: async () => ({ ok: false, message: NOT_HERE }),
   async login() {
     if (ACCOUNTS_URL === "") throw new Error(t("This build has no Plural sign-in."));
     browserAnalytics().track("sign_in_started");
@@ -170,7 +164,7 @@ export function browserShell(): Shell {
   return {
     ...bridge,
     kind: "browser",
-    can: { git: false, teams: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "" },
+    can: { git: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "" },
     hubTransport: () => fetchHubTransport({ base: ACCOUNTS_URL }),
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),
