@@ -31,7 +31,7 @@ Plural Workspaces is for engineering teams where everyone already works with a c
 - **your model, your login** — Claude Code, Codex, other coding CLIs, an API key, any OpenAI-compatible endpoint, or a local model.
 - **event-sourced** — an append-only log is the source of truth. reconnect, replay and audit come for free.
 
-Chat, context, direct messages, private rooms, connectors and team skills are newer than the latest desktop release; they come with the next one.
+Team skills are in the app, but our hub does not serve them yet.
 
 ## install
 
