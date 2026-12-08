@@ -1,5 +1,6 @@
 import type { TeamProof } from "../protocol";
-import { authorizationHeader, freshNonce, httpBase, joinMessage, keyProofMessage, nowSeconds, requestMessage } from "./protocol";
+import { freshNonce, nowSeconds, type Stamp } from "../hub/join";
+import { authorizationHeader, httpBase, joinMessage, keyProofMessage, requestMessage } from "./protocol";
 import { closedTunnel, isTunnelHost, TUNNEL_GONE } from "./tunnel";
 import type { AccountProof, MemberView, SessionCard, TeamGrant, TeamProfile } from "./types";
 
@@ -11,11 +12,6 @@ export interface TeamPlatform {
   // The SHA-256 of the bytes, hex.
   sha256(body: Uint8Array): Promise<string>;
   fetch(url: string, init: RequestInit): Promise<Response>;
-}
-
-export interface Stamp {
-  timestamp?: number;
-  nonce?: string;
 }
 
 export async function authorization(

@@ -2,8 +2,20 @@
 // and this device signs that the pass is its own. The Python host makes the same string
 // (src/plural/security/identity.py `room_join_message`); team-vectors.json holds the values.
 import type { HubProof } from "../protocol";
-import type { Stamp } from "../team/api";
-import { freshNonce, nowSeconds } from "../team/protocol";
+
+/** A fixed time and nonce, for tests that compare against the Python reference. */
+export interface Stamp {
+  timestamp?: number;
+  nonce?: string;
+}
+
+export function freshNonce(): string {
+  return [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function nowSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
 
 export function roomJoinMessage(url: string, room: string, timestamp: number, nonce: string): string {
   return `plural-room-join\n${url}\n${room}\n${timestamp}\n${nonce}`;

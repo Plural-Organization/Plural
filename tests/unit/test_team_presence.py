@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from plural.host.repo import name_from_remote
-from plural.protocol.models import JoinRequestView, Participant, Role, SessionState
+from plural.protocol.models import Participant, Role, SessionState
 from plural.protocol.team import (
     CardDraft,
     Endpoint,
@@ -115,19 +115,16 @@ def test_the_repository_is_named_from_its_remote() -> None:
     assert name_from_remote("") is None
 
 
-def test_status_and_viewers_come_from_the_state() -> None:
-    from plural.host.team_presence import status_of, viewers_of
+def test_viewers_come_from_the_state() -> None:
+    from plural.host.team_presence import viewers_of
 
     state = SessionState()
-    assert status_of(state) is SessionStatus.IDLE
     people = {
         "p_a": Participant(id="p_a", name="a", role=Role.VIEWER, connected=True),
         "p_b": Participant(id="p_b", name="b", role=Role.VIEWER, connected=False),
         "p_c": Participant(id="p_c", name="c", role=Role.PARTICIPANT, connected=True),
     }
     assert viewers_of(state.model_copy(update={"participants": people})) == 1
-    knocking = {"j_1": JoinRequestView(id="j_1", name="x", client="tui", requested_at=NOW)}
-    assert status_of(state.model_copy(update={"join_requests": knocking})) is SessionStatus.WAITING
 
 
 def test_a_card_names_the_agent_the_session_runs(tmp_path: Path) -> None:

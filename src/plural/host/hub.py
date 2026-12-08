@@ -26,7 +26,6 @@ from plural.host.account import AccountError, AccountStore
 from plural.host.config import HostSettings
 from plural.host.relay_http import urlopen
 from plural.host.repo import RepoFacts, repo_facts
-from plural.host.team_presence import status_of
 from plural.protocol.hub import (
     HubProblem,
     RoomStatus,
@@ -182,6 +181,12 @@ def _line(text: str) -> str:
     if len(first) > ACTIVITY_CHARS:
         first = first[: ACTIVITY_CHARS - 1].rstrip() + "…"
     return first
+
+
+def status_of(state: SessionState) -> RoomStatus:
+    if state.approvals or state.proposals or state.join_requests or state.access_requests:
+        return RoomStatus.WAITING
+    return RoomStatus.RUNNING if state.run is not None else RoomStatus.IDLE
 
 
 def activity_of(state: SessionState) -> str | None:

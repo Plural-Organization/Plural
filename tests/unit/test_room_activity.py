@@ -2,10 +2,12 @@
 
 from datetime import UTC, datetime
 
-from plural.host.hub import activity_of
+from plural.host.hub import activity_of, status_of
+from plural.protocol.hub import RoomStatus
 from plural.protocol.models import (
     ApprovalView,
     EntryKind,
+    JoinRequestView,
     Origin,
     Provenance,
     Role,
@@ -47,3 +49,14 @@ def test_a_working_room_shows_its_tool_and_a_waiting_one_what_it_waits_for() -> 
     approval = ApprovalView(id="a_1", call=call, provenance=ME, timeout_at=datetime.now(UTC))
     waiting = running.model_copy(update={"approvals": {"a_1": approval}})
     assert activity_of(waiting) == "Waits for approval: edit src/auth.ts"
+
+
+def test_a_room_waits_while_anyone_waits_for_its_host() -> None:
+    assert status_of(SessionState()) is RoomStatus.IDLE
+    running = SessionState(run=RunView(id="r_1", prompt_id="p_1", provenance=ME))
+    assert status_of(running) is RoomStatus.RUNNING
+    knock = JoinRequestView(id="j_1", name="x", client="web", requested_at=datetime.now(UTC))
+    assert (
+        status_of(running.model_copy(update={"join_requests": {"j_1": knock}}))
+        is RoomStatus.WAITING
+    )

@@ -12,6 +12,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketExce
 
 from plural.host.config import HostSettings
 from plural.host.conflicts import ConflictBoard
+from plural.host.hub import status_of
 from plural.host.repo import RepoFacts, repo_facts
 from plural.host.team import DirectoryClient, TeamError, TeamStore, http_base
 from plural.protocol.models import Role, SessionState
@@ -59,12 +60,6 @@ def ensure_ready(settings: HostSettings, store: TeamStore) -> None:
         )
 
 
-def status_of(state: SessionState) -> SessionStatus:
-    if state.approvals or state.proposals or state.join_requests or state.access_requests:
-        return SessionStatus.WAITING
-    return SessionStatus.RUNNING if state.run is not None else SessionStatus.IDLE
-
-
 def viewers_of(state: SessionState) -> int:
     return sum(
         1
@@ -86,7 +81,7 @@ def draft_of(
         repo=repo.name,
         branch=repo.branch,
         title=settings.title,
-        status=status_of(state),
+        status=SessionStatus(status_of(state)),
         viewers=viewers_of(state),
         endpoints=endpoints_of(settings, room),
         repo_id=repo.repo_id,

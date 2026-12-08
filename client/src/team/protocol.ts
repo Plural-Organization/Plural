@@ -23,14 +23,6 @@ export function authorizationHeader(certificate: string, timestamp: number, nonc
   return `Plural cert=${certificate} ts=${timestamp} nonce=${nonce} sig=${signature}`;
 }
 
-export function freshNonce(): string {
-  return [...globalThis.crypto.getRandomValues(new Uint8Array(8))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export function nowSeconds(): number {
-  return Math.floor(Date.now() / 1000);
-}
-
 // An invite code as the relay compares it: lowercase letters and digits, without the "tm" prefix
 // (relay/directory.py `normalize_code`).
 export function normalizeTeamCode(code: string): string {
