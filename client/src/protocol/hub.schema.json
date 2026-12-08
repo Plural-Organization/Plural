@@ -3551,6 +3551,140 @@
       ],
       "type": "object"
     },
+    "RoomQuestion": {
+      "description": "Plural asks a room's agent for someone in the chat (plan stage 4.2). The room's host takes\nit and lets its agent answer; in a room that is not open, only once its owner says yes.",
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "answered_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "asked_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "asked_by_name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RoomQuestionStatus",
+          "default": "pending"
+        },
+        "text": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "channel_id",
+        "room_id",
+        "asked_by",
+        "asked_by_name",
+        "text",
+        "open",
+        "status",
+        "answer",
+        "created_at",
+        "answered_at"
+      ],
+      "type": "object"
+    },
+    "RoomQuestionAnswer": {
+      "additionalProperties": false,
+      "description": "The room's host gives its agent's answer, or says the owner did not let it in.",
+      "properties": {
+        "declined": {
+          "default": false,
+          "type": "boolean"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 8000,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RoomQuestionPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/RoomQuestion"
+          },
+          "maxItems": 50,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "RoomQuestionStatus": {
+      "enum": [
+        "pending",
+        "answered",
+        "declined"
+      ],
+      "type": "string"
+    },
     "RoomRequestEvent": {
       "description": "A request to come into a private room, asked or answered. Only its owner and the person\nwho asked are told.",
       "properties": {
@@ -4615,6 +4749,15 @@
     "room_pass_request": {
       "$ref": "#/$defs/RoomPassRequest"
     },
+    "room_question": {
+      "$ref": "#/$defs/RoomQuestion"
+    },
+    "room_question_answer": {
+      "$ref": "#/$defs/RoomQuestionAnswer"
+    },
+    "room_question_page": {
+      "$ref": "#/$defs/RoomQuestionPage"
+    },
     "room_skills": {
       "$ref": "#/$defs/RoomSkills"
     },
@@ -4660,6 +4803,9 @@
   },
   "required": [
     "ground",
+    "room_question",
+    "room_question_page",
+    "room_question_answer",
     "org_assistant",
     "org_assistant_update",
     "organization",

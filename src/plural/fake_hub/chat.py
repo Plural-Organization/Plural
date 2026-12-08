@@ -299,8 +299,11 @@ class Chat:
             )
             self.topics[topic.id] = topic
             self._say(channel, TopicEvent(topic=topic))
-        if PLURAL_ACCOUNT in message.mentions and account != PLURAL_ACCOUNT:
-            self.hub.assistant.mentioned(channel, topic, message)
+        if account != PLURAL_ACCOUNT:
+            if PLURAL_ACCOUNT in message.mentions:
+                self.hub.assistant.mentioned(channel, topic, message)
+            else:
+                self.hub.assistant.replied(message)
         return message
 
     def _page(self, request: Request, ids: list[str]) -> MessagePage:

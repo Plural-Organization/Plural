@@ -24,8 +24,24 @@ decision 11 where it runs, decision 12 whether it may ask private sessions.
   connector calls it made. A connector call from the chat is logged with no room.
 - In a direct chat it answers only there; nothing of the chat leaves it.
 
+### Asking people and sessions (stage 4.2)
+
+- `search_chat` finds older messages of the channel, `list_rooms` lists the channel's sessions the
+  asker may see.
+- `ask_user(person, question)` posts the question in the thread, mentioning the person. Their
+  reply to that message (no one else's) brings Plural back to answer.
+- `ask_session(room, question)` queues a `RoomQuestion` for the room. Its host takes it every five
+  seconds and puts it through the path another session's ask takes: the owner lets it in, unless
+  the room is open and its owner lets the team ask (decision 12). A room the asker may not enter
+  is not asked: Plural is told to ask its owner instead. The agent's last message goes back to
+  the hub, and Plural answers in the thread with it. A question the owner turns down is told too.
+- While it waits Plural says whom it asked; the answer is a new message replying to the same
+  question, grounded on the room or person.
+
 ## Consequences
 
 - Every answer is paid from the organization's key.
 - The fake hub answers with a scripted Plural when no key is set, so the path can be tried.
-- The real hub must add the assistant settings route, the mention hook and `grounds`.
+- A question waits as long as the room's owner does; nothing expires it yet.
+- The real hub must add the assistant settings route, the mention hook, `grounds` and the
+  room question routes.

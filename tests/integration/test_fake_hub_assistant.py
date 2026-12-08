@@ -116,7 +116,14 @@ def test_plural_answers_in_the_topic_from_the_thread_and_the_context() -> None:
     first = script.asked[0]
     assert "We run on Fly." in first.system
     assert said.json()["id"] in first.messages[0].content
-    assert {tool.name for tool in first.tools} == {"context_search", "read_context"}
+    assert {tool.name for tool in first.tools} == {
+        "context_search",
+        "read_context",
+        "search_chat",
+        "list_rooms",
+        "ask_session",
+        "ask_user",
+    }
     found = script.asked[1].messages[-1]
     assert found.role == "tool"
     assert deploy["id"] in found.content
@@ -162,3 +169,105 @@ def test_owners_set_plural_up_and_the_key_is_never_read_back() -> None:
     time.sleep(0.1)
     bodies = [m["body"] for m in hub.send("a_own", "GET", where).json()["items"]]
     assert "should not be said" not in bodies
+
+
+def test_plural_asks_an_open_session_and_answers_once_it_replies() -> None:
+    hub, _, channel, room = team()
+    hub.send("a_own", "PATCH", room, {"title": "Auth rewrite"}, machine="m_own")
+    script = Script(
+        uses("list_rooms"),
+        uses("ask_session", room="r_one", question="Where is auth at?"),
+        says("I asked the session “Auth rewrite”; I'll be back."),
+        says("Auth is half done: the token refresh is merged."),
+    )
+    thinks(hub, script)
+    where = f"/v1/channels/{channel}/messages"
+    question = ask(hub, where, "@Plural what's up with auth?", who="a_mem")
+    first = answer(hub, where)
+    assert first["body"] == "I asked the session “Auth rewrite”; I'll be back."
+    assert [(g["kind"], g["id"]) for g in first["grounds"]] == [("room", "r_one")]
+    listed = script.asked[1].messages[-1].content
+    assert '"id": "r_one"' in listed
+    assert '"open": true' in listed
+
+    # Only the room's host takes its questions.
+    questions = f"{room}/questions"
+    assert hub.send("a_mem", "GET", questions).status_code == 403
+    pending = hub.send("a_own", "GET", questions, machine="m_own").json()["items"]
+    assert [(q["text"], q["asked_by"], q["open"]) for q in pending] == [
+        ("Where is auth at?", "a_mem", True)
+    ]
+    reply = {"text": "Token refresh merged, logout left."}
+    done = hub.send(
+        "a_own", "POST", f"{questions}/{pending[0]['id']}/answer", reply, machine="m_own"
+    )
+    assert done.json()["status"] == "answered"
+    assert hub.send("a_own", "GET", questions, machine="m_own").json()["items"] == []
+
+    bodies: list[Any] = []
+    for _ in range(100):
+        bodies = [
+            m
+            for m in hub.send("a_mem", "GET", where).json()["items"]
+            if m["author_account_id"] == PLURAL_ACCOUNT
+        ]
+        if len(bodies) == 2:
+            break
+        time.sleep(0.02)
+    last: dict[str, Any] = bodies[-1]
+    assert last["body"] == "Auth is half done: the token refresh is merged."
+    assert last["reply_to"] == question["id"]
+    assert ("room", "r_one") in [(g["kind"], g["id"]) for g in last["grounds"]]
+    assert "Token refresh merged, logout left." in script.asked[-1].messages[0].content
+
+
+def test_plural_asks_a_person_in_the_thread_and_goes_on_with_their_reply() -> None:
+    hub, org, channel, _ = team()
+    member = hub.send("a_own", "GET", f"/v1/orgs/{org}/members").json()["items"]
+    name = next(m["name"] for m in member if m["account_id"] == "a_mem")
+    script = Script(
+        uses("ask_user", person=name, question="did you deploy today?"),
+        says(f"I asked {name}."),
+        says("Yes, they deployed at noon."),
+    )
+    thinks(hub, script)
+    where = f"/v1/channels/{channel}/messages"
+    ask(hub, where, "@Plural did anyone deploy today?")
+    first = answer(hub, where)
+    asked = next(
+        m
+        for m in hub.send("a_own", "GET", where).json()["items"]
+        if m["author_account_id"] == PLURAL_ACCOUNT and m["mentions"] == ["a_mem"]
+    )
+    assert asked["body"] == f"@{name} did you deploy today?"
+    assert first["body"] == f"I asked {name}."
+
+    # Someone else's reply does not count; theirs does.
+    hub.send("a_own", "POST", where, {"body": "not me", "reply_to": asked["id"]})
+    hub.send("a_mem", "POST", where, {"body": "yes, at noon", "reply_to": asked["id"]})
+    said: list[str] = []
+    for _ in range(100):
+        said = [
+            m["body"]
+            for m in hub.send("a_own", "GET", where).json()["items"]
+            if m["author_account_id"] == PLURAL_ACCOUNT
+        ]
+        if "Yes, they deployed at noon." in said:
+            break
+        time.sleep(0.02)
+    assert said[-1] == "Yes, they deployed at noon."
+    assert "yes, at noon" in script.asked[-1].messages[0].content
+
+
+def test_a_private_session_is_asked_through_its_owner() -> None:
+    hub, _, channel, room = team()
+    hub.send("a_own", "PATCH", room, {"visibility": "private"}, machine="m_own")
+    script = Script(uses("ask_session", room="r_one", question="status?"), says("ok"))
+    thinks(hub, script)
+    where = f"/v1/channels/{channel}/messages"
+    ask(hub, where, "@Plural status of r_one?", who="a_mem")
+    answer(hub, where)
+    refused = script.asked[1].messages[-1]
+    assert refused.is_error
+    assert "ask its owner" in refused.content
+    assert hub.send("a_own", "GET", f"{room}/questions", machine="m_own").json()["items"] == []

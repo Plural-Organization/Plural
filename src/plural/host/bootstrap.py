@@ -52,7 +52,14 @@ from plural.host.gateway import Gateway
 from plural.host.handover import HandedAway, HandoverDesk
 from plural.host.hub import HubClient, HubPresence, open_hub_presence
 from plural.host.hub_admission import HubAdmission, account_of
-from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, RelayStateChanged, SkillsUpdated
+from plural.host.inbox import (
+    HostDisplaced,
+    HubQuestion,
+    Inbox,
+    McpUpdated,
+    RelayStateChanged,
+    SkillsUpdated,
+)
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
@@ -68,6 +75,7 @@ from plural.host.providers import (
 )
 from plural.host.publisher import Publisher
 from plural.host.repo import git_branch
+from plural.host.room_questions import RoomQuestions
 from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator
 from plural.host.team import DirectoryClient, TeamProfile, TeamStore
@@ -80,6 +88,7 @@ from plural.host.transport.relay_link import RelayLink
 from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
 from plural.protocol.events import HostHandedOver
+from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import HOST_PARTICIPANT_ID, Participant, Role
 from plural.security.accounts_key import AccountsKey
 from plural.security.keys import load_or_create_host_key
@@ -122,6 +131,8 @@ class Host:
     connectors: RoomConnectors | None = None
     # The room's team skills, written to its skills folder; None for a private room.
     team_skills: TeamSkills | None = None
+    # Plural's questions from the team's chat (ADR 0032); None for a private room.
+    room_questions: RoomQuestions | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
@@ -145,6 +156,8 @@ class Host:
                     group.create_task(self.connectors.run(), name="connectors")
                 if self.team_skills is not None:
                     group.create_task(self.team_skills.run(), name="team_skills")
+                if self.room_questions is not None:
+                    group.create_task(self.room_questions.run(), name="room_questions")
         except* HandedAway:
             raise HandedAway(f"the room {self.room} is another host's now") from None
 
@@ -391,6 +404,10 @@ async def _assemble(
         await skills.refresh()
         inbox.put(SkillsUpdated())
 
+    async def hub_asked(question: RoomQuestion) -> None:
+        inbox.put(HubQuestion(question))
+
+    room_questions = RoomQuestions(hub_client, room, hub_asked) if shared else None
     team_skills = (
         TeamSkills(hub_client, room, state_dir / "team-skills" / room, on_change=skills_changed)
         if shared
@@ -505,6 +522,8 @@ async def _assemble(
             connectors.follow(lambda: presence.channel)
         if team_skills is not None:
             team_skills.follow(lambda: presence.channel)
+        if room_questions is not None:
+            room_questions.follow(lambda: presence.channel)
     hub = (
         await _hub_admission(settings, store, clock, room, shown, hub_client)
         if shown is not None
@@ -576,6 +595,8 @@ async def _assemble(
     desk.attach(actor.board)
     people.attach(lambda: actor.state)
     actor.lend_through(people)
+    if room_questions is not None:
+        actor.answer_hub_through(room_questions)
     await actor.start()
     transport: HostTransport = (
         RelayLink(
@@ -613,6 +634,7 @@ async def _assemble(
         team_context=team_context,
         connectors=connectors,
         team_skills=team_skills,
+        room_questions=room_questions,
         displaced=displaced,
     )
 

@@ -882,6 +882,43 @@ class OrgAssistantUpdate(HubWrite):
     api_key: str | None = Field(default=None, max_length=400)
 
 
+class RoomQuestionStatus(StrEnum):
+    PENDING = "pending"
+    ANSWERED = "answered"
+    DECLINED = "declined"
+
+
+class RoomQuestion(Model):
+    """Plural asks a room's agent for someone in the chat (plan stage 4.2). The room's host takes
+    it and lets its agent answer; in a room that is not open, only once its owner says yes."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    channel_id: ResourceId
+    room_id: ResourceId
+    # Who mentioned Plural, and their name as the room shows it.
+    asked_by: ResourceId
+    asked_by_name: DisplayName
+    text: str = Field(min_length=1, max_length=4000)
+    # The room is open in its channel: its host may let it in without asking the owner.
+    open: bool
+    status: RoomQuestionStatus = RoomQuestionStatus.PENDING
+    answer: str | None = Field(default=None, max_length=8000)
+    created_at: AwareDatetime
+    answered_at: AwareDatetime | None = None
+
+
+class RoomQuestionPage(Model):
+    items: tuple[RoomQuestion, ...] = Field(max_length=50)
+
+
+class RoomQuestionAnswer(HubWrite):
+    """The room's host gives its agent's answer, or says the owner did not let it in."""
+
+    text: str = Field(default="", max_length=8000)
+    declined: bool = False
+
+
 # -- Connectors (ADR 0030) ---------------------------------------------------------------------
 
 # The name a connector's tools carry for the agent: `github__get_issue`.
@@ -1141,6 +1178,9 @@ class HubContract(BaseModel):
     """Schema root that keeps every Hub type reachable by the TS generator."""
 
     ground: Ground
+    room_question: RoomQuestion
+    room_question_page: RoomQuestionPage
+    room_question_answer: RoomQuestionAnswer
     org_assistant: OrgAssistant
     org_assistant_update: OrgAssistantUpdate
     organization: Organization

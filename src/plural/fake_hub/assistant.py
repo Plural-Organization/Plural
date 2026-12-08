@@ -6,12 +6,17 @@ It reads the thread (a topic's messages and the channel's last ones), the pinned
 organization and the channel, searches the rest of the context, and calls the channel's shared
 connectors. The answer names what it rests on: the messages and pages it cites, the connector
 calls it made.
+
+When it needs someone (stage 4.2), it asks: a person by mentioning them in the thread, a room's
+agent through the room's host. It says whom it asked, and once the answer comes, goes on in the
+same thread.
 """
 
 import asyncio
 import json
 import re
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 import structlog
@@ -47,6 +52,14 @@ from plural.protocol.hub import (
     OrgAssistant,
     OrgAssistantUpdate,
     OrgRole,
+    RoomEntry,
+    RoomQuestion,
+    RoomQuestionAnswer,
+    RoomQuestionPage,
+    RoomQuestionStatus,
+    RoomStatus,
+    RoomVisibility,
+    SharedRoom,
     Topic,
     TypingEvent,
 )
@@ -72,6 +85,10 @@ Use what the team has written down before guessing. Pinned context of the organi
 channel is below; search the rest with context_search and open a page with read_context. Tools
 named connector__tool reach the team's services.
 
+When the answer is with a person or in someone's session, ask: list_rooms shows the channel's
+sessions, ask_session asks one's agent, ask_user asks a person in this thread. Then say whom you
+asked and stop; you are called again with the answer. search_chat finds older messages.
+
 Cite what you rest on right after the claim: [m:<message id>] for a message of the chat,
 [c:<page id>] for a context page. Cite only ids you were shown. If you do not know, say so.
 
@@ -86,6 +103,41 @@ LOOK_UP: Final = (
             "type": "object",
             "properties": {"query": {"type": "string", "description": "Words to look for"}},
             "required": ["query"],
+        },
+    ),
+    ToolSchema(
+        name="search_chat",
+        description="Search all of this channel's messages, older ones and topics included.",
+        parameters={
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+    ),
+    ToolSchema(
+        name="list_rooms",
+        description="The channel's sessions: id, title, owner, project, status, open or not.",
+        parameters={"type": "object", "properties": {}},
+    ),
+    ToolSchema(
+        name="ask_session",
+        description=(
+            "Ask a session's agent. Its answer comes later. A session that is not open asks "
+            "its owner first."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"room": {"type": "string"}, "question": {"type": "string"}},
+            "required": ["room", "question"],
+        },
+    ),
+    ToolSchema(
+        name="ask_user",
+        description="Ask a member of the channel, by name, in this thread; they reply later.",
+        parameters={
+            "type": "object",
+            "properties": {"person": {"type": "string"}, "question": {"type": "string"}},
+            "required": ["person", "question"],
         },
     ),
     ToolSchema(
@@ -139,6 +191,17 @@ class ScriptedPlural:
         yield TextDelta(text=f"From “{best['title']}”: {best['snippet']} [c:{best['id']}]")
 
 
+@dataclass(frozen=True)
+class Waiting:
+    """Where Plural asked from, to go on there once the answer comes."""
+
+    channel_id: str
+    topic_id: str | None
+    asked_message_id: str
+    # Who it asked: a room or a person.
+    ground: Ground
+
+
 class Assistant:
     def __init__(self, hub: "FakeHub", brain: Brain = default_brain) -> None:
         self.hub = hub
@@ -146,6 +209,10 @@ class Assistant:
         self.settings: dict[str, OrgAssistant] = {}
         self.keys: dict[str, str] = {}
         self.running: set[asyncio.Task[None]] = set()
+        self.questions: dict[str, RoomQuestion] = {}
+        # By room question id, and by the id of Plural's message that asked a person.
+        self.waiting: dict[str, Waiting] = {}
+        self.asked_people: dict[str, tuple[str, Waiting]] = {}
 
     def _error(self, status: int, code: str, message: str) -> Exception:
         from plural.fake_hub.app import FakeHubError
@@ -158,6 +225,86 @@ class Assistant:
     def forget_organization(self, organization_id: str) -> None:
         self.settings.pop(organization_id, None)
         self.keys.pop(organization_id, None)
+        for question in [
+            q for q in self.questions.values() if q.organization_id == organization_id
+        ]:
+            self.questions.pop(question.id, None)
+            self.waiting.pop(question.id, None)
+
+    # -- a room's host takes Plural's questions --------------------------------------------------
+
+    def _hosted(self, request: Request, account: str, machine: str | None) -> SharedRoom:
+        channel_id = str(request.path_params["channel"])
+        self.hub._channel(channel_id, account)
+        room = self.hub._room(channel_id, str(request.path_params["room"]))
+        if room.owner_account_id != account or machine != room.host_machine:
+            raise self._error(403, "wrong_machine", "only the room's host takes its questions")
+        return room
+
+    async def room_questions(self, request: Request) -> Response:
+        account, _, machine = await self.hub._identity(request)
+        room = self._hosted(request, account, machine)
+        pending = [
+            q
+            for q in self.questions.values()
+            if q.room_id == room.id and q.status == RoomQuestionStatus.PENDING
+        ]
+        return self.hub._json(RoomQuestionPage(items=tuple(pending[:50])))
+
+    async def answer_question(self, request: Request) -> Response:
+        account, _, machine = await self.hub._identity(request)
+        room = self._hosted(request, account, machine)
+        question = self.questions.get(str(request.path_params["question"]))
+        if question is None or question.room_id != room.id:
+            raise self._error(404, "not_found", "question not found")
+        if question.status != RoomQuestionStatus.PENDING:
+            raise self._error(409, "answered", "that question has its answer")
+        asked = await self.hub._body(request, RoomQuestionAnswer)
+        question = question.model_copy(
+            update={
+                "status": RoomQuestionStatus.DECLINED
+                if asked.declined
+                else RoomQuestionStatus.ANSWERED,
+                "answer": None if asked.declined else asked.text,
+                "answered_at": self.hub.clock(),
+            }
+        )
+        self.questions[question.id] = question
+        waiting = self.waiting.pop(question.id, None)
+        if waiting is not None:
+            title = room.title or room.id
+            said = (
+                f"The owner of the session “{title}” did not let your question in."
+                if asked.declined
+                else f"The session “{title}” answered your question “{question.text}”:\n"
+                f"{asked.text or '(nothing)'}"
+            )
+            self._go_on(waiting, said)
+        return self.hub._json(question)
+
+    def replied(self, message: ChatMessage) -> None:
+        """Someone answered in the thread a question Plural asked them there."""
+        if message.reply_to is None:
+            return
+        found = self.asked_people.get(message.reply_to)
+        if found is None or found[0] != message.author_account_id:
+            return
+        del self.asked_people[message.reply_to]
+        name = self._name(message.author_account_id)
+        self._go_on(found[1], f"{name} answered your question [m:{message.id}]: {message.body}")
+
+    def _go_on(self, waiting: Waiting, said: str) -> None:
+        chat = self.hub.chat
+        channel = self.hub.channels.get(waiting.channel_id)
+        asked = chat.messages.get(waiting.asked_message_id)
+        if channel is None or asked is None:
+            return
+        topic = chat.topics.get(waiting.topic_id) if waiting.topic_id else None
+        task = asyncio.get_running_loop().create_task(
+            self._answer(channel, topic, asked, said=said, heard=waiting.ground)
+        )
+        self.running.add(task)
+        task.add_done_callback(self.running.discard)
 
     # -- settings --------------------------------------------------------------------------------
 
@@ -276,11 +423,19 @@ class Assistant:
             self._typing(channel, topic)
             await asyncio.sleep(_typing_for().total_seconds() * 0.6)
 
-    async def _answer(self, channel: Channel, topic: Topic | None, asked: ChatMessage) -> None:
+    async def _answer(
+        self,
+        channel: Channel,
+        topic: Topic | None,
+        asked: ChatMessage,
+        *,
+        said: str | None = None,
+        heard: Ground | None = None,
+    ) -> None:
         typing = asyncio.get_running_loop().create_task(self._keep_typing(channel, topic))
-        grounds: list[Ground] = []
+        grounds: list[Ground] = [heard] if heard is not None else []
         try:
-            text = await self._think(channel, topic, asked, grounds)
+            text = await self._think(channel, topic, asked, grounds, said)
         except ProviderError as error:
             text = f"I could not answer: {error}"
         except Exception:
@@ -318,7 +473,12 @@ class Assistant:
         return CITE.sub("", text).strip(), list(cited.values())
 
     async def _think(
-        self, channel: Channel, topic: Topic | None, asked: ChatMessage, grounds: list[Ground]
+        self,
+        channel: Channel,
+        topic: Topic | None,
+        asked: ChatMessage,
+        grounds: list[Ground],
+        said: str | None = None,
     ) -> str:
         settings = self.of(channel.organization_id)
         brain = self.brain(settings, self.keys.get(channel.organization_id))
@@ -341,6 +501,11 @@ class Assistant:
             for m in self._thread(channel, topic)
         )
         question = f"{self._name(asked.author_account_id)} asks: {asked.body}"
+        if said is not None:
+            question += (
+                f"\n\nYou asked for help and it came back. {said}\n"
+                "Answer them now, in a new message; do not ask the same again."
+            )
         messages: list[LlmMessage] = [
             LlmMessage(role="user", content=f"The chat so far:\n{transcript}\n\n{question}")
         ]
@@ -353,7 +518,7 @@ class Assistant:
             if not calls:
                 return text
             for call in calls:
-                result, failed = await self._use(call, channel, asked, reach, grounds)
+                result, failed = await self._use(call, channel, topic, asked, reach, grounds)
                 messages.append(
                     LlmMessage(
                         role="tool",
@@ -388,11 +553,20 @@ class Assistant:
         self,
         call: ToolCallRequest,
         channel: Channel,
+        topic: Topic | None,
         asked: ChatMessage,
         reach: dict[str, tuple[Any, str]],
         grounds: list[Ground],
     ) -> tuple[str, bool]:
         args: dict[str, JsonValue] = call.args
+        if call.name == "search_chat":
+            return self._search_chat(channel, str(args.get("query", ""))), False
+        if call.name == "list_rooms":
+            return self._list_rooms(channel, asked.author_account_id), False
+        if call.name == "ask_session":
+            return self._ask_session(channel, topic, asked, args, grounds)
+        if call.name == "ask_user":
+            return self._ask_user(channel, topic, asked, args, grounds)
         if call.name == "context_search":
             query = str(args.get("query", ""))
             try:
@@ -437,8 +611,160 @@ class Assistant:
             return text, failed
         return f"no tool named {call.name}", True
 
+    def _search_chat(self, channel: Channel, query: str) -> str:
+        words = [w for w in re.findall(r"\w+", query.lower()) if len(w) > 1][:20]
+        chat = self.hub.chat
+        scored: list[tuple[int, ChatMessage]] = []
+        for (channel_id, _), ids in chat.threads.items():
+            if channel_id != channel.id:
+                continue
+            for message_id in ids:
+                message = chat.messages[message_id]
+                if message.deleted_at or message.author_account_id == PLURAL_ACCOUNT:
+                    continue
+                body = message.body.lower()
+                score = sum(body.count(word) for word in words)
+                if score:
+                    scored.append((score, message))
+        scored.sort(key=lambda item: (-item[0], item[1].created_at))
+        found = [
+            {
+                "id": m.id,
+                "by": self._name(m.author_account_id),
+                "at": m.created_at.isoformat(timespec="minutes"),
+                "text": m.body[:500],
+            }
+            for _, m in scored[:10]
+        ]
+        return json.dumps(found, ensure_ascii=False)
+
+    def _rooms(self, channel: Channel, account: str) -> list[SharedRoom]:
+        return [
+            room
+            for room in self.hub.rooms.values()
+            if room.channel_id == channel.id
+            and room.status != RoomStatus.ARCHIVED
+            and self.hub._shown(room, account)
+        ]
+
+    def _list_rooms(self, channel: Channel, account: str) -> str:
+        found = [
+            {
+                "id": room.id,
+                "title": room.title,
+                "owner": self._name(room.owner_account_id),
+                "project": room.repo,
+                "status": str(room.status),
+                "now": room.activity,
+                "open": room.visibility == RoomVisibility.OPEN,
+            }
+            for room in self._rooms(channel, account)
+        ]
+        return json.dumps(found, ensure_ascii=False) if found else "no sessions in this channel"
+
+    def _ask_session(
+        self,
+        channel: Channel,
+        topic: Topic | None,
+        asked: ChatMessage,
+        args: dict[str, JsonValue],
+        grounds: list[Ground],
+    ) -> tuple[str, bool]:
+        account = asked.author_account_id
+        room = next(
+            (r for r in self._rooms(channel, account) if r.id == str(args.get("room", ""))), None
+        )
+        if room is None:
+            return "no such session here; see list_rooms", True
+        text = str(args.get("question", "")).strip()[:4000]
+        if not text:
+            return "say what to ask", True
+        # A private room is asked through its owner; who may not come in does not ask at all.
+        is_open = room.visibility == RoomVisibility.OPEN
+        if not is_open and self.hub._entry(room, account) not in (
+            RoomEntry.OWNER,
+            RoomEntry.ALLOWED,
+        ):
+            owner = self._name(room.owner_account_id)
+            return f"that session is private: ask its owner, {owner}, with ask_user", True
+        question = RoomQuestion(
+            id=self.hub._id("rq"),
+            organization_id=channel.organization_id,
+            channel_id=channel.id,
+            room_id=room.id,
+            asked_by=account,
+            asked_by_name=self._name(account),
+            text=text,
+            open=is_open,
+            created_at=self.hub.clock(),
+        )
+        self.questions[question.id] = question
+        title = room.title or room.id
+        ground = Ground(kind=GroundKind.ROOM, id=room.id, label=title[:200])
+        self.waiting[question.id] = Waiting(
+            channel.id, topic.id if topic else None, asked.id, ground
+        )
+        grounds.append(ground)
+        owner = self._name(room.owner_account_id)
+        return (
+            f"asked the session “{title}” ({owner}'s); the answer comes later"
+            + ("" if is_open else ", once its owner lets the question in"),
+            False,
+        )
+
+    def _ask_user(
+        self,
+        channel: Channel,
+        topic: Topic | None,
+        asked: ChatMessage,
+        args: dict[str, JsonValue],
+        grounds: list[Ground],
+    ) -> tuple[str, bool]:
+        wanted = str(args.get("person", "")).strip().lstrip("@").lower()
+        audience = self.hub.chat._audience(channel.id)
+        person = next(
+            (
+                member
+                for (organization_id, _), member in self.hub.members.items()
+                if organization_id == channel.organization_id
+                and wanted in (member.name.lower(), self._name(member.account_id).lower())
+                and (audience is None or member.account_id in audience)
+            ),
+            None,
+        )
+        if person is None:
+            return "no member of this channel by that name", True
+        text = str(args.get("question", "")).strip()
+        if not text:
+            return "say what to ask", True
+        posted = self.hub.chat._post(
+            channel,
+            topic,
+            PLURAL_ACCOUNT,
+            MessageCreate(
+                body=f"@{person.name} {text}"[:BODY_MAX],
+                reply_to=asked.id,
+                mentions=(person.account_id,),
+            ),
+        )
+        ground = Ground(kind=GroundKind.PERSON, id=person.account_id, label=person.name)
+        waiting = Waiting(channel.id, topic.id if topic else None, asked.id, ground)
+        self.asked_people[posted.id] = (person.account_id, waiting)
+        grounds.append(ground)
+        return f"asked {person.name} in the thread; their reply comes later", False
+
     def routes(self) -> list[Route]:
         return [
+            Route(
+                "/v1/channels/{channel}/rooms/{room}/questions",
+                self.room_questions,
+                methods=["GET"],
+            ),
+            Route(
+                "/v1/channels/{channel}/rooms/{room}/questions/{question}/answer",
+                self.answer_question,
+                methods=["POST"],
+            ),
             Route("/v1/orgs/{organization}/assistant", self.get, methods=["GET"]),
             Route("/v1/orgs/{organization}/assistant", self.update, methods=["PATCH"]),
         ]

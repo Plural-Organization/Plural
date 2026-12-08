@@ -85,6 +85,11 @@ export type Presence = "online" | "idle" | "dnd" | "invisible" | "offline";
  * via the `definition` "RoomEntry".
  */
 export type RoomEntry = "owner" | "allowed" | "asked" | "none";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionStatus".
+ */
+export type RoomQuestionStatus = "pending" | "answered" | "declined";
 
 /**
  * Schema root that keeps every Hub type reachable by the TS generator.
@@ -151,6 +156,9 @@ export interface HubSchema {
   room_entry_request_page: RoomEntryRequestPage;
   room_pass: RoomPass;
   room_pass_request: RoomPassRequest;
+  room_question: RoomQuestion;
+  room_question_answer: RoomQuestionAnswer;
+  room_question_page: RoomQuestionPage;
   room_skills: RoomSkills;
   shared_room: SharedRoom;
   shared_room_page: SharedRoomPage;
@@ -1642,6 +1650,47 @@ export interface RoomPass {
  */
 export interface RoomPassRequest {
   key: string;
+}
+/**
+ * Plural asks a room's agent for someone in the chat (plan stage 4.2). The room's host takes
+ * it and lets its agent answer; in a room that is not open, only once its owner says yes.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestion".
+ */
+export interface RoomQuestion {
+  answer: string | null;
+  answered_at: string | null;
+  asked_by: string;
+  asked_by_name: string;
+  channel_id: string;
+  created_at: string;
+  id: string;
+  open: boolean;
+  organization_id: string;
+  room_id: string;
+  status: "pending" | "answered" | "declined";
+  text: string;
+}
+/**
+ * The room's host gives its agent's answer, or says the owner did not let it in.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionAnswer".
+ */
+export interface RoomQuestionAnswer {
+  declined?: boolean;
+  text?: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionPage".
+ */
+export interface RoomQuestionPage {
+  /**
+   * @maxItems 50
+   */
+  items: RoomQuestion[];
 }
 /**
  * What a room's agent gets: the organization's, the channel's and the room's own skills, a
