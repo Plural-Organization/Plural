@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ComputerTeam, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
 
 /** The first host that takes a `channel`: an older daemon ignores the field and starts an ordinary private room. */
 export const SHARING_HOST = "0.4.0";
@@ -85,7 +85,7 @@ export function createDaemon(transport: DaemonTransport) {
 
     async startRoom(folder: string, title: string, options: RoomOptions = {}): Promise<StartedRoom> {
       if (options.channel !== undefined) await requireSharing();
-      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.team === undefined ? {} : { team: options.team }), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }) };
+      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
@@ -99,7 +99,7 @@ export function createDaemon(transport: DaemonTransport) {
     /** The sessions this computer keeps, newest first; null from an older daemon. */
     sessions: () => orNull<{ sessions: SavedSession[] }>("GET", "/v1/sessions").then((found) => found?.sessions ?? null),
 
-    /** The same history, in the folder it worked in, on this computer's relay or its team's. */
+    /** The same history, in the folder it worked in, on this computer's relay. */
     async resumeSession(id: string, channel?: string): Promise<StartedRoom> {
       if (channel !== undefined) await requireSharing();
       return call<StartedRoom>("POST", `${session(id)}/resume`, channel === undefined ? undefined : { visibility: "shared", channel });
@@ -120,8 +120,6 @@ export function createDaemon(transport: DaemonTransport) {
       return { relay: found.relay ?? "" };
     },
 
-    /** The teams this computer is in, after it asked the relays for the account's; null from an older daemon. */
-    teams: () => orNull<{ teams: ComputerTeam[] }>("GET", "/v1/teams").then((found) => found?.teams ?? null),
 
     // The agent this computer runs.
     agentCatalog: () => call<AgentCatalog>("GET", "/v1/agent"),

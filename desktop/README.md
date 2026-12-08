@@ -20,10 +20,10 @@ It is an Electron app with React 19, Tailwind CSS v4 and HeroUI v3. Its layout a
 
 ## Download
 
-- Apple silicon (M1 and newer): [Plural-Code-arm64.dmg](https://github.com/Plural-Organization/plural-code/releases/latest/download/Plural-Code-arm64.dmg)
-- Intel: [Plural-Code-x64.dmg](https://github.com/Plural-Organization/plural-code/releases/latest/download/Plural-Code-x64.dmg)
+- Apple silicon (M1 and newer): [Plural-Code-arm64.dmg](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-arm64.dmg)
+- Intel: [Plural-Code-x64.dmg](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-x64.dmg)
 
-Open the `.dmg` and drag Plural to Applications. The app runs sessions in Plural's engine, `plural-host`; if it is not installed, the first-run setup offers to install it. All versions are on the [releases page](https://github.com/Plural-Organization/plural-code/releases).
+Open the `.dmg` and drag Plural to Applications. The app carries Plural's engine, `plural-host`, so there is nothing else to install. All versions are on the [releases page](https://github.com/Plural-Organization/Plural/releases).
 
 ### How to open the first time
 
@@ -184,6 +184,12 @@ On Windows and Linux, `⌘` is `Ctrl`.
 | `⌘⇧M` | Anywhere | Show or hide mission control |
 | `⌥Space` | Anywhere on the Mac | Quick prompt. `PLURAL_QUICK_SHORTCUT` picks another accelerator, `off` turns it off |
 | `⌘B` | Anywhere | Show or hide the sidebar |
+| `⌥↑` `⌥↓` | Anywhere | Previous or next channel, discussion, session or message in the sidebar; it opens when you let go, `Esc` cancels |
+| `⇧↑` `⇧↓` | Outside a field with text | The same |
+| `⌥⇧↑` `⌥⇧↓` | Anywhere | Previous or next unread channel, discussion or message |
+| `⌘⌥↑` `⌘⌥↓` | Anywhere | Previous or next organization, your own sessions included |
+| `Ctrl Tab` `Ctrl ⇧Tab` | Desktop app | Next or previous organization |
+| `⌘1` to `⌘9` | Desktop app | `⌘1` your own sessions, `⌘2` onward the organizations in order |
 | `⌘I` | Session | Show or hide session details |
 | `⌘⇧P` | Session | Show or hide the preview |
 | `⌘⇧B` | Session | Show or hide the board |

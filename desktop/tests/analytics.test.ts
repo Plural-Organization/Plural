@@ -18,7 +18,7 @@ test("unknown events and extra properties are dropped", () => {
   assert.equal(validate("page_viewed", {}), null);
   assert.equal(validate("__proto__", {}), null);
   assert.equal(validate("prompt_sent", { role: "host", people: 3, text: "fix the bug in src/app.ts" }), null);
-  assert.equal(validate("team_created", { team: "acme" }), null);
+  assert.equal(validate("agent_replied", { text: "done" }), null);
   assert.equal(validate("invite_created", { role: "participant", link: "https://plrl.host/r/r_X#token" }), null);
 });
 
@@ -35,7 +35,7 @@ test("values outside what a property allows are dropped", () => {
 });
 
 test("the page cannot send what only the main process sees", () => {
-  for (const name of ["app_first_run", "app_opened", "session_started", "agent_configured", "team_created", "team_joined", "voice_used"] as const) {
+  for (const name of ["app_first_run", "app_opened", "session_started", "agent_configured", "voice_used"] as const) {
     assert.equal(FROM_PAGE.has(name), false, name);
   }
 });

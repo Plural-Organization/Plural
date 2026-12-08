@@ -3,7 +3,7 @@
 import { ChevronDownIcon, CopyIcon } from "lucide-react";
 import { ChannelConnectorsDialog, ConnectorsDialog } from "./hub/HubConnectors";
 import { OrgSettings, type SettingsSection } from "./hub/OrgSettings";
-import { type SkillsAt, TeamSkillsDialog } from "./hub/TeamSkillsDialog";
+import { type SkillsAt, HubSkillsDialog } from "./hub/HubSkillsDialog";
 import { AssistantDialog } from "./hub/AssistantDialog";
 import { useRef, useState, type ReactNode } from "react";
 import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plural/client";
@@ -296,7 +296,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     return <AssistantDialog organization={ask.organization} may={ask.may} onClose={close} />;
   }
   if (ask.kind === "skills") {
-    return <TeamSkillsDialog at={ask.at} onClose={close} />;
+    return <HubSkillsDialog at={ask.at} onClose={close} />;
   }
   if (ask.kind === "connectors") {
     return view === null ? null : <ConnectorsDialog view={view} members={members} onClose={close} />;

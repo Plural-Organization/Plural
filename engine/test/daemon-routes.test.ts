@@ -132,7 +132,6 @@ describe("the shared client and the list agree", () => {
     () => daemon.imports(),
     () => daemon.openImport("codex:1"),
     () => daemon.settings(),
-    () => daemon.teams(),
     () => daemon.agentCatalog(),
     () => daemon.saveAgent(agent),
     () => daemon.saveKey("p", "k"),

@@ -170,6 +170,9 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
   // Asks into this person's private rooms here: shown even when the channel is folded.
   const asking = entries.filter((entry) => entry.channel_id === channel.id && entry.account_id !== me && rooms?.some((room) => room.id === entry.room_id && room.entry === "owner")).length;
   const channelUnread = unread[channel.id] || live.some((topic) => unread[`t:${topic.id}`]);
+  // The channel's row also stands for unread discussions that have no row of their own now.
+  const listed = open && !folded(`t:${channel.id}`) ? shownTopics : [];
+  const jumpHere = unread[channel.id] || live.some((topic) => unread[`t:${topic.id}`] && !listed.includes(topic));
   return (
     <div className="mb-1.5">
       <div id={`channel-${channel.id}`} tabIndex={-1} data-active={(chatAt?.channel === channel.id && chatAt.topic === null) || undefined} className="group/channel relative flex h-8 items-center gap-1 rounded-lg ps-1 pe-1 text-sm text-sidebar-muted-foreground outline-none hover:bg-foreground/5 hover:text-sidebar-foreground focus:bg-foreground/10 focus:text-sidebar-foreground data-active:bg-foreground/10 data-active:text-sidebar-foreground">
@@ -178,7 +181,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
           <HashIcon className="size-4 transition-opacity group-hover/channel:opacity-0 group-focus-visible/fold:opacity-0" />
           <ChevronRightIcon className={cn("absolute size-3.5 opacity-0 transition-[transform,opacity] group-hover/channel:opacity-100 group-focus-visible/fold:opacity-100 motion-reduce:transition-none", open && "rotate-90")} />
         </button>
-        <button type="button" onClick={() => onChannel(channel.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:underline" title={channel.description ?? channel.name}>
+        <button type="button" data-nav data-unread={jumpHere || undefined} onClick={() => onChannel(channel.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:underline" title={channel.description ?? channel.name}>
           <span className={cn("min-w-0 flex-1 truncate font-semibold", channelUnread && "text-sidebar-foreground")}>{channel.name}</span>
           {asking > 0 && !open ? (
             <span className="shrink-0 rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground tabular-nums" title={t("{count} asking to join", { count: String(asking) })}>
@@ -232,6 +235,8 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                 <button
                   key={topic.id}
                   type="button"
+                  data-nav
+                  data-unread={unread[`t:${topic.id}`] || undefined}
                   data-active={chatAt?.topic === topic.id || undefined}
                   onClick={() => onTopic(channel.id, topic.id)}
                   className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md ps-2 pe-2 text-left text-sm text-sidebar-foreground/75 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
@@ -267,6 +272,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                   <RoomPreview room={room} ownerName={name} repo={room.repo ?? null} way={way} onOpen={() => onOpen(channel.id, room)} onAskIn={() => onAskIn(room)}>
                     <button
                       type="button"
+                      data-nav
                       data-active={active === room.id || undefined}
                       disabled={outside ? room.entry === "asked" : way.kind === "away"}
                       onClick={() => (outside ? onAskIn(room) : onOpen(channel.id, room))}

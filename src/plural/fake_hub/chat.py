@@ -27,6 +27,8 @@ from plural.protocol.hub import (
     Channel,
     ChannelEvent,
     ChatMessage,
+    ConnectorConsentEvent,
+    ContextEvent,
     Conversation,
     ConversationCreate,
     ConversationEvent,
@@ -51,6 +53,7 @@ from plural.protocol.hub import (
     Reaction,
     ReactionToggle,
     RemovedEvent,
+    RoomRequestEvent,
     Topic,
     TopicCreate,
     TopicEvent,
@@ -70,6 +73,35 @@ TYPING_FOR = timedelta(seconds=8)
 WAIT_MAX_S = 30.0
 PAGE = 50
 _CURSOR = re.compile(r"^[0-9]{1,12}$")
+# The most events one answer carries; what the contract allows.
+EVENTS_PAGE = 500
+
+
+def _subject(event: HubEvent) -> tuple[str, str] | None:
+    """What an event is about, so a reader is told of it once; None for a typing note."""
+    match event:
+        case MessageEvent():
+            return event.kind, event.message.id
+        case TopicEvent():
+            return event.kind, event.topic.id
+        case ProfileEvent():
+            return event.kind, event.profile.account_id
+        case MemberEvent():
+            return event.kind, event.member.account_id
+        case ChannelEvent():
+            return event.kind, event.channel.id
+        case ContextEvent():
+            return event.kind, event.entry.id
+        case ConversationEvent():
+            return event.kind, event.conversation.id
+        case RoomRequestEvent():
+            return event.kind, event.request.id
+        case ConnectorConsentEvent():
+            return event.kind, event.consent.id
+        case RemovedEvent():
+            return event.kind, event.id
+        case TypingEvent():
+            return None
 
 
 class Chat:
@@ -646,13 +678,29 @@ class Chat:
 
     # -- the event stream ------------------------------------------------------------------------
 
-    def _after(self, organization_id: str, after: int, account: str) -> tuple[list[HubEvent], bool]:
+    def _after(
+        self, organization_id: str, after: int, account: str
+    ) -> tuple[list[HubEvent], int, bool]:
+        """What the account is told after `after`, and where to go on from. Like the real hub,
+        each thing shows once, as it was at its last change, in the order of those changes; typing
+        comes as it was sent."""
         kept = self.log.get(organization_id, [])
         if after < self.dropped.get(organization_id, 0):
-            return [], True
-        return [
-            event for seq, event, only in kept if seq > after and (only is None or account in only)
-        ], False
+            return [], self.seq, True
+        found = [
+            (seq, event)
+            for seq, event, only in kept
+            if seq > after and (only is None or account in only)
+        ]
+        cursor = found[EVENTS_PAGE - 1][0] if len(found) > EVENTS_PAGE else self.seq
+        found = found[:EVENTS_PAGE]
+        last = {_subject(event): index for index, (_, event) in enumerate(found)}
+        items = [
+            event
+            for index, (_, event) in enumerate(found)
+            if (subject := _subject(event)) is None or last[subject] == index
+        ]
+        return items, cursor, False
 
     async def events(self, request: Request) -> Response:
         """Long-poll: answers at once with what is new, or waits up to `wait` seconds for it."""
@@ -672,7 +720,7 @@ class Chat:
         if not _CURSOR.fullmatch(raw):
             raise self._error(400, "bad_cursor", "after is not valid")
         after = int(raw)
-        items, reset = self._after(organization_id, after, account)
+        items, cursor, reset = self._after(organization_id, after, account)
         if not items and not reset and wait > 0:
             changed = self._condition()
             try:
@@ -685,10 +733,10 @@ class Chat:
                     )
             except TimeoutError:
                 pass
-            items, reset = self._after(organization_id, after, account)
+            items, cursor, reset = self._after(organization_id, after, account)
         if reset:
-            return self.hub._json(HubEventPage(items=(), cursor=str(self.seq), reset=True))
-        return self.hub._json(HubEventPage(items=tuple(items[:500]), cursor=str(self.seq)))
+            return self.hub._json(HubEventPage(items=(), cursor=str(cursor), reset=True))
+        return self.hub._json(HubEventPage(items=tuple(items), cursor=str(cursor)))
 
     def channel_changed(self, channel: Channel) -> None:
         self._emit(channel.organization_id, ChannelEvent(channel=channel))

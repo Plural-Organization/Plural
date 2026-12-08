@@ -26,9 +26,11 @@ from plural.host.account import AccountError, AccountStore
 from plural.host.config import HostSettings
 from plural.host.relay_http import urlopen
 from plural.host.repo import RepoFacts, repo_facts
-from plural.host.team_presence import status_of
+from plural.protocol.commands import HubProof
 from plural.protocol.hub import (
     HubProblem,
+    RoomPass,
+    RoomPassRequest,
     RoomStatus,
     RoomUrl,
     SharedRoomPublish,
@@ -36,7 +38,7 @@ from plural.protocol.hub import (
 )
 from plural.protocol.models import EntryKind, SessionState
 from plural.protocol.relay import USER_AGENT
-from plural.security.identity import authorization
+from plural.security.identity import authorization, build_hub_proof
 from plural.storage.sessions import HUB_CHANNEL
 
 log = structlog.get_logger(__name__)
@@ -122,6 +124,28 @@ class HubClient:
     async def request(self, method: str, path: str, body: BaseModel) -> bytes:
         return await self.forward(method, path, body.model_dump_json(exclude_unset=True).encode())
 
+    async def room_pass(self, channel: str, room: str) -> RoomPass:
+        """A short pass into a colleague's room for this computer's key (ADR 0025)."""
+        asked = RoomPassRequest(key=self._account.identity().public_b64)
+        reply = await self.request("POST", f"/v1/channels/{channel}/rooms/{room}/pass", asked)
+        try:
+            return RoomPass.model_validate_json(reply)
+        except ValidationError:
+            raise HubRefused(
+                502, "failed", "the hub sent a pass this computer cannot read"
+            ) from None
+
+    def join_proof(self, room_pass: str, url: str, room: str) -> HubProof:
+        """`session.hello.hub` with a pass from `room_pass`, signed by the key it was asked for."""
+        return build_hub_proof(
+            self._account.identity(),
+            room_pass,
+            url,
+            room,
+            timestamp=int(time.time()),
+            nonce=secrets.token_hex(8),
+        )
+
     async def forward(
         self,
         method: str,
@@ -182,6 +206,12 @@ def _line(text: str) -> str:
     if len(first) > ACTIVITY_CHARS:
         first = first[: ACTIVITY_CHARS - 1].rstrip() + "…"
     return first
+
+
+def status_of(state: SessionState) -> RoomStatus:
+    if state.approvals or state.proposals or state.join_requests or state.access_requests:
+        return RoomStatus.WAITING
+    return RoomStatus.RUNNING if state.run is not None else RoomStatus.IDLE
 
 
 def activity_of(state: SessionState) -> str | None:

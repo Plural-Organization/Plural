@@ -11,7 +11,7 @@ from typing import Final
 import structlog
 
 from plural.host.hub import HubRefused, HubUnreachable
-from plural.host.team_context import Forward
+from plural.host.org_context import Forward
 from plural.protocol.hub import RoomQuestion, RoomQuestionAnswer, RoomQuestionPage
 
 log = structlog.get_logger(__name__)

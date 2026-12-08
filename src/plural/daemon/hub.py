@@ -82,7 +82,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     # Plural in the chat (ADR 0032).
     ("GET", "orgs/{id}/assistant"),
     ("PATCH", "orgs/{id}/assistant"),
-    # Team skills (ADR 0031).
+    # Skills on the hub (ADR 0031).
     ("GET", "orgs/{id}/skills"),
     ("POST", "orgs/{id}/skills"),
     ("GET", "channels/{id}/skills"),

@@ -33,12 +33,10 @@ from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
 from plural.host.account import AccountError, AccountStore
 from plural.host.config import DEFAULT_RELAY_URL, HostSettings
-from plural.host.team import TeamError, TeamProfile, TeamStore, account_teams
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
 from plural.security.accounts_key import AccountsKey
 from plural.security.entitlement import InvalidEntitlement
-from plural.security.identity import Identity
 from plural.security.replay import ReplayGuard
 from plural.security.tokens import b64decode
 from plural.storage.running import running_rooms
@@ -46,9 +44,6 @@ from plural.storage.running import running_rooms
 DEFAULT_PORT = 47831
 DEFAULT_ORIGINS = ("https://plrl.host", "https://www.plrl.host")
 TICKET_WINDOW = timedelta(minutes=5)
-
-
-TeamFetch = Callable[[str, Identity, str, Callable[[bytes], str]], Awaitable[list[TeamProfile]]]
 
 
 class Sharing(BaseModel):
@@ -70,8 +65,6 @@ class StartRoom(Sharing):
     agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
     # None: the relay this computer uses. "": the Plural relay. An address: that relay, from now on.
     relay: str | None = None
-    # One of this computer's teams to show the room to; the room then uses that team's relay.
-    team: str | None = None
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
@@ -151,14 +144,9 @@ class Daemon:
         bridges: BridgeService,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-        fetch_teams: TeamFetch = account_teams,
-        team_relay: str = DEFAULT_RELAY_URL,
     ) -> None:
         self._operations = operations
-        self._teams = operations.teams
         self._bridges = bridges
-        self._fetch_teams = fetch_teams
-        self._team_relay = team_relay
         self._agent = operations.agent
         self._terminal = terminal
         self._accounts = accounts
@@ -258,23 +246,20 @@ class Daemon:
         body = await _body(request, StartRoom)
         if body.local:
             _require_local(request)
-            if body.team is not None or body.relay is not None:
-                raise Problem(400, "bad_request", "a room that stays here has no team and no relay")
+            if body.relay is not None:
+                raise Problem(400, "bad_request", "a room that stays here has no relay")
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
         choice = body.agent or self._agent.store.current()
         # Refused before the relay below is saved as this computer's.
         self._operations.agent_config(choice)
-        team = self._operations.known_team(body.team)
-        # A team room goes through its team's relay, so a relay named here does not apply.
-        relay = None if team is not None else (self._relay(body.relay) or None)
+        relay = self._relay(body.relay) or None
         room = await self._operations.start(
             folder,
             body.title,
             name=name,
             choice=choice,
-            team=team,
             relay=relay,
             local=body.local,
             channel=body.channel,
@@ -308,40 +293,6 @@ class Daemon:
         hub itself, with its own session."""
         _require_local(request)
         return await hub_routes.forward(self._accounts, request)
-
-    async def list_teams(self, request: Request) -> Response:
-        """This computer's teams, after asking the relays for the account's (ADR 0016)."""
-        self.authorize(request)
-        errors: list[str] = []
-        try:
-            linked = self._accounts.load()
-        except AccountError:
-            linked = None
-        if linked is not None:
-            identity = self._teams.identity()
-            prove = self._accounts.signer().prove
-            try:
-                relays = [self._team_relay, *(p.relay for p in self._teams.profiles())]
-            except TeamError as error:
-                raise Problem(409, "teams_damaged", str(error)) from error
-            for relay in dict.fromkeys(relays):
-                try:
-                    found = await self._fetch_teams(relay, identity, linked.certificate, prove)
-                except TeamError as error:
-                    errors.append(f"{relay}: {error}")
-                    continue
-                for profile in found:
-                    self._teams.keep(profile)
-        teams = [
-            {
-                "id": profile.team_id,
-                "name": profile.team_name,
-                "role": profile.member.role.value,
-                "relay": profile.relay,
-            }
-            for profile in self._teams.profiles()
-        ]
-        return JSONResponse({"teams": teams, "errors": errors})
 
     async def settings(self, request: Request) -> Response:
         self.authorize(request)
@@ -575,10 +526,7 @@ def create_app(
     rooms: Rooms | None = None,
     agent: AgentSetup | None = None,
     terminal: Terminal | None = None,
-    teams: TeamStore | None = None,
     bridges: BridgeService | None = None,
-    fetch_teams: TeamFetch = account_teams,
-    team_relay: str = DEFAULT_RELAY_URL,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     confirm: Confirm | None = None,
     remote_poll_s: float = POLL_S,
@@ -588,8 +536,7 @@ def create_app(
     agent = agent or AgentSetup(HostSettings().state_dir)
     folders = folders or Folders()
     confirm = confirm or SystemConfirm()
-    teams = teams or TeamStore(HostSettings().state_dir)
-    operations = Operations(state, rooms, agent, teams)
+    operations = Operations(state, rooms, agent)
     bridges = bridges or BridgeService(
         HostSettings().state_dir,
         rooms=lambda: running_rooms(HostSettings().state_dir),
@@ -603,8 +550,6 @@ def create_app(
         terminal or SystemTerminal(),
         bridges,
         clock=clock,
-        fetch_teams=fetch_teams,
-        team_relay=team_relay,
     )
     remote_store = RemoteStore(state, clock=clock)
 
@@ -669,7 +614,6 @@ def create_app(
             Route("/v1/rooms/{room}", _guarded(daemon.stop_room), methods=["DELETE"]),
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),
             Route("/v1/settings", _guarded(daemon.settings)),
-            Route("/v1/teams", _guarded(daemon.list_teams)),
             Route("/v1/hub/{path:path}", _guarded(daemon.hub), methods=hub_routes.METHODS),
             Route("/v1/bridges", _guarded(daemon.list_bridges)),
             Route("/v1/bridges/{provider}", _guarded(daemon.save_bridge), methods=["PUT"]),

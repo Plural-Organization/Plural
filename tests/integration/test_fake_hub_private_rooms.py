@@ -62,7 +62,8 @@ def test_asking_reaches_the_owner_only_and_a_yes_lets_in() -> None:
     assert room["allowed"] == ["a_mem"]
     assert seen(hub, "a_mem", channel)["entry"] == "allowed"
     assert ask(hub, "a_mem", path).status_code == 200
-    assert [item["request"]["status"] for item in told("a_mem")] == ["pending", "allowed"]
+    # The ask and its answer are one request, told once as it is now.
+    assert [item["request"]["status"] for item in told("a_mem")] == ["allowed"]
     assert hub.send("a_own", "GET", f"/v1/orgs/{org}/room-requests").json()["items"] == []
 
 

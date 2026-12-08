@@ -1,5 +1,5 @@
 export { daemonHubTransport } from "./daemon";
-export { hubProof, roomJoinMessage } from "./join";
+export { freshNonce, hubProof, nowSeconds, roomJoinMessage, type Stamp } from "./join";
 export {
   createHub,
   type ChannelChange,
@@ -83,8 +83,8 @@ export type {
   OrgAssistantUpdate,
   RoomSkills,
   SkillLevel,
-  TeamSkill,
-  TeamSkillPage,
+  HubSkill,
+  HubSkillPage,
   ConversationEvent,
   ConversationPage,
   RoomEntryRequest,

@@ -42,6 +42,11 @@ export type OrgRole = "owner" | "admin" | "member";
 export type SeatStatus = "none" | "inactive" | "active";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "SkillLevel".
+ */
+export type SkillLevel = "organization" | "channel" | "room";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "InviteRole".
  */
 export type InviteRole = "admin" | "member";
@@ -55,11 +60,6 @@ export type AssistantProvider = "anthropic" | "openai";
  * via the `definition` "OrgPlan".
  */
 export type OrgPlan = "team_free" | "team_pro" | "enterprise";
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "SkillLevel".
- */
-export type SkillLevel = "organization" | "channel" | "room";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "RoomStatus".
@@ -125,6 +125,10 @@ export interface HubSchema {
   conversation_page: ConversationPage;
   ground: Ground;
   hub_event_page: HubEventPage;
+  hub_skill: HubSkill;
+  hub_skill_create: HubSkillCreate;
+  hub_skill_page: HubSkillPage;
+  hub_skill_update: HubSkillUpdate;
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
   invite_create: InviteCreate;
@@ -164,10 +168,6 @@ export interface HubSchema {
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
   shared_room_update: SharedRoomUpdate;
-  team_skill: TeamSkill;
-  team_skill_create: TeamSkillCreate;
-  team_skill_page: TeamSkillPage;
-  team_skill_update: TeamSkillUpdate;
   topic: Topic;
   topic_create: TopicCreate;
   topic_page: TopicPage;
@@ -1092,6 +1092,10 @@ export interface ConversationPage {
  * something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
  * A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
  *
+ * Events name what changed and carry it as it is: each thing shows once, as it was at its last
+ * change, in the order of those changes, so a change that came and went in between is not
+ * told. Typing notes come as they were sent.
+ *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "HubEventPage".
  */
@@ -1294,6 +1298,55 @@ export interface RemovedEvent {
   id: string;
   kind: "removed";
   what: "topic" | "context";
+}
+/**
+ * A skill an organization keeps on the hub: one SKILL.md, for the agents of the organization,
+ * of one channel, or of one room. A room gets the organization's and its channel's and its own;
+ * its owner may turn off what it inherits. Owners and admins add the organization's, the
+ * channel's creator and admins the channel's, the room's owner the room's (open decision 4).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkill".
+ */
+export interface HubSkill {
+  body: string;
+  channel_id: string | null;
+  created_at: string;
+  created_by: string;
+  description: string;
+  id: string;
+  level: SkillLevel;
+  name: string;
+  organization_id: string;
+  room_id: string | null;
+  updated_at: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillCreate".
+ */
+export interface HubSkillCreate {
+  body: string;
+  description: string;
+  name: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillPage".
+ */
+export interface HubSkillPage {
+  /**
+   * @maxItems 500
+   */
+  items: HubSkill[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillUpdate".
+ */
+export interface HubSkillUpdate {
+  body?: string | null;
+  description?: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -1704,34 +1757,12 @@ export interface RoomSkills {
   /**
    * @maxItems 500
    */
-  off: TeamSkill[];
+  off: HubSkill[];
   room_id: string;
   /**
    * @maxItems 500
    */
-  skills: TeamSkill[];
-}
-/**
- * A skill a team keeps on the hub: one SKILL.md, for the agents of the organization, of one
- * channel, or of one room. A room gets the organization's and its channel's and its own; its
- * owner may turn off what it inherits. Owners and admins add the organization's, the channel's
- * creator and admins the channel's, the room's owner the room's (open decision 4).
- *
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "TeamSkill".
- */
-export interface TeamSkill {
-  body: string;
-  channel_id: string | null;
-  created_at: string;
-  created_by: string;
-  description: string;
-  id: string;
-  level: SkillLevel;
-  name: string;
-  organization_id: string;
-  room_id: string | null;
-  updated_at: string;
+  skills: HubSkill[];
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -1809,33 +1840,6 @@ export interface SharedRoomUpdate {
   title?: string | null;
   url?: string | null;
   visibility?: RoomVisibility | null;
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "TeamSkillCreate".
- */
-export interface TeamSkillCreate {
-  body: string;
-  description: string;
-  name: string;
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "TeamSkillPage".
- */
-export interface TeamSkillPage {
-  /**
-   * @maxItems 500
-   */
-  items: TeamSkill[];
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "TeamSkillUpdate".
- */
-export interface TeamSkillUpdate {
-  body?: string | null;
-  description?: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema

@@ -57,7 +57,6 @@ export interface SavedSession {
   available: boolean;
   prompts: number;
   people: number;
-  team: string | null;
   updated_at: string;
   /** Already running on this computer; continuing it opens it again. */
   running: boolean;
@@ -78,19 +77,10 @@ export interface RoomOptions {
   agent?: AgentChoice;
   /** The relay to go through: empty for the Plural relay. Left out: the one this computer uses. */
   relay?: string;
-  /** One of this computer's teams to show the room to; it then runs on that team's relay. */
-  team?: string;
-  /** A room that stays on this computer, with no relay and no team: for the apps on this computer only. */
+  /** A room that stays on this computer, with no relay: for the apps on this computer only. */
   local?: boolean;
   /** The hub channel to share the room in. Left out: the room is private and the hub never hears of it. */
   channel?: string;
-}
-
-export interface ComputerTeam {
-  id: string;
-  name: string;
-  role: "owner" | "member";
-  relay: string;
 }
 
 export interface RemoteStatus {

@@ -15,6 +15,7 @@ import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
 import { hub, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
 import { useChat, useOrgChat } from "./state/chat";
+import { useNavKeys } from "./session/useNavKeys";
 import { ChannelChat } from "./components/hub/ChannelChat";
 import { ContextTarget, ConversationFace, conversationName } from "./components/hub/DirectMessages";
 import { asShown, nameOf } from "./components/hub/people";
@@ -388,6 +389,15 @@ export function App() {
       // Only remembers the choice.
     }
   };
+  useNavKeys({
+    desktop: !browser,
+    organizations: [null, ...(organizations.data?.map((item) => item.organization.id) ?? [])],
+    selected: view?.organization.id ?? null,
+    onOrganization: chooseOrganization,
+    onReveal: () => {
+      if (sidebarHidden) toggleSidebar();
+    },
+  });
   const way = (room: SharedRoom) => wayIn(room, view?.me.account_id ?? "", hosted, sessions);
   const openShared = (channel: string, room: SharedRoom) => {
     setChatAt(null);
@@ -623,7 +633,8 @@ export function App() {
                   <OrgSidebar
                     view={view}
                     organization={organization}
-                    active={active}
+                    // A chat covers the session, so only the chat's row is marked.
+                    active={chatAt === null ? active : null}
                     joined={new Set(joinedList.map((item) => item.room))}
                     width={sidebarWidth}
                     onWidth={setSidebarWidth}
@@ -641,7 +652,11 @@ export function App() {
                     chatAt={chatAt}
                     chat={chat}
                     conversations={chatConversations}
-                    onDirect={(conversation) => setChatAt({ channel: conversation, topic: null })}
+                    onDirect={(conversation) => {
+                      setSettings(null);
+                      setMission(false);
+                      setChatAt({ channel: conversation, topic: null });
+                    }}
                     onStarted={(conversation) => {
                       chat?.started(conversation);
                       setChatAt({ channel: conversation.id, topic: null });

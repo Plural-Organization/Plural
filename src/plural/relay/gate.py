@@ -9,7 +9,7 @@ from plural.protocol.relay import AGENT_PREFIXES
 
 OPEN_PATHS = frozenset({"/healthz"})
 # The relay's own routes: a preview's referer never opens them.
-_OWN = re.compile(r"/(teams|metrics|healthz|host)(/|$)")
+_OWN = re.compile(r"/(metrics|healthz|host)(/|$)")
 _PREVIEW = re.compile(r"/p/[^/]+/[^/]+")
 
 

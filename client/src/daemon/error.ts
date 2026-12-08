@@ -13,7 +13,6 @@ export class DaemonError extends Error {
 const REASONS: Record<string, string> = {
   no_session: "This computer no longer has that session.",
   folder_missing: "The folder this session worked in is gone, so it cannot be continued here.",
-  unknown_team: "This computer is not in the team this session belongs to.",
   no_ticket: "Sign in again, then retry.",
   signin: "Sign in to Plural to use this computer.",
   accounts_unreachable: "Plural accounts cannot be reached right now.",

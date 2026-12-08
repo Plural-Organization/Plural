@@ -75,6 +75,8 @@ export function DirectList({ conversations, me, nameOf, active, unread, folded, 
               <button
                 key={conversation.id}
                 type="button"
+                data-nav
+                data-unread={fresh || undefined}
                 data-active={active === conversation.id || undefined}
                 onClick={() => onOpen(conversation.id)}
                 className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-start text-sm text-sidebar-foreground/80 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"

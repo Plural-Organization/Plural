@@ -57,7 +57,7 @@ export function Inbox({ items, state, selected, focused, now, approvalChoice, ap
       {item.kind === "approval" ? null : (
       <text>
         <span fg={theme.warn}>
-          <b>{item.kind === "join" ? "wants to join" : item.kind === "access" ? "wants to write" : item.kind === "briefing" ? "wants a briefing" : item.kind === "peer" ? "a team session asks" : item.kind === "plan" ? "plan ready" : "proposal"}</b>
+          <b>{item.kind === "join" ? "wants to join" : item.kind === "access" ? "wants to write" : item.kind === "briefing" ? "wants a briefing" : item.kind === "peer" ? "another session asks" : item.kind === "plan" ? "plan ready" : "proposal"}</b>
         </span>
         <span fg={theme.dim}>
           {"  "}

@@ -74,7 +74,7 @@ class EntitlementVerifier:
         return claims
 
     def ticket(
-        self, ticket: str, *, now: datetime, audience: Literal["daemon", "teams", "remote"]
+        self, ticket: str, *, now: datetime, audience: Literal["daemon", "remote"]
     ) -> TicketClaims:
         """A ticket for this receiver: one meant for another receiver is refused."""
         body = self._body(ticket)

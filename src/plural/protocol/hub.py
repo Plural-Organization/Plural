@@ -8,12 +8,17 @@ from plural.protocol.remote import Key32
 
 ResourceId = Annotated[str, Field(min_length=3, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")]
 DisplayName = Annotated[str, Field(min_length=1, max_length=80)]
-# A small raster picture kept in the record itself: nothing to fetch, nowhere else to store it.
-# Not SVG.
-# shortcut: it travels with every read of the organization; keep it elsewhere when lists get heavy.
+# A picture is sent as a `data:` URL; the hub keeps it on the CDN and answers with the link
+# (`https://<cdn>/img/<random>.webp`), or with the `data:` URL itself when it has no CDN.
+# Sending back a link the hub gave leaves the picture as it is.
+_CDN_LINK = r"https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\.webp"
+# A small raster picture, not SVG.
 Logo = Annotated[
     str,
-    Field(max_length=48_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$"),
+    Field(
+        max_length=48_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={{0,2}}|{_CDN_LINK})$",
+    ),
 ]
 Cursor = Annotated[str, Field(min_length=1, max_length=512)]
 # Where clients open a room (ADR 0025). The hub takes only addresses on its own relays.
@@ -21,11 +26,19 @@ RoomUrl = Annotated[str, Field(max_length=300, pattern=r"^wss?://[^\s?#]+$")]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 # A banner picture the app has already cut to 5:2, about 960 px wide.
 BannerImage = Annotated[
-    str, Field(max_length=400_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+    str,
+    Field(
+        max_length=400_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|{_CDN_LINK})$",
+    ),
 ]
 # A small picture the app has already cut to a square: about 256 px, a few tens of kilobytes.
 AvatarImage = Annotated[
-    str, Field(max_length=200_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+    str,
+    Field(
+        max_length=200_000,
+        pattern=rf"^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|{_CDN_LINK})$",
+    ),
 ]
 
 
@@ -797,9 +810,9 @@ class ContextBrief(Model):
     channel: tuple[ContextEntry, ...] = Field(max_length=200)
 
 
-# -- Team skills (ADR 0031) --------------------------------------------------------------------
+# -- Skills on the hub (ADR 0031) --------------------------------------------------------------
 
-TEAM_SKILL_BODY_MAX = 50_000
+HUB_SKILL_BODY_MAX = 50_000
 SkillName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
 
 
@@ -809,11 +822,11 @@ class SkillLevel(StrEnum):
     ROOM = "room"
 
 
-class TeamSkill(Model):
-    """A skill a team keeps on the hub: one SKILL.md, for the agents of the organization, of one
-    channel, or of one room. A room gets the organization's and its channel's and its own; its
-    owner may turn off what it inherits. Owners and admins add the organization's, the channel's
-    creator and admins the channel's, the room's owner the room's (open decision 4)."""
+class HubSkill(Model):
+    """A skill an organization keeps on the hub: one SKILL.md, for the agents of the organization,
+    of one channel, or of one room. A room gets the organization's and its channel's and its own;
+    its owner may turn off what it inherits. Owners and admins add the organization's, the
+    channel's creator and admins the channel's, the room's owner the room's (open decision 4)."""
 
     id: ResourceId
     organization_id: ResourceId
@@ -823,25 +836,25 @@ class TeamSkill(Model):
     name: SkillName
     description: str = Field(max_length=400)
     # The instructions, as the body of SKILL.md below its frontmatter.
-    body: str = Field(max_length=TEAM_SKILL_BODY_MAX)
+    body: str = Field(max_length=HUB_SKILL_BODY_MAX)
     created_by: ResourceId
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
 
-class TeamSkillCreate(HubWrite):
+class HubSkillCreate(HubWrite):
     name: SkillName
     description: str = Field(min_length=1, max_length=400)
-    body: str = Field(min_length=1, max_length=TEAM_SKILL_BODY_MAX)
+    body: str = Field(min_length=1, max_length=HUB_SKILL_BODY_MAX)
 
 
-class TeamSkillUpdate(HubWrite):
+class HubSkillUpdate(HubWrite):
     description: str | None = Field(default=None, min_length=1, max_length=400)
-    body: str | None = Field(default=None, min_length=1, max_length=TEAM_SKILL_BODY_MAX)
+    body: str | None = Field(default=None, min_length=1, max_length=HUB_SKILL_BODY_MAX)
 
 
-class TeamSkillPage(Model):
-    items: tuple[TeamSkill, ...] = Field(max_length=500)
+class HubSkillPage(Model):
+    items: tuple[HubSkill, ...] = Field(max_length=500)
 
 
 class RoomSkills(Model):
@@ -850,8 +863,8 @@ class RoomSkills(Model):
     turned off."""
 
     room_id: ResourceId
-    skills: tuple[TeamSkill, ...] = Field(max_length=500)
-    off: tuple[TeamSkill, ...] = Field(default=(), max_length=500)
+    skills: tuple[HubSkill, ...] = Field(max_length=500)
+    off: tuple[HubSkill, ...] = Field(default=(), max_length=500)
 
 
 # -- Plural in the chat (ADR 0032) -------------------------------------------------------------
@@ -1169,7 +1182,11 @@ HubEvent = Annotated[
 class HubEventPage(Model):
     """What happened in an organization after `after`. The hub holds the request open until
     something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
-    A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`."""
+    A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
+
+    Events name what changed and carry it as it is: each thing shows once, as it was at its last
+    change, in the order of those changes, so a change that came and went in between is not
+    told. Typing notes come as they were sent."""
 
     items: tuple[HubEvent, ...] = Field(max_length=500)
     cursor: str = Field(min_length=1, max_length=64)
@@ -1252,8 +1269,8 @@ class HubContract(BaseModel):
     connector_call_page: ConnectorCallPage
     connector_consent: ConnectorConsent
     connector_consent_page: ConnectorConsentPage
-    team_skill: TeamSkill
-    team_skill_create: TeamSkillCreate
-    team_skill_update: TeamSkillUpdate
-    team_skill_page: TeamSkillPage
+    hub_skill: HubSkill
+    hub_skill_create: HubSkillCreate
+    hub_skill_update: HubSkillUpdate
+    hub_skill_page: HubSkillPage
     room_skills: RoomSkills

@@ -1,6 +1,6 @@
 # ADR 0007: team presence
 
-Status: accepted.
+Status: superseded by ADR 0032.
 
 ## Context
 

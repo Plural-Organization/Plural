@@ -11,7 +11,7 @@ import { AssistantDialog } from "./AssistantDialog";
 import { ConnectorsDialog } from "./HubConnectors";
 import { OrgFace } from "../OrgRail";
 import { OrgStudio } from "./OrgStudio";
-import { TeamSkillsDialog } from "./TeamSkillsDialog";
+import { HubSkillsDialog } from "./HubSkillsDialog";
 
 export type SettingsSection = "people" | "skills" | "connectors" | "plural" | "profile";
 
@@ -74,7 +74,7 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
               <div className="flex min-h-0 w-full justify-center p-2 pt-4">
                 <InlineDialogs key={shown}>
                   {shown === "people" ? <MembersDialog view={view} members={members} onClose={onClose} onInvite={onInvite} onChanged={onChanged} onLeft={onLeft} /> : null}
-                  {shown === "skills" ? <TeamSkillsDialog at={{ level: "organization", organization: organization.id, may: manages }} onClose={onClose} /> : null}
+                  {shown === "skills" ? <HubSkillsDialog at={{ level: "organization", organization: organization.id, may: manages }} onClose={onClose} /> : null}
                   {shown === "connectors" ? <ConnectorsDialog view={view} members={members} onClose={onClose} /> : null}
                   {shown === "plural" ? <AssistantDialog organization={organization.id} may={manages} onClose={onClose} /> : null}
                 </InlineDialogs>

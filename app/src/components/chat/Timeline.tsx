@@ -233,7 +233,7 @@ const CONTEXT_TOOLS = /^context_(search|read)$/;
 // Each page in a context tool's answer starts "## <icon> <title> · page <id> · <scope>".
 const PAGE_HEADING = /^## (.+?) · page (ctx_[A-Za-z0-9]+) · (organization|channel)$/gm;
 
-/** The team's pages a context tool's answer named, once each. */
+/** The organization's pages a context tool's answer named, once each. */
 export function reliedOn(output: string): { id: string; title: string; scope: string }[] {
   const pages = new Map<string, { id: string; title: string; scope: string }>();
   for (const match of output.matchAll(PAGE_HEADING)) pages.set(match[2]!, { id: match[2]!, title: match[1]!, scope: match[3]! });
