@@ -106,7 +106,12 @@ class FakeHub:
     """The initial Hub contract, deliberately without production auth or persistence."""
 
     def __init__(
-        self, clock: Clock, relays: tuple[str, ...] = (), brain: Brain = default_brain
+        self,
+        clock: Clock,
+        relays: tuple[str, ...] = (),
+        brain: Brain = default_brain,
+        *,
+        private_connectors: bool = False,
     ) -> None:
         self.clock = clock
         # The relays a shared room's address may be on; the passes are signed with a test key.
@@ -125,7 +130,7 @@ class FakeHub:
         self.ranks: dict[str, int] = {}
         self.chat = Chat(self)
         self.context = Context(self)
-        self.connectors = Connectors(self)
+        self.connectors = Connectors(self, private=private_connectors)
         self.skills = Skills(self)
         self.assistant = Assistant(self, brain)
 
@@ -1022,9 +1027,13 @@ def now_utc() -> datetime:
 
 
 def create_app(
-    clock: Clock = now_utc, relays: tuple[str, ...] = (), brain: Brain = default_brain
+    clock: Clock = now_utc,
+    relays: tuple[str, ...] = (),
+    brain: Brain = default_brain,
+    *,
+    private_connectors: bool = False,
 ) -> Starlette:
-    hub = FakeHub(clock, relays, brain)
+    hub = FakeHub(clock, relays, brain, private_connectors=private_connectors)
 
     async def problem(_: Request, error: Exception) -> Response:
         assert isinstance(error, FakeHubError)

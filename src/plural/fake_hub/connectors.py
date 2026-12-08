@@ -9,10 +9,12 @@ connector itself, so a room's host gets tools and results and never an address's
 """
 
 import asyncio
+import ipaddress
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Protocol
+from urllib.parse import urlsplit
 
 from pydantic import JsonValue
 from starlette.requests import Request
@@ -133,12 +135,31 @@ def _admin(member: OrgMember) -> bool:
     return member.role in (OrgRole.OWNER, OrgRole.ADMIN)
 
 
+def inside(url: str) -> bool:
+    """Whether the address names the hub's own machine or network: the hub would call there for
+    whoever added it. A name is judged as written; the real hub also checks where it resolves."""
+    host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return not address.is_global
+
+
 class Connectors:
     """The connectors half of the fake hub; it shares the organizations, channels and rooms of
     `hub`."""
 
-    def __init__(self, hub: "FakeHub", upstream: Upstream | None = None) -> None:
+    def __init__(
+        self, hub: "FakeHub", upstream: Upstream | None = None, *, private: bool = False
+    ) -> None:
         self.hub = hub
+        # Whether a connector may be at a private address; only a hub run for development says so.
+        self.private = private
         self.upstream: Upstream = upstream or McpUpstream()
         self.connectors: dict[str, Connector] = {}
         self.keys: dict[str, str] = {}
@@ -291,6 +312,10 @@ class Connectors:
         if not asked.personal and not _admin(member):
             raise self._error(
                 403, "forbidden", "only owners and admins add the organization's connectors"
+            )
+        if not self.private and inside(asked.url):
+            raise self._error(
+                422, "private_address", "a connector must be at a public address, not this network"
             )
         owner = account if asked.personal else None
         if any(

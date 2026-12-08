@@ -35,6 +35,11 @@ decision 11 where it runs, decision 12 whether it may ask private sessions.
   the room is open and its owner lets the team ask (decision 12). A room the asker may not enter
   is not asked: Plural is told to ask its owner instead. The agent's last message goes back to
   the hub, and Plural answers in the thread with it. A question the owner turns down is told too.
+- The question runs in the room as a guest's prompt from the person who asked Plural
+  (`p_hub_<account>`, viewer role), never with the host's trust: what it writes or runs waits for
+  the owner as any guest's would, folders outside the workspace are asked for, the guest budget
+  applies, and connectors answer as that person. In danger mode the owner always lets it in by
+  hand.
 - While it waits Plural says whom it asked; the answer is a new message replying to the same
   question, grounded on the room or person.
 

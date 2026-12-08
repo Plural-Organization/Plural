@@ -289,7 +289,6 @@ from plural.protocol.events import (
 from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     BOARD_DECIMALS,
-    HOST_PARTICIPANT_ID,
     Actor,
     ActorKind,
     AdmissionMode,
@@ -477,6 +476,7 @@ class SessionActor:
         self._peer_runs: dict[str, PeerRequestView] = {}
         # Where Plural's questions from the team's chat are answered (ADR 0032).
         self._hub_answers: RoomQuestions | None = None
+        self._hub_asked: dict[str, RoomQuestion] = {}
         self._peer_text: dict[str, str] = {}
         self._people: InboxPeople | None = None
         self._briefing_at: dict[str, datetime] = {}
@@ -1239,7 +1239,7 @@ class SessionActor:
                 )
                 if allow:
                     await self._run_peer(waiting)
-                elif waiting.participant_id == PLURAL_PEER and self._hub_answers is not None:
+                elif self._hub_asked.pop(request_id, None) and self._hub_answers is not None:
                     await self._hub_answers.answer(request_id, "", declined=True)
             case BriefingRequest():
                 asked = briefings.request(
@@ -2421,7 +2421,7 @@ class SessionActor:
         await self._close_people("the run ended", DelegationOutcome.CANCELLED)
         asked = self._peer_runs.pop(run_id, None)
         answer = self._peer_text.pop(run_id, "")
-        if asked is not None and asked.participant_id == PLURAL_PEER:
+        if asked is not None and self._hub_asked.pop(asked.id, None) is not None:
             if self._hub_answers is not None:
                 said = answer or f"the session could not answer: {error or reason}"
                 await self._hub_answers.answer(asked.id, said)
@@ -2555,8 +2555,9 @@ class SessionActor:
         if self._state.briefing_sharing is BriefingSharing.OFF:
             await self._hub_answers.answer(question.id, "", declined=True)
             return
-        if question.id in self._state.peer_requests:
+        if question.id in self._state.peer_requests or question.id in self._hub_asked:
             return
+        self._hub_asked[question.id] = question
         request = PeerRequestView(
             id=question.id,
             participant_id=PLURAL_PEER,
@@ -2565,6 +2566,9 @@ class SessionActor:
             asked_at=self._clock.now(),
         )
         await self._emit(PeerAsked(request=request))
+        # Let in without asking only an open room that takes the team's asks; the prompt then runs
+        # as a guest's, so what it writes or runs still waits for the owner. Danger mode lifts
+        # that, so there the owner always decides.
         if (
             question.open
             and self._state.briefing_sharing is BriefingSharing.TEAM
@@ -2576,11 +2580,13 @@ class SessionActor:
             await self._run_peer(request)
 
     async def _run_peer(self, request: PeerRequestView) -> None:
-        if request.participant_id == PLURAL_PEER:
-            # No one of the chat is in the room: the prompt is the host's, on their behalf.
-            asker = self._state.participants.get(HOST_PARTICIPANT_ID)
-            if asker is None:
-                return
+        question = self._hub_asked.get(request.id)
+        if question is not None:
+            # Whoever asked Plural is a guest here, whether or not they are in the room: their
+            # words never run with the host's trust, and connectors answer as them.
+            asker = Participant(
+                id=hub_participant_id(question.asked_by), name=request.name, role=Role.VIEWER
+            )
             await self._accept(
                 asker,
                 text=(

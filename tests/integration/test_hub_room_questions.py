@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
-from tests.doubles import FakeProvider, reply
+from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import CLIENT, Watcher, free_port
 from tests.integration.test_fake_hub_assistant import Script
 from tests.integration.test_hub_host import OWNER, serving
@@ -17,9 +17,10 @@ from plural.fake_hub.app import FakeHub
 from plural.fake_hub.local import link_computer as sign_in
 from plural.host.bootstrap import build_host
 from plural.host.config import HostSettings
-from plural.protocol.commands import PeerDecide
-from plural.protocol.events import PeerAsked, PromptAccepted, SessionWelcome
+from plural.protocol.commands import ApprovalRespond, PeerDecide, PermissionModeSet
+from plural.protocol.events import ApprovalRequested, PeerAsked, PromptAccepted, SessionWelcome
 from plural.protocol.hub import PLURAL_ACCOUNT, OrgAssistant
+from plural.protocol.models import ApprovalDecision, PermissionMode, Role
 
 ROOM = "r_01M8YEAQSYHQS4KYQ2K3GJBY5T"
 
@@ -64,7 +65,10 @@ async def test_plural_asks_a_session_its_owner_lets_it_and_the_answer_comes_back
             channel=hub.channel,
             title="Fix login",
         )
-        host = await build_host(settings, provider=FakeProvider([reply("Merged this morning.")]))
+        agent = FakeProvider(
+            [use_tool("bash", "b1", command="echo merged"), reply("Merged this morning.")]
+        )
+        host = await build_host(settings, provider=agent)
         # Shown in the channel, as the command line does before it serves.
         assert host.shown is not None
         assert await host.shown.step() is None
@@ -73,6 +77,8 @@ async def test_plural_asks_a_session_its_owner_lets_it_and_the_answer_comes_back
         web = httpx.AsyncClient(timeout=10)
         try:
             await owner.next(SessionWelcome)
+            # Even where the owner's own prompts run commands unasked.
+            await owner.client.send(PermissionModeSet(mode=PermissionMode.AUTO))
             sent = await web.post(
                 f"{hub.url}/v1/channels/{hub.channel}/messages",
                 headers={**OWNER, "idempotency-key": "ask-plural"},
@@ -87,6 +93,14 @@ async def test_plural_asks_a_session_its_owner_lets_it_and_the_answer_comes_back
             await owner.client.send(PeerDecide(request_id=asked.request.id, allow=True))
             prompt = await owner.next(PromptAccepted)
             assert "Is the login fix merged?" in prompt.text
+            # The words come from the chat: they run as a guest's, as the person who asked.
+            assert prompt.provenance.initiator_role is Role.VIEWER
+            assert prompt.provenance.initiator_id == "p_hub_a_dev"
+            approval = (await owner.next(ApprovalRequested)).approval
+            assert approval.call.name == "bash"
+            await owner.client.send(
+                ApprovalRespond(approval_id=approval.id, decision=ApprovalDecision.ONCE)
+            )
 
             async with asyncio.timeout(20):
                 while len(await plural_said(web, hub)) < 2:

@@ -38,6 +38,11 @@ def main() -> None:
         metavar="a_name=DATA_DIR",
         help="sign that data directory in to this hub",
     )
+    parser.add_argument(
+        "--private-connectors",
+        action="store_true",
+        help="let connectors be at local or private addresses, for an MCP server on this computer",
+    )
     options = parser.parse_args()
     url = f"http://127.0.0.1:{options.port}"
     for account, data in options.link:
@@ -46,7 +51,7 @@ def main() -> None:
         except ValueError as error:
             parser.error(str(error))
         print(f"{data} is signed in as {account}")
-    app = create_app(relays=tuple(options.relay))
+    app = create_app(relays=tuple(options.relay), private_connectors=options.private_connectors)
     page = options.link[0][0] if options.link else "a_dev"
     served = for_browser(app, tuple(options.origin), page) if options.origin else app
     print(f"Fake hub on {url}")
