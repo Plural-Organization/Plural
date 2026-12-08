@@ -5,6 +5,7 @@ import os
 import platform
 import signal
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -354,3 +355,57 @@ def test_without_an_old_uv_install_uv_is_left_alone(tmp_path: Path) -> None:
         done = run_installer(tmp_path, port, PATH=f"{tools}:{tmp_path / 'bin'}:{SYSTEM_PATH}")
     assert done.returncode == 0, done.stderr
     assert "uninstall" not in (marker.read_text() if marker.exists() else "")
+
+
+def _app_release(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, checksum: str | None = None
+) -> str:
+    """A release that also carries the desktop app's disk image, with a marker inside it."""
+    image = tmp_path / "image"
+    (image / "Plural.app" / "Contents").mkdir(parents=True)
+    (image / "Plural.app" / "Contents" / "marker").write_text("v1")
+    dmg = tmp_path / "built.dmg"
+    subprocess.run(
+        ["hdiutil", "create", "-quiet", "-srcfolder", str(image), "-volname", "Plural", str(dmg)],
+        check=True,
+    )
+    data = dmg.read_bytes()
+    name = f"Plural-Code-{_os_arch()[1]}.dmg"
+    digest = checksum or hashlib.sha256(data).hexdigest()
+    assets = {**release_assets(), name: data, f"{name}.sha256": f"{digest}  {name}\n".encode()}
+    monkeypatch.setattr(sys.modules[__name__], "release_assets", lambda: assets)
+    return name
+
+
+def _install_app(tmp_path: Path) -> tuple[subprocess.CompletedProcess[str], Path]:
+    home = tmp_path / "home"
+    home.mkdir()
+    folder = tmp_path / "apps"
+    with release_server(False) as port:
+        env = {**environment(home, port), "PLURAL_APP_DIR": str(folder)}
+        done = subprocess.run(
+            ["sh", str(INSTALLER), "--app"], env=env, capture_output=True, text=True, timeout=120
+        )
+    return done, folder
+
+
+@pytest.mark.skipif(platform.system() != "Darwin", reason="the app is for macOS")
+def test_app_install_puts_the_app_in_the_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _app_release(monkeypatch, tmp_path)
+    done, folder = _install_app(tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert (folder / "Plural.app" / "Contents" / "marker").read_text() == "v1"
+    assert not (folder / "Plural.app.new").exists()
+
+
+@pytest.mark.skipif(platform.system() != "Darwin", reason="the app is for macOS")
+def test_app_install_with_a_wrong_checksum_installs_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _app_release(monkeypatch, tmp_path, checksum="0" * 64)
+    done, folder = _install_app(tmp_path)
+    assert done.returncode != 0
+    assert "checksum mismatch" in done.stderr
+    assert not (folder / "Plural.app").exists()

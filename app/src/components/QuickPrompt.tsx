@@ -103,7 +103,7 @@ export function QuickPrompt({ open, preferred, onClose, onOpen }: { open: boolea
   return createPortal(
     <>
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]">
+        <div className="overlay fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]">
           <div className="quick-scrim absolute inset-0 bg-black/45 backdrop-blur-[2px]" onClick={onClose} />
           <div
             ref={panel}

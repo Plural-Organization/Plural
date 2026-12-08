@@ -2,6 +2,7 @@ import { spawn as spawnProcess, type ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, join } from "node:path";
+import { hostAtLeast } from "@plural/client";
 import { daemonSocketPath, forward, sendTrusted, socketProblem, type ForwardOptions, type ForwardReply } from "./daemon-forward";
 import { freePort, hostCommand } from "./host-process";
 import { dataDir } from "./paths";
@@ -127,4 +128,75 @@ export function forwardStarting(asked: unknown, options: StartOptions & ForwardO
 /** The same for the main process's own calls, which are not limited to what a page may ask. */
 export function sendStarting(asked: unknown, options: StartOptions & ForwardOptions = {}): Promise<ForwardReply> {
   return startingAround(() => sendTrusted(asked, options), options);
+}
+
+export type Replaced = "none" | "current" | "declined" | "replaced";
+
+export interface ReplaceOptions extends StartOptions {
+  /** The version of the engine the app carries. A daemon at this version or newer is left alone. */
+  expected: string;
+  /** Asked before the old daemon ends, unless no room runs on it; the count is null when it cannot be known. False leaves it be. */
+  confirm?: (rooms: number | null) => Promise<boolean>;
+  /** Ends the old daemon and the rooms it started; by default the app's own engine does, with `stop --daemon`. */
+  stop?: () => Promise<void>;
+}
+
+/** The version of the daemon on the socket, else of one on the usual port (an older daemon has no socket); null when none answers. */
+async function runningVersion(socket: string, port: number): Promise<{ version: string; rooms: () => Promise<number | null> } | null> {
+  const found = await sendTrusted({ method: "GET", path: "/v1/status" }, { socket, timeoutMs: 3000 });
+  const body = found.body as { daemon?: boolean; version?: string } | undefined;
+  if (found.status === 200 && body?.daemon === true) {
+    return {
+      version: body.version ?? "",
+      rooms: async () => {
+        const rooms = await sendTrusted({ method: "GET", path: "/v1/rooms" }, { socket, timeoutMs: 3000 });
+        const list = (rooms.body as { rooms?: unknown[] } | undefined)?.rooms;
+        return rooms.status === 200 && Array.isArray(list) ? list.length : null;
+      },
+    };
+  }
+  try {
+    const answer = await fetch(`http://127.0.0.1:${port}/v1/status`, { signal: AbortSignal.timeout(1500) });
+    const text = (await answer.json()) as { daemon?: boolean; version?: string };
+    if (answer.ok && text.daemon === true) return { version: text.version ?? "", rooms: async () => null };
+  } catch {
+    // Nothing of Plural listens there.
+  }
+  return null;
+}
+
+/**
+ * The daemon outlives the app, so after the app is updated the one running may still be the old engine, and it would go on
+ * answering with what it knew. When it is older than `expected` it is ended (after a yes, when rooms run on it); the next call
+ * starts the engine the app carries. A daemon at the same version or newer is never touched.
+ */
+export async function replaceStaleDaemon(options: ReplaceOptions): Promise<Replaced> {
+  const socket = options.socket ?? daemonSocketPath();
+  const port = options.port ?? DEFAULT_PORT;
+  const running = await runningVersion(socket, port);
+  if (running === null) return "none";
+  if (hostAtLeast(running.version, options.expected)) return "current";
+  const rooms = await running.rooms();
+  if (rooms !== 0 && options.confirm !== undefined && !(await options.confirm(rooms))) return "declined";
+  await (options.stop ?? (() => stopDaemons(options.command)))();
+  const until = Date.now() + (options.waitMs ?? 15_000);
+  while (Date.now() < until) {
+    if ((await runningVersion(socket, port)) === null) return "replaced";
+    await pause(100);
+  }
+  return "replaced";
+}
+
+/** `plural-host stop --daemon` of the engine the app carries: the daemon and what it started, not a room a terminal runs. */
+function stopDaemons(command?: string[]): Promise<void> {
+  const [program, ...prefix] = command ?? hostCommand();
+  return new Promise((resolve) => {
+    const child = spawnProcess(program as string, [...prefix, "stop", "--daemon"], { stdio: "ignore" });
+    const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
+    child.once("error", () => resolve());
+    child.once("close", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }

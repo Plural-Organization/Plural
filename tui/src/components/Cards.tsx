@@ -60,29 +60,20 @@ export function Banner({ item, compact }: { item: Extract<FeedItem, { kind: "ban
       <box marginBottom={1}>
         <text fg={theme.dim}>
           Plural v{item.version}
-          {item.guestLink || item.teamLink ? " · /invite shows the link" : ""} · /help
+          {item.guestLink ? " · /invite shows the link" : ""} · /help
         </text>
       </box>
     );
   }
   return (
     <box flexDirection="column" border borderStyle="rounded" borderColor={theme.line} title={` Plural  v${item.version} `} titleColor={theme.text} backgroundColor={theme.panel} paddingX={2} paddingY={1} marginBottom={1}>
-      {item.guestLink || item.teamLink ? (
+      {item.guestLink ? (
         <BannerSection title="invite">
-          {item.guestLink ? (
-            <BannerRow label="room">
-              <text fg={theme.text} wrapMode="char">
-                plural join "{item.guestLink}"
-              </text>
-            </BannerRow>
-          ) : null}
-          {item.teamLink ? (
-            <BannerRow label="team">
-              <text fg={theme.text} wrapMode="char">
-                {item.teamLink}
-              </text>
-            </BannerRow>
-          ) : null}
+          <BannerRow label="room">
+            <text fg={theme.text} wrapMode="char">
+              plural join "{item.guestLink}"
+            </text>
+          </BannerRow>
         </BannerSection>
       ) : null}
       <BannerSection title="keys">

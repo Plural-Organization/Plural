@@ -27,28 +27,15 @@ describe("commands", () => {
   });
 
   test("the host's own commands go straight through", () => {
-    for (const name of ["relay", "doctor", "export", "sessions", "rm", "team", "ls", "login", "logout", "whoami", "daemon", "stop", "bridge", "remote"]) {
+    for (const name of ["relay", "doctor", "export", "sessions", "rm", "login", "logout", "whoami", "daemon", "stop", "bridge", "remote"]) {
       expect(parseArgs([name, "--json"])).toEqual({ kind: "passthrough", args: [name, "--json"] });
     }
   });
 
-  test("joining a team continues into the TUI", () => {
-    expect(parseArgs(["team", "join", "tm-abcde-fghj2", "--relay", "wss://r.example"])).toEqual({
-      kind: "team_enter",
-      args: ["team", "join", "tm-abcde-fghj2", "--relay", "wss://r.example"],
-    });
-  });
-
-  test("creating a team continues into the TUI too, unless a script or help asks", () => {
-    expect(parseArgs(["team", "create", "kbtu"])).toEqual({ kind: "team_enter", args: ["team", "create", "kbtu"] });
-    for (const flag of ["--json", "--help", "-h"]) {
-      expect(parseArgs(["team", "create", "kbtu", flag]).kind).toBe("passthrough");
+  test("a v1 team command says where teams went", () => {
+    for (const argv of [["team", "join", "tm-abcde-fghj2"], ["team", "create", "kbtu"], ["ls"]]) {
+      expect(() => parseArgs(argv)).toThrow(/teams are now organizations/);
     }
-  });
-
-  test("--private keeps the session out of the team", () => {
-    expect(parseArgs(["--private"])).toMatchObject({ kind: "session", options: { private: true, hostArgs: [] } });
-    expect(parseArgs([])).toMatchObject({ kind: "session", options: { private: false } });
   });
 
   test("join takes a link and a display name", () => {

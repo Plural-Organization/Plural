@@ -42,14 +42,6 @@ class ClientInfo(Model):
     version: str
 
 
-class TeamProof(Model):
-    certificate: str = Field(min_length=1, max_length=2048)
-    url: str = Field(min_length=8, max_length=300)
-    ts: int = Field(ge=0)
-    nonce: str = Field(min_length=8, max_length=64)
-    proof: str = Field(min_length=1, max_length=200)
-
-
 class HubProof(Model):
     """How a member of an organization joins a shared room (ADR 0025): the hub's pass and a
     signature by the key it names."""
@@ -67,7 +59,6 @@ class SessionHello(Model):
     name: str | None = Field(default=None, min_length=1, max_length=40)
     invite: str | None = None
     join: str | None = None
-    team: TeamProof | None = None
     hub: HubProof | None = None
     token: str | None = None
     since: int | None = Field(default=None, ge=0)
@@ -521,7 +512,7 @@ class DelegationFinish(Model):
 
 
 class PeerAsk(Model):
-    """Sent by another session of the team: a question or task for this session's agent."""
+    """Sent by another session of the organization: a question or task for this session's agent."""
 
     type: Literal["peer.ask"] = "peer.ask"
     text: str = Field(min_length=1, max_length=8000)

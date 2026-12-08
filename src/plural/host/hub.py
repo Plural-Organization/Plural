@@ -26,17 +26,19 @@ from plural.host.account import AccountError, AccountStore
 from plural.host.config import HostSettings
 from plural.host.relay_http import urlopen
 from plural.host.repo import RepoFacts, repo_facts
-from plural.host.team_presence import status_of
+from plural.protocol.commands import HubProof
 from plural.protocol.hub import (
     HubProblem,
+    RoomPass,
+    RoomPassRequest,
     RoomStatus,
     RoomUrl,
     SharedRoomPublish,
     SharedRoomUpdate,
 )
-from plural.protocol.models import SessionState
+from plural.protocol.models import EntryKind, SessionState
 from plural.protocol.relay import USER_AGENT
-from plural.security.identity import authorization
+from plural.security.identity import authorization, build_hub_proof
 from plural.storage.sessions import HUB_CHANNEL
 
 log = structlog.get_logger(__name__)
@@ -52,8 +54,8 @@ RETRY_MAX_S = 60.0
 # sign-in among them, is tried again.
 GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
 
-Card = dict[str, str | None]
-Send = Callable[[str, str, bytes, dict[str, str]], tuple[int, bytes]]
+Card = dict[str, str | int | None]
+Send = Callable[..., tuple[int, bytes]]
 
 
 class HubUnreachable(Exception):
@@ -94,10 +96,12 @@ def public_address(url: str) -> str | None:
         return None if local else url
 
 
-def _send(method: str, url: str, body: bytes, headers: dict[str, str]) -> tuple[int, bytes]:
+def _send(
+    method: str, url: str, body: bytes, headers: dict[str, str], timeout: float = REQUEST_TIMEOUT_S
+) -> tuple[int, bytes]:
     request = Request(url, data=body, method=method, headers=headers)
     try:
-        with urlopen(request, timeout=REQUEST_TIMEOUT_S) as response:
+        with urlopen(request, timeout=timeout) as response:
             return response.status, response.read()
     except HTTPError as error:
         return error.code, error.read()
@@ -120,6 +124,28 @@ class HubClient:
     async def request(self, method: str, path: str, body: BaseModel) -> bytes:
         return await self.forward(method, path, body.model_dump_json(exclude_unset=True).encode())
 
+    async def room_pass(self, channel: str, room: str) -> RoomPass:
+        """A short pass into a colleague's room for this computer's key (ADR 0025)."""
+        asked = RoomPassRequest(key=self._account.identity().public_b64)
+        reply = await self.request("POST", f"/v1/channels/{channel}/rooms/{room}/pass", asked)
+        try:
+            return RoomPass.model_validate_json(reply)
+        except ValidationError:
+            raise HubRefused(
+                502, "failed", "the hub sent a pass this computer cannot read"
+            ) from None
+
+    def join_proof(self, room_pass: str, url: str, room: str) -> HubProof:
+        """`session.hello.hub` with a pass from `room_pass`, signed by the key it was asked for."""
+        return build_hub_proof(
+            self._account.identity(),
+            room_pass,
+            url,
+            room,
+            timestamp=int(time.time()),
+            nonce=secrets.token_hex(8),
+        )
+
     async def forward(
         self,
         method: str,
@@ -128,6 +154,7 @@ class HubClient:
         *,
         query: str = "",
         idempotency_key: str | None = None,
+        timeout: float | None = None,
     ) -> bytes:
         """`request` with a body already written. The hub's proof covers the path, not the query."""
         certificate = await self._account.certificate()
@@ -154,7 +181,12 @@ class HubClient:
         if idempotency_key is not None:
             headers["idempotency-key"] = idempotency_key
         url = f"{held.accounts}{path}?{query}" if query else f"{held.accounts}{path}"
-        status, reply = await asyncio.to_thread(self._send, method, url, data, headers)
+        sent = (
+            (method, url, data, headers)
+            if timeout is None
+            else (method, url, data, headers, timeout)
+        )
+        status, reply = await asyncio.to_thread(self._send, *sent)
         if status < 300:
             return reply
         try:
@@ -162,6 +194,42 @@ class HubClient:
         except ValidationError:
             raise HubRefused(status, "failed", f"the hub answered {status}") from None
         raise HubRefused(status, problem.code, problem.message)
+
+
+ACTIVITY_CHARS = 160
+
+
+def _line(text: str) -> str:
+    """The first line worth showing, cut to fit a preview."""
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    first = first.lstrip("#>*- ").strip()
+    if len(first) > ACTIVITY_CHARS:
+        first = first[: ACTIVITY_CHARS - 1].rstrip() + "…"
+    return first
+
+
+def status_of(state: SessionState) -> RoomStatus:
+    if state.approvals or state.proposals or state.join_requests or state.access_requests:
+        return RoomStatus.WAITING
+    return RoomStatus.RUNNING if state.run is not None else RoomStatus.IDLE
+
+
+def activity_of(state: SessionState) -> str | None:
+    """What a colleague sees of the room before opening it: what waits for a person, what the
+    agent is running, or the last thing said."""
+    if state.approvals:
+        call = next(iter(state.approvals.values())).call
+        return _line(f"Waits for approval: {call.name} {call.subject}".strip())
+    if state.questions:
+        return "Waits for an answer"
+    for entry in reversed(state.transcript):
+        if entry.kind is EntryKind.TOOL and entry.tool is not None:
+            if state.run is None:
+                continue
+            return _line(f"Running {entry.tool.name} {entry.tool.subject}".strip())
+        if entry.kind in (EntryKind.ASSISTANT, EntryKind.PROMPT) and entry.text.strip():
+            return _line(entry.text) or None
+    return None
 
 
 class HubPresence:
@@ -271,10 +339,13 @@ class HubPresence:
             self._repo = await repo_facts(self._settings.workspace)
             self._repo_at = self._clock()
         # `url` is always said, so an address the room no longer has is cleared.
+        state = self._state()
         card: Card = {
-            "status": status_of(self._state()).value,
+            "status": status_of(state).value,
             "repo": self._repo.name[:200],
             "url": self._url,
+            "activity": activity_of(state),
+            "people": sum(1 for p in state.participants.values() if p.connected),
         }
         # A resumed session has no title of its own: the one the hub has stays.
         if self._settings.title:

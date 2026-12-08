@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { hostAtLeast } from "../src/daemon/operations";
 import { createDaemon, DaemonError, daemonMessage, fetchTransport, forwardTransport, type DaemonReply, type DaemonRequest, type DaemonTransport } from "../src/daemon";
 
 const agent = { preset: "ollama", model: "qwen3:4b", baseUrl: "", contextWindow: "", fastModel: "" };
@@ -20,14 +21,12 @@ describe("what each call sends", () => {
     ["pick a folder", (d) => d.pickFolder(), { method: "POST", path: "/v1/folders/pick" }],
     ["register a folder", (d) => d.registerFolder("/Users/a/app"), { method: "POST", path: "/v1/folders", body: { path: "/Users/a/app" } }],
     ["start a room", (d) => d.startRoom("f_1", "  Spike  "), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: "Spike" } }],
-    ["start with an agent, a relay and a team", (d) => d.startRoom("f_1", "", { agent, relay: "  wss://r.example  ", team: "t_1" }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, agent, relay: "wss://r.example", team: "t_1" } }],
+    ["start with an agent and a relay", (d) => d.startRoom("f_1", "", { agent, relay: "  wss://r.example  " }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, agent, relay: "wss://r.example" } }],
     ["start a room that stays on this computer", (d) => d.startRoom("f_1", "", { local: true }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, local: true } }],
-    ["start a room shared in a channel", (d) => d.startRoom("f_1", "", { channel: "ch_1" }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, visibility: "shared", channel: "ch_1" } }],
     ["take a room over", (d) => d.takeOverRoom("f_1", "wss://r/x?token=t"), { method: "POST", path: "/v1/rooms/takeover", body: { folder: "f_1", link: "wss://r/x?token=t" } }],
     ["stop a room", (d) => d.stopRoom("r_1"), { method: "DELETE", path: "/v1/rooms/r_1" }],
     ["switch a room's agent", (d) => d.setRoomAgent("r_1", agent), { method: "PUT", path: "/v1/rooms/r_1/agent", body: { agent } }],
     ["continue a session", (d) => d.resumeSession("r_a b"), { method: "POST", path: "/v1/sessions/r_a%20b/resume" }],
-    ["continue a session shared in a channel", (d) => d.resumeSession("r_a", "ch_1"), { method: "POST", path: "/v1/sessions/r_a/resume", body: { visibility: "shared", channel: "ch_1" } }],
     ["delete a session", (d) => d.deleteSession("r_1"), { method: "DELETE", path: "/v1/sessions/r_1" }],
     ["save the agent", (d) => d.saveAgent(agent), { method: "PUT", path: "/v1/agent", body: { agent } }],
     ["save a key", (d) => d.saveKey("anthropic", "sk-1"), { method: "PUT", path: "/v1/agent/key", body: { preset: "anthropic", key: "sk-1" } }],
@@ -61,14 +60,12 @@ describe("what comes back", () => {
     const answers: Record<string, unknown> = {
       "/v1/rooms": { rooms: [{ room: "r_1" }] },
       "/v1/sessions": { sessions: [{ room: "r_2" }] },
-      "/v1/teams": { teams: [{ id: "t_1" }] },
       "/v1/bridges": { providers: [{ id: "telegram" }] },
       "/v1/settings": { relay: null },
     };
     const { daemon } = recording((request) => ({ status: 200, body: answers[request.path] }));
     expect(await daemon.rooms()).toEqual([{ room: "r_1" }]);
     expect(await daemon.sessions()).toEqual([{ room: "r_2" }]);
-    expect(await daemon.teams()).toEqual([{ id: "t_1" }]);
     expect(await daemon.bridges()).toEqual([{ id: "telegram" }]);
     expect(await daemon.settings()).toEqual({ relay: "" });
   });
@@ -84,7 +81,6 @@ describe("what comes back", () => {
     const { daemon } = recording(() => ({ status: 404, body: { error: { code: "not_found", message: "Not Found" } } }));
     expect(await daemon.rooms()).toBeNull();
     expect(await daemon.sessions()).toBeNull();
-    expect(await daemon.teams()).toBeNull();
     expect(await daemon.remoteStatus()).toBeNull();
     // Only the lists have an older answer; a call that changes something fails.
     await expect(daemon.stopRoom("r_1")).rejects.toBeInstanceOf(DaemonError);
@@ -184,5 +180,52 @@ describe("daemonMessage", () => {
     expect(daemonMessage(new DaemonError(409, "not_linked", "x"))).toContain("plural login");
     expect(daemonMessage(new DaemonError(403, "local_only", "x"))).toContain("this computer");
     expect(daemonMessage(new DaemonError(409, "host_failed", "no provider configured"))).toBe("no provider configured");
+  });
+});
+
+describe("sharing a room in a channel", () => {
+  const answering = (version: string) => (request: DaemonRequest): DaemonReply => (request.path === "/v1/status" ? { status: 200, body: { daemon: true, version, linked: true } } : { status: 201, body: { room: "r_1" } });
+  const shared = { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, visibility: "shared", channel: "ch_1" } };
+  const resumed = { method: "POST", path: "/v1/sessions/r_a/resume", body: { visibility: "shared", channel: "ch_1" } };
+
+  it("sends the channel to a host that takes it", async () => {
+    const started = recording(answering("0.4.0"));
+    await started.daemon.startRoom("f_1", "", { channel: "ch_1" });
+    expect(started.sent.at(-1)).toEqual(shared);
+    const continued = recording(answering("0.10.2"));
+    await continued.daemon.resumeSession("r_a", "ch_1");
+    expect(continued.sent.at(-1)).toEqual(resumed);
+  });
+
+  it("refuses before a host that would drop the channel starts a private room", async () => {
+    for (const version of ["0.3.1", "0.3.99", ""]) {
+      const started = recording(answering(version));
+      await expect(started.daemon.startRoom("f_1", "", { channel: "ch_1" })).rejects.toMatchObject({ code: "host_too_old" });
+      await expect(started.daemon.resumeSession("r_a", "ch_1")).rejects.toMatchObject({ code: "host_too_old" });
+      await expect(started.daemon.requireSharing()).rejects.toBeInstanceOf(DaemonError);
+      expect(started.sent.every((request) => request.path === "/v1/status")).toBe(true);
+    }
+  });
+
+  it("asks nothing extra for a room that is not shared", async () => {
+    const started = recording(answering("0.3.1"));
+    await started.daemon.startRoom("f_1", "");
+    await started.daemon.resumeSession("r_a");
+    expect(started.sent.map((request) => request.path)).toEqual(["/v1/rooms", "/v1/sessions/r_a/resume"]);
+  });
+
+  it("lets the call say so when nobody answers", async () => {
+    const started = recording((request) => (request.path === "/v1/status" ? { status: 0, body: undefined } : { status: 201, body: { room: "r_1" } }));
+    await started.daemon.startRoom("f_1", "", { channel: "ch_1" });
+    expect(started.sent.at(-1)).toEqual(shared);
+  });
+
+  it("compares versions by their first three numbers", () => {
+    expect([hostAtLeast("0.4.0", "0.4.0"), hostAtLeast("0.4.1.dev2", "0.4.0"), hostAtLeast("1.0.0", "0.4.0"), hostAtLeast("0.10.0", "0.4.0")]).toEqual([true, true, true, true]);
+    expect([hostAtLeast("0.3.9", "0.4.0"), hostAtLeast("0.4", "0.4.0"), hostAtLeast("", "0.4.0"), hostAtLeast("dev", "0.4.0")]).toEqual([false, false, false, false]);
+  });
+
+  it("tells the person what to do", () => {
+    expect(daemonMessage(new DaemonError(426, "host_too_old", "x"))).toContain("plural update");
   });
 });

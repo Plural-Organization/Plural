@@ -81,7 +81,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
 
   return (
     <div
-      className="intro fixed inset-0 z-[60] flex cursor-pointer items-center justify-center overflow-hidden bg-[#07060c] text-white"
+      className="overlay intro fixed inset-0 z-[60] flex cursor-pointer items-center justify-center overflow-hidden bg-[#07060c] text-white"
       data-leaving={leaving || undefined}
       onClick={() => {
         if (leaving) return;

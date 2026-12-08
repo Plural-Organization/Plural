@@ -226,12 +226,13 @@ async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
         )
         assert (status, body["error"]["code"]) == (403, "local_only")
         assert daemon.host_arguments() == []
-        # It has no team and no relay to name.
-        for extra in ({"relay": "wss://r.example"}, {"team": "t_1"}):
-            status, body = await daemon.local(
-                "POST", "/v1/rooms", {"folder": picked["folder"], "local": True, **extra}
-            )
-            assert (status, body["error"]["code"]) == (400, "bad_request")
+        # It has no relay to name.
+        status, body = await daemon.local(
+            "POST",
+            "/v1/rooms",
+            {"folder": picked["folder"], "local": True, "relay": "wss://r.example"},
+        )
+        assert (status, body["error"]["code"]) == (400, "bad_request")
         status, room = await daemon.local(
             "POST", "/v1/rooms", {"folder": picked["folder"], "local": True}
         )
@@ -244,7 +245,6 @@ async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
         # Each such room listens on a port of its own.
         assert int(arguments[arguments.index("--port") + 1]) > 0
         assert "--relay" not in arguments
-        assert "--team-id" not in arguments
         await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
 
 
@@ -296,6 +296,33 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
                 "POST", f"/v1/hub/invites/{invite['code']}/accept", {"name": "Me"}
             )
             assert (status, refused["error"]["code"]) == (404, "invalid_invite")
+
+            # Chat goes through, and the event stream carries its query.
+            said = f"/v1/hub/channels/{channel['id']}/messages"
+            status, message = await daemon.local("POST", said, {"body": "hi"})
+            assert (status, message["body"]) == (200, "hi"), message
+            events = f"/v1/hub/orgs/{org}/events?after=0&wait=0"
+            status, page = await daemon.local("GET", events)
+            assert status == 200, page
+            said_ids = [
+                item["message"]["id"] for item in page["items"] if item["kind"] == "message"
+            ]
+            assert said_ids == [message["id"]], page
+            status, refused = await daemon.local("GET", f"/v1/hub/orgs/{org}/events?x=1")
+            assert (status, refused["error"]["code"]) == (400, "bad_request")
+
+            # Context goes through, with a status to list and the words to look for.
+            context = f"/v1/hub/channels/{channel['id']}/context"
+            note = {"title": "Auth", "body": "Tokens expire in a day."}
+            status, entry = await daemon.local("POST", context, note)
+            assert (status, entry["title"]) == (200, "Auth"), entry
+            status, page = await daemon.local("GET", f"{context}?status=active")
+            assert [item["id"] for item in page["items"]] == [entry["id"]], page
+            found = f"/v1/hub/orgs/{org}/context/search?q=%D1%82%D0%BE%D0%BA%D0%B5%D0%BD%20tokens"
+            status, page = await daemon.local("GET", f"{found}&channel={channel['id']}")
+            assert [hit["entry"]["id"] for hit in page["items"]] == [entry["id"]], page
+            status, refused = await daemon.local("GET", f"{context}?status=deleted")
+            assert (status, refused["error"]["code"]) == (400, "bad_request")
 
             # Only what a person does in the app: nothing else, however it is spelled.
             for method, path in (

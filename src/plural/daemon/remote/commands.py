@@ -15,7 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from plural.agent_setup import Choice
 from plural.daemon.operations import Operations, Problem
 from plural.daemon.remote.store import RemoteState, RemoteStore
-from plural.host.team import TeamError
 
 Result = dict[str, object]
 LOOPBACK: Final = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -39,7 +38,6 @@ class Start(Args):
     project: str
     title: str | None = Field(default=None, max_length=200)
     agent: Agent | None = None
-    team: str | None = None
 
 
 class InRoom(Args):
@@ -72,7 +70,6 @@ class RemoteCommands:
         self._table: Final[dict[str, tuple[type[Args], Callable[..., Awaitable[Result]]]]] = {
             "projects.list": (Nothing, self._projects),
             "agents.list": (Nothing, self._agents),
-            "teams.list": (Nothing, self._teams),
             "sessions.list": (Nothing, self._sessions),
             "rooms.list": (Nothing, self._rooms),
             "rooms.start": (Start, self._start),
@@ -116,13 +113,6 @@ class RemoteCommands:
             ],
         }
 
-    async def _teams(self, _: Nothing, __: RemoteState, ___: str) -> Result:
-        try:
-            profiles = self._operations.teams.profiles()
-        except TeamError as error:
-            raise Problem(409, "teams_damaged", str(error)) from error
-        return {"teams": [{"id": p.team_id, "name": p.team_name} for p in profiles]}
-
     async def _sessions(self, _: Nothing, state: RemoteState, __: str) -> Result:
         found = await self._operations.sessions(only=state.allows)
         return {"sessions": found}
@@ -143,15 +133,14 @@ class RemoteCommands:
         if folder is None or not await asyncio.to_thread(_usable, state, folder):
             raise Problem(400, "unknown_project", "this computer does not share that project")
         relay = self._operations.agent.store.relay() or None
-        # A team room goes through the team's relay; this computer's own may be a local one.
-        if asked.team is None and relay is not None and _local(relay):
+        # This computer's relay may be a local one, which a phone cannot reach.
+        if relay is not None and _local(relay):
             raise Problem(409, "local_only", "this computer's relay is reachable only from itself")
         return await self._operations.start(
             folder,
             asked.title,
             name=name,
             choice=self._choice(asked.agent),
-            team=asked.team,
             relay=relay,
         )
 

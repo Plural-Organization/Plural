@@ -1188,6 +1188,7 @@
         "skills",
         "agents",
         "plugins",
+        "team_context",
         "tools",
         "messages",
         "tool_results",
@@ -2848,7 +2849,7 @@
       "type": "object"
     },
     "PeerRequestView": {
-      "description": "Another session of the team asks this session's agent, and waits for the host to let it.",
+      "description": "Another session of the organization asks this session's agent, and waits for the host to let\nit.",
       "properties": {
         "asked_at": {
           "format": "date-time",

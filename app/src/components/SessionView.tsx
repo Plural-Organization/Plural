@@ -118,7 +118,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const room = hosted?.room ?? link.room;
   const closed = useRef(onClosed);
   closed.current = onClosed;
-  const session = useSession(link, name, (reason) => closed.current(reason));
+  const session = useSession(link, name, (reason) => closed.current(reason), active);
   const appearance = useAppearance();
   const [detailsWidth, setDetailsWidth] = useStoredWidth("plural.desktop.details.width", 320, 280, 560);
   const { projection, feed, connection, invite, send } = session;

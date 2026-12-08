@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { bridgeScript } from "~/lib/bridge";
 import { buildSite, localTarget, siteEntries, type Site } from "~/lib/site";
+import { SITE_SANDBOX } from "~/lib/siteSandbox";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Tip } from "../ui/tip";
@@ -87,7 +88,7 @@ export function SiteDoc({ entry, site, ...room }: SiteDocProps) {
   return (
     <div ref={box} className="relative min-h-0 flex-1" onPointerLeave={share.leave}>
       {built !== null ? (
-        <iframe key={built.at} ref={frame} title={t("Preview of {page}", { page })} sandbox="allow-scripts allow-forms" src="./assets/canvas-frame.html"className={cn("size-full border-0 bg-white", share.picking && "ring-2 ring-primary ring-inset")} />
+        <iframe key={built.at} ref={frame} title={t("Preview of {page}", { page })} sandbox={SITE_SANDBOX} src="./assets/canvas-frame.html" className={cn("size-full border-0 bg-white", share.picking && "ring-2 ring-primary ring-inset")} />
       ) : (
         <p className="px-4 py-6 text-center text-xs text-muted-foreground">{t("Building the page…")}</p>
       )}

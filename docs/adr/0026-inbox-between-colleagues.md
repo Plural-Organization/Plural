@@ -50,6 +50,10 @@ an item that is still `new` or `seen`. Every transition is an idempotent `POST` 
 `/v1/inbox/items/{item}/actions` with an `Idempotency-Key`; replaying the same action answers with the
 stored result.
 
+A `message` asks nothing: `done` puts it away from any open state and tells the sender nothing, and it
+cannot be declined. A reply the hub makes (an answer, a refusal, an outcome) is a `message` that quotes the
+item it answers, because the sender's inbox does not hold what they sent.
+
 ### Sending: `/ask @name`
 
 The composer gets `/ask @name text`, and in the same way `/task`, `/review` and `/tell` (a `message`).

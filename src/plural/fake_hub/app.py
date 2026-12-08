@@ -12,6 +12,11 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from plural.fake_hub.chat import Chat
+from plural.fake_hub.connectors import Connectors
+from plural.fake_hub.context import Context
+from plural.fake_hub.inbox import FakeInbox
+from plural.fake_hub.skills import Skills
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
     BillingRole,
@@ -19,6 +24,7 @@ from plural.protocol.hub import (
     ChannelCreate,
     ChannelPage,
     ChannelUpdate,
+    EntryStatus,
     HubProblem,
     HubProblemDetail,
     InviteAccept,
@@ -40,10 +46,16 @@ from plural.protocol.hub import (
     OrgRole,
     RoomAccess,
     RoomAccessRequest,
+    RoomEntry,
+    RoomEntryAsk,
+    RoomEntryRequest,
+    RoomEntryRequestPage,
     RoomPass,
     RoomPassClaims,
     RoomPassRequest,
+    RoomRequestEvent,
     RoomStatus,
+    RoomVisibility,
     SeatStatus,
     SharedRoom,
     SharedRoomPage,
@@ -103,13 +115,16 @@ class FakeHub:
         self.channels: dict[str, Channel] = {}
         self.invites: dict[str, OrganizationInvite] = {}
         self.rooms: dict[str, SharedRoom] = {}
+        # Asking into private rooms, by id (plan stage 2).
+        self.entries: dict[str, RoomEntryRequest] = {}
         self.idempotency: dict[tuple[str, str, str], tuple[bytes, BaseModel, int]] = {}
         self.founders: set[str] = set()
         self.trial_eligible: set[str] = set()
         self.ranks: dict[str, int] = {}
-        # Imported here: the inbox builds on this class.
-        from plural.fake_hub.inbox import FakeInbox
-
+        self.chat = Chat(self)
+        self.context = Context(self)
+        self.connectors = Connectors(self)
+        self.skills = Skills(self)
         self.inbox = FakeInbox(self)
 
     @staticmethod
@@ -370,6 +385,30 @@ class FakeHub:
         )
         return self._json(self._view(organization_id, account))
 
+    async def delete_organization(self, request: Request) -> Response:
+        """The organization gone for good: its channels, chat, context, rooms and invites."""
+        account, _, _ = await self._identity(request)
+        organization_id = str(request.path_params["organization"])
+        if self._member(organization_id, account).role != OrgRole.OWNER:
+            raise FakeHubError(403, "forbidden", "owner role required")
+        channels = {c.id for c in self.channels.values() if c.organization_id == organization_id}
+        self.chat.forget_organization(organization_id, channels)
+        self.context.forget_organization(organization_id)
+        self.connectors.forget_organization(organization_id)
+        self.skills.forget_organization(organization_id)
+        for room in [r for r in self.rooms.values() if r.channel_id in channels]:
+            del self.rooms[room.id]
+            self._forget_entries(room.id)
+            self.skills.forget_room(room.id)
+        for channel in channels:
+            del self.channels[channel]
+        for invite in [i for i in self.invites.values() if i.organization_id == organization_id]:
+            del self.invites[invite.id]
+        for key in [key for key in self.members if key[0] == organization_id]:
+            del self.members[key]
+        del self.organizations[organization_id]
+        return Response(status_code=204)
+
     async def list_members(self, request: Request) -> Response:
         account, _, _ = await self._identity(request)
         organization_id = str(request.path_params["organization"])
@@ -430,6 +469,8 @@ class FakeHub:
         )
         self._revoke_invites(organization_id, target.account_id, None)
         del self.members[(organization_id, target.account_id)]
+        self.connectors.forget_member(organization_id, target.account_id)
+        self.inbox.forget_member(organization_id, target.account_id)
         return Response(status_code=204)
 
     async def list_channels(self, request: Request) -> Response:
@@ -463,6 +504,7 @@ class FakeHub:
             created_at=self.clock(),
         )
         self.channels[channel.id] = channel
+        self.chat.channel_changed(channel)
         return self._remember(token, channel, 201)
 
     async def update_channel(self, request: Request) -> Response:
@@ -475,6 +517,7 @@ class FakeHub:
             raise FakeHubError(409, "channel_archived", "an archived channel is read-only")
         changed = channel.model_copy(update=asked.model_dump(include=asked.model_fields_set))
         self.channels[channel.id] = changed
+        self.chat.channel_changed(changed)
         return self._json(changed)
 
     async def archive_channel(self, request: Request) -> Response:
@@ -485,6 +528,7 @@ class FakeHub:
         if channel.archived_at is None:
             self.channels[channel.id] = channel.model_copy(update={"archived_at": self.clock()})
             self._archive_rooms(lambda room: room.channel_id == channel.id)
+            self.chat.channel_changed(self.channels[channel.id])
         return Response(status_code=204)
 
     async def create_invite(self, request: Request) -> Response:
@@ -564,6 +608,8 @@ class FakeHub:
             joined_at=self.clock(),
             invite_id=invite.id,
         )
+        self.chat.profile(account, asked.name)
+        self.chat.member_changed(self.members[(organization_id, account)])
         if invite.uses + 1 >= invite.max_uses:
             del self.invites[code]
         else:
@@ -574,7 +620,11 @@ class FakeHub:
         account, _, _ = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         self._channel(channel_id, account)
-        records = [(r.id, r) for r in self.rooms.values() if r.channel_id == channel_id]
+        records = [
+            (r.id, self._seen(r, account))
+            for r in self.rooms.values()
+            if r.channel_id == channel_id and self._shown(r, account)
+        ]
         items, cursor = self._page(request, records)
         return self._json(SharedRoomPage(items=items, next_cursor=cursor))
 
@@ -600,7 +650,7 @@ class FakeHub:
             raise FakeHubError(403, "contributor_required", "a contributor seat is required")
         if existing is not None and existing.status == RoomStatus.ARCHIVED:
             if archiving:
-                return self._json(existing)
+                return self._json(self._seen(existing, account))
             raise FakeHubError(409, "room_archived", "an archived room is read-only")
         if channel.archived_at is not None:
             raise FakeHubError(409, "channel_archived", "an archived channel is read-only")
@@ -614,6 +664,11 @@ class FakeHub:
             repo=asked.repo,
             status=asked.status,
             url=asked.url,
+            activity=asked.activity,
+            people=asked.people,
+            visibility=asked.visibility
+            or (existing.visibility if existing is not None else RoomVisibility.OPEN),
+            allowed=existing.allowed if existing is not None else (),
             created_at=existing.created_at if existing is not None else now,
             updated_at=now,
         )
@@ -626,13 +681,13 @@ class FakeHub:
                 update={"seat_status": SeatStatus.ACTIVE}
             )
         self.rooms[room.id] = room
-        return self._json(room, 200 if existing is not None else 201)
+        return self._json(self._seen(room, account), 200 if existing is not None else 201)
 
     async def update_room(self, request: Request) -> Response:
         account, _, machine = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         channel, member = self._channel(channel_id, account)
-        room = self._room(channel_id, str(request.path_params["room"]))
+        room = self._room_for(channel_id, str(request.path_params["room"]), account)
         asked = await self._body(request, SharedRoomUpdate)
         self._check_url(room.id, asked.url)
         sent = asked.model_fields_set
@@ -643,7 +698,7 @@ class FakeHub:
             self._manage(member)
         if room.status == RoomStatus.ARCHIVED:
             if archiving:
-                return self._json(room)
+                return self._json(self._seen(room, account))
             raise FakeHubError(409, "room_archived", "an archived room is read-only")
 
         organization_id = channel.organization_id
@@ -652,7 +707,9 @@ class FakeHub:
             if heir.billing_role != BillingRole.CONTRIBUTOR:
                 raise FakeHubError(403, "contributor_required", "the new owner needs a seat")
             self._check_publication(organization_id, room.id, new=False)
-        elif not archiving:
+        elif not archiving and sent != {"visibility"}:
+            # Who may come in is the owner's call from any of their computers; the rest is
+            # the host's.
             if machine is None or machine != (asked.host_machine or room.host_machine):
                 raise FakeHubError(
                     403, "wrong_machine", "the authenticated machine must host the room"
@@ -673,24 +730,26 @@ class FakeHub:
             update={**asked.model_dump(include=sent), "updated_at": self.clock()}
         )
         self.rooms[room.id] = changed
-        return self._json(changed)
+        return self._json(self._seen(changed, account))
 
     async def remove_room(self, request: Request) -> Response:
         """The room leaves the hub: made private by its owner, or deleted by a manager."""
         account, _, _ = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         _, member = self._channel(channel_id, account)
-        room = self._room(channel_id, str(request.path_params["room"]))
+        room = self._room_for(channel_id, str(request.path_params["room"]), account)
         if room.owner_account_id != account:
             self._manage(member)
         del self.rooms[room.id]
+        self._forget_entries(room.id)
+        self.skills.forget_room(room.id)
         return Response(status_code=204)
 
     async def room_pass(self, request: Request) -> Response:
         account, _, _ = await self._identity(request)
         channel_id = str(request.path_params["channel"])
         channel, member = self._channel(channel_id, account)
-        room = self._room(channel_id, str(request.path_params["room"]))
+        room = self._room_for(channel_id, str(request.path_params["room"]), account)
         asked = await self._body(request, RoomPassRequest)
         # No limit stands in the way: what is already shared stays readable.
         if channel.archived_at is not None:
@@ -699,6 +758,10 @@ class FakeHub:
             raise FakeHubError(409, "room_archived", "an archived room is read-only")
         if room.url is None:
             raise FakeHubError(409, "room_unreachable", "this room cannot be joined from here")
+        if self._entry(room, account) not in (RoomEntry.OWNER, RoomEntry.ALLOWED):
+            raise FakeHubError(
+                403, "not_allowed", "the room is private: ask its owner to let you in"
+            )
         now = self.clock()
         claims = RoomPassClaims(
             aud="room",
@@ -727,9 +790,144 @@ class FakeHub:
         if room.status == RoomStatus.ARCHIVED:
             raise FakeHubError(409, "room_archived", "an archived room is read-only")
         allowed = tuple(
-            who for who in asked.accounts if (channel.organization_id, who) in self.members
+            who
+            for who in asked.accounts
+            if (channel.organization_id, who) in self.members
+            and self._entry(room, who) in (RoomEntry.OWNER, RoomEntry.ALLOWED)
         )
         return self._json(RoomAccess(accounts=allowed))
+
+    def _entry(self, room: SharedRoom, account: str) -> RoomEntry:
+        if room.owner_account_id == account:
+            return RoomEntry.OWNER
+        if room.visibility == RoomVisibility.OPEN or account in room.allowed:
+            return RoomEntry.ALLOWED
+        pending = any(
+            e.room_id == room.id and e.account_id == account and e.status == EntryStatus.PENDING
+            for e in self.entries.values()
+        )
+        return RoomEntry.ASKED if pending else RoomEntry.NONE
+
+    def _shown(self, room: SharedRoom, account: str) -> bool:
+        """A hidden room exists only for its owner and who they let in."""
+        return room.visibility != RoomVisibility.HIDDEN or self._entry(room, account) in (
+            RoomEntry.OWNER,
+            RoomEntry.ALLOWED,
+        )
+
+    def _room_for(self, channel_id: str, room_id: str, account: str) -> SharedRoom:
+        room = self._room(channel_id, room_id)
+        if not self._shown(room, account):
+            raise FakeHubError(404, "not_found", "room not found")
+        return room
+
+    def _seen(self, room: SharedRoom, account: str) -> SharedRoom:
+        """The room as this person reads it: who was let in is the owner's to know."""
+        entry = self._entry(room, account)
+        allowed = room.allowed if entry == RoomEntry.OWNER else ()
+        return room.model_copy(update={"entry": entry, "allowed": allowed})
+
+    def _forget_entries(self, room_id: str) -> None:
+        for key in [k for k, e in self.entries.items() if e.room_id == room_id]:
+            del self.entries[key]
+
+    def _tell_entry(self, room: SharedRoom, entry: RoomEntryRequest) -> None:
+        organization_id = self.channels[room.channel_id].organization_id
+        only = frozenset({room.owner_account_id, entry.account_id})
+        self.chat.tell(organization_id, RoomRequestEvent(request=entry), only)
+
+    def _owned(self, request: Request, account: str) -> SharedRoom:
+        channel_id = str(request.path_params["channel"])
+        self._channel(channel_id, account)
+        room = self._room(channel_id, str(request.path_params["room"]))
+        if room.owner_account_id != account:
+            raise FakeHubError(403, "forbidden", "only the room's owner decides who comes in")
+        return room
+
+    async def ask_entry(self, request: Request) -> Response:
+        """A member asks the owner of a private room to let them in."""
+        account, _, _ = await self._identity(request)
+        channel_id = str(request.path_params["channel"])
+        _, member = self._channel(channel_id, account)
+        room = self._room_for(channel_id, str(request.path_params["room"]), account)
+        asked = await self._body(request, RoomEntryAsk)
+        entry = self._entry(room, account)
+        if entry in (RoomEntry.OWNER, RoomEntry.ALLOWED):
+            raise FakeHubError(409, "already_allowed", "you may already come in")
+        if entry == RoomEntry.ASKED:
+            raise FakeHubError(409, "already_asked", "the owner has not answered yet")
+        made = RoomEntryRequest(
+            id=self._id("rq"),
+            room_id=room.id,
+            channel_id=channel_id,
+            room_title=room.title,
+            account_id=account,
+            name=member.name,
+            note=(asked.note or "").strip() or None,
+            status=EntryStatus.PENDING,
+            created_at=self.clock(),
+        )
+        self.entries[made.id] = made
+        self._tell_entry(room, made)
+        return self._json(made, 201)
+
+    async def room_entries(self, request: Request) -> Response:
+        """What waits for the owner of this room."""
+        account, _, _ = await self._identity(request)
+        room = self._owned(request, account)
+        items = tuple(
+            e
+            for e in self.entries.values()
+            if e.room_id == room.id and e.status == EntryStatus.PENDING
+        )
+        return self._json(RoomEntryRequestPage(items=items))
+
+    async def org_entries(self, request: Request) -> Response:
+        """Asks into this person's rooms that wait for an answer, and their own still open."""
+        account, _, _ = await self._identity(request)
+        organization_id = str(request.path_params["organization"])
+        self._member(organization_id, account)
+        items = tuple(
+            e
+            for e in self.entries.values()
+            if e.status == EntryStatus.PENDING
+            and (room := self.rooms.get(e.room_id)) is not None
+            and self.channels[room.channel_id].organization_id == organization_id
+            and account in (room.owner_account_id, e.account_id)
+        )
+        return self._json(RoomEntryRequestPage(items=items))
+
+    def _decide(self, room: SharedRoom, who: str, status: EntryStatus) -> None:
+        for key, e in list(self.entries.items()):
+            if e.room_id == room.id and e.account_id == who and e.status == EntryStatus.PENDING:
+                decided = e.model_copy(update={"status": status, "decided_at": self.clock()})
+                self.entries[key] = decided
+                self._tell_entry(room, decided)
+
+    async def let_in(self, request: Request) -> Response:
+        """The owner lets someone into a private room, asked or not."""
+        account, _, _ = await self._identity(request)
+        room = self._owned(request, account)
+        who = str(request.path_params["account"])
+        self._member(self.channels[room.channel_id].organization_id, who)
+        if who != account and who not in room.allowed:
+            if len(room.allowed) >= 200:
+                raise FakeHubError(409, "too_many", "a room lets in at most 200 people")
+            room = room.model_copy(update={"allowed": (*room.allowed, who)})
+            self.rooms[room.id] = room
+        self._decide(room, who, EntryStatus.ALLOWED)
+        return self._json(self._seen(room, account))
+
+    async def keep_out(self, request: Request) -> Response:
+        """The owner says no to someone who asked, or takes back what they let in. The host
+        stops letting them stay at its next check with the hub."""
+        account, _, _ = await self._identity(request)
+        room = self._owned(request, account)
+        who = str(request.path_params["account"])
+        room = room.model_copy(update={"allowed": tuple(a for a in room.allowed if a != who)})
+        self.rooms[room.id] = room
+        self._decide(room, who, EntryStatus.DECLINED)
+        return self._json(self._seen(room, account))
 
     async def entitlement_key(self, request: Request) -> Response:
         raw = self.key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
@@ -761,6 +959,7 @@ class FakeHub:
             Route("/v1/orgs", self.list_organizations, methods=["GET"]),
             Route("/v1/orgs", self.create_organization, methods=["POST"]),
             Route("/v1/orgs/{organization}", self.update_organization, methods=["PATCH"]),
+            Route("/v1/orgs/{organization}", self.delete_organization, methods=["DELETE"]),
             Route("/v1/orgs/{organization}/members", self.list_members, methods=["GET"]),
             Route(
                 "/v1/orgs/{organization}/members/{account}", self.update_member, methods=["PATCH"]
@@ -792,8 +991,27 @@ class FakeHub:
             Route("/v1/channels/{channel}/rooms/{room}", self.remove_room, methods=["DELETE"]),
             Route("/v1/channels/{channel}/rooms/{room}/pass", self.room_pass, methods=["POST"]),
             Route("/v1/channels/{channel}/rooms/{room}/access", self.room_access, methods=["POST"]),
-            *self.inbox.routes(),
+            Route("/v1/channels/{channel}/rooms/{room}/requests", self.ask_entry, methods=["POST"]),
+            Route(
+                "/v1/channels/{channel}/rooms/{room}/requests", self.room_entries, methods=["GET"]
+            ),
+            Route(
+                "/v1/channels/{channel}/rooms/{room}/people/{account}",
+                self.let_in,
+                methods=["PUT"],
+            ),
+            Route(
+                "/v1/channels/{channel}/rooms/{room}/people/{account}",
+                self.keep_out,
+                methods=["DELETE"],
+            ),
+            Route("/v1/orgs/{organization}/room-requests", self.org_entries, methods=["GET"]),
             Route(KEY_PATH, self.entitlement_key, methods=["GET"]),
+            *self.chat.routes(),
+            *self.context.routes(),
+            *self.connectors.routes(),
+            *self.skills.routes(),
+            *self.inbox.routes(),
         ]
 
 

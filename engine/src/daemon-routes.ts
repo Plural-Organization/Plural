@@ -12,8 +12,10 @@ export interface Route {
   pattern: RegExp;
   /** How long the daemon may take: starting a room or installing an agent waits on programs. */
   timeoutMs: number;
-  /** Takes `?cursor=`, as a collection of the hub does. */
-  paged?: boolean;
+  /** The query it takes, whole (`?cursor=…` for a collection of the hub); none when absent. */
+  query?: RegExp;
+  /** The largest body it takes, when larger than the usual 64 KB. */
+  maxBytes?: number;
 }
 
 const SECONDS = 1000;
@@ -21,20 +23,25 @@ const MINUTES = 60 * SECONDS;
 // One path segment: an id, as the daemon makes them, possibly percent-encoded.
 const ID = "([A-Za-z0-9_.~%-]+)";
 
-const route = (method: RouteMethod, path: string, timeoutMs = 30 * SECONDS): Route => ({ method, pattern: new RegExp(`^${path.replace("{id}", ID).replace("{id2}", ID)}$`), timeoutMs });
+const route = (method: RouteMethod, path: string, timeoutMs = 30 * SECONDS): Route => ({ method, pattern: new RegExp(`^${path.replace("{id}", ID).replace("{id2}", ID).replace("{id3}", ID)}$`), timeoutMs });
 
+const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
 // A hub collection, read a page at a time.
-const paged = (path: string): Route => ({ ...route("GET", path), paged: true });
+const paged = (path: string): Route => ({ ...route("GET", path), query: CURSOR });
+// A chat, read back from the newest: `?before=` names where the older page ends.
+const CONTEXT_STATUS = /^\?status=(active|proposed|archived)$/;
+
+const history = (path: string): Route => ({ ...route("GET", path), query: /^\?before=[0-9]{1,12}$/ });
 
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
   route("GET", "/v1/account"),
   route("GET", "/v1/settings"),
-  route("GET", "/v1/teams", 60 * SECONDS),
   // The hub, as this computer's account (the daemon's own list is in `daemon/hub.py`).
   paged("/v1/hub/orgs"),
   route("POST", "/v1/hub/orgs"),
   route("PATCH", "/v1/hub/orgs/{id}"),
+  route("DELETE", "/v1/hub/orgs/{id}"),
   paged("/v1/hub/orgs/{id}/members"),
   route("PATCH", "/v1/hub/orgs/{id}/members/{id2}"),
   route("DELETE", "/v1/hub/orgs/{id}/members/{id2}"),
@@ -50,6 +57,70 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/channels/{id}/rooms/{id2}"),
   route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}"),
   route("POST", "/v1/hub/channels/{id}/rooms/{id2}/pass"),
+  // Private rooms: asking in, and the owner's answer (plan stage 2).
+  route("POST", "/v1/hub/channels/{id}/rooms/{id2}/requests"),
+  route("GET", "/v1/hub/channels/{id}/rooms/{id2}/requests"),
+  route("PUT", "/v1/hub/channels/{id}/rooms/{id2}/people/{id3}"),
+  route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}/people/{id3}"),
+  route("GET", "/v1/hub/orgs/{id}/room-requests"),
+  // Profiles, presence, chat and topics (ADR 0026).
+  route("GET", "/v1/hub/me/profile"),
+  // A profile carries its pictures: the avatar and the banner.
+  { ...route("PATCH", "/v1/hub/me/profile"), maxBytes: 1024 * 1024 },
+  route("PUT", "/v1/hub/me/presence"),
+  route("GET", "/v1/hub/orgs/{id}/profiles"),
+  { ...route("PATCH", "/v1/hub/orgs/{id}/me/profile"), maxBytes: 512 * 1024 },
+  // A picture, a voice message or a file: at most 5 MB, sent as base64.
+  { ...route("POST", "/v1/hub/channels/{id}/attachments", 2 * MINUTES), maxBytes: 7 * 1024 * 1024 + 64 * 1024 },
+  route("GET", "/v1/hub/attachments/{id}", 2 * MINUTES),
+  // The hub holds this open for up to 30 seconds while nothing happens.
+  { ...route("GET", "/v1/hub/orgs/{id}/events", 45 * SECONDS), query: /^\?after=[0-9]{1,12}(&wait=[0-9]{1,2})?$/ },
+  history("/v1/hub/channels/{id}/messages"),
+  route("POST", "/v1/hub/channels/{id}/messages"),
+  route("POST", "/v1/hub/channels/{id}/typing"),
+  route("GET", "/v1/hub/channels/{id}/topics"),
+  route("POST", "/v1/hub/channels/{id}/topics"),
+  route("PATCH", "/v1/hub/topics/{id}"),
+  route("DELETE", "/v1/hub/topics/{id}"),
+  history("/v1/hub/topics/{id}/messages"),
+  route("POST", "/v1/hub/topics/{id}/messages"),
+  route("PATCH", "/v1/hub/messages/{id}"),
+  route("DELETE", "/v1/hub/messages/{id}"),
+  route("POST", "/v1/hub/messages/{id}/reactions"),
+  // Direct messages (plan stage 2): their chat uses the channel routes with their id.
+  route("GET", "/v1/hub/orgs/{id}/conversations"),
+  route("POST", "/v1/hub/orgs/{id}/conversations"),
+  // Connectors (ADR 0030).
+  route("GET", "/v1/hub/orgs/{id}/connectors"),
+  route("POST", "/v1/hub/orgs/{id}/connectors"),
+  route("DELETE", "/v1/hub/connectors/{id}"),
+  route("GET", "/v1/hub/channels/{id}/connectors"),
+  route("PUT", "/v1/hub/channels/{id}/connectors/{id2}"),
+  route("DELETE", "/v1/hub/channels/{id}/connectors/{id2}"),
+  paged("/v1/hub/orgs/{id}/connector-calls"),
+  route("GET", "/v1/hub/orgs/{id}/connector-consents"),
+  route("PUT", "/v1/hub/connector-consents/{id}"),
+  route("DELETE", "/v1/hub/connector-consents/{id}"),
+  // Team skills (ADR 0031).
+  route("GET", "/v1/hub/orgs/{id}/skills"),
+  route("POST", "/v1/hub/orgs/{id}/skills"),
+  route("GET", "/v1/hub/channels/{id}/skills"),
+  route("POST", "/v1/hub/channels/{id}/skills"),
+  route("GET", "/v1/hub/channels/{id}/rooms/{id2}/skills"),
+  route("POST", "/v1/hub/channels/{id}/rooms/{id2}/skills"),
+  route("PUT", "/v1/hub/channels/{id}/rooms/{id2}/skills-off/{id3}"),
+  route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}/skills-off/{id3}"),
+  route("PATCH", "/v1/hub/skills/{id}"),
+  route("DELETE", "/v1/hub/skills/{id}"),
+  // Context of the organization and its channels (ADR 0027).
+  { ...route("GET", "/v1/hub/orgs/{id}/context"), query: CONTEXT_STATUS },
+  route("POST", "/v1/hub/orgs/{id}/context"),
+  { ...route("GET", "/v1/hub/orgs/{id}/context/search"), query: /^\?q=[A-Za-z0-9_.~%!*'()-]{1,1200}(&channel=[A-Za-z0-9_]{3,64})?$/ },
+  { ...route("GET", "/v1/hub/channels/{id}/context"), query: CONTEXT_STATUS },
+  route("POST", "/v1/hub/channels/{id}/context"),
+  route("PATCH", "/v1/hub/context/{id}"),
+  route("DELETE", "/v1/hub/context/{id}"),
+  route("GET", "/v1/hub/context/{id}/history"),
   route("GET", "/v1/rooms"),
   route("POST", "/v1/rooms", 3 * MINUTES),
   // It waits for the old host's agent to be idle (the daemon allows it fifteen minutes).
@@ -74,17 +145,15 @@ export const ROUTES: readonly Route[] = [
   route("DELETE", "/v1/bridges/{id}/owners/{id2}"),
 ];
 
-const CURSOR = /^\?cursor=[A-Za-z0-9_.~%-]{1,1024}$/;
-
 /** The route a request names, or null when the page may not ask for it. */
 export function routeOf(method: string, path: string): Route | null {
-  // No fragment, and no query but the page cursor of a collection that takes one.
+  // No fragment, and no query but the one a route takes.
   if (path.includes("#") || path.includes("\\")) return null;
   const asked = path.indexOf("?");
   const bare = asked === -1 ? path : path.slice(0, asked);
-  if (asked !== -1 && !CURSOR.test(path.slice(asked))) return null;
   for (const candidate of ROUTES) {
-    if (candidate.method !== method || (asked !== -1 && candidate.paged !== true)) continue;
+    if (candidate.method !== method) continue;
+    if (asked !== -1 && (candidate.query === undefined || !candidate.query.test(path.slice(asked)))) continue;
     const match = candidate.pattern.exec(bare);
     if (match === null) continue;
     // A segment that decodes to a slash, a dot or a control character is a way round the list.

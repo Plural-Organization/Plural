@@ -73,10 +73,7 @@ class HandoverDesk:
 
     def require_allowed(self) -> None:
         if not self._allowed or self._data_dir is None:
-            raise Conflict(
-                "this session cannot be handed over: it needs a relay, and a team session "
-                "stays with the team's host"
-            )
+            raise Conflict("this session cannot be handed over: it needs a relay")
 
     @property
     def frozen(self) -> bool:
