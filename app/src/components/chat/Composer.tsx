@@ -265,6 +265,10 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
       } else {
         // Option as part of a shortcut or a special character, not a hold.
         disarm();
+        if (holding && event.key.startsWith("Arrow")) {
+          holding = false;
+          voice.cancel();
+        }
       }
     };
     const up = (event: globalThis.KeyboardEvent) => {

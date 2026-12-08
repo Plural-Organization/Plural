@@ -109,6 +109,7 @@ export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpe
                 <div key={item.room} className="group/row relative">
                   <button
                     type="button"
+                    data-nav
                     data-active={active === item.room || undefined}
                     onClick={() => onOpenJoined(item.room)}
                     title={item.host ? `Hosted by ${item.host}` : item.room}
@@ -266,6 +267,7 @@ function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, on
     <div className="group/row relative">
       <button
         type="button"
+        data-nav
         data-active={active || undefined}
         onClick={onOpen}
         style={{ paddingInlineStart: depth > 0 ? inset : undefined }}

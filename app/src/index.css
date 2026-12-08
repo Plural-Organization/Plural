@@ -690,6 +690,12 @@ body {
   padding: 0;
 }
 
+/* The sidebar row being picked from the keyboard (useNavKeys). */
+[data-nav]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 [data-preview-url-input],
 [data-script-command-input] {
   font-variant-ligatures: none;
