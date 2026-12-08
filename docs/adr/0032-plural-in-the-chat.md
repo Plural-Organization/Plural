@@ -40,6 +40,12 @@ decision 11 where it runs, decision 12 whether it may ask private sessions.
   the owner as any guest's would, folders outside the workspace are asked for, the guest budget
   applies, and connectors answer as that person. In danger mode the owner always lets it in by
   hand.
+- Plural waits ten minutes for a session or a person. Then the question expires (`expired`), the
+  host takes down the owner's card for it, and Plural answers with what it has, saying who did not
+  answer. A person may answer as a reply or as their next message in the same thread.
+- The person who asked joins the room's records by name, never connected, so the owner's cards
+  name them.
+- @Plural is offered in the mention list only while it answers: on, with a model key.
 - While it waits Plural says whom it asked; the answer is a new message replying to the same
   question, grounded on the room or person.
 

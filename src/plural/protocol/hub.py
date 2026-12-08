@@ -886,6 +886,8 @@ class RoomQuestionStatus(StrEnum):
     PENDING = "pending"
     ANSWERED = "answered"
     DECLINED = "declined"
+    # No one answered in time; Plural went on without it.
+    EXPIRED = "expired"
 
 
 class RoomQuestion(Model):

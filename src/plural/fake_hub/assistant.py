@@ -191,6 +191,10 @@ class ScriptedPlural:
         yield TextDelta(text=f"From “{best['title']}”: {best['snippet']} [c:{best['id']}]")
 
 
+# How long Plural waits for a session or a person before it answers without them.
+WAIT_S: float = 600.0
+
+
 @dataclass(frozen=True)
 class Waiting:
     """Where Plural asked from, to go on there once the answer comes."""
@@ -283,15 +287,61 @@ class Assistant:
         return self.hub._json(question)
 
     def replied(self, message: ChatMessage) -> None:
-        """Someone answered in the thread a question Plural asked them there."""
-        if message.reply_to is None:
-            return
-        found = self.asked_people.get(message.reply_to)
+        """Someone answered in the thread a question Plural asked them there: as a reply to it,
+        or as their next message in the same thread."""
+        key = message.reply_to
+        found = self.asked_people.get(key) if key is not None else None
         if found is None or found[0] != message.author_account_id:
+            key, found = next(
+                (
+                    (asked, entry)
+                    for asked, entry in self.asked_people.items()
+                    if entry[0] == message.author_account_id
+                    and entry[1].channel_id == message.channel_id
+                    and entry[1].topic_id == message.topic_id
+                ),
+                (None, None),
+            )
+        if key is None or found is None:
             return
-        del self.asked_people[message.reply_to]
+        del self.asked_people[key]
         name = self._name(message.author_account_id)
         self._go_on(found[1], f"{name} answered your question [m:{message.id}]: {message.body}")
+
+    def _expire(self, then: Callable[[], None]) -> None:
+        async def later() -> None:
+            await asyncio.sleep(WAIT_S)
+            then()
+
+        task = asyncio.get_running_loop().create_task(later())
+        self.running.add(task)
+        task.add_done_callback(self.running.discard)
+
+    def _session_silent(self, question_id: str) -> None:
+        question = self.questions.get(question_id)
+        waiting = self.waiting.pop(question_id, None)
+        if question is None or waiting is None or question.status != RoomQuestionStatus.PENDING:
+            return
+        self.questions[question_id] = question.model_copy(
+            update={"status": RoomQuestionStatus.EXPIRED, "answered_at": self.hub.clock()}
+        )
+        minutes = round(WAIT_S / 60)
+        self._go_on(
+            waiting,
+            f"The session “{waiting.ground.label}” did not answer within {minutes} minutes; "
+            "its owner may be away. Answer with what you have, and say so.",
+        )
+
+    def _person_silent(self, message_id: str) -> None:
+        found = self.asked_people.pop(message_id, None)
+        if found is None:
+            return
+        minutes = round(WAIT_S / 60)
+        self._go_on(
+            found[1],
+            f"{found[1].ground.label} did not answer within {minutes} minutes. "
+            "Answer with what you have, and say so.",
+        )
 
     def _go_on(self, waiting: Waiting, said: str) -> None:
         chat = self.hub.chat
@@ -704,6 +754,7 @@ class Assistant:
         self.waiting[question.id] = Waiting(
             channel.id, topic.id if topic else None, asked.id, ground
         )
+        self._expire(lambda: self._session_silent(question.id))
         grounds.append(ground)
         owner = self._name(room.owner_account_id)
         return (
@@ -750,6 +801,7 @@ class Assistant:
         ground = Ground(kind=GroundKind.PERSON, id=person.account_id, label=person.name)
         waiting = Waiting(channel.id, topic.id if topic else None, asked.id, ground)
         self.asked_people[posted.id] = (person.account_id, waiting)
+        self._expire(lambda: self._person_silent(posted.id))
         grounds.append(ground)
         return f"asked {person.name} in the thread; their reply comes later", False
 

@@ -89,7 +89,7 @@ export type RoomEntry = "owner" | "allowed" | "asked" | "none";
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "RoomQuestionStatus".
  */
-export type RoomQuestionStatus = "pending" | "answered" | "declined";
+export type RoomQuestionStatus = "pending" | "answered" | "declined" | "expired";
 
 /**
  * Schema root that keeps every Hub type reachable by the TS generator.
@@ -1669,7 +1669,7 @@ export interface RoomQuestion {
   open: boolean;
   organization_id: string;
   room_id: string;
-  status: "pending" | "answered" | "declined";
+  status: "pending" | "answered" | "declined" | "expired";
   text: string;
 }
 /**

@@ -3681,7 +3681,8 @@
       "enum": [
         "pending",
         "answered",
-        "declined"
+        "declined",
+        "expired"
       ],
       "type": "string"
     },

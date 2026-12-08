@@ -13,7 +13,7 @@ import { SidebarFooter } from "./components/SidebarFooter";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
-import { hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { hub, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
 import { useChat, useOrgChat } from "./state/chat";
 import { ChannelChat } from "./components/hub/ChannelChat";
 import { ContextTarget, ConversationFace, conversationName } from "./components/hub/DirectMessages";
@@ -39,7 +39,7 @@ import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
-import { TeamStart, teamStartHidden } from "./components/hub/TeamStart";
+import { TeamStart, teamStartShown } from "./components/hub/TeamStart";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
@@ -342,6 +342,7 @@ export function App() {
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const organization = useOrganization(view?.organization.id ?? null);
+  const pluralOn = usePluralOn(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
   // Bumped when the team's first steps are closed, so the start screen drops them.
   const [, setTeamClosed] = useState(0);
@@ -820,12 +821,11 @@ export function App() {
               onOpen={open}
               onSettings={(section) => setSettings(section)}
               team={
-                view !== null && organization.data !== null && !teamStartHidden(view.organization.id) ? (
+                view !== null && organization.data !== null && teamStartShown(view) ? (
                   <TeamStart
                     organization={view.organization.id}
                     name={view.organization.name}
                     organized={organization.data}
-                    me={view.me}
                     onAsk={setAsking}
                     onContext={() => setContextFor({ channel: null })}
                     onClose={() => setTeamClosed((count) => count + 1)}
@@ -852,6 +852,7 @@ export function App() {
                     profiles: shownProfiles,
                     manages: view.me.role === "owner" || view.me.role === "admin",
                     onEditProfile: () => setEditingProfile(true),
+                    plural: pluralOn,
                   }}
                 />
               </ErrorBoundary>

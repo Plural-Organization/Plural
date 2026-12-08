@@ -29,6 +29,8 @@ export interface ChatPeople {
   profiles: Record<string, Profile>;
   manages: boolean;
   onEditProfile: () => void;
+  /** @Plural answers here: only then is it offered to mention. */
+  plural?: boolean;
 }
 
 const messages = (count: number) => (count === 1 ? t("1 message") : t("{count} messages", { count }));
@@ -52,7 +54,10 @@ const day = (iso: string) => new Intl.DateTimeFormat(lang(), { weekday: "long", 
 /** Who a message can mention: the people here, and Plural (ADR 0032). */
 type Mentionable = Pick<OrgMember, "account_id" | "name">;
 const PLURAL: Mentionable = { account_id: PLURAL_ACCOUNT, name: "Plural" };
-const mentionable = (people: ChatPeople): Mentionable[] => [PLURAL, ...people.members];
+// A channel this quiet still offers its first moves at its start.
+const QUIET = 10;
+
+const mentionable = (people: ChatPeople): Mentionable[] => (people.plural ? [PLURAL, ...people.members] : [...people.members]);
 
 /** What one of Plural's answers rests on, under it. */
 function Grounds({ items }: { items: readonly Ground[] }) {
@@ -75,7 +80,8 @@ function Grounds({ items }: { items: readonly Ground[] }) {
 }
 
 function Body({ text, people }: { text: string; people: ChatPeople }) {
-  const names = new Map(mentionable(people).map((member) => [member.name.toLowerCase(), member.account_id]));
+  // Old answers keep their @Plural marked, whether or not it answers now.
+  const names = new Map([PLURAL, ...people.members].map((member) => [member.name.toLowerCase(), member.account_id]));
   const parts = text.split(/(@[^\s@,.!?:;]+)/g);
   return (
     <>
@@ -929,7 +935,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
               </span>
               <h2 className="mt-3 text-2xl font-bold">{t("Welcome to #{channel}!", { channel: channel.name })}</h2>
               <p className="mt-1 text-sm text-muted-foreground">{t("This is the start of the #{channel} channel.", { channel: channel.name })}</p>
-              {archived ? null : (
+              {archived || (state.threads[channel.id]?.items.length ?? 0) > QUIET ? null : (
                 <>
                   <div className="mt-4 flex flex-wrap gap-2">
                     {onInvite ? (
@@ -946,7 +952,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
                       <BookPlusIcon /> {t("Write a page for the team")}
                     </Button>
                   </div>
-                  <p className="mt-3 text-xs text-muted-foreground">{t("Mention @Plural in a message, and it answers here from the chat and the team's pages.")}</p>
+                  {people.plural ? <p className="mt-3 text-xs text-muted-foreground">{t("Mention @Plural in a message, and it answers here from the chat and the team's pages.")}</p> : null}
                 </>
               )}
             </div>

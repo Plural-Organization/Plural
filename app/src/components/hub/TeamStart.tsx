@@ -2,7 +2,7 @@
 // already holds, so the list shows real progress, never a tour; it goes once closed.
 import { CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { HubChannel, OrgMember } from "@plural/client";
+import type { HubChannel, OrganizationView } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { hub, type Organized } from "~/state/hub";
@@ -10,7 +10,13 @@ import type { HubAsk } from "../HubDialogs";
 
 const HIDDEN = "plural.teamStart.hidden.";
 
-export const teamStartHidden = (organization: string): boolean => localStorage.getItem(HIDDEN + organization) === "1";
+const FRESH_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Shown to who runs a new team: its owners and admins, in its first two weeks, until closed. */
+export const teamStartShown = (view: OrganizationView): boolean =>
+  (view.me.role === "owner" || view.me.role === "admin") &&
+  Date.now() - new Date(view.organization.created_at).getTime() < FRESH_MS &&
+  localStorage.getItem(HIDDEN + view.organization.id) !== "1";
 
 interface Step {
   id: string;
@@ -41,18 +47,16 @@ function useExtras(organization: string, channels: readonly HubChannel[], tick: 
   return found;
 }
 
-export function TeamStart({ organization, name, organized, me, onAsk, onContext, onClose }: {
+export function TeamStart({ organization, name, organized, onAsk, onContext, onClose }: {
   organization: string;
   name: string;
   organized: Organized;
-  me: OrgMember;
   onAsk: (ask: HubAsk) => void;
   onContext: () => void;
   onClose: () => void;
 }) {
   const extras = useExtras(organization, organized.channels, organized);
   if (extras === null) return null;
-  const manages = me.role === "owner" || me.role === "admin";
   const first = organized.channels[0];
   const steps: Step[] = [
     {
@@ -60,7 +64,7 @@ export function TeamStart({ organization, name, organized, me, onAsk, onContext,
       title: "A channel to talk in",
       note: "Where the team writes, shares sessions and asks @Plural",
       done: organized.channels.length > 0,
-      act: manages ? () => onAsk({ kind: "channel", organization }) : null,
+      act: () => onAsk({ kind: "channel", organization }),
     },
     {
       id: "invite",
@@ -83,15 +87,13 @@ export function TeamStart({ organization, name, organized, me, onAsk, onContext,
       done: extras.pages > 0,
       act: onContext,
     },
-    ...(manages
-      ? [{
-          id: "plural",
-          title: "Turn on @Plural in the chat",
-          note: "It answers from the chat, the pages and the connectors",
-          done: extras.plural,
-          act: () => onAsk({ kind: "assistant", organization, may: true }),
-        }]
-      : []),
+    {
+      id: "plural",
+      title: "Turn on @Plural in the chat",
+      note: "It answers from the chat, the pages and the connectors",
+      done: extras.plural,
+      act: () => onAsk({ kind: "assistant", organization, may: true }),
+    },
   ];
   const done = steps.filter((step) => step.done).length;
   const next = steps.find((step) => !step.done);

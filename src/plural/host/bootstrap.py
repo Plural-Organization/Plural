@@ -55,6 +55,7 @@ from plural.host.hub_admission import HubAdmission, account_of
 from plural.host.inbox import (
     HostDisplaced,
     HubQuestion,
+    HubQuestionGone,
     Inbox,
     McpUpdated,
     RelayStateChanged,
@@ -407,7 +408,12 @@ async def _assemble(
     async def hub_asked(question: RoomQuestion) -> None:
         inbox.put(HubQuestion(question))
 
-    room_questions = RoomQuestions(hub_client, room, hub_asked) if shared else None
+    async def hub_gone(question_id: str) -> None:
+        inbox.put(HubQuestionGone(question_id))
+
+    room_questions = (
+        RoomQuestions(hub_client, room, hub_asked, on_gone=hub_gone) if shared else None
+    )
     team_skills = (
         TeamSkills(hub_client, room, state_dir / "team-skills" / room, on_change=skills_changed)
         if shared

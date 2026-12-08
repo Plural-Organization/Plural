@@ -1,3 +1,4 @@
+# pyright: reportPrivateUsage=false
 """Plural in the chat on the public fake (plan stage 4.1, ADR 0032): mentioned in a channel or a
 topic, it reads the thread and the team's context, may call the channel's connectors, and answers
 in the same place, naming what it rests on."""
@@ -270,4 +271,52 @@ def test_a_private_session_is_asked_through_its_owner() -> None:
     refused = script.asked[1].messages[-1]
     assert refused.is_error
     assert "ask its owner" in refused.content
+    assert hub.send("a_own", "GET", f"{room}/questions", machine="m_own").json()["items"] == []
+
+
+def test_a_plain_message_from_the_asked_person_counts_as_the_answer() -> None:
+    hub, org, channel, _ = team()
+    member = hub.send("a_own", "GET", f"/v1/orgs/{org}/members").json()["items"]
+    name = next(m["name"] for m in member if m["account_id"] == "a_mem")
+    script = Script(
+        uses("ask_user", person=name, question="deployed?"),
+        says(f"I asked {name}."),
+        says("They deployed."),
+    )
+    thinks(hub, script)
+    where = f"/v1/channels/{channel}/messages"
+    ask(hub, where, "@Plural did we deploy?")
+    answer(hub, where)
+    hub.send("a_mem", "POST", where, {"body": "yep, at noon"})
+    for _ in range(100):
+        if not script.turns:
+            break
+        time.sleep(0.02)
+    assert "yep, at noon" in script.asked[-1].messages[0].content
+
+
+def test_plural_stops_waiting_for_a_silent_session() -> None:
+    hub, _, channel, room = team()
+    script = Script(
+        uses("ask_session", room="r_one", question="status?"),
+        says("I asked; back soon."),
+        says("The session did not answer; here is what I know."),
+    )
+    thinks(hub, script)
+    where = f"/v1/channels/{channel}/messages"
+    ask(hub, where, "@Plural status?", who="a_mem")
+    answer(hub, where)
+    plural = fake(hub).assistant
+    [question] = list(plural.questions)
+
+    async def time_runs_out() -> None:
+        # The test client's loop is gone between requests; the timer's end is played here.
+        plural._session_silent(question)
+        loop = asyncio.get_running_loop()
+        await asyncio.gather(*[t for t in plural.running if t.get_loop() is loop])
+
+    asyncio.run(time_runs_out())
+    assert "did not answer within" in script.asked[-1].messages[0].content
+    assert plural.questions[question].status == "expired"
+    # The host no longer sees it, so the owner's card goes away.
     assert hub.send("a_own", "GET", f"{room}/questions", machine="m_own").json()["items"] == []

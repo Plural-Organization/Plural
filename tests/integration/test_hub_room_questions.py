@@ -96,6 +96,8 @@ async def test_plural_asks_a_session_its_owner_lets_it_and_the_answer_comes_back
             # The words come from the chat: they run as a guest's, as the person who asked.
             assert prompt.provenance.initiator_role is Role.VIEWER
             assert prompt.provenance.initiator_id == "p_hub_a_dev"
+            # The room knows who asked by name, so the owner's cards do not show an id.
+            assert prompt.author_id == "p_hub_a_dev"
             approval = (await owner.next(ApprovalRequested)).approval
             assert approval.call.name == "bash"
             await owner.client.send(

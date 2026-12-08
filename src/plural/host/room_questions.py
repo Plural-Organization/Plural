@@ -28,7 +28,9 @@ class RoomQuestions:
         room: str,
         on_question: Callable[[RoomQuestion], Awaitable[object]],
         channel: Callable[[], str | None] = lambda: None,
+        on_gone: Callable[[str], Awaitable[object]] | None = None,
     ) -> None:
+        self._on_gone = on_gone
         self._client = client
         self._room = room
         self._on_question = on_question
@@ -50,7 +52,14 @@ class RoomQuestions:
         except (HubUnreachable, HubRefused) as error:
             log.debug("room_questions.not_taken", reason=str(error))
             return
-        for question in RoomQuestionPage.model_validate_json(reply).items:
+        pending = RoomQuestionPage.model_validate_json(reply).items
+        # Taken and no longer pending: answered here, or Plural stopped waiting for it.
+        gone = self._taken - {question.id for question in pending}
+        self._taken -= gone
+        if self._on_gone is not None:
+            for question_id in gone:
+                await self._on_gone(question_id)
+        for question in pending:
             if question.id in self._taken:
                 continue
             self._taken.add(question.id)

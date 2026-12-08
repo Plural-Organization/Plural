@@ -83,6 +83,7 @@ from plural.host.inbox import (
     HostDisplaced,
     HubAnswered,
     HubQuestion,
+    HubQuestionGone,
     HubSweep,
     Inbox,
     InboxMessage,
@@ -834,6 +835,8 @@ class SessionActor:
                 await self._sync_mcp()
             case HubQuestion(question=question):
                 await self._hub_question(question)
+            case HubQuestionGone(question_id=question_id):
+                await self._hub_question_gone(question_id)
             case SkillsUpdated(connection=connection, error=error):
                 await self._sync_skills()
                 if error is not None and connection is not None:
@@ -2547,6 +2550,15 @@ class SessionActor:
     def answer_hub_through(self, questions: RoomQuestions) -> None:
         self._hub_answers = questions
 
+    async def _hub_question_gone(self, question_id: str) -> None:
+        """Plural stopped waiting for a question no one let in yet: take the ask down."""
+        if self._hub_asked.pop(question_id, None) is None:
+            return
+        if question_id in self._state.peer_requests:
+            await self._emit(
+                PeerResolved(request_id=question_id, participant_id=PLURAL_PEER, granted=False)
+            )
+
     async def _hub_question(self, question: RoomQuestion) -> None:
         """Plural asks for someone in the chat. It goes the way another session's ask goes: the
         host lets it in, unless the room is open and takes the team's asks."""
@@ -2587,6 +2599,10 @@ class SessionActor:
             asker = Participant(
                 id=hub_participant_id(question.asked_by), name=request.name, role=Role.VIEWER
             )
+            if asker.id not in self._state.participants:
+                # Known to the room by name, so its prompt and approvals say who it came from;
+                # never connected, so never a seat.
+                await self._emit(ParticipantJoined(participant=asker))
             await self._accept(
                 asker,
                 text=(

@@ -124,6 +124,13 @@ class HubQuestion:
 
 
 @dataclass(frozen=True, slots=True)
+class HubQuestionGone:
+    """A question Plural asked is no longer waiting: answered, or Plural stopped waiting."""
+
+    question_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class BriefingReady:
     request: BriefingRequestView
     text: str
@@ -274,6 +281,7 @@ InboxMessage = (
     | HubSweep
     | HubAnswered
     | HubQuestion
+    | HubQuestionGone
     | SkillsReply
     | BoardRequest
     | PreviewRequest
