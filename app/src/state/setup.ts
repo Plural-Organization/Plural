@@ -70,8 +70,8 @@ export function useSetup(): Setup {
     try {
       const found = await shell().engine();
       setEngine(found.engine);
-      // A check that failed says nothing about the account: keep what was known.
-      if (found.engine.problem === null) setAccount(found.account);
+      // The account is its own answer: an engine that is missing or not signed in does not sign the person out.
+      if (found.account !== null) setAccount(found.account);
       if (found.engine.installed) await refreshCatalog();
     } finally {
       clearTimeout(slow);
@@ -82,7 +82,7 @@ export function useSetup(): Setup {
   }, [refreshCatalog]);
 
   // Only a browser has to wait for the person to finish a step in a terminal; the desktop app installs and links itself.
-  const waiting = shell().kind === "browser" && notReady(engine);
+  const waiting = shell().kind === "browser" && shell().can.host && notReady(engine);
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh(), POLL_MS);

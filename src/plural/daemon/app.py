@@ -35,6 +35,7 @@ from plural.host.account import AccountError, AccountStore
 from plural.host.config import DEFAULT_RELAY_URL, HostSettings
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
+from plural.protocol.hub import RoomVisibility
 from plural.security.accounts_key import AccountsKey
 from plural.security.entitlement import InvalidEntitlement
 from plural.security.replay import ReplayGuard
@@ -68,6 +69,18 @@ class StartRoom(Sharing):
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
+    # Who in the channel sees and may enter a shared room; left out, everyone in the organization.
+    audience: RoomVisibility | None = None
+    # The organization a private room is listed under on this computer.
+    organization: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
+
+    @model_validator(mode="after")
+    def _placed_once(self) -> Self:
+        if self.audience is not None and self.channel is None:
+            raise ValueError("only a shared room has an audience")
+        if self.organization is not None and self.channel is not None:
+            raise ValueError("a shared room is listed by its channel")
+        return self
 
     @model_validator(mode="after")
     def _local_stays_private(self) -> Self:
@@ -208,7 +221,10 @@ class Daemon:
 
     async def status(self, _: Request) -> Response:
         linked = linked_account(self._accounts)
-        return JSONResponse({"daemon": True, "version": __version__, "linked": linked is not None})
+        # `audience`: this daemon takes `audience` and `organization` when it starts a room. An
+        # older one ignores them, which would open a room meant to be restricted.
+        body = {"daemon": True, "version": __version__, "linked": linked is not None}
+        return JSONResponse({**body, "audience": True})
 
     async def account(self, request: Request) -> Response:
         if is_local(request.scope):
@@ -258,6 +274,8 @@ class Daemon:
         room = await self._operations.start(
             folder,
             body.title,
+            audience=body.audience,
+            organization=body.organization,
             name=name,
             choice=choice,
             relay=relay,

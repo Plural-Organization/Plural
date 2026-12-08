@@ -84,7 +84,7 @@ export function DetailsPanel(props: DetailsProps) {
   const tabs = hosted === null || !shell().can.git ? TABS.filter((item) => item.id !== "changes") : TABS;
   const tab = tabs.some((item) => item.id === props.tab) ? props.tab : "people";
   return (
-    <aside aria-label={t("Session details")} className="absolute inset-y-0 end-0 z-30 flex max-w-[min(22rem,calc(100%-2rem))] min-w-[min(17.5rem,100%)] shrink flex-col border-s bg-card shadow-[0_24px_64px_-24px_rgb(0_0_0/45%)] @4xl:relative @4xl:max-w-[45%] @4xl:bg-sidebar/40 @4xl:shadow-none" style={{ width: props.width }}>
+    <aside aria-label={t("Session details")} className="absolute inset-y-0 end-0 z-30 flex max-w-[min(22rem,calc(100%-2rem))] min-w-[min(17.5rem,100%)] shrink flex-col border-s bg-card shadow-[0_24px_64px_-24px_rgb(0_0_0/45%)] @4xl:relative @4xl:max-w-[45%] @4xl:bg-sidebar/40 @4xl:shadow-none phone:w-full! phone:max-w-full phone:border-s-0" style={{ width: props.width }}>
       <ResizeHandle side="right" width={props.width} onWidth={props.onWidth} />
       <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-1 border-b px-2" role="tablist" aria-label={t("Session details")}>
         <div className="no-drag flex min-w-0 flex-1 items-center gap-0.5">
@@ -97,7 +97,7 @@ export function DetailsPanel(props: DetailsProps) {
                 aria-label={t(item.label)}
                 aria-selected={tab === item.id}
                 className={cn(
-                  "flex h-7 min-w-0 flex-1 items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  "flex h-7 min-w-0 flex-1 items-center justify-center phone:h-10 rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                   tab === item.id ? "bg-accent text-foreground ring-1 ring-foreground/8" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                 )}
               >
@@ -147,7 +147,7 @@ function Row({ icon, title, detail, badge, actions }: { icon?: ReactNode; title:
         </p>
         {detail ? <p className="line-clamp-2 text-2xs text-muted-foreground">{detail}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100">{actions}</div> : null}
+      {actions ? <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">{actions}</div> : null}
     </div>
   );
 }

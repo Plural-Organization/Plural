@@ -2,6 +2,7 @@
 // Kept in this window's storage; every setting here is read somewhere and changes something.
 import { useSyncExternalStore } from "react";
 import { trackSetting } from "~/lib/analytics";
+import { handheld } from "~/lib/device";
 
 export type NotifyWhen = "off" | "background" | "always";
 export type SendKey = "enter" | "mod-enter";
@@ -94,3 +95,6 @@ export function notify(title: string, body: string, onClick?: () => void): void 
   if (Notification.permission === "granted") show();
   else if (Notification.permission !== "denied") void Notification.requestPermission().then((answer) => answer === "granted" && show());
 }
+
+/** Whether a plain Enter sends: never on a phone or tablet, whose keyboard has no Shift+Enter. */
+export const sendsOnEnter = (): boolean => preferences().send === "enter" && !handheld();

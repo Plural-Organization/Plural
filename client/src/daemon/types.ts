@@ -1,6 +1,8 @@
 export interface DaemonStatus {
   version: string;
   linked: boolean;
+  /** Takes `audience` and `organization` when it starts a room; an older daemon ignores both. */
+  audience?: boolean;
 }
 
 // A folder this computer works in, as the daemon names it: an id to start a room in it again, and its name. A page
@@ -25,6 +27,8 @@ export interface StartedRoom {
   notes?: string[];
   /** Hosted by a program on this computer that is not the daemon (a terminal): it can be opened, not ended from here. */
   external?: boolean;
+  /** The organization a private room is listed under. */
+  organization?: string;
 }
 
 export interface PickedFolder {
@@ -62,6 +66,8 @@ export interface SavedSession {
   running: boolean;
   /** Shown in a hub channel. An older daemon leaves it out, and cannot share a saved session. */
   shared?: boolean;
+  /** The organization it was started in as a private session. */
+  organization?: string | null;
   /** The folder it works in, when that folder is still there; an older daemon leaves it out. */
   project?: DaemonProject;
   /** Only on the app's own socket: where it worked, who hosted it, when it began and what it was cut from. */
@@ -81,6 +87,10 @@ export interface RoomOptions {
   local?: boolean;
   /** The hub channel to share the room in. Left out: the room is private and the hub never hears of it. */
   channel?: string;
+  /** Who in the channel sees and may enter it. Left out: everyone in the organization. */
+  audience?: "open" | "private" | "hidden";
+  /** The organization a private room is listed under, on this computer only. */
+  organization?: string;
 }
 
 export interface RemoteStatus {

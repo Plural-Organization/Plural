@@ -11,6 +11,7 @@ from plural.client.reconnect import JoinLink
 from plural.daemon.rooms import RoomError, Rooms
 from plural.host.control import AgentConfig
 from plural.host.system import UlidGenerator
+from plural.protocol.hub import RoomVisibility
 from plural.storage.imports import find as find_foreign
 from plural.storage.imports import imported, write_session
 from plural.storage.running import running_rooms
@@ -130,6 +131,7 @@ class Operations:
                     "updated_at": info.updated_at.isoformat(),
                     "running": info.room in running,
                     "shared": info.shared,
+                    "organization": info.organization,
                     **(
                         {
                             "workspace": info.workspace,
@@ -157,6 +159,8 @@ class Operations:
         relay: str | None = None,
         local: bool = False,
         channel: str | None = None,
+        audience: RoomVisibility | None = None,
+        organization: str | None = None,
     ) -> dict[str, object]:
         """A new room, through `relay`. A `local` room stays on this computer and has none."""
         config = self.agent_config(choice)
@@ -169,6 +173,8 @@ class Operations:
                 relay=relay,
                 local=local,
                 channel=channel,
+                audience=audience,
+                organization=organization,
             )
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error

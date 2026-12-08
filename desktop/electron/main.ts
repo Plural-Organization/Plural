@@ -337,7 +337,7 @@ const INSTALL = "curl -fsSL https://raw.githubusercontent.com/Plural-Organizatio
 ipcMain.handle("plural:engine", async () => {
   const found = await engine();
   // A check that failed says nothing about the account.
-  if (found.engine.installed && found.engine.problem === null) analytics?.setAccount(found.account);
+  if (found.engine.installed && found.account !== null) analytics?.setAccount(found.account);
   return found;
 });
 ipcMain.handle("plural:install-engine", () => {

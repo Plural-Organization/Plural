@@ -901,6 +901,42 @@ async def test_a_room_is_shared_only_when_both_the_visibility_and_the_channel_sa
         assert len(daemon.host_arguments()) == 2
 
 
+async def test_a_new_room_takes_an_audience_in_a_channel_or_an_organization_of_its_own(
+    tmp_path: Path,
+) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        folder = await picked(daemon, tmp_path / "project", "a")
+        _, status, _ = await daemon.call("GET", "/v1/status")
+        assert status["audience"] is True
+
+        async def start(nonce: str, **extra: Any) -> tuple[int, Any]:
+            body = {"folder": folder, **extra}
+            ticket = daemon.ticket(nonce=nonce)
+            code, reply, _ = await daemon.call("POST", "/v1/rooms", ticket=ticket, body=body)
+            return code, reply
+
+        code, _ = await start("b", visibility="shared", channel="ch_1", audience="hidden")
+        assert code == 201
+        arguments = daemon.host_arguments()[-1]
+        assert arguments[arguments.index("--audience") + 1] == "hidden"
+
+        code, room = await start("c", organization="org_1")
+        assert (code, room["organization"]) == (201, "org_1")
+        arguments = daemon.host_arguments()[-1]
+        assert arguments[arguments.index("--organization") + 1] == "org_1"
+        assert "--channel" not in arguments
+
+        refused: list[dict[str, Any]] = [
+            {"audience": "hidden"},
+            {"visibility": "shared", "channel": "ch_1", "audience": "everyone"},
+            {"visibility": "shared", "channel": "ch_1", "organization": "org_1"},
+            {"organization": "--local"},
+        ]
+        for index, extra in enumerate(refused):
+            assert (await start(f"r{index}", **extra))[0] == 400, extra
+        assert len(daemon.host_arguments()) == 2
+
+
 async def keep_session(
     state: Path, room: str, *, workspace: Path | None, team: str | None = None, title: str = "Fix"
 ) -> None:

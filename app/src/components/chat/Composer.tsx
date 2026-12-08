@@ -1,6 +1,6 @@
 // The prompt box: T3 Code's composer surface (https://github.com/pingdotgg/t3code, MIT License)
 // around Plural's input, with / commands and @ mentions from @plural/client.
-import { preferences, usePreferences } from "~/state/preferences";
+import { sendsOnEnter, usePreferences } from "~/state/preferences";
 import { historyView, jump, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
 import { ArrowUpIcon, MicIcon, PaperclipIcon, SquareIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
@@ -205,7 +205,7 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
     }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       const withMod = event.metaKey || event.ctrlKey;
-      if (preferences().send === "enter" || withMod) {
+      if (sendsOnEnter() || withMod) {
         event.preventDefault();
         submit();
         return;
@@ -306,7 +306,7 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
     <div ref={root} className="@container/composer relative mx-auto w-full max-w-(--chat-content-max-width) px-(--workspace-gutter) pb-3">
       <ComposerSurface.Shell>
         {banner}
-        {past ? <HistoryList view={past} sendKeys={preferences().send === "enter" ? "↵" : "⌘↵"} onPick={(index) => show(walk.entries, jump(walk.entries, walk.browsing, index, value))} /> : null}
+        {past ? <HistoryList view={past} sendKeys={sendsOnEnter() ? "↵" : "⌘↵"} onPick={(index) => show(walk.entries, jump(walk.entries, walk.browsing, index, value))} /> : null}
         {menuOpen ? (
           <div id={menuId} role="listbox" aria-label={commandHints.length > 0 ? "Commands" : "People"} className="dropdown-glass absolute inset-x-0 bottom-full z-30 mb-2 max-h-64 overflow-y-auto rounded-xl p-1 shadow-lg">
             {hints.map((hint, index) => (
@@ -400,7 +400,7 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
                     </Button>
                   </Tip>
                 ) : null}
-                <Tip label={filesBusy ? t("Waiting for the files to upload") : t("Send")} keys={filesBusy ? null : preferences().send === "enter" ? "↵" : "⌘↵"} side="top">
+                <Tip label={filesBusy ? t("Waiting for the files to upload") : t("Send")} keys={filesBusy ? null : sendsOnEnter() ? "↵" : "⌘↵"} side="top">
                   <Button
                     size="icon-sm"
                     variant={canSend ? "default" : "secondary"}

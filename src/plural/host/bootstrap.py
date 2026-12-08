@@ -94,7 +94,7 @@ from plural.security.keys import load_or_create_host_key
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL
+from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -261,6 +261,8 @@ async def remember_session(
         await store.set_meta("created_at", now.isoformat())
     if settings.title:
         await store.set_meta("title", settings.title)
+    if settings.organization:
+        await store.set_meta(ORGANIZATION, settings.organization)
 
 
 async def build_host(settings: HostSettings, *, provider: LLMProvider | None = None) -> Host:
