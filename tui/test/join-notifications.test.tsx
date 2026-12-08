@@ -38,15 +38,18 @@ test("a snapshot and the host's own join are silent; a guest join alerts the hos
   fake.emit({ type: "participant.joined", participant: ALIA });
   await settle(setup);
   expect(ringing).toHaveBeenCalledTimes(1);
-  expect(setup.captureCharFrame()).toContain("Alia joined");
+  // The bell is the notice; the chat keeps no line of who came and went.
+  expect(setup.captureCharFrame()).not.toContain("Alia joined");
 });
 
-test("muting joins preserves the host's visible notification", async () => {
+test("muting joins silences the bell and the guest still shows among the people", async () => {
   const { fake, setup } = await mount(true, false);
   fake.emit({ type: "participant.joined", participant: ALIA });
   await settle(setup);
   expect(ringing).not.toHaveBeenCalled();
-  expect(setup.captureCharFrame()).toContain("Alia joined");
+  const frame = setup.captureCharFrame();
+  expect(frame).toContain("● Alia");
+  expect(frame).not.toContain("Alia joined");
 });
 
 test("guests do not receive the host's join alert", async () => {
@@ -54,7 +57,9 @@ test("guests do not receive the host's join alert", async () => {
   fake.emit({ type: "participant.joined", participant: { id: "p_new", name: "Newcomer", role: "viewer", connected: true } });
   await settle(setup);
   expect(ringing).not.toHaveBeenCalled();
-  expect(setup.captureCharFrame()).toContain("Newcomer joined as viewer");
+  const frame = setup.captureCharFrame();
+  expect(frame).toContain("Newcomer");
+  expect(frame).not.toContain("joined as viewer");
 });
 
 test("tool approvals and participant proposals each ring for the host by default", async () => {

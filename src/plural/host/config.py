@@ -74,6 +74,9 @@ class HostSettings(BaseSettings):
     # A PDF goes to a model that reads one as it is; Anthropic takes 32 MB in one request.
     max_document_bytes: int = Field(default=20_000_000, gt=0, le=24_000_000)
     typing_ttl_s: float = Field(default=6, gt=0)
+    # A WebSocket commonly comes back at once after a network change. Keep the participant's
+    # seat through that flap instead of writing a leave/join pair into the session history.
+    disconnect_grace_s: float = Field(default=5, gt=0)
     join_timeout_s: float = Field(default=120, gt=0)
     max_pending_joins: int = Field(default=5, gt=0)
     max_participants: int = Field(default=20, gt=1)

@@ -138,12 +138,11 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
           ),
         ],
       };
+    // Who comes and goes is in the people list, not in the chat: a connection that drops and comes back
+    // would fill the conversation with "joined" and "left".
     case "participant.joined":
-      return event.participant.id === projection.meId
-        ? feed
-        : note("dim", `${label(state, event.participant)} joined as ${event.participant.role}`);
     case "participant.left":
-      return note("dim", `${nameOf(event.participant_id)} left`);
+      return feed;
     case "participant.role_changed":
       return note("dim", `${nameOf(event.participant_id)} is now ${event.role}`);
     case "participant.revoked":
