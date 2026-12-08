@@ -1,7 +1,7 @@
 // Organizations, channels and shared rooms, as the hub tells them (ADR 0021, 0025). The page keeps no
 // copy of its own: it asks, and asks again while it is looked at.
 import { useCallback, useEffect, useState } from "react";
-import { base64url, createHub, hubProof, parseLink, type HubChannel, type JoinLink, type Organization, type OrganizationView, type OrgMember, type SharedRoom } from "@plural/client";
+import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgMember, type SharedRoom } from "@plural/client";
 import { shell, type Hosted, type SavedSession } from "~/platform";
 import { signingKey } from "~/shell/keystore";
 
@@ -59,6 +59,23 @@ function usePolled<T>(key: string | null, load: () => Promise<T>): Polled<T> {
 /** The organizations of this account. `who` changes with the sign-in; null while there is none. */
 export function useOrganizations(who: string | null): Polled<OrganizationView[]> {
   return usePolled(who, () => hub().organizations());
+}
+
+export interface Inbox {
+  items: HubInboxItem[];
+  /** The members of each organization an item came from, to name its people. */
+  members: Record<string, OrgMember[]>;
+}
+
+/** What colleagues sent this account, in every organization. A hub without an inbox leaves `data` null. */
+export function useInbox(who: string | null): Polled<Inbox> {
+  return usePolled(who, async () => {
+    const found = hub();
+    const items = await found.inbox();
+    const organizations = [...new Set(items.map((item) => item.organization_id))];
+    const members = await Promise.all(organizations.map((id) => found.members(id)));
+    return { items, members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
+  });
 }
 
 export interface Organized {

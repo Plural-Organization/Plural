@@ -19,6 +19,8 @@ export type FeedItem =
       name: string;
       role: Role;
       viaProposal: boolean;
+      /** A colleague's inbox item the host put to work (ADR 0026). */
+      viaInbox?: boolean;
       text: string;
       files?: string[];
       /** The plugin command that sent it; `full` is what the agent got when the room sees a short `text`. */
@@ -264,6 +266,7 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
             name: author ? label(state, author) : event.author_id,
             role: author?.role ?? event.provenance.initiator_role,
             viaProposal: event.provenance.origin === "proposal",
+            viaInbox: event.provenance.origin === "inbox",
             ...promptText(event.text, event.via, event.display),
             files: event.attachments.map((id) => state.attachments[id]?.name ?? "a file"),
           },

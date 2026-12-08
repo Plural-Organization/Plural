@@ -9,7 +9,7 @@ import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { shell, ago, folderName } from "~/platform";
 import { LogoMark } from "./LogoMark";
-import { NAV_LABEL, NAV_ROW, SidebarActions, type Mission } from "./SidebarActions";
+import { NAV_LABEL, NAV_ROW, SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
 import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -48,6 +48,7 @@ interface AppSidebarProps {
   onOpenJoined: (room: string) => void;
   onLeave: (room: string) => void;
   mission?: Mission;
+  inbox?: InboxEntry;
   /** The saved sessions are not read yet: projects show rows of placeholders. */
   loading?: boolean;
   /** A new session is being started in this folder: its row is there at once. */
@@ -55,7 +56,7 @@ interface AppSidebarProps {
 }
 
 
-export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, loading = false, pending = null }: AppSidebarProps) {
+export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, inbox, loading = false, pending = null }: AppSidebarProps) {
   const prefs = usePreferences();
   const SHOWN = prefs.perProject;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -96,7 +97,7 @@ export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpe
           <span className={NAV_LABEL}>{t("New session")}</span>
           <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground">⌘N</kbd>
         </button>
-        <SidebarActions onJoin={onJoin} mission={mission} />
+        <SidebarActions onJoin={onJoin} mission={mission} inbox={inbox} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">

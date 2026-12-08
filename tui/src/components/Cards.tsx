@@ -188,6 +188,7 @@ export function UserCard({ item, queued, expanded, onToggle }: { item: Extract<F
           {item.role} · to agent
           {item.via ? ` · via /${item.via}` : ""}
           {item.viaProposal ? " · approved by host" : ""}
+          {item.viaInbox ? " · from the host's inbox" : ""}
         </span>
       </text>
       <text fg={theme.text} wrapMode="word">{item.text}</text>

@@ -331,6 +331,13 @@ export async function decideJoin(room: string, requestId: string, decision: Extr
   await send({ type: "join.decide", request_id: requestId, decision });
 }
 
+/** Any command to a session this app is connected to; a refusal reaches the caller. */
+export async function sendTo(room: string, command: Command): Promise<void> {
+  const send = sender(room);
+  if (send === null) throw new Error("not connected");
+  await send(command);
+}
+
 export async function sendPrompt(room: string, text: string): Promise<void> {
   const send = sender(room);
   if (send === null) throw new Error("not connected");
