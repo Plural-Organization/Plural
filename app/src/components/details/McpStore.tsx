@@ -11,7 +11,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 
-function Mark({ connector, size = 40 }: { connector: Connector; size?: number }) {
+export function Mark({ connector, size = 40 }: { connector: Connector; size?: number }) {
   const style = { width: size, height: size };
   if (connector.icon) {
     const dark = Number.parseInt(connector.icon.hex, 16) < 0x333333;

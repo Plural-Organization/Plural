@@ -20,7 +20,7 @@
 **one agent. one host. everyone in the room.**
 
 - **a shared live session** — the host runs the agent on their machine with their own credentials. teammates join from a terminal or the [web app](https://plrl.host/app) and watch every reply, tool call and diff as it happens.
-- **teams on your account** — create a team in the desktop app or the terminal, invite people, and see its live sessions on every computer you sign in on.
+- **organizations on your account** — create an organization in the desktop app, invite people, and see its live sessions in its channels on every computer you sign in on.
 - **two ways to prompt** — in `open` mode everyone talks to the agent directly. in `review` mode the host approves each prompt first. switch any time.
 - **you approve what matters** — write and exec actions always wait for the host, and a run started by a guest can never be waved through by a rule.
 - **see who is doing what** — participants, who is typing, a prompt queue, and an attribution on every turn.
@@ -71,7 +71,7 @@ the first line in the conversation is the room link. send it to a teammate, now 
 plural join "ws://…"
 ```
 
-come back to a session with `plural -r` (or `plural -c` for the latest of this folder), and ask once from a script with `plural -p "…"`. teams: `plural team list`, `plural team use <name>`. stuck or done: `plural stop` ends the daemon, rooms, relays and agents (`--dry-run` lists them first). see [usage](https://plrl.host/docs/usage).
+come back to a session with `plural -r` (or `plural -c` for the latest of this folder), and ask once from a script with `plural -p "…"`. stuck or done: `plural stop` ends the daemon, rooms, relays and agents (`--dry-run` lists them first). see [usage](https://plrl.host/docs/usage).
 
 without a key the host runs a scripted demo agent. pick a real one in `F2` → Model, or in the web app: Claude Code (`claude auth login`), Codex (`codex login`), `ANTHROPIC_API_KEY=… plural`, or a local model. details and the Claude OAuth caveats are in [configuration](docs/configuration.md).
 
@@ -79,7 +79,7 @@ without a key the host runs a scripted demo agent. pick a real one in `F2` → M
 
 ## docs
 
-the full docs are at **[plrl.host/docs](https://plrl.host/docs)**: [getting started](https://plrl.host/docs/getting-started) · [usage](https://plrl.host/docs/usage) · [configuration](https://plrl.host/docs/configuration) · [teams](https://plrl.host/docs/teams) · [MCP](https://plrl.host/docs/mcp) · [skills](https://plrl.host/docs/skills) · [sub-agents](https://plrl.host/docs/sub-agents) · [plugins](https://plrl.host/docs/plugins) · [security](https://plrl.host/docs/security) · [reference](https://plrl.host/docs/reference).
+the full docs are at **[plrl.host/docs](https://plrl.host/docs)**: [getting started](https://plrl.host/docs/getting-started) · [usage](https://plrl.host/docs/usage) · [configuration](https://plrl.host/docs/configuration) · [MCP](https://plrl.host/docs/mcp) · [skills](https://plrl.host/docs/skills) · [sub-agents](https://plrl.host/docs/sub-agents) · [plugins](https://plrl.host/docs/plugins) · [security](https://plrl.host/docs/security) · [reference](https://plrl.host/docs/reference).
 
 for contributors and self-hosters, in this repo: [sessions in Telegram and Discord](docs/chat-bridge.md) · [running on a server](docs/self-hosting.md) · [wire protocol](docs/protocol.md) · [threat model](docs/threat-model.md) · [design decisions](docs/adr/) · [development](docs/development.md)
 

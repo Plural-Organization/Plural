@@ -45,8 +45,18 @@ def login(
         int,
         typer.Option("--daemon-port", min=1, max=65535, envvar="PLURAL_DAEMON_PORT", hidden=True),
     ] = 47831,
+    as_json: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="For an app: print the address and code, then the account, as JSON lines.",
+        ),
+    ] = False,
 ) -> None:
     """Link this computer to your Plural account, and start the daemon the web page talks to."""
+    if as_json:
+        _login_json(accounts, code)
+        return
 
     def show(url: str, user_code: str) -> None:
         opened = None if no_browser else _open_browser(url)
@@ -75,6 +85,25 @@ def login(
     console.print(f"Linked to {escape(entitlement.email)}.")
     if not no_daemon:
         _start_daemon(daemon_port)
+
+
+def _login_json(accounts: str, code: str | None) -> None:
+    """The same sign-in for an app that opens the browser and shows the code itself."""
+
+    def show(url: str, user_code: str) -> None:
+        print(json.dumps({"url": url, "code": user_code}), flush=True)
+
+    try:
+        work = device_login(_store(), accounts, show=show) if code is None else None
+        entitlement = asyncio.run(
+            work if work is not None else claim(_store(), code or "", accounts)
+        )
+    except KeyboardInterrupt as error:
+        raise typer.Exit(130) from error
+    except AccountError as error:
+        print(json.dumps({"error": str(error)}), flush=True)
+        raise typer.Exit(1) from error
+    print(json.dumps({"email": entitlement.email}), flush=True)
 
 
 def _start_daemon(port: int) -> None:

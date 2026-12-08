@@ -7,14 +7,24 @@
 
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "JsonValue".
+ */
+export type JsonValue = unknown;
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "EntryStatus".
+ */
+export type EntryStatus = "pending" | "allowed" | "declined";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextStatus".
+ */
+export type ContextStatus = "active" | "proposed" | "archived";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "BillingRole".
  */
 export type BillingRole = "guest" | "contributor";
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "InviteRole".
- */
-export type InviteRole = "admin" | "member";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgRole".
@@ -27,6 +37,16 @@ export type OrgRole = "owner" | "admin" | "member";
 export type SeatStatus = "none" | "inactive" | "active";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "SkillLevel".
+ */
+export type SkillLevel = "organization" | "channel" | "room";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InviteRole".
+ */
+export type InviteRole = "admin" | "member";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgPlan".
  */
 export type OrgPlan = "team_free" | "team_pro" | "enterprise";
@@ -35,15 +55,64 @@ export type OrgPlan = "team_free" | "team_pro" | "enterprise";
  * via the `definition` "RoomStatus".
  */
 export type RoomStatus = "idle" | "running" | "waiting" | "offline" | "archived";
+/**
+ * Who in the channel may join a shared room (plan stage 2). A private room is still listed,
+ * with its title, owner and status, but the hub gives a pass only to who the owner let in.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomVisibility".
+ */
+export type RoomVisibility = "open" | "private" | "hidden";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Presence".
+ */
+export type Presence = "online" | "idle" | "dnd" | "invisible" | "offline";
+/**
+ * What the person reading a room may do with it: the hub fills this per reader.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomEntry".
+ */
+export type RoomEntry = "owner" | "allowed" | "asked" | "none";
 
 /**
  * Schema root that keeps every Hub type reachable by the TS generator.
  */
 export interface HubSchema {
+  attachment: Attachment;
+  attachment_data: AttachmentData;
+  attachment_upload: AttachmentUpload;
   channel: Channel;
+  channel_connectors: ChannelConnectors;
   channel_create: ChannelCreate;
   channel_page: ChannelPage;
   channel_update: ChannelUpdate;
+  chat_message: ChatMessage;
+  connector: Connector;
+  connector_call: ConnectorCall;
+  connector_call_page: ConnectorCallPage;
+  connector_consent: ConnectorConsent;
+  connector_consent_page: ConnectorConsentPage;
+  connector_create: ConnectorCreate;
+  connector_page: ConnectorPage;
+  connector_result: ConnectorResult;
+  connector_tool_page: ConnectorToolPage;
+  context_brief: ContextBrief;
+  context_entry: ContextEntry;
+  context_entry_create: ContextEntryCreate;
+  context_entry_page: ContextEntryPage;
+  context_entry_update: ContextEntryUpdate;
+  context_revision_page: ContextRevisionPage;
+  context_search_page: ContextSearchPage;
+  conversation: Conversation;
+  conversation_create: ConversationCreate;
+  conversation_page: ConversationPage;
+  hub_event_page: HubEventPage;
+  hub_skill: HubSkill;
+  hub_skill_create: HubSkillCreate;
+  hub_skill_page: HubSkillPage;
+  hub_skill_update: HubSkillUpdate;
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
   invite_create: InviteCreate;
@@ -52,19 +121,80 @@ export interface HubSchema {
   member: OrgMember;
   member_page: OrgMemberPage;
   member_update: MemberUpdate;
+  message_create: MessageCreate;
+  message_edit: MessageEdit;
+  message_page: MessagePage;
+  org_profile_update: OrgProfileUpdate;
   organization: Organization;
   organization_create: OrganizationCreate;
   organization_page: OrganizationPage;
   organization_update: OrganizationUpdate;
+  presence_update: PresenceUpdate;
   problem: HubProblem;
+  profile: Profile;
+  profile_page: ProfilePage;
+  profile_update: ProfileUpdate;
+  reaction_toggle: ReactionToggle;
   room_access: RoomAccess;
   room_access_request: RoomAccessRequest;
+  room_entry_ask: RoomEntryAsk;
+  room_entry_request: RoomEntryRequest;
+  room_entry_request_page: RoomEntryRequestPage;
   room_pass: RoomPass;
   room_pass_request: RoomPassRequest;
+  room_skills: RoomSkills;
   shared_room: SharedRoom;
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
   shared_room_update: SharedRoomUpdate;
+  topic: Topic;
+  topic_create: TopicCreate;
+  topic_page: TopicPage;
+  topic_update: TopicUpdate;
+  typing: Typing;
+}
+/**
+ * A picture, a voice message or a file, uploaded to a channel and then sent in a message.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Attachment".
+ */
+export interface Attachment {
+  channel_id: string;
+  duration_s: number | null;
+  height: number | null;
+  id: string;
+  kind: "image" | "audio" | "file";
+  mime: string;
+  name: string;
+  size: number;
+  waveform: number[] | null;
+  width: number | null;
+}
+/**
+ * An attachment's bytes, for the app to show.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "AttachmentData".
+ */
+export interface AttachmentData {
+  data: string;
+  id: string;
+  mime: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "AttachmentUpload".
+ */
+export interface AttachmentUpload {
+  data: string;
+  duration_s?: number | null;
+  height?: number | null;
+  kind: "image" | "audio" | "file";
+  mime: string;
+  name: string;
+  waveform?: number[] | null;
+  width?: number | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -78,6 +208,19 @@ export interface Channel {
   id: string;
   name: string;
   organization_id: string;
+}
+/**
+ * The organization's connectors turned on in a channel; its rooms get their tools.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelConnectors".
+ */
+export interface ChannelConnectors {
+  channel_id: string;
+  /**
+   * @maxItems 200
+   */
+  connectors: string[];
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -107,6 +250,1066 @@ export interface ChannelPage {
 export interface ChannelUpdate {
   description?: string | null;
   name?: string | null;
+}
+/**
+ * One message in a channel's chat, or in one of its topics (`topic_id`).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChatMessage".
+ */
+export interface ChatMessage {
+  /**
+   * @maxItems 10
+   */
+  attachments:
+    | []
+    | [Attachment]
+    | [Attachment, Attachment]
+    | [Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment, Attachment]
+    | [
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment,
+        Attachment
+      ];
+  author_account_id: string;
+  body: string;
+  channel_id: string;
+  created_at: string;
+  deleted_at: string | null;
+  edited_at: string | null;
+  id: string;
+  /**
+   * @maxItems 50
+   */
+  mentions: string[];
+  /**
+   * @maxItems 20
+   */
+  reactions:
+    | []
+    | [Reaction]
+    | [Reaction, Reaction]
+    | [Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction, Reaction]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ]
+    | [
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction,
+        Reaction
+      ];
+  reply_to: string | null;
+  thread_id: string | null;
+  topic_id: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Reaction".
+ */
+export interface Reaction {
+  /**
+   * @maxItems 100
+   */
+  accounts: string[];
+  emoji: string;
+}
+/**
+ * A service the organization's agents reach through the hub: an MCP server at an address,
+ * with a key that stays on the hub. Agents get its tools, never its key, and nothing of it
+ * lands on the computer running a room (open decision 1).
+ *
+ * The organization's own are added by its owners and admins and turned on per channel
+ * (decision 4). A personal one belongs to one person, who alone may have it used (decision 2).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Connector".
+ */
+export interface Connector {
+  created_at: string;
+  created_by: string;
+  has_token: boolean;
+  id: string;
+  name: string;
+  organization_id: string;
+  owner_account_id: string | null;
+  title: string;
+  url: string;
+}
+/**
+ * A room's host asks the hub to call a connector's tool for its agent.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorCall".
+ */
+export interface ConnectorCall {
+  arguments?: {
+    [k: string]: JsonValue;
+  };
+  connector_id: string;
+  on_behalf?: string | null;
+  tool: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorCallPage".
+ */
+export interface ConnectorCallPage {
+  /**
+   * @maxItems 200
+   */
+  items: ConnectorCallRecord[];
+  next_cursor: string | null;
+}
+/**
+ * One call, for the organization's owners and admins: which connector, who, from which
+ * room, when. What went in and came out is not kept.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorCallRecord".
+ */
+export interface ConnectorCallRecord {
+  account_id: string;
+  at: string;
+  channel_id: string;
+  connector: string;
+  connector_id: string;
+  id: string;
+  ok: boolean;
+  on_behalf: string | null;
+  organization_id: string;
+  room_id: string;
+  tool: string;
+}
+/**
+ * The owner's yes, or no, to their personal connector in one room. Asked the first time
+ * their request there needs it; what it returns is seen by everyone in the room.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorConsent".
+ */
+export interface ConnectorConsent {
+  asked_at: string;
+  channel_id: string;
+  connector: string;
+  connector_id: string;
+  decided_at: string | null;
+  id: string;
+  owner_account_id: string;
+  room_id: string;
+  room_title: string | null;
+  status: EntryStatus;
+  tool: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorConsentPage".
+ */
+export interface ConnectorConsentPage {
+  /**
+   * @maxItems 200
+   */
+  items: ConnectorConsent[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorCreate".
+ */
+export interface ConnectorCreate {
+  name: string;
+  personal?: boolean;
+  title: string;
+  token?: string | null;
+  url: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorPage".
+ */
+export interface ConnectorPage {
+  /**
+   * @maxItems 200
+   */
+  items: Connector[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorResult".
+ */
+export interface ConnectorResult {
+  is_error: boolean;
+  text: string;
+}
+/**
+ * The tools a room's agent may call, and the connectors that did not answer.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorToolPage".
+ */
+export interface ConnectorToolPage {
+  /**
+   * @maxItems 2000
+   */
+  items: ConnectorTool[];
+  unreachable: string[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorTool".
+ */
+export interface ConnectorTool {
+  connector: string;
+  connector_id: string;
+  description: string | null;
+  input_schema: {
+    [k: string]: JsonValue;
+  };
+  name: string;
+  owner_account_id: string | null;
+}
+/**
+ * What every room of a channel starts with: the pinned pages of its organization, then of the
+ * channel, each level in tree order. The channel's pages refine the organization's.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextBrief".
+ */
+export interface ContextBrief {
+  /**
+   * @maxItems 200
+   */
+  channel: ContextEntry[];
+  channel_id: string;
+  /**
+   * @maxItems 200
+   */
+  organization: ContextEntry[];
+  organization_id: string;
+}
+/**
+ * One page of what an organization or a channel knows: a title, an icon and a markdown body.
+ * `channel_id` is null for the organization's own context. Pages nest under `parent_id` within
+ * their scope and are ordered among their siblings by `position`. Files and pictures live in the
+ * body as links to attachments (`plural-attachment:<id>`). Pinned pages go to every agent in
+ * whole; the rest are found by search.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEntry".
+ */
+export interface ContextEntry {
+  body: string;
+  channel_id: string | null;
+  created_at: string;
+  created_by: string;
+  icon: string | null;
+  id: string;
+  organization_id: string;
+  parent_id: string | null;
+  pinned: boolean;
+  position: number;
+  source: ContextSource | null;
+  status: ContextStatus;
+  title: string;
+  updated_at: string;
+  updated_by: string;
+  version: number;
+}
+/**
+ * Where a page came from, besides who wrote it: a message of the chat, or a room.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextSource".
+ */
+export interface ContextSource {
+  by: "person" | "agent";
+  message_id: string | null;
+  room_id: string | null;
+}
+/**
+ * A new page; an empty one is fine, as in a notebook. Without `position` it goes last among
+ * its siblings.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEntryCreate".
+ */
+export interface ContextEntryCreate {
+  body?: string;
+  icon?: string | null;
+  parent_id?: string | null;
+  pinned?: boolean;
+  position?: number | null;
+  proposed?: boolean;
+  source?: ContextSource | null;
+  title?: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEntryPage".
+ */
+export interface ContextEntryPage {
+  /**
+   * @maxItems 500
+   */
+  items: ContextEntry[];
+  next_cursor: string | null;
+}
+/**
+ * Only the fields sent change. `status: active` takes in a proposal or brings a page back;
+ * `status: archived` puts it away with the pages under it. `icon` and `parent_id` are cleared
+ * with null. Nothing is deleted: every version stays in the history.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEntryUpdate".
+ */
+export interface ContextEntryUpdate {
+  body?: string | null;
+  icon?: string | null;
+  parent_id?: string | null;
+  pinned?: boolean | null;
+  position?: number | null;
+  status?: ContextStatus | null;
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextRevisionPage".
+ */
+export interface ContextRevisionPage {
+  /**
+   * @maxItems 200
+   */
+  items: ContextRevision[];
+}
+/**
+ * A page as it was at `version`, and who made it so.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextRevision".
+ */
+export interface ContextRevision {
+  body: string;
+  edited_at: string;
+  edited_by: string;
+  icon: string | null;
+  pinned: boolean;
+  status: ContextStatus;
+  title: string;
+  version: number;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextSearchPage".
+ */
+export interface ContextSearchPage {
+  /**
+   * @maxItems 20
+   */
+  items:
+    | []
+    | [ContextHit]
+    | [ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit, ContextHit]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ]
+    | [
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit,
+        ContextHit
+      ];
+}
+/**
+ * A search result: the page, and the lines of it that matched.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextHit".
+ */
+export interface ContextHit {
+  entry: ContextEntry;
+  score: number;
+  snippet: string;
+}
+/**
+ * Direct messages: one person with another, or a small group, outside the channels (plan
+ * stage 2). Only its members know it exists; admins do not read it (open decision 9). Its
+ * messages, topics, attachments and typing use the channel chat's routes with this id.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Conversation".
+ */
+export interface Conversation {
+  created_at: string;
+  created_by: string;
+  id: string;
+  last_message_at: string | null;
+  /**
+   * @minItems 2
+   * @maxItems 9
+   */
+  members:
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string];
+  organization_id: string;
+  title: string | null;
+}
+/**
+ * Starts direct messages with these people. With one other person it is the same
+ * conversation every time.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConversationCreate".
+ */
+export interface ConversationCreate {
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  members:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string];
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConversationPage".
+ */
+export interface ConversationPage {
+  /**
+   * @maxItems 200
+   */
+  items: Conversation[];
+}
+/**
+ * What happened in an organization after `after`. The hub holds the request open until
+ * something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
+ * A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
+ *
+ * Events name what changed and carry it as it is: each thing shows once, as it was at its last
+ * change, in the order of those changes, so a change that came and went in between is not
+ * told. Typing notes come as they were sent.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubEventPage".
+ */
+export interface HubEventPage {
+  cursor: string;
+  /**
+   * @maxItems 500
+   */
+  items: (
+    | MessageEvent
+    | TopicEvent
+    | TypingEvent
+    | ProfileEvent
+    | MemberEvent
+    | ChannelEvent
+    | ContextEvent
+    | RoomRequestEvent
+    | ConversationEvent
+    | ConnectorConsentEvent
+    | RemovedEvent
+  )[];
+  reset: boolean;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MessageEvent".
+ */
+export interface MessageEvent {
+  kind: "message";
+  message: ChatMessage;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TopicEvent".
+ */
+export interface TopicEvent {
+  kind: "topic";
+  topic: Topic;
+}
+/**
+ * A thread of a channel: its own chat with a title, started on its own or from a message.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Topic".
+ */
+export interface Topic {
+  archived_at: string | null;
+  channel_id: string;
+  created_at: string;
+  created_by: string;
+  id: string;
+  last_message_at: string | null;
+  message_count: number;
+  starter_message_id: string | null;
+  title: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TypingEvent".
+ */
+export interface TypingEvent {
+  account_id: string;
+  channel_id: string;
+  kind: "typing";
+  topic_id: string | null;
+  until: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ProfileEvent".
+ */
+export interface ProfileEvent {
+  kind: "profile";
+  profile: Profile;
+}
+/**
+ * What colleagues see when they open someone's card.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Profile".
+ */
+export interface Profile {
+  about: string | null;
+  account_id: string;
+  avatar: string | null;
+  banner_color: string;
+  banner_image: string | null;
+  custom_status: CustomStatus | null;
+  display_name: string;
+  presence: "online" | "idle" | "dnd" | "invisible" | "offline";
+  pronouns: string | null;
+  theme: [string, string] | null;
+  updated_at: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "CustomStatus".
+ */
+export interface CustomStatus {
+  emoji: string | null;
+  expires_at: string | null;
+  text: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MemberEvent".
+ */
+export interface MemberEvent {
+  kind: "member";
+  member: OrgMember;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgMember".
+ */
+export interface OrgMember {
+  about: string | null;
+  account_id: string;
+  avatar: string | null;
+  billing_role: BillingRole;
+  invite_id: string | null;
+  joined_at: string;
+  name: string;
+  organization_id: string;
+  pronouns: string | null;
+  role: OrgRole;
+  seat_status: SeatStatus;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChannelEvent".
+ */
+export interface ChannelEvent {
+  channel: Channel;
+  kind: "channel";
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextEvent".
+ */
+export interface ContextEvent {
+  entry: ContextEntry;
+  kind: "context";
+}
+/**
+ * A request to come into a private room, asked or answered. Only its owner and the person
+ * who asked are told.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomRequestEvent".
+ */
+export interface RoomRequestEvent {
+  kind: "room_request";
+  request: RoomEntryRequest;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomEntryRequest".
+ */
+export interface RoomEntryRequest {
+  account_id: string;
+  channel_id: string;
+  created_at: string;
+  decided_at: string | null;
+  id: string;
+  name: string;
+  note: string | null;
+  room_id: string;
+  room_title: string | null;
+  status: EntryStatus;
+}
+/**
+ * A conversation started or with a new message; told to its members only.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConversationEvent".
+ */
+export interface ConversationEvent {
+  conversation: Conversation;
+  kind: "conversation";
+}
+/**
+ * A personal connector's owner is asked, or answered; told to the owner only.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorConsentEvent".
+ */
+export interface ConnectorConsentEvent {
+  consent: ConnectorConsent;
+  kind: "connector_consent";
+}
+/**
+ * Something deleted for good: a topic with its messages, or a page of the context.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RemovedEvent".
+ */
+export interface RemovedEvent {
+  channel_id: string | null;
+  id: string;
+  kind: "removed";
+  what: "topic" | "context";
+}
+/**
+ * A skill an organization keeps on the hub: one SKILL.md, for the agents of the organization,
+ * of one channel, or of one room. A room gets the organization's and its channel's and its own;
+ * its owner may turn off what it inherits. Owners and admins add the organization's, the
+ * channel's creator and admins the channel's, the room's owner the room's (open decision 4).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkill".
+ */
+export interface HubSkill {
+  body: string;
+  channel_id: string | null;
+  created_at: string;
+  created_by: string;
+  description: string;
+  id: string;
+  level: SkillLevel;
+  name: string;
+  organization_id: string;
+  room_id: string | null;
+  updated_at: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillCreate".
+ */
+export interface HubSkillCreate {
+  body: string;
+  description: string;
+  name: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillPage".
+ */
+export interface HubSkillPage {
+  /**
+   * @maxItems 500
+   */
+  items: HubSkill[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillUpdate".
+ */
+export interface HubSkillUpdate {
+  body?: string | null;
+  description?: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -171,20 +1374,6 @@ export interface InviteSummary {
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "OrgMember".
- */
-export interface OrgMember {
-  account_id: string;
-  billing_role: BillingRole;
-  invite_id: string | null;
-  joined_at: string;
-  name: string;
-  organization_id: string;
-  role: OrgRole;
-  seat_status: SeatStatus;
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgMemberPage".
  */
 export interface OrgMemberPage {
@@ -205,11 +1394,76 @@ export interface MemberUpdate {
   role?: OrgRole | null;
 }
 /**
+ * Text, attachments uploaded to the same channel, or both.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MessageCreate".
+ */
+export interface MessageCreate {
+  /**
+   * @maxItems 10
+   */
+  attachments?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string];
+  body?: string;
+  /**
+   * @maxItems 50
+   */
+  mentions?: string[];
+  reply_to?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MessageEdit".
+ */
+export interface MessageEdit {
+  body: string;
+}
+/**
+ * Oldest first. `before` asks for the page older than this one; null at the start.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "MessagePage".
+ */
+export interface MessagePage {
+  before: string | null;
+  /**
+   * @maxItems 100
+   */
+  items: ChatMessage[];
+}
+/**
+ * How a person shows in one organization. Only the fields sent change; all but `name`
+ * clear with null, and then the profile's own shows.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgProfileUpdate".
+ */
+export interface OrgProfileUpdate {
+  about?: string | null;
+  avatar?: string | null;
+  name?: string | null;
+  pronouns?: string | null;
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "Organization".
  */
 export interface Organization {
+  banner_color: string;
+  banner_image: string | null;
   created_at: string;
+  description: string | null;
   entitlements: OrgEntitlements;
   id: string;
   logo: string | null;
@@ -256,14 +1510,26 @@ export interface OrganizationView {
   organization: Organization;
 }
 /**
- * Only the fields sent change; `logo: null` removes the logo.
+ * Only the fields sent change; `logo`, `description` and `banner_image` clear with null.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrganizationUpdate".
  */
 export interface OrganizationUpdate {
+  banner_color?: string | null;
+  banner_image?: string | null;
+  description?: string | null;
   logo?: string | null;
   name?: string | null;
+}
+/**
+ * The status a person picks. `online` and `idle` also follow whether their app is open.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "PresenceUpdate".
+ */
+export interface PresenceUpdate {
+  presence: "online" | "idle" | "dnd" | "invisible";
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -279,6 +1545,42 @@ export interface HubProblem {
 export interface HubProblemDetail {
   code: string;
   message: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ProfilePage".
+ */
+export interface ProfilePage {
+  /**
+   * @maxItems 100
+   */
+  items: Profile[];
+  next_cursor: string | null;
+}
+/**
+ * Only the fields sent change. `avatar`, `pronouns`, `about` and `custom_status` clear
+ * with null.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ProfileUpdate".
+ */
+export interface ProfileUpdate {
+  about?: string | null;
+  avatar?: string | null;
+  banner_color?: string | null;
+  banner_image?: string | null;
+  custom_status?: CustomStatus | null;
+  display_name?: string | null;
+  pronouns?: string | null;
+  theme?: [string, string] | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ReactionToggle".
+ */
+export interface ReactionToggle {
+  emoji: string;
+  on: boolean;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -304,6 +1606,25 @@ export interface RoomAccessRequest {
   accounts: [string, ...string[]];
 }
 /**
+ * A member asking the owner of a private room to let them in.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomEntryAsk".
+ */
+export interface RoomEntryAsk {
+  note?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomEntryRequestPage".
+ */
+export interface RoomEntryRequestPage {
+  /**
+   * @maxItems 200
+   */
+  items: RoomEntryRequest[];
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "RoomPass".
  */
@@ -322,20 +1643,54 @@ export interface RoomPassRequest {
   key: string;
 }
 /**
+ * What a room's agent gets: the organization's, the channel's and the room's own skills, a
+ * lower level's skill replacing a higher one of the same name; and the inherited ones its owner
+ * turned off.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomSkills".
+ */
+export interface RoomSkills {
+  /**
+   * @maxItems 500
+   */
+  off: HubSkill[];
+  room_id: string;
+  /**
+   * @maxItems 500
+   */
+  skills: HubSkill[];
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SharedRoom".
  */
 export interface SharedRoom {
+  activity: string | null;
+  /**
+   * @maxItems 200
+   */
+  allowed: string[];
   channel_id: string;
   created_at: string;
+  /**
+   * What the person reading a room may do with it: the hub fills this per reader.
+   */
+  entry: "owner" | "allowed" | "asked" | "none";
   host_machine: string;
   id: string;
   owner_account_id: string;
+  people: number;
   repo: string | null;
   status: RoomStatus;
   title: string | null;
   updated_at: string;
   url: string | null;
+  /**
+   * Who in the channel may join a shared room (plan stage 2). A private room is still listed,
+   * with its title, owner and status, but the hub gives a pass only to who the owner let in.
+   */
+  visibility: "open" | "private" | "hidden";
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -353,27 +1708,70 @@ export interface SharedRoomPage {
  * via the `definition` "SharedRoomPublish".
  */
 export interface SharedRoomPublish {
+  activity?: string | null;
   host_machine: string;
+  people?: number;
   repo?: string | null;
   status: RoomStatus;
   title?: string | null;
   url?: string | null;
+  visibility?: RoomVisibility | null;
 }
 /**
  * A change to a room that is already shared; it never creates one.
  *
  * A host sends its heartbeat this way, so it cannot bring back a room that was made private.
- * Only the fields sent change; `title`, `repo` and `url` are cleared with `null`.
+ * Only the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.
  * `owner_account_id` hands the room over and is sent alone.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SharedRoomUpdate".
  */
 export interface SharedRoomUpdate {
+  activity?: string | null;
   host_machine?: string | null;
   owner_account_id?: string | null;
+  people?: number | null;
   repo?: string | null;
   status?: RoomStatus | null;
   title?: string | null;
   url?: string | null;
+  visibility?: RoomVisibility | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TopicCreate".
+ */
+export interface TopicCreate {
+  body?: string | null;
+  from_message?: string | null;
+  title: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TopicPage".
+ */
+export interface TopicPage {
+  /**
+   * @maxItems 100
+   */
+  items: Topic[];
+  next_cursor: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TopicUpdate".
+ */
+export interface TopicUpdate {
+  archived?: boolean | null;
+  title?: string | null;
+}
+/**
+ * Sent every few seconds while a person types; it lapses on its own.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Typing".
+ */
+export interface Typing {
+  topic_id?: string | null;
 }

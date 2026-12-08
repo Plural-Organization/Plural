@@ -274,6 +274,29 @@ def test_a_logo_is_a_small_raster_picture_the_owner_sets_and_removes() -> None:
     assert removed["logo"] is None
 
 
+def test_the_owner_dresses_the_organization_with_a_banner_and_a_description() -> None:
+    hub = Hub()
+    org = hub.org("a_own")
+    hub.add("a_own", org, "a_bob")
+    path = f"/v1/orgs/{org}"
+    assert hub.view("a_own", org)["organization"]["banner_color"] == "#743ed8"
+    banner = "data:image/webp;base64,UklGRg=="
+    dressed = {"description": "We build Plural", "banner_color": "#2f9e6e", "banner_image": banner}
+    assert hub.send("a_bob", "PATCH", path, dressed).status_code == 403
+    assert hub.send("a_own", "PATCH", path, dressed).status_code == 200
+    seen = hub.view("a_bob", org)["organization"]
+    assert {key: seen[key] for key in dressed} == dressed
+    for body in ({"banner_color": None}, {"banner_color": "green"}, {"description": "x" * 301}):
+        assert hub.send("a_own", "PATCH", path, body).status_code == 422, body
+    bare = {"description": None, "banner_image": None}
+    cleared = hub.send("a_own", "PATCH", path, bare).json()["organization"]
+    assert (cleared["description"], cleared["banner_image"], cleared["banner_color"]) == (
+        None,
+        None,
+        "#2f9e6e",
+    )
+
+
 def test_lists_come_in_pages_that_survive_a_removal() -> None:
     hub = Hub()
     org = hub.org("a_own")

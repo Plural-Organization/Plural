@@ -116,8 +116,11 @@ function DialogPopup({
   bottomStickOnMobile = true,
   variant = "default",
   mediaControlsPlacement = "outside",
+  layer,
   ...props
 }: DialogPrimitive.Popup.Props & {
+  /** A z-index class for a dialog opened from an overlay that sits higher than dialogs do. */
+  layer?: string;
   showCloseButton?: boolean;
   closeButtonSize?: ButtonSize;
   bottomStickOnMobile?: boolean;
@@ -160,9 +163,10 @@ function DialogPopup({
   return (
     <DialogPortal>
       {/* Media opens from inside other overlays (a composer chip, a popover), so it sits above them. */}
-      <DialogBackdrop className={variant === "media" ? "z-[60]" : undefined} variant={variant} />
+      <DialogBackdrop className={cn(variant === "media" && "z-[60]", layer)} variant={variant} />
       <DialogViewport
         className={cn(
+          layer,
           bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
           variant === "media" &&
             "z-[60] grid-rows-1 place-items-center px-4 max-[8rem]:px-0 pb-6 pt-[calc(var(--media-dialog-titlebar-height,0px)+1.5rem)] [-webkit-app-region:no-drag]",

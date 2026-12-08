@@ -1,20 +1,24 @@
 import { preferences } from "~/state/preferences";
 import { t, useLang } from "~/i18n";
 import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon } from "lucide-react";
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MissionControl } from "./components/MissionControl";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
 import { useMissionTargets } from "./state/missionBridge";
 import { AppSidebar, type Project } from "./components/AppSidebar";
-import { HubDialogs, type HubAsk, type Shareable } from "./components/HubDialogs";
+import type { HubAsk, Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
-import { OrgSidebar } from "./components/OrgSidebar";
+import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
-import { useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { useChat, useOrgChat } from "./state/chat";
+import { useNavKeys } from "./session/useNavKeys";
+import { ChannelChat } from "./components/hub/ChannelChat";
+import { ContextTarget, ConversationFace, conversationName } from "./components/hub/DirectMessages";
+import { asShown, nameOf } from "./components/hub/people";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
 import { useStoredWidth } from "./components/ResizeHandle";
@@ -27,15 +31,14 @@ import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import type { SharedRoom, StartedRoom } from "@plural/client";
+import type { ChatMessage, SharedRoom, StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
 import { Intro, introSeen } from "./components/Intro";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
-import { Onboarding } from "./components/setup/Onboarding";
-import { Settings, type Section as SettingsSection } from "./components/setup/Settings";
+import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
@@ -51,6 +54,24 @@ import { agoPhrase, shell, folderName, reason, type Hosted, type SavedSession, t
 
 const FOLDERS_KEY = "plural.desktop.folders";
 const ORG_KEY = "plural.desktop.org";
+
+// Settings is not part of the common startup path. Loading it on demand keeps its
+// forms and provider integrations out of the desktop shell.
+const Settings = lazy(() => import("./components/setup/Settings").then((module) => ({ default: module.Settings })));
+// Panels that open on demand. ContextPanel alone carries the whole page editor.
+const MissionControl = lazy(() => import("./components/MissionControl").then((module) => ({ default: module.MissionControl })));
+const HubDialogs = lazy(() => import("./components/HubDialogs").then((module) => ({ default: module.HubDialogs })));
+const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
+const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
+const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
+
+function DeferredScreen() {
+  return (
+    <div aria-busy="true" className="fixed inset-0 z-50 grid place-items-center bg-black/40">
+      <Spinner />
+    </div>
+  );
+}
 
 function savedOrganization(): string | null {
   try {
@@ -322,7 +343,40 @@ export function App() {
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const organization = useOrganization(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
+  // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
+  const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
+  // The context page, and the channel it was opened from (null: the organization's own).
+  const [contextFor, setContextFor] = useState<{ channel: string | null; from?: ChatMessage | null } | null>(null);
+  const chat = useOrgChat(view?.organization.id ?? null, organization.refresh);
+  // Only what this shell draws: a message in a channel renders the chat itself, not the whole app.
+  const chatMe = useChat(chat, (state) => state.me);
+  const chatProfiles = useChat(chat, (state) => state.profiles);
+  const chatConversations = useChat(chat, (state) => state.conversations);
+  const contextAt = useChat(chat, (state) => state.contextAt);
+  const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
+  useEffect(() => {
+    if (chat === null || channelIds === "") return;
+    for (const channel of channelIds.split(",")) void chat.loadTopics(channel).catch(() => undefined);
+  }, [chat, channelIds]);
+  const [contextFromDirect, setContextFromDirect] = useState<ChatMessage | null>(null);
+  const myMember = organization.data?.members.find((member) => member.account_id === view?.me.account_id);
+  // Each person as this organization sees them: what they set for it over their profile.
+  const shownProfiles = useMemo(
+    () => Object.fromEntries(Object.entries(chatProfiles).map(([account, profile]) => [account, asShown(profile, organization.data?.members.find((member) => member.account_id === account))!])),
+    [chatProfiles, organization.data?.members],
+  );
+  const chatDirect = chatAt === null ? undefined : chatConversations.find((conversation) => conversation.id === chatAt.channel);
+  const memberName = (account: string) => nameOf(account, organization.data?.members ?? [], shownProfiles);
+  // A conversation is shown as a channel of its own: the chat is the same.
+  const chatChannel =
+    chatAt === null
+      ? undefined
+      : chatDirect !== undefined
+        ? { id: chatDirect.id, organization_id: chatDirect.organization_id, name: conversationName(chatDirect, view?.me.account_id ?? "", memberName), description: null, created_by: chatDirect.created_by, created_at: chatDirect.created_at, archived_at: null }
+        : organization.data?.channels.find((channel) => channel.id === chatAt.channel);
   const chooseOrganization = (id: string | null) => {
+    setChatAt(null);
     setOrgId(id);
     try {
       if (id === null) localStorage.removeItem(ORG_KEY);
@@ -331,8 +385,18 @@ export function App() {
       // Only remembers the choice.
     }
   };
+  useNavKeys({
+    desktop: !browser,
+    organizations: [null, ...(organizations.data?.map((item) => item.organization.id) ?? [])],
+    selected: view?.organization.id ?? null,
+    onOrganization: chooseOrganization,
+    onReveal: () => {
+      if (sidebarHidden) toggleSidebar();
+    },
+  });
   const way = (room: SharedRoom) => wayIn(room, view?.me.account_id ?? "", hosted, sessions);
   const openShared = (channel: string, room: SharedRoom) => {
+    setChatAt(null);
     const found = way(room);
     if (found.kind === "here" || found.kind === "resume") void open(found.folder, room.id);
     else if (found.kind === "join") {
@@ -490,6 +554,7 @@ export function App() {
   if ((touring && !guest) || needsEngine) {
     return (
       <div className="h-full bg-background">
+        <Suspense fallback={<DeferredScreen />}>
         <Onboarding
           setup={setup}
           onFinish={() => {
@@ -507,6 +572,7 @@ export function App() {
               : undefined
           }
         />
+        </Suspense>
         {intro ? <Intro onDone={endIntro} /> : null}
         <UsageNotice firstRunOver={false} />
       </div>
@@ -515,6 +581,9 @@ export function App() {
 
   const agent = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset) ?? null;
   const rail = organizations.data !== null;
+  // Keep the sidebar at its full inner width while its shell collapses. That avoids
+  // reflowing every row during the transition and preserves its state while hidden.
+  const sidebarShellWidth = `calc(${sidebarWidth}px${rail ? " + 4.5rem" : ""})`;
 
   return (
     <SetupContext.Provider value={setup}>
@@ -532,8 +601,24 @@ export function App() {
         end={<TitleActivity cards={cards} onOpen={openCard} />}
       />
       <div className="flex min-h-0 flex-1">
-        {sidebarHidden ? null : (
-          <div data-app-sidebar className="relative flex shrink-0 flex-col bg-sidebar text-sidebar-foreground">
+        <div
+          data-sidebar-shell
+          aria-hidden={sidebarHidden || undefined}
+          inert={sidebarHidden || undefined}
+          className={cn(
+            "relative shrink-0 overflow-hidden transition-[width] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
+            sidebarHidden && "pointer-events-none",
+          )}
+          style={{ width: sidebarHidden ? 0 : sidebarShellWidth }}
+        >
+          <div
+            data-app-sidebar
+            className={cn(
+              "relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[transform,opacity] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
+              sidebarHidden && "-translate-x-2 opacity-0",
+            )}
+            style={{ width: sidebarShellWidth }}
+          >
             <div className="flex min-h-0 flex-1">
               {organizations.data !== null ? (
                 <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
@@ -544,7 +629,8 @@ export function App() {
                   <OrgSidebar
                     view={view}
                     organization={organization}
-                    active={active}
+                    // A chat covers the session, so only the chat's row is marked.
+                    active={chatAt === null ? active : null}
                     joined={new Set(joinedList.map((item) => item.room))}
                     width={sidebarWidth}
                     onWidth={setSidebarWidth}
@@ -552,12 +638,36 @@ export function App() {
                     wayIn={way}
                     onOpen={openShared}
                     onLeave={leave}
+                    onRemoveRoom={(channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => console.warn("room not removed", error))}
                     onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
                     onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
                     onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
                     onAsk={setAsking}
                     onJoinLink={() => setJoining(true)}
                     mission={missionToggle}
+                    chatAt={chatAt}
+                    chat={chat}
+                    conversations={chatConversations}
+                    onDirect={(conversation) => {
+                      setSettings(null);
+                      setMission(false);
+                      setChatAt({ channel: conversation, topic: null });
+                    }}
+                    onStarted={(conversation) => {
+                      chat?.started(conversation);
+                      setChatAt({ channel: conversation.id, topic: null });
+                    }}
+                    onChannel={(channel) => {
+                      setSettings(null);
+                      setMission(false);
+                      setChatAt({ channel, topic: null });
+                    }}
+                    onTopic={(channel, topic) => {
+                      setSettings(null);
+                      setMission(false);
+                      setChatAt({ channel, topic });
+                    }}
+                    onContext={(channel) => setContextFor({ channel })}
                   />
                 ) : (
                 <AppSidebar
@@ -583,9 +693,22 @@ export function App() {
                 )}
               </div>
             </div>
-            <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
+            {view !== null && chatMe !== null ? (
+              // In an organization, you as its people see you: your status, your profile, the settings.
+              <div className="no-drag absolute inset-x-0 bottom-0 z-30 p-2">
+                <UserPanel
+                  me={chatMe}
+                  nickname={view.me.name}
+                  onPresence={(presence) => void chat?.setPresence(presence).catch((error: unknown) => setProblem(reason(error)))}
+                  onEditProfile={() => setEditingProfile(true)}
+                  onSettings={() => setSettings("general")}
+                />
+              </div>
+            ) : (
+              <SidebarFooter account={setup.account} name={me?.name ?? ""} onSettings={(section) => setSettings(section ?? "general")} />
+            )}
           </div>
-        )}
+        </div>
         <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden border-t bg-background surface-grain", !sidebarHidden && "border-s")}>
           {problem !== null ? (
             <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
@@ -597,6 +720,7 @@ export function App() {
             </div>
           ) : null}
           {mission ? (
+            <Suspense fallback={null}>
             <MissionControl
               mac={me?.platform === "darwin"}
               onClose={() => setMission(false)}
@@ -605,29 +729,34 @@ export function App() {
               onJoin={() => setJoining(true)}
               onQuickPrompt={() => setQuick(true)}
             />
+            </Suspense>
           ) : null}
           {settings !== null ? (
-            <Settings
-              setup={setup}
-              initial={settings}
-              onClose={() => setSettings(null)}
-              onOpenRoom={(link) => {
-                addJoined(link, me?.name || savedName());
-                openJoined(link.room);
-              }}
-              onRunSetup={() => {
-                markOnboarded(false);
-                setSettings(null);
-                setTouring(true);
-              }}
-            />
+            <Suspense fallback={<DeferredScreen />}>
+              <Settings
+                setup={setup}
+                initial={settings}
+                onClose={() => setSettings(null)}
+                onOpenRoom={(link) => {
+                  addJoined(link, me?.name || savedName());
+                  openJoined(link.room);
+                }}
+                onRunSetup={() => {
+                  markOnboarded(false);
+                  setSettings(null);
+                  setTouring(true);
+                }}
+              />
+            </Suspense>
           ) : null}
           {mounted.map((room) => {
             const entry = hosted.find((item) => item.room === room);
             const guest = entry === undefined ? joinedList.find((item) => item.room === room) : undefined;
+            // Mission control covers the session; hide it so its side panels do not show through.
+            const shown = active === room && !mission && !newOne;
             if (guest !== undefined) {
               return (
-                <div key={room} className={active === room && !mission && !newOne ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+                <div key={room} className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
                   <ErrorBoundary>
                     <SessionView
                       source={{ kind: "joined", room, link: connectLink(guest) }}
@@ -645,14 +774,13 @@ export function App() {
                         leave(room);
                         setProblem(text);
                       }}
+                      active={shown}
                     />
                   </ErrorBoundary>
                 </div>
               );
             }
             if (entry === undefined) return null;
-            // Mission control covers the session; hide it so its side panels do not show through.
-            const shown = active === room && !mission && !newOne;
             return (
               <div key={room} className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
                 <ErrorBoundary>
@@ -705,13 +833,75 @@ export function App() {
               onSettings={(section) => setSettings(section)}
             />
           )}
+          {chat !== null && view !== null && chatAt !== null && chatChannel !== undefined && settings === null && !mission ? (
+            <div className="absolute inset-0 z-20 flex flex-col bg-background">
+              <ErrorBoundary>
+                <ChannelChat
+                  chat={chat}
+                  channel={chatChannel}
+                  topic={chatAt.topic}
+                  onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
+                  onContext={(from) => (chatDirect !== undefined ? from !== null && setContextFromDirect(from) : setContextFor({ channel: chatAt.channel, from }))}
+                  direct={chatDirect === undefined ? undefined : { group: chatDirect.members.length > 2, face: (size) => <ConversationFace conversation={chatDirect} me={view.me.account_id} nameOf={memberName} size={size} /> }}
+                  people={{
+                    me: view.me.account_id,
+                    members: (organization.data?.members ?? []).filter((member) => chatDirect === undefined || chatDirect.members.includes(member.account_id)),
+                    profiles: shownProfiles,
+                    manages: view.me.role === "owner" || view.me.role === "admin",
+                    onEditProfile: () => setEditingProfile(true),
+                  }}
+                />
+              </ErrorBoundary>
+            </div>
+          ) : null}
         </main>
       </div>
+      {contextFromDirect !== null ? (
+        <ContextTarget
+          channels={organization.data?.channels ?? []}
+          onPick={(channel) => {
+            setContextFor({ channel, from: contextFromDirect });
+            setContextFromDirect(null);
+          }}
+          onClose={() => setContextFromDirect(null)}
+        />
+      ) : null}
+      {contextFor !== null && view !== null ? (
+        <Suspense fallback={null}>
+        <ContextPanel
+          organization={{ id: view.organization.id, name: view.organization.name }}
+          channel={contextFor.channel === null ? null : (organization.data?.channels.find((item) => item.id === contextFor.channel) ?? null)}
+          version={contextAt}
+          from={contextFor.from ?? null}
+          me={view.me.account_id}
+          manages={view.me.role === "owner" || view.me.role === "admin"}
+          nameOf={(account) => nameOf(account, organization.data?.members ?? [], shownProfiles)}
+          onClose={() => setContextFor(null)}
+        />
+        </Suspense>
+      ) : null}
+      {editingProfile && chat !== null && chatMe !== null ? (
+        <Suspense fallback={null}>
+        <ProfileStudio
+          me={chatMe}
+          member={myMember}
+          organization={view?.organization.name ?? null}
+          onClose={() => setEditingProfile(false)}
+          onSave={async (profile, org) => {
+            if (Object.keys(profile).length > 0) await chat.updateProfile(profile);
+            if (Object.keys(org).length > 0) await chat.updateOrgProfile(org);
+          }}
+        />
+        </Suspense>
+      ) : null}
+      {asking !== null ? (
+        <Suspense fallback={null}>
       <HubDialogs
         ask={asking}
         name={me?.name || savedName()}
         view={view}
         members={organization.data?.members ?? []}
+        channels={organization.data?.channels.map((channel) => channel.name) ?? []}
         sessions={shareable}
         onAsk={setAsking}
         onOrganization={(id) => {
@@ -728,6 +918,8 @@ export function App() {
         }}
         onShare={shareRoom}
       />
+        </Suspense>
+      ) : null}
       <UsageNotice firstRunOver />
       <SearchPalette
         open={searching}

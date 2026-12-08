@@ -22,6 +22,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "orgs"),
     ("POST", "orgs"),
     ("PATCH", "orgs/{id}"),
+    ("DELETE", "orgs/{id}"),
     ("GET", "orgs/{id}/members"),
     ("PATCH", "orgs/{id}/members/{id}"),
     ("DELETE", "orgs/{id}/members/{id}"),
@@ -37,7 +38,82 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("PATCH", "channels/{id}/rooms/{id}"),
     ("DELETE", "channels/{id}/rooms/{id}"),
     ("POST", "channels/{id}/rooms/{id}/pass"),
+    # Private rooms: asking in, and the owner's answer (plan stage 2).
+    ("POST", "channels/{id}/rooms/{id}/requests"),
+    ("GET", "channels/{id}/rooms/{id}/requests"),
+    ("PUT", "channels/{id}/rooms/{id}/people/{id}"),
+    ("DELETE", "channels/{id}/rooms/{id}/people/{id}"),
+    ("GET", "orgs/{id}/room-requests"),
+    # Profiles, presence, chat and topics (ADR 0026).
+    ("GET", "me/profile"),
+    ("PATCH", "me/profile"),
+    ("PUT", "me/presence"),
+    ("GET", "orgs/{id}/profiles"),
+    ("PATCH", "orgs/{id}/me/profile"),
+    ("POST", "channels/{id}/attachments"),
+    ("GET", "attachments/{id}"),
+    ("GET", "orgs/{id}/events"),
+    ("GET", "channels/{id}/messages"),
+    ("POST", "channels/{id}/messages"),
+    ("POST", "channels/{id}/typing"),
+    ("GET", "channels/{id}/topics"),
+    ("POST", "channels/{id}/topics"),
+    ("PATCH", "topics/{id}"),
+    ("DELETE", "topics/{id}"),
+    ("GET", "topics/{id}/messages"),
+    ("POST", "topics/{id}/messages"),
+    ("PATCH", "messages/{id}"),
+    ("DELETE", "messages/{id}"),
+    ("POST", "messages/{id}/reactions"),
+    # Direct messages (plan stage 2): their chat uses the channel routes with their id.
+    ("GET", "orgs/{id}/conversations"),
+    ("POST", "orgs/{id}/conversations"),
+    # Connectors (ADR 0030). A room's tools and calls go from its host to the hub, not through here.
+    ("GET", "orgs/{id}/connectors"),
+    ("POST", "orgs/{id}/connectors"),
+    ("DELETE", "connectors/{id}"),
+    ("GET", "channels/{id}/connectors"),
+    ("PUT", "channels/{id}/connectors/{id}"),
+    ("DELETE", "channels/{id}/connectors/{id}"),
+    ("GET", "orgs/{id}/connector-calls"),
+    ("GET", "orgs/{id}/connector-consents"),
+    ("PUT", "connector-consents/{id}"),
+    ("DELETE", "connector-consents/{id}"),
+    # Skills on the hub (ADR 0031).
+    ("GET", "orgs/{id}/skills"),
+    ("POST", "orgs/{id}/skills"),
+    ("GET", "channels/{id}/skills"),
+    ("POST", "channels/{id}/skills"),
+    ("GET", "channels/{id}/rooms/{id}/skills"),
+    ("POST", "channels/{id}/rooms/{id}/skills"),
+    ("PUT", "channels/{id}/rooms/{id}/skills-off/{id}"),
+    ("DELETE", "channels/{id}/rooms/{id}/skills-off/{id}"),
+    ("PATCH", "skills/{id}"),
+    ("DELETE", "skills/{id}"),
+    # Context of the organization and its channels (ADR 0027).
+    ("GET", "orgs/{id}/context"),
+    ("POST", "orgs/{id}/context"),
+    ("GET", "orgs/{id}/context/search"),
+    ("GET", "channels/{id}/context"),
+    ("POST", "channels/{id}/context"),
+    ("PATCH", "context/{id}"),
+    ("DELETE", "context/{id}"),
+    ("GET", "context/{id}/history"),
 )
+# The query a request may carry: a page cursor, where the event stream continues and how long to
+# wait for it, which context entries to list. Each is a number, a hub cursor or a word from a fixed
+# list; the one exception is `q`, the words a context search looks for.
+QUERY = {
+    "cursor": re.compile(r"[A-Za-z0-9_.:-]{1,512}"),
+    "after": re.compile(r"[0-9]{1,12}"),
+    "wait": re.compile(r"[0-9]{1,2}"),
+    "before": re.compile(r"[0-9]{1,12}"),
+    "status": re.compile(r"active|proposed|archived"),
+    "channel": re.compile(r"[a-z]+_[A-Za-z0-9]{1,60}"),
+    "q": re.compile(r"[^\x00-\x1f\x7f]{1,400}"),
+}
+# The hub holds the event stream open for up to 30 seconds; its forward waits a little longer.
+EVENTS_TIMEOUT_S = 40.0
 _ALLOWED = tuple((method, re.compile(path.replace("{id}", _ID))) for method, path in ROUTES)
 METHODS = sorted({method for method, _ in ROUTES})
 
@@ -60,14 +136,21 @@ async def forward(accounts: AccountStore, request: Request) -> Response:
         method == request.method and pattern.fullmatch(path) for method, pattern in _ALLOWED
     ):
         raise Problem(400, "bad_request", "that is not something the app asks of the hub")
-    cursor = request.query_params.get("cursor")
+    query: dict[str, str] = {}
+    for key, value in request.query_params.items():
+        pattern = QUERY.get(key)
+        if pattern is None or not pattern.fullmatch(value):
+            raise Problem(400, "bad_request", "that query is not something the app asks of the hub")
+        query[key] = value
+    streaming = path.endswith("/events")
     try:
         reply = await HubClient(accounts).forward(
             request.method,
             f"/v1/{path}",
             _body(await request.body()),
-            query="" if cursor is None else urlencode({"cursor": cursor}),
+            query=urlencode(query),
             idempotency_key=request.headers.get("idempotency-key"),
+            **({"timeout": EVENTS_TIMEOUT_S} if streaming else {}),
         )
         if not reply:
             return Response(status_code=204)

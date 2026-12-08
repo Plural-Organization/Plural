@@ -3,7 +3,6 @@ import { useState, type ReactNode } from "react";
 import { colorFor, theme } from "@plural/engine/theme";
 import { briefAgent } from "../lib/agent";
 import { truncate } from "../lib/wrap";
-import type { SpaceRow } from "../spaces";
 import type { InboxItem } from "./Inbox";
 import { Spinner, useElapsed } from "./Spinner";
 import { UpdateDot } from "./UpdateDot";
@@ -38,88 +37,15 @@ function ParticipantRow({ participant, name, me, typing }: { participant: Partic
   );
 }
 
-const STATUS_MARK = { running: "●", waiting: "◆", idle: "○" } as const;
-
-function SpacesSection({ rows, name, error, onOpen, onShare, onLeave }: { rows: SpaceRow[]; name: string; error: string | null; onOpen?: (id: string) => void; onShare?: () => void; onLeave?: { label: string; press: () => void } }) {
-  return (
-    <box flexDirection="column" flexGrow={1} minHeight={0}>
-      <text selectable={false} fg={theme.muted} flexShrink={0} marginLeft={1}>
-        <b>{`spaces · ${truncate(name, 12)}`.toUpperCase()}</b>
-        <span fg={theme.dim}>{`  ${rows.length}`}</span>
-      </text>
-      {/* The list takes the room that is left and scrolls; the session on screen carries the accent bar. */}
-      <scrollbox flexGrow={1} flexShrink={1} minHeight={0} scrollbarOptions={{ showArrows: false, trackOptions: { foregroundColor: theme.line, backgroundColor: theme.panel } }}>
-      {rows.map((row) => {
-        const color = row.offline ? theme.line : row.status === "running" ? theme.ok : row.status === "waiting" ? theme.warn : theme.dim;
-        return (
-          <box
-            key={row.id}
-            flexDirection="column"
-            flexShrink={0}
-            border={["left"]}
-            borderStyle="heavy"
-            borderColor={row.active ? theme.accent : theme.panel}
-            backgroundColor={row.active ? theme.bubble : undefined}
-            onMouseDown={() => onOpen?.(row.id)}
-          >
-            <text selectable={false}>
-              <span fg={color}>{STATUS_MARK[row.status]} </span>
-              <span fg={row.mine || row.active ? theme.text : colorFor(row.title)}>
-                <b>{truncate(row.title, 14)}</b>
-              </span>
-              <span fg={theme.dim}>{row.mine ? " (you)" : ""}</span>
-              <span fg={color}>{row.status === "idle" ? "" : `  ${row.status}`}</span>
-              <span fg={theme.dim}>{row.viewers > 0 ? `  👁 ${row.viewers}` : ""}</span>
-              <span fg={theme.warn}>{row.clash ? "  ⚠" : ""}</span>
-            </text>
-            <text selectable={false} fg={row.active ? theme.muted : theme.dim}>  {truncate(row.detail, SIDEBAR_WIDTH - 9)}</text>
-            {row.warning !== null ? (
-              <text selectable={false} fg={theme.warn} wrapMode="word">
-                {"  ⚠ "}
-                {row.warning}
-              </text>
-            ) : null}
-          </box>
-        );
-      })}
-      </scrollbox>
-      <box flexDirection="column" flexShrink={0} paddingLeft={1}>
-        {onShare ? <PanelButton onPress={onShare}>{(hover) => (hover ? "▸ share my host" : "+ share my host")}</PanelButton> : null}
-        {rows.length <= 1 && error === null ? <text selectable={false} fg={theme.dim}>nobody else is sharing a session yet</text> : null}
-        {error !== null ? (
-          <text selectable={false} fg={theme.warn} wrapMode="word">
-            team offline: {error}
-          </text>
-        ) : null}
-        {onLeave ? <PanelButton onPress={onLeave.press}>{(hover) => (hover ? `▸ ${onLeave.label}` : `× ${onLeave.label}`)}</PanelButton> : null}
-      </box>
-    </box>
-  );
-}
-
 interface SidebarProps {
-  spaces?: SpaceRow[];
-  teamName?: string | null;
-  teamError?: string | null;
-  onOpenSpace?: (id: string) => void;
   onSettings: () => void;
   onInvite?: () => void;
-  onShare?: () => void;
-  onLeaveTeam?: { label: string; press: () => void };
   update?: UpdateState | null;
   projection: Projection;
   room: string;
   inbox: InboxItem[];
   running: boolean;
   status: string;
-}
-
-function Divider() {
-  return (
-    <text selectable={false} fg={theme.line} flexShrink={0} wrapMode="none">
-      {"─".repeat(SIDEBAR_WIDTH - 1)}
-    </text>
-  );
 }
 
 function PanelButton({ onPress, children }: { onPress: () => void; children: (hover: boolean) => ReactNode }) {
@@ -151,14 +77,13 @@ function ActionRow({ onInvite, onSettings, update }: { onInvite?: () => void; on
   );
 }
 
-export function Sidebar({ projection, room: _room, inbox, running, status, spaces, teamName, teamError, onOpenSpace, onSettings, onInvite, onShare, onLeaveTeam, update }: SidebarProps) {
+export function Sidebar({ projection, room: _room, inbox, running, status, onSettings, onInvite, update }: SidebarProps) {
   const state = projection.state;
   const elapsed = useElapsed(running);
   const rank = (participant: Participant): number =>
     participant.id === projection.meId ? 0 : participant.role === "host" ? 1 : participant.connected ? 2 : 3;
   const people = Object.values(state.participants).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   const online = people.filter((participant) => participant.connected).length;
-  const inTeam = Boolean(teamName);
   const isHost = projection.me?.role === "host";
   return (
     <box width={SIDEBAR_WIDTH} flexShrink={0} flexDirection="column" backgroundColor={theme.panel} border={["left"]} borderColor={theme.line}>
@@ -263,14 +188,6 @@ export function Sidebar({ projection, room: _room, inbox, running, status, space
         {update?.phase === "ready" ? <text selectable={false} fg={theme.accent}>update {update.version} ready</text> : null}
         <ActionRow onInvite={isHost ? onInvite : undefined} onSettings={onSettings} update={update} />
       </box>
-      {inTeam ? (
-        <>
-          <Divider />
-          <box flexGrow={1} flexBasis={0} minHeight={0} flexDirection="column" paddingLeft={1} paddingRight={2} paddingY={1}>
-            <SpacesSection rows={spaces ?? []} name={teamName ?? ""} error={teamError ?? null} onOpen={onOpenSpace} onShare={onShare} onLeave={onLeaveTeam} />
-          </box>
-        </>
-      ) : null}
     </box>
   );
 }

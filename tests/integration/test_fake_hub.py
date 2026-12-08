@@ -111,7 +111,8 @@ def test_private_room_shape_is_rejected_instead_of_becoming_shared() -> None:
             json={
                 "host_machine": "m_owner",
                 "status": "running",
-                "visibility": "private",
+                # A field the contract does not know is refused, not quietly dropped.
+                "audience": "everyone",
             },
         )
         assert refused.status_code == 422

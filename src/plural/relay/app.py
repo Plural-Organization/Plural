@@ -1,7 +1,6 @@
 import time
 from collections.abc import AsyncGenerator, Callable, Collection
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 from starlette.applications import Starlette
@@ -13,15 +12,11 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocket
 
-from plural.relay.account_proofs import AccountProofs
 from plural.relay.computers import Computers
-from plural.relay.directory import TeamDirectory, TeamLimits
 from plural.relay.entitlements import EntitlementWatch
 from plural.relay.gate import ClientGate, preview_of
 from plural.relay.limits import RelayLimits
-from plural.relay.presence import Presence
 from plural.relay.rooms import Rooms
-from plural.relay.team_routes import team_routes
 
 
 class OutsidePreviews:
@@ -44,8 +39,6 @@ def create_app(
     *,
     proxy_hops: int = 0,
     clock: Callable[[], float] = time.monotonic,
-    teams: Path | None = None,
-    team_limits: TeamLimits | None = None,
     clients_only: bool = False,
     web_origins: Collection[str] = (),
     accounts_url: str | None = None,
@@ -108,23 +101,8 @@ def create_app(
         query = f"?{request.url.query}" if request.url.query else ""
         return RedirectResponse(prefix + request.url.path + query, 307)
 
-    directory: list[TeamDirectory] = []
-
     @asynccontextmanager
-    async def lifespan(app: Starlette) -> AsyncGenerator[None]:
-        if teams is not None:
-            # With an accounts service, a member can be an account rather than a key (ADR 0016).
-            watch = entitlements
-            proofs = (
-                None
-                if watch is None
-                else AccountProofs(lambda: watch.verifier, suspect=watch.suspect)
-            )
-            opened = await TeamDirectory.open(
-                teams, limits=team_limits, accounts=proofs, require_account=require_account
-            )
-            directory.append(opened)
-            app.router.routes[:0] = team_routes(opened, Presence(), proxy_hops=proxy_hops)
+    async def lifespan(_: Starlette) -> AsyncGenerator[None]:
         if entitlements is not None:
             entitlements.start()
         try:
@@ -132,12 +110,10 @@ def create_app(
         finally:
             if entitlements is not None:
                 await entitlements.stop()
-            for opened in directory:
-                await opened.close()
 
     return Starlette(
-        # The team directory answers browsers too. Requests are signed, never sent with cookies,
-        # so any page may ask. The ngrok header gets a page past ngrok's browser warning.
+        # Any page may ask `/healthz`; nothing here is sent with cookies. The ngrok header gets a
+        # page past ngrok's browser warning.
         middleware=[
             *([Middleware(ClientGate, origins=web_origins)] if clients_only else []),
             Middleware(

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   absorb,
   CommandRejected,
@@ -433,9 +433,20 @@ export function previewUrl(roomUrl: string, path: string): string {
   return url.toString();
 }
 
-export function useSession(link: JoinLink, name: string, onFatal: (reason: string) => void): Session {
+/**
+ * `live` false (the view is hidden): the connection, the feed and the alerts keep running in the
+ * store, but this component stops rendering for each event. It shows what it last showed and
+ * catches up with one render when it comes back.
+ */
+export function useSession(link: JoinLink, name: string, onFatal: (reason: string) => void, live = true): Session {
   const [store] = useState(() => new SessionStore(link, name, onFatal));
-  const view = useSyncExternalStore(store.subscribe, store.snapshot);
+  const shown = useRef<SessionView>(store.snapshot());
+  const subscribe = useCallback((listener: () => void) => (live ? store.subscribe(listener) : () => undefined), [store, live]);
+  const snapshot = useCallback(() => {
+    if (live) shown.current = store.snapshot();
+    return shown.current;
+  }, [store, live]);
+  const view = useSyncExternalStore(subscribe, snapshot);
   useEffect(() => {
     const stop = store.start();
     // Mission control and the tray read this session through the same connection.

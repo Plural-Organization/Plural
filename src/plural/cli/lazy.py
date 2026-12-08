@@ -1,6 +1,6 @@
 """A command group that imports a subcommand's module only when that command is asked for.
 
-Every `plural-host` start used to import every subcommand (accounts, agent setup, teams, the
+Every `plural-host` start used to import every subcommand (accounts, agent setup, the
 bridge...), and with them the whole host, to run one of them. The group knows each lazy
 command's name and one-line help up front and loads the module on first use."""
 

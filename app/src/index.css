@@ -690,6 +690,12 @@ body {
   padding: 0;
 }
 
+/* The sidebar row being picked from the keyboard (useNavKeys). */
+[data-nav]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 [data-preview-url-input],
 [data-script-command-input] {
   font-variant-ligatures: none;
@@ -816,6 +822,18 @@ code {
 .drag-region button,
 .drag-region a,
 .drag-region input {
+  -webkit-app-region: no-drag;
+}
+/* Electron moves the window from a titlebar even under what lies above it, so a close button
+   near the top of a dialog, a sheet or a menu would not take the click. Overlays opt out. */
+[data-base-ui-portal] *,
+[role="dialog"],
+[role="dialog"] *,
+[role="alertdialog"],
+[role="menu"],
+[role="listbox"],
+.overlay,
+.overlay * {
   -webkit-app-region: no-drag;
 }
 
@@ -1038,12 +1056,6 @@ body {
 /* Wallpapers. A halftone screen of fine dots darkens the art between them, as in print. */
 .wallpaper-art {
   transform: scale(1.04);
-  animation: wallpaper-drift 40s cubic-bezier(0.32, 0.72, 0, 1) infinite alternate;
-}
-@keyframes wallpaper-drift {
-  to {
-    transform: scale(1.08) translate3d(-1.2%, -0.8%, 0);
-  }
 }
 .wallpaper-halftone {
   background-image: radial-gradient(circle at center, transparent 0 1.1px, rgb(0 0 0 / 55%) 1.6px);
@@ -1056,13 +1068,12 @@ body {
   opacity: 0.9;
   mix-blend-mode: overlay;
 }
-@media (prefers-reduced-motion: reduce) {
-  .wallpaper-art { animation: none; }
-}
-
 :root[data-resizing] {
   cursor: col-resize;
   user-select: none;
+}
+:root[data-resizing] [data-sidebar-shell] {
+  transition: none;
 }
 
 /* The crew: pixel people that breathe, blink, work, hop and slump. Steps keep the pixel feel. */
@@ -1288,6 +1299,13 @@ body:has(.usage-notice) .onboarding-body {
   contain-intrinsic-size: auto 72px;
 }
 
+/* The body of a channel message: same idea as .tl-row. Only the body is skipped, not the row, so the
+   hover toolbar that sticks out above the row is not clipped by the containment. */
+.chat-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+
 /* Placeholders for content that is still loading (components/ui/skeleton.tsx). */
 .skeleton {
   position: relative;
@@ -1313,4 +1331,168 @@ body:has(.usage-notice) .onboarding-body {
     animation: none;
     display: none;
   }
+}
+
+/* A nudge for something that wants attention first, such as unsaved changes. */
+@keyframes shake {
+  0%, 100% { translate: 0; }
+  20%, 60% { translate: -6px; }
+  40%, 80% { translate: 6px; }
+}
+
+/* The holographic profile card (after Holo, https://design.how/vault/holo): the card turns under a
+   perspective by --rx and --ry, and the foil, glare and sheen above its print read the custom
+   properties the tilt loop writes each frame. */
+.holo-host {
+  perspective: 1100px;
+  touch-action: pan-y;
+}
+.holo-card {
+  position: relative;
+  /* How strongly the foil shows over the print: kept low, so the card's own colours lead. */
+  --foil-k: 0.35;
+  /* Flat, not preserve-3d: every layer lies in the card's plane, and flat keeps z-index, so the
+     text can sit above the foil. */
+  transform-style: flat;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  will-change: transform;
+}
+.holo-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.holo-foil,
+.holo-foil--b,
+.holo-foil--c {
+  background-repeat: repeat;
+}
+.holo-foil {
+  background-image: var(--l1-img, none);
+  background-size: var(--l1-size, 400% 400%);
+  background-position: var(--l1-x, 50%) var(--l1-y, 50%);
+  background-blend-mode: var(--l1-bgblend, normal);
+  mix-blend-mode: var(--l1-blend, overlay);
+  filter: var(--l1-filter, none) saturate(0.6);
+  opacity: calc(var(--l1-o, 0) * var(--foil-k, 0.35));
+}
+.holo-foil--b {
+  background-image: var(--l2-img, none);
+  background-size: var(--l2-size, 300% 300%);
+  background-position: var(--l2-x, 50%) var(--l2-y, 50%);
+  background-blend-mode: var(--l2-bgblend, normal);
+  mix-blend-mode: var(--l2-blend, overlay);
+  filter: var(--l2-filter, none) saturate(0.6);
+  opacity: calc(var(--l2-o, 0) * var(--foil-k, 0.35));
+}
+.holo-foil--c {
+  background-image: var(--l3-img, none);
+  background-size: var(--l3-size, 200% 200%);
+  background-position: var(--l3-x, 50%) var(--l3-y, 50%);
+  background-blend-mode: var(--l3-bgblend, normal);
+  mix-blend-mode: var(--l3-blend, overlay);
+  filter: var(--l3-filter, none) saturate(0.6);
+  opacity: calc(var(--l3-o, 0) * var(--foil-k, 0.35));
+}
+.holo-glare {
+  background-image: radial-gradient(
+    farthest-corner circle at var(--gx, 50%) var(--gy, 50%),
+    hsla(0, 0%, 100%, 0.75) 10%,
+    hsla(0, 0%, 100%, 0.55) 20%,
+    hsla(0, 0%, 0%, 0.5) 120%
+  );
+  mix-blend-mode: overlay;
+  opacity: calc(var(--glare-o, 0.55) * 0.6 * (0.93 + var(--breath, 0.5) * 0.07));
+}
+.holo-sheen {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--edge-t, 0) * 0.55 + 0.1)),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(var(--edge-b, 0) * 0.5 + 0.06)),
+    inset 1px 0 0 rgba(255, 255, 255, calc(var(--edge-l, 0) * 0.5 + 0.06)),
+    inset -1px 0 0 rgba(255, 255, 255, calc(var(--edge-r, 0) * 0.5 + 0.06)),
+      inset 0 -2px 4px rgba(90, 20, 55, calc(var(--edge-t, 0) * 0.09)),
+    inset 0 2px 4px rgba(90, 20, 55, calc(var(--edge-b, 0) * 0.09)),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.holo-spot {
+  background: radial-gradient(
+    ellipse 130% 110% at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 244, 252, 0.14) 38%,
+    transparent 74%
+  );
+  mix-blend-mode: soft-light;
+  opacity: calc(var(--spot, 0) * 0.55);
+}
+.holo-smear {
+  background: linear-gradient(
+    var(--smear-angle, 0deg),
+    transparent 26%,
+    rgba(255, 255, 255, 0.3) 50%,
+    transparent 74%
+  );
+  background-size: 260% 260%;
+  background-position: var(--gx, 50%) var(--gy, 50%);
+  mix-blend-mode: soft-light;
+  opacity: calc(var(--smear, 0) * 0.3);
+}
+.holo-noise {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23p)' opacity='.5'/%3E%3C/svg%3E");
+  background-size: 26% auto;
+  mix-blend-mode: overlay;
+  opacity: 0.14;
+}
+/* On a plain light card the light blends (dodge, overlay) have nothing to brighten, so the foil
+   prints over it instead, as pastel bands; text sits above the foil everywhere so it stays legible. */
+:root:not(.dark) .holo-plain {
+  --foil-k: 0.22;
+}
+:root:not(.dark) .holo-plain > .holo-foil,
+:root:not(.dark) .holo-plain > .holo-foil--b,
+:root:not(.dark) .holo-plain > .holo-foil--c {
+  mix-blend-mode: multiply;
+}
+
+/* A context page (ADR 0027): blocks laid out like a notebook page. */
+@layer components {
+  .context-page {
+    font-size: 0.9375rem;
+    line-height: 1.7;
+    color: var(--foreground);
+    padding-bottom: 6rem;
+  }
+  .context-page > * + * { margin-top: 0.35rem; }
+  .context-page h1 { font-size: 1.6rem; font-weight: 650; line-height: 1.25; margin-top: 1.6rem; letter-spacing: -0.01em; }
+  .context-page h2 { font-size: 1.3rem; font-weight: 620; line-height: 1.3; margin-top: 1.3rem; }
+  .context-page h3 { font-size: 1.08rem; font-weight: 600; line-height: 1.35; margin-top: 1rem; }
+  .context-page ul { list-style: disc; padding-inline-start: 1.5rem; }
+  .context-page ol { list-style: decimal; padding-inline-start: 1.5rem; }
+  .context-page li > p { margin: 0; }
+  .context-page ul[data-type="taskList"] { list-style: none; padding-inline-start: 0.15rem; }
+  .context-page ul[data-type="taskList"] li { display: flex; gap: 0.55rem; align-items: flex-start; }
+  .context-page ul[data-type="taskList"] li > label { margin-top: 0.3rem; user-select: none; }
+  .context-page ul[data-type="taskList"] li > label input { width: 1rem; height: 1rem; accent-color: var(--primary); cursor: pointer; }
+  .context-page ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
+  .context-page ul[data-type="taskList"] li[data-checked="true"] > div { color: var(--muted-foreground); text-decoration: line-through; }
+  .context-page blockquote { border-inline-start: 3px solid var(--foreground); padding-inline-start: 0.9rem; }
+  .context-page code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.85em; background: var(--muted); border-radius: 0.3rem; padding: 0.1rem 0.3rem; color: #e5484d; }
+  .context-page pre { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.82rem; line-height: 1.6; background: var(--muted); border-radius: 0.6rem; padding: 0.85rem 1rem; overflow-x: auto; }
+  .context-page pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+  .context-page hr { border: 0; border-top: 1px solid var(--border); margin: 1rem 0; }
+  .context-page a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .context-page p.is-empty::before,
+  .context-page h1.is-empty::before,
+  .context-page h2.is-empty::before,
+  .context-page h3.is-empty::before {
+    content: attr(data-placeholder);
+    color: var(--muted-foreground);
+    opacity: 0.6;
+    float: inline-start;
+    height: 0;
+    pointer-events: none;
+  }
+  .context-page .ProseMirror-selectednode img { outline: 2px solid var(--primary); }
+  .context-drag { transition: opacity 120ms ease; }
 }

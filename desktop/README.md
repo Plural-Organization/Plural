@@ -184,6 +184,12 @@ On Windows and Linux, `⌘` is `Ctrl`.
 | `⌘⇧M` | Anywhere | Show or hide mission control |
 | `⌥Space` | Anywhere on the Mac | Quick prompt. `PLURAL_QUICK_SHORTCUT` picks another accelerator, `off` turns it off |
 | `⌘B` | Anywhere | Show or hide the sidebar |
+| `⌥↑` `⌥↓` | Anywhere | Previous or next channel, discussion, session or message in the sidebar; it opens when you let go, `Esc` cancels |
+| `⇧↑` `⇧↓` | Outside a field with text | The same |
+| `⌥⇧↑` `⌥⇧↓` | Anywhere | Previous or next unread channel, discussion or message |
+| `⌘⌥↑` `⌘⌥↓` | Anywhere | Previous or next organization, your own sessions included |
+| `Ctrl Tab` `Ctrl ⇧Tab` | Desktop app | Next or previous organization |
+| `⌘1` to `⌘9` | Desktop app | `⌘1` your own sessions, `⌘2` onward the organizations in order |
 | `⌘I` | Session | Show or hide session details |
 | `⌘⇧P` | Session | Show or hide the preview |
 | `⌘⇧B` | Session | Show or hide the board |

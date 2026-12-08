@@ -5,7 +5,6 @@ export type {
   ApprovalDecision,
   ClientInfo,
   ProposalDecision,
-  TeamProof,
   HubProof,
 } from "./commands";
 export type {
