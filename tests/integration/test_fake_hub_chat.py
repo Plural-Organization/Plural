@@ -186,6 +186,32 @@ def test_the_event_stream_carries_messages_typing_and_profiles_in_order() -> Non
     assert hub.send("a_eve", "GET", f"/v1/orgs/{org}/events").status_code == 404
 
 
+def test_a_thing_changed_twice_is_told_once_as_it_is_now() -> None:
+    hub, org, channel = org_with_two()
+    start = events(hub, "a_bob", org)["cursor"]
+    sent = say(hub, "a_own", channel, "draft").json()
+    say(hub, "a_own", channel, "other")
+    hub.send("a_own", "PATCH", f"/v1/messages/{sent['id']}", {"body": "final"})
+    for _ in range(2):
+        hub.send("a_own", "POST", f"/v1/channels/{channel}/typing", {})
+
+    page = events(hub, "a_bob", org, start)["items"]
+    said = [(item["kind"], item.get("message", {}).get("body")) for item in page]
+    # In the order of the last changes; typing notes each as sent.
+    assert said == [("message", "other"), ("message", "final"), ("typing", None), ("typing", None)]
+
+
+def test_a_long_backlog_comes_in_pages_and_nothing_is_skipped() -> None:
+    hub, org, channel = org_with_two()
+    cursor = events(hub, "a_bob", org)["cursor"]
+    for index in range(501):
+        say(hub, "a_own", channel, f"m{index}")
+    first = events(hub, "a_bob", org, cursor)
+    second = events(hub, "a_bob", org, first["cursor"])
+    bodies = [item["message"]["body"] for item in first["items"] + second["items"]]
+    assert (len(first["items"]), bodies) == (500, [f"m{index}" for index in range(501)])
+
+
 def test_a_cursor_older_than_the_hub_keeps_asks_for_a_reload() -> None:
     hub, org, channel = org_with_two()
     start = events(hub, "a_bob", org)

@@ -1055,6 +1055,10 @@ export interface ConversationPage {
  * something happens or `wait` seconds pass; asking again with `cursor` continues the stream.
  * A cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.
  *
+ * Events name what changed and carry it as it is: each thing shows once, as it was at its last
+ * change, in the order of those changes, so a change that came and went in between is not
+ * told. Typing notes come as they were sent.
+ *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "HubEventPage".
  */
