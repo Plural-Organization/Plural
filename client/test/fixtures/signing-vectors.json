@@ -1,0 +1,67 @@
+{
+  "identity": {
+    "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "pkcs8_hex": "302e020100300506032b657004220420000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+    "member_id": "m_56475aa75463474c"
+  },
+  "certificate": "eyJ0ZXN0IjoxfQ.c2ln",
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/v1/orgs",
+      "body_hex": "",
+      "timestamp": 1767225600,
+      "nonce": "0011223344556677",
+      "message": "GET\n/v1/orgs\n1767225600\n0011223344556677\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "efjMfar05Q1wSepBs139MYJPu2uPDsn4OK1DCXw3fiTJjTJljts1N0Aa642gboYin-F8sGhrl5nmFLffWtCGDg",
+      "authorization": "Plural cert=eyJ0ZXN0IjoxfQ.c2ln ts=1767225600 nonce=0011223344556677 sig=efjMfar05Q1wSepBs139MYJPu2uPDsn4OK1DCXw3fiTJjTJljts1N0Aa642gboYin-F8sGhrl5nmFLffWtCGDg"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/channels/c_1/rooms/r_1/pass",
+      "body_hex": "7b226b6579223a226b227d",
+      "timestamp": 1767225600,
+      "nonce": "0011223344556677",
+      "message": "POST\n/v1/channels/c_1/rooms/r_1/pass\n1767225600\n0011223344556677\n9d51e365f1c8bfc26e8dff4501c26cf03bf87902824143a6476f10c50e912cf0",
+      "signature": "DnJPCmhYuhmti37DNSl5j_oEZqvXjfG_B-RnpMQopuEm7ytXdnFLQ-NLDg2n4omcc7KRI2i2Qfrg-J0xhAe2DQ",
+      "authorization": "Plural cert=eyJ0ZXN0IjoxfQ.c2ln ts=1767225600 nonce=0011223344556677 sig=DnJPCmhYuhmti37DNSl5j_oEZqvXjfG_B-RnpMQopuEm7ytXdnFLQ-NLDg2n4omcc7KRI2i2Qfrg-J0xhAe2DQ"
+    },
+    {
+      "method": "post",
+      "path": "/v1/orgs/o_1/channels",
+      "body_hex": "7b226e616d65223a22d090d0bbd0b8d18f227d",
+      "timestamp": 1767225600,
+      "nonce": "0011223344556677",
+      "message": "POST\n/v1/orgs/o_1/channels\n1767225600\n0011223344556677\n232d41f14afa34b8022d29e7aa5c2c40564d184fadc3014a57085f883dee939f",
+      "signature": "6ec2Httt3zIsiZDP05vK9wvDN3YrNf6W-EpbgHvyZH4_xBusYCni7xISs4m7C8ORtE-A1cPZn-uTSXfGBVPNDw",
+      "authorization": "Plural cert=eyJ0ZXN0IjoxfQ.c2ln ts=1767225600 nonce=0011223344556677 sig=6ec2Httt3zIsiZDP05vK9wvDN3YrNf6W-EpbgHvyZH4_xBusYCni7xISs4m7C8ORtE-A1cPZn-uTSXfGBVPNDw"
+    }
+  ],
+  "room_joins": [
+    {
+      "url": "wss://relay.example.com/r_abc",
+      "room": "r_abc",
+      "message": "plural-room-join\nwss://relay.example.com/r_abc\nr_abc\n1767225600\n0011223344556677",
+      "proof": {
+        "room_pass": "eyJ0ZXN0IjoxfQ.c2ln",
+        "url": "wss://relay.example.com/r_abc",
+        "ts": 1767225600,
+        "nonce": "0011223344556677",
+        "proof": "RVp6PkwJlUfJAESZUCIU1xeBWGtbUahLLxaaXj3JZl-J9Se3l7WI1EU5RY0z3fcI36g0LrtmbtYguM-WJtIfDQ"
+      }
+    },
+    {
+      "url": "wss://127.0.0.1:8787/r_x?token=1",
+      "room": "r_x",
+      "message": "plural-room-join\nwss://127.0.0.1:8787/r_x?token=1\nr_x\n1767225600\n0011223344556677",
+      "proof": {
+        "room_pass": "eyJ0ZXN0IjoxfQ.c2ln",
+        "url": "wss://127.0.0.1:8787/r_x?token=1",
+        "ts": 1767225600,
+        "nonce": "0011223344556677",
+        "proof": "D2ABuTqzUwB9nVlP9QKQHv1foRVlAKKDLG2Zgw6YF52isKN5Bm78iC7IlSfvs2QLjdkN-E4uwDfHzTpd1RfiCg"
+      }
+    }
+  ]
+}

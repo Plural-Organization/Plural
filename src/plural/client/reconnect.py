@@ -10,7 +10,7 @@ from websockets.exceptions import WebSocketException
 from plural.client.connection import CommandRejected, Wire
 from plural.client.projection import Projection
 from plural.protocol.codec import ProtocolError, decode_event, decode_record
-from plural.protocol.commands import ClientInfo, Command, HubProof, SessionHello, TeamProof
+from plural.protocol.commands import ClientInfo, Command, HubProof, SessionHello
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo
 from plural.protocol.events import Event, JoinRefused, SessionSnapshot, SessionWelcome
 
@@ -52,11 +52,9 @@ class SessionClient:
         *,
         name: str,
         client: ClientInfo,
-        team: Callable[[str, str], TeamProof] | None = None,
         hub: Callable[[str, str], HubProof] | None = None,
     ) -> None:
         self.projection = Projection()
-        self._team = team
         self._hub = hub
         self._link = link
         self._name = name
@@ -97,9 +95,6 @@ class SessionClient:
             name=self._name,
             invite=None if self._token else self._link.invite,
             join=None if self._token else self._link.join,
-            team=self._team(self._link.room, self._link.url)
-            if self._team and not self._token
-            else None,
             hub=self._hub(self._link.room, self._link.url)
             if self._hub and not self._token
             else None,

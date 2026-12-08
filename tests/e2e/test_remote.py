@@ -419,7 +419,6 @@ async def test_a_device_proves_it_holds_the_key_it_names(computer: Computer) -> 
     [
         ({"account": "a_stranger"}, 4404),
         ({"aud": "daemon"}, 4401),
-        ({"aud": "teams"}, 4401),
     ],
 )
 async def test_the_relay_joins_only_the_same_account_with_its_own_ticket(

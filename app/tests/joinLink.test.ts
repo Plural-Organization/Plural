@@ -35,6 +35,7 @@ describe("readLink", () => {
 
   test("tells a team invite from a room link", () => {
     expect(() => readLink(TEAM)).toThrow(/Teams are now organizations/);
+    expect(() => readLink("plural team join tm-abcde-fghj2 --relay wss://relay.example")).toThrow(/Teams are now organizations/);
   });
 
   test("keeps the old messages for an empty or foreign paste", () => {

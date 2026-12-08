@@ -14,7 +14,7 @@ class TicketClaims(Model):
     """
 
     v: Literal[1] = 1
-    aud: Literal["daemon", "teams", "remote"] = "daemon"
+    aud: Literal["daemon", "remote"] = "daemon"
     account: str
     nonce: str
     iat: datetime

@@ -24,7 +24,7 @@ from plural.host.config import (
 )
 from plural.protocol.envelope import PROTOCOL_VERSION
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
-from plural.relay.limits import RelayLimits, TeamLimits
+from plural.relay.limits import RelayLimits
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
 
@@ -96,7 +96,6 @@ def escape(text: str) -> str:
 
 
 DEFAULT_LIMITS = RelayLimits()
-DEFAULT_TEAM_LIMITS = TeamLimits()
 
 
 @app.command()
@@ -479,21 +478,6 @@ def relay(
             min=1, help="Guests one address may bring.", envvar="PLURAL_RELAY_GUESTS_PER_PEER"
         ),
     ] = DEFAULT_LIMITS.max_guests_per_peer,
-    teams: Annotated[
-        Path | None,
-        typer.Option(
-            help="SQLite file for the team directory. Without it the relay serves no teams.",
-            envvar="PLURAL_RELAY_TEAMS",
-        ),
-    ] = None,
-    teams_per_owner: Annotated[
-        int,
-        typer.Option(
-            min=1,
-            help="Teams one key may own. A relay run for one person can raise it.",
-            envvar="PLURAL_RELAY_TEAMS_PER_OWNER",
-        ),
-    ] = DEFAULT_TEAM_LIMITS.max_teams_per_owner,
     clients_only: Annotated[
         bool,
         typer.Option(
@@ -523,7 +507,7 @@ def relay(
         bool,
         typer.Option(
             "--require-account",
-            help="Refuse to open a room, or create a team, for a host without a valid "
+            help="Refuse to open a room for a host without a valid "
             "certificate from --accounts-url. Guests are never asked for one.",
             envvar="PLURAL_RELAY_REQUIRE_ACCOUNT",
         ),
@@ -546,8 +530,6 @@ def relay(
         create_app(
             limits,
             proxy_hops=proxy_hops,
-            teams=teams,
-            team_limits=TeamLimits(max_teams_per_owner=teams_per_owner),
             clients_only=clients_only,
             web_origins=[item.strip() for item in web_origins.split(",") if item.strip()],
             accounts_url=accounts_url.strip() or None,

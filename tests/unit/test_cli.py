@@ -306,36 +306,13 @@ def test_the_relay_can_require_an_account_to_host(monkeypatch: pytest.MonkeyPatc
     assert seen["accounts_url"] == "https://accounts.example"
 
 
-def test_a_relay_for_one_person_can_own_more_teams_per_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: list[object] = []
-
-    def fake_create_app(_limits: object = None, **options: object) -> object:
-        seen.append(options["team_limits"])
-        return object()
-
-    def fake_run(_app: object, **_options: object) -> None:
-        return None
-
-    monkeypatch.setattr(relay_app, "create_app", fake_create_app)
-    monkeypatch.setattr(uvicorn, "run", fake_run)
-    assert runner.invoke(app, ["relay"]).exit_code == 0
-    assert runner.invoke(app, ["relay", "--teams-per-owner", "1000"]).exit_code == 0
-    assert [getattr(limits, "max_teams_per_owner") for limits in seen] == [3, 1000]  # noqa: B009
-
-
 def test_relay_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[tuple[RelayLimits | None, int, Path | None]] = []
+    seen: list[tuple[RelayLimits | None, int]] = []
 
     def fake_create_app(
-        limits: RelayLimits | None = None,
-        *,
-        proxy_hops: int = 0,
-        teams: Path | None = None,
-        **_: object,
+        limits: RelayLimits | None = None, *, proxy_hops: int = 0, **_: object
     ) -> object:
-        seen.append((limits, proxy_hops, teams))
+        seen.append((limits, proxy_hops))
         return object()
 
     def fake_run(_app: object, **_options: object) -> None:
@@ -347,12 +324,7 @@ def test_relay_limits_come_from_the_environment(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("PLURAL_RELAY_ROOMS_PER_PEER", "2")
     monkeypatch.setenv("PLURAL_RELAY_GUESTS_PER_PEER", "9")
     monkeypatch.setenv("PLURAL_RELAY_PROXY_HOPS", "1")
+    # A relay deployed with a team directory still starts: the setting is not read any more.
     monkeypatch.setenv("PLURAL_RELAY_TEAMS", "/data/teams.db")
     assert runner.invoke(app, ["relay"]).exit_code == 0
-    assert seen == [
-        (
-            RelayLimits(max_rooms=7, max_rooms_per_peer=2, max_guests_per_peer=9),
-            1,
-            Path("/data/teams.db"),
-        )
-    ]
+    assert seen == [(RelayLimits(max_rooms=7, max_rooms_per_peer=2, max_guests_per_peer=9), 1)]

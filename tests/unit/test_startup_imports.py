@@ -22,7 +22,7 @@ def test_the_cli_does_not_load_a_subcommand_until_it_runs() -> None:
         "import plural.cli.main\n"
         "lazy = ('plural.cli.account', 'plural.cli.agent',\n"
         "        'plural.cli.remote', 'plural.cli.bridge', 'plural.cli.stop',\n"
-        "        'plural.host.team', 'plural.storage.sqlite_store')\n"
+        "        'plural.storage.sqlite_store')\n"
         "print([name for name in lazy if name in sys.modules])"
     )
     result = subprocess.run(

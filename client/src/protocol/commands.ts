@@ -167,7 +167,6 @@ export interface SessionHello {
   join?: string | null;
   name?: string | null;
   since?: number | null;
-  team?: TeamProof | null;
   token?: string | null;
   type?: "session.hello";
 }
@@ -190,17 +189,6 @@ export interface HubProof {
   nonce: string;
   proof: string;
   room_pass: string;
-  ts: number;
-  url: string;
-}
-/**
- * This interface was referenced by `CommandsSchema`'s JSON-Schema
- * via the `definition` "TeamProof".
- */
-export interface TeamProof {
-  certificate: string;
-  nonce: string;
-  proof: string;
   ts: number;
   url: string;
 }

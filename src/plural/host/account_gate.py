@@ -15,8 +15,7 @@ from urllib.request import Request
 
 from plural.host.account import AccountError, AccountStore
 from plural.host.config import HostSettings
-from plural.host.relay_http import urlopen
-from plural.host.team import TeamError, http_base
+from plural.host.relay_http import http_base, urlopen
 from plural.protocol.relay import USER_AGENT
 
 ASK_TIMEOUT_S = 3.0
@@ -37,7 +36,7 @@ def _needs_account(relay: str) -> bool:
             timeout=ASK_TIMEOUT_S,
         ) as response:
             body: object = json.loads(response.read(4096))
-    except (OSError, URLError, HTTPException, TeamError, ValueError):
+    except (OSError, URLError, HTTPException, ValueError):
         return False
     if not isinstance(body, dict):
         return False

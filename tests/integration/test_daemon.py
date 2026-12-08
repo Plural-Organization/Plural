@@ -372,13 +372,13 @@ async def test_only_a_fresh_ticket_for_this_computers_account_gets_in(tmp_path: 
         )
 
 
-async def test_a_ticket_for_the_team_directory_does_not_open_the_daemon(tmp_path: Path) -> None:
+async def test_a_ticket_for_the_relay_does_not_open_the_daemon(tmp_path: Path) -> None:
     async with running_daemon(tmp_path) as daemon:
         claims = TicketClaims.model_validate(
             {
-                "aud": "teams",
+                "aud": "remote",
                 "account": "a_me",
-                "nonce": "teams-1",
+                "nonce": "remote-1",
                 "iat": daemon.now,
                 "exp": daemon.now + timedelta(seconds=60),
             }

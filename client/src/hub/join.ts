@@ -1,6 +1,6 @@
 // Joining a shared room as a member of its organization (ADR 0025): the hub's pass says who this is,
 // and this device signs that the pass is its own. The Python host makes the same string
-// (src/plural/security/identity.py `room_join_message`); team-vectors.json holds the values.
+// (src/plural/security/identity.py `room_join_message`); signing-vectors.json holds the values.
 import type { HubProof } from "../protocol";
 
 /** A fixed time and nonce, for tests that compare against the Python reference. */

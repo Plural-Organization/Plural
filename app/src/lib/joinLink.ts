@@ -1,7 +1,7 @@
 // Reading what someone pasted to join a session. People share Plural links three ways: the room's
 // own address (wss://…), the web app's address with the room in ?join=, or the command line
 // `plural join <link>`. All three come down to one JoinLink.
-import { parseLink, parseTeamInvite, type JoinLink } from "@plural/client";
+import { parseLink, type JoinLink } from "@plural/client";
 
 export type Access =
   /** A one-off or reusable pass from an invite: lets the person straight in. */
@@ -63,10 +63,21 @@ export function hostOf(url: string): string {
   }
 }
 
+// An invite to a v1 team (ADR 0032): `plural team join <code> …`, or a link with ?team= and ?relay=.
+function teamInvite(text: string): boolean {
+  if (/(^|\s)team\s+join\s/.test(text)) return true;
+  try {
+    const url = new URL(text);
+    return url.searchParams.has("team") && url.searchParams.has("relay");
+  } catch {
+    return false;
+  }
+}
+
 export function readLink(raw: string, protocol = ""): ReadLink {
   const text = unwrap(raw);
   if (text === "") throw new Error("Paste the link the host sent you.");
-  if (parseTeamInvite(text) !== null) throw new Error("This is an invite to a Plural team. Teams are now organizations: ask for an invite to the organization.");
+  if (teamInvite(text)) throw new Error("This is an invite to a Plural team. Teams are now organizations: ask for an invite to the organization.");
   if (blockedByMixedContent(text, protocol)) throw new Error("This page is served over https, so the browser blocks plain ws:// links. Ask the host to share the room through a relay.");
   if (/^https?:\/\//i.test(text)) throw new Error("This web address does not hold a Plural room. Ask the host for an invite link.");
   let link: JoinLink;

@@ -80,23 +80,11 @@ This is a filter, not authentication: anyone can send the header, so the limits 
 
 `plural-host relay --accounts-url https://accounts.example.com` (or `PLURAL_RELAY_ACCOUNTS_URL`) makes the relay read the certificate a host sends when it opens a room, check it against the accounts service's public key, and log one line, `relay.entitlement`, with the outcome: `valid`, `none` (no certificate), `expired`, `forged`, `malformed`, `other_key` (a genuine certificate for another host key) or `unverified` (the key had not arrived yet). `/metrics` adds the counts since the relay started. The relay refuses no one for any of these and never calls the service while a host is opening a room: it reads the key in the background and again every hour. Without the option nothing changes. See ADR 0013.
 
-`--require-account` (`PLURAL_RELAY_REQUIRE_ACCOUNT=1`, only together with `--accounts-url`) turns the log into a rule: a host that opens a room without a valid certificate is closed with 4402 (no certificate), 4403 (expired, forged, malformed or for another computer) or 4503 (the accounts key has not arrived yet, so try again), each with a reason that tells the person to run `plural login`; and a team can only be created by a signed-in person. Guests are never asked for anything, joining a team with an invite stays open, and `/healthz` says `{"ok": true, "accounts": "required"}` so a client can ask before it opens a room. Nothing else changes: a relay without the option, which is every self-hosted one by default, still lets everyone host. See ADR 0017.
+`--require-account` (`PLURAL_RELAY_REQUIRE_ACCOUNT=1`, only together with `--accounts-url`) turns the log into a rule: a host that opens a room without a valid certificate is closed with 4402 (no certificate), 4403 (expired, forged, malformed or for another computer) or 4503 (the accounts key has not arrived yet, so try again), each with a reason that tells the person to run `plural login`. Guests are never asked for anything, and `/healthz` says `{"ok": true, "accounts": "required"}` so a client can ask before it opens a room. Nothing else changes: a relay without the option, which is every self-hosted one by default, still lets everyone host. See ADR 0017.
 
 ### Remote control
 
 A relay started with `--accounts-url` also joins a person's browser to their own computers (ADR 0020), at `/computer/{machine}`. It carries sealed messages it cannot read, and `/metrics` counts the computers connected. Without the option it offers none of this. A web client offers it only when built with `VITE_REMOTE=true`.
-
-### Teams
-
-Teams were replaced by organizations (ADR 0032), and this version of Plural no longer creates or joins one. The directory stays for older clients until they are gone. A relay can keep a team directory: who is in which team and the invite codes. Start it with a file for the data:
-
-```bash
-plural-host relay --teams /data/teams.db      # or PLURAL_RELAY_TEAMS=/data/teams.db
-```
-
-Without it the relay serves no teams. The file holds each team's signing key, so keep it private (plural creates it readable by its owner only) and back it up; losing it means the teams have to be created again. Prompts, replies and files never go to the directory. Anyone who can reach the relay can create a team, at most 3 per address per 10 minutes, 3 owned by one key and 500 in all, so put the relay behind a network rule if it should serve only you. In a container, mount a volume for the file.
-
-A relay started with `--accounts-url` (see the entitlement gate above) also lets people use their Plural account in teams (ADR 0016): a member is then an account, not a key, so every browser and computer signed in to it is the same member, and `POST /teams/mine` gives a signed-in device all its teams. The relay checks the account offline with the accounts service's public key and learns only the account id. Without `--accounts-url`, teams work with keys as before.
 
 ### Railway
 
