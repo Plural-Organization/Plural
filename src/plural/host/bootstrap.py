@@ -24,16 +24,16 @@ from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
+from plural.agent.tools.extra.org_context import (
+    ContextProposeTool,
+    ContextReadTool,
+    ContextSearchTool,
+)
 from plural.agent.tools.extra.people import AskUserTool, TeammateTool
 from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
-from plural.agent.tools.extra.team_context import (
-    ContextProposeTool,
-    ContextReadTool,
-    ContextSearchTool,
-)
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.policy.engine import Policy
 from plural.host.account import AccountError, AccountStore
@@ -51,10 +51,12 @@ from plural.host.gateway import Gateway
 from plural.host.handover import HandedAway, HandoverDesk
 from plural.host.hub import HubClient, HubPresence, open_hub_presence
 from plural.host.hub_admission import HubAdmission, account_of
+from plural.host.hub_skills import HubSkills
 from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, RelayStateChanged, SkillsUpdated
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
+from plural.host.org_context import OrgContext
 from plural.host.org_sessions import OrgSessions
 from plural.host.people_desk import InboxPeople
 from plural.host.plugins import PluginHost
@@ -70,8 +72,6 @@ from plural.host.publisher import Publisher
 from plural.host.repo import git_branch
 from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator
-from plural.host.team_context import TeamContext
-from plural.host.team_skills import TeamSkills
 from plural.host.transport.base import HostTransport
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
@@ -114,11 +114,11 @@ class Host:
     # How a shared room is shown on the hub; None for a private one.
     shown: HubPresence | None = None
     # The pinned pages of the room's organization and channel, kept fresh; None for a private room.
-    team_context: TeamContext | None = None
+    org_context: OrgContext | None = None
     # The room's connector tools, kept fresh; None for a private room.
     connectors: RoomConnectors | None = None
-    # The room's team skills, written to its skills folder; None for a private room.
-    team_skills: TeamSkills | None = None
+    # The room's skills from the hub, written to its skills folder; None for a private room.
+    hub_skills: HubSkills | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
@@ -136,12 +136,12 @@ class Host:
                     group.create_task(self._announce_when_taken_in(self.transport), name="announce")
                 if self.chat_link is not None:
                     group.create_task(self.chat_link.serve(), name="mcp_link")
-                if self.team_context is not None:
-                    group.create_task(self.team_context.run(), name="team_context")
+                if self.org_context is not None:
+                    group.create_task(self.org_context.run(), name="org_context")
                 if self.connectors is not None:
                     group.create_task(self.connectors.run(), name="connectors")
-                if self.team_skills is not None:
-                    group.create_task(self.team_skills.run(), name="team_skills")
+                if self.hub_skills is not None:
+                    group.create_task(self.hub_skills.run(), name="hub_skills")
         except* HandedAway:
             raise HandedAway(f"the room {self.room} is another host's now") from None
 
@@ -308,11 +308,11 @@ async def _assemble(
     await remember_session(store, workspace.root, settings, clock.now())
     inbox = Inbox()
     shared = bool(settings.channel or await store.meta(HUB_CHANNEL))
-    # A room shown in a channel also gets its team's skills, written here (ADR 0031).
+    # A room shown in a channel also gets its organization's skills, written here (ADR 0031).
     skills = SkillLibrary(
         project=workspace.root,
         home=Path.home(),
-        team=state_dir / "team-skills" / room if shared else None,
+        hub=state_dir / "team-skills" / room if shared else None,
     )
     tools = builtin_tools()
     agent = provider or build_provider(settings, api_key)
@@ -377,14 +377,14 @@ async def _assemble(
     tools.register(TeammateTool(people))
     hub_client = HubClient(AccountStore(state_dir))
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
-    team_context = TeamContext(hub_client, room=room) if shared else None
+    org_context = OrgContext(hub_client, room=room) if shared else None
 
     async def skills_changed() -> None:
         await skills.refresh()
         inbox.put(SkillsUpdated())
 
-    team_skills = (
-        TeamSkills(hub_client, room, state_dir / "team-skills" / room, on_change=skills_changed)
+    hub_skills = (
+        HubSkills(hub_client, room, state_dir / "team-skills" / room, on_change=skills_changed)
         if shared
         else None
     )
@@ -400,15 +400,15 @@ async def _assemble(
             ),
             on_change=lambda: inbox.put(McpUpdated()),
         )
-        if team_context is not None
+        if org_context is not None
         else None
     )
     if connectors is not None:
         tools.add_source(connectors, exposure=Exposure.DEFERRED)
-    if team_context is not None:
-        tools.register(ContextSearchTool(team_context))
-        tools.register(ContextReadTool(team_context))
-        tools.register(ContextProposeTool(team_context))
+    if org_context is not None:
+        tools.register(ContextSearchTool(org_context))
+        tools.register(ContextReadTool(org_context))
+        tools.register(ContextProposeTool(org_context))
     # A room shown in a channel asks the other rooms of its organization (ADR 0032).
     org_sessions = (
         OrgSessions(hub_client, room=room, repo=lambda: settings.workspace.name) if shared else None
@@ -429,7 +429,7 @@ async def _assemble(
             skills=skills,
             agents=agents,
             plugins=plugins,
-            team=team_context,
+            org=org_context,
             tool_rules=tools.guidelines(),
         ),
         tool_ctx=ToolCtx(workspace=workspace, backend=LocalBackend()),
@@ -483,13 +483,13 @@ async def _assemble(
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
     shown = await open_hub_presence(settings, room, store, lambda: actor.state, client=hub_client)
-    if team_context is not None and shown is not None:
+    if org_context is not None and shown is not None:
         presence = shown
-        team_context.follow(lambda: presence.channel)
+        org_context.follow(lambda: presence.channel)
         if connectors is not None:
             connectors.follow(lambda: presence.channel)
-        if team_skills is not None:
-            team_skills.follow(lambda: presence.channel)
+        if hub_skills is not None:
+            hub_skills.follow(lambda: presence.channel)
         if org_sessions is not None:
             org_sessions.follow(lambda: presence.channel)
     hub = (
@@ -593,9 +593,9 @@ async def _assemble(
         chat_link=chat_link,
         plugins=plugins,
         shown=shown,
-        team_context=team_context,
+        org_context=org_context,
         connectors=connectors,
-        team_skills=team_skills,
+        hub_skills=hub_skills,
         displaced=displaced,
     )
 

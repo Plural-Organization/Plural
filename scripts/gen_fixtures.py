@@ -213,7 +213,7 @@ def _steps() -> list[tuple[str, Event]]:
                 )
             ),
         ),
-        ("record", BriefingSharingChanged(mode=BriefingSharing.TEAM)),
+        ("record", BriefingSharingChanged(mode=BriefingSharing.ORGANIZATION)),
         (
             "record",
             BriefingRequested(

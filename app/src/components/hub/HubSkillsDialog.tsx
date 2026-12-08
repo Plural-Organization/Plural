@@ -1,8 +1,8 @@
-// Team skills (plan stage 3.4, ADR 0031): SKILL.md files the organization, a channel or a room
+// Skills on the hub (plan stage 3.4, ADR 0031): SKILL.md files the organization, a channel or a room
 // keeps for its agents. A room gets all three; its owner turns off what it inherits.
 import { ArrowLeftIcon, BookMarkedIcon, Building2Icon, HashIcon, MonitorIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { HubChannel, RoomSkills, SharedRoom, TeamSkill } from "@plural/client";
+import type { HubChannel, RoomSkills, SharedRoom, HubSkill } from "@plural/client";
 import { t } from "~/i18n";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
@@ -20,7 +20,7 @@ export type SkillsAt =
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-function LevelIcon({ skill }: { skill: TeamSkill }) {
+function LevelIcon({ skill }: { skill: HubSkill }) {
   const Icon = skill.level === "organization" ? Building2Icon : skill.level === "channel" ? HashIcon : MonitorIcon;
   const label = skill.level === "organization" ? t("Organization") : skill.level === "channel" ? t("Channel") : t("This session");
   return (
@@ -31,7 +31,7 @@ function LevelIcon({ skill }: { skill: TeamSkill }) {
 }
 
 /** Writes a new skill, or changes one. */
-function Editor({ skill, onSave, onBack }: { skill: TeamSkill | null; onSave: (draft: { name: string; description: string; body: string }) => Promise<void>; onBack: () => void }) {
+function Editor({ skill, onSave, onBack }: { skill: HubSkill | null; onSave: (draft: { name: string; description: string; body: string }) => Promise<void>; onBack: () => void }) {
   const [name, setName] = useState(skill?.name ?? "");
   const [description, setDescription] = useState(skill?.description ?? "");
   const [body, setBody] = useState(skill?.body ?? "");
@@ -74,10 +74,10 @@ function Editor({ skill, onSave, onBack }: { skill: TeamSkill | null; onSave: (d
 }
 
 /** The skills of one level; for a room, what it inherits too. */
-export function TeamSkillsDialog({ at, onClose }: { at: SkillsAt; onClose: () => void }) {
-  const [own, setOwn] = useState<TeamSkill[] | null>(null);
+export function HubSkillsDialog({ at, onClose }: { at: SkillsAt; onClose: () => void }) {
+  const [own, setOwn] = useState<HubSkill[] | null>(null);
   const [room, setRoom] = useState<RoomSkills | null>(null);
-  const [editing, setEditing] = useState<TeamSkill | "new" | null>(null);
+  const [editing, setEditing] = useState<HubSkill | "new" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -105,7 +105,7 @@ export function TeamSkillsDialog({ at, onClose }: { at: SkillsAt; onClose: () =>
     setEditing(null);
     await load();
   };
-  const change = async (skill: TeamSkill, draft: { description: string; body: string }) => {
+  const change = async (skill: HubSkill, draft: { description: string; body: string }) => {
     await hub().updateSkill(skill.id, { description: draft.description, body: draft.body });
     setEditing(null);
     await load();
@@ -125,7 +125,7 @@ export function TeamSkillsDialog({ at, onClose }: { at: SkillsAt; onClose: () =>
   const inherited = room === null ? [] : [...room.skills.filter((skill) => skill.level !== "room"), ...room.off].sort((a, b) => (a.level === b.level ? a.name.localeCompare(b.name) : a.level === "organization" ? -1 : 1));
   const offIds = new Set(room?.off.map((skill) => skill.id) ?? []);
   const where = at.level === "organization" ? t("Organization") : at.level === "channel" ? `#${at.channel.name}` : (at.room.title ?? t("New session"));
-  const row = (skill: TeamSkill, actions: React.ReactNode) => (
+  const row = (skill: HubSkill, actions: React.ReactNode) => (
     <li key={skill.id} className="flex items-center gap-3 py-2">
       <LevelIcon skill={skill} />
       <div className="min-w-0 flex-1">

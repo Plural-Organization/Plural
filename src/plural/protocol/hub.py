@@ -773,9 +773,9 @@ class ContextBrief(Model):
     channel: tuple[ContextEntry, ...] = Field(max_length=200)
 
 
-# -- Team skills (ADR 0031) --------------------------------------------------------------------
+# -- Skills on the hub (ADR 0031) --------------------------------------------------------------
 
-TEAM_SKILL_BODY_MAX = 50_000
+HUB_SKILL_BODY_MAX = 50_000
 SkillName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
 
 
@@ -785,11 +785,11 @@ class SkillLevel(StrEnum):
     ROOM = "room"
 
 
-class TeamSkill(Model):
-    """A skill a team keeps on the hub: one SKILL.md, for the agents of the organization, of one
-    channel, or of one room. A room gets the organization's and its channel's and its own; its
-    owner may turn off what it inherits. Owners and admins add the organization's, the channel's
-    creator and admins the channel's, the room's owner the room's (open decision 4)."""
+class HubSkill(Model):
+    """A skill an organization keeps on the hub: one SKILL.md, for the agents of the organization,
+    of one channel, or of one room. A room gets the organization's and its channel's and its own;
+    its owner may turn off what it inherits. Owners and admins add the organization's, the
+    channel's creator and admins the channel's, the room's owner the room's (open decision 4)."""
 
     id: ResourceId
     organization_id: ResourceId
@@ -799,25 +799,25 @@ class TeamSkill(Model):
     name: SkillName
     description: str = Field(max_length=400)
     # The instructions, as the body of SKILL.md below its frontmatter.
-    body: str = Field(max_length=TEAM_SKILL_BODY_MAX)
+    body: str = Field(max_length=HUB_SKILL_BODY_MAX)
     created_by: ResourceId
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
 
-class TeamSkillCreate(HubWrite):
+class HubSkillCreate(HubWrite):
     name: SkillName
     description: str = Field(min_length=1, max_length=400)
-    body: str = Field(min_length=1, max_length=TEAM_SKILL_BODY_MAX)
+    body: str = Field(min_length=1, max_length=HUB_SKILL_BODY_MAX)
 
 
-class TeamSkillUpdate(HubWrite):
+class HubSkillUpdate(HubWrite):
     description: str | None = Field(default=None, min_length=1, max_length=400)
-    body: str | None = Field(default=None, min_length=1, max_length=TEAM_SKILL_BODY_MAX)
+    body: str | None = Field(default=None, min_length=1, max_length=HUB_SKILL_BODY_MAX)
 
 
-class TeamSkillPage(Model):
-    items: tuple[TeamSkill, ...] = Field(max_length=500)
+class HubSkillPage(Model):
+    items: tuple[HubSkill, ...] = Field(max_length=500)
 
 
 class RoomSkills(Model):
@@ -826,8 +826,8 @@ class RoomSkills(Model):
     turned off."""
 
     room_id: ResourceId
-    skills: tuple[TeamSkill, ...] = Field(max_length=500)
-    off: tuple[TeamSkill, ...] = Field(default=(), max_length=500)
+    skills: tuple[HubSkill, ...] = Field(max_length=500)
+    off: tuple[HubSkill, ...] = Field(default=(), max_length=500)
 
 
 # -- Connectors (ADR 0030) ---------------------------------------------------------------------
@@ -1158,8 +1158,8 @@ class HubContract(BaseModel):
     connector_call_page: ConnectorCallPage
     connector_consent: ConnectorConsent
     connector_consent_page: ConnectorConsentPage
-    team_skill: TeamSkill
-    team_skill_create: TeamSkillCreate
-    team_skill_update: TeamSkillUpdate
-    team_skill_page: TeamSkillPage
+    hub_skill: HubSkill
+    hub_skill_create: HubSkillCreate
+    hub_skill_update: HubSkillUpdate
+    hub_skill_page: HubSkillPage
     room_skills: RoomSkills

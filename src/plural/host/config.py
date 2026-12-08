@@ -12,7 +12,7 @@ from plural.agent.providers.cli import CLI_PROVIDERS
 from plural.agent.providers.preset import Adapter
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 
-# The relay a host and a team use when none is named. Everything else is opt-in: --local stays on
+# The relay a host uses when none is named. Everything else is opt-in: --local stays on
 # this machine, --bind and --public-url serve directly, --relay picks another relay.
 DEFAULT_RELAY_URL = "wss://relay.plrl.host"
 # The gateway a chat service (Claude, ChatGPT, Grok) sends chats through. --local turns it off.

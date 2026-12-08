@@ -512,7 +512,7 @@ class DelegationFinish(Model):
 
 
 class PeerAsk(Model):
-    """Sent by another session of the team: a question or task for this session's agent."""
+    """Sent by another session of the organization: a question or task for this session's agent."""
 
     type: Literal["peer.ask"] = "peer.ask"
     text: str = Field(min_length=1, max_length=8000)

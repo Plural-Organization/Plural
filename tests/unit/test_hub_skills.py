@@ -1,5 +1,5 @@
-"""A room's team skills on the host (ADR 0031): what the hub says is written as SKILL.md files,
-the skill library reads them, and nothing else stays in their folder."""
+"""A room's skills from the hub on the host (ADR 0031): what the hub says is written as SKILL.md
+files, the skill library reads them, and nothing else stays in their folder."""
 
 import asyncio
 from datetime import UTC, datetime
@@ -9,14 +9,14 @@ import pytest
 
 from plural.agent.skills import SkillError, SkillLibrary
 from plural.host.hub import HubUnreachable
-from plural.host.team_skills import TeamSkills
-from plural.protocol.hub import RoomSkills, SkillLevel, TeamSkill
+from plural.host.hub_skills import HubSkills
+from plural.protocol.hub import HubSkill, RoomSkills, SkillLevel
 
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
 
 
-def skill(name: str, body: str, level: SkillLevel = SkillLevel.CHANNEL) -> TeamSkill:
-    return TeamSkill(
+def skill(name: str, body: str, level: SkillLevel = SkillLevel.CHANNEL) -> HubSkill:
+    return HubSkill(
         id=f"skill_{name}",
         organization_id="org_1",
         level=level,
@@ -32,7 +32,7 @@ def skill(name: str, body: str, level: SkillLevel = SkillLevel.CHANNEL) -> TeamS
 
 class FakeHub:
     def __init__(self) -> None:
-        self.skills: tuple[TeamSkill, ...] = ()
+        self.skills: tuple[HubSkill, ...] = ()
         self.down = False
 
     async def forward(
@@ -50,10 +50,10 @@ class FakeHub:
         return RoomSkills(room_id="r_one", skills=self.skills).model_dump_json().encode()
 
 
-def test_the_team_skills_are_written_read_and_kept_in_step(tmp_path: Path) -> None:
-    folder = tmp_path / "team"
+def test_the_hub_skills_are_written_read_and_kept_in_step(tmp_path: Path) -> None:
+    folder = tmp_path / "hub"
     library = SkillLibrary(
-        project=tmp_path / "ws", home=tmp_path / "home", builtin=None, team=folder
+        project=tmp_path / "ws", home=tmp_path / "home", builtin=None, hub=folder
     )
     hub = FakeHub()
     changes: list[int] = []
@@ -62,7 +62,7 @@ def test_the_team_skills_are_written_read_and_kept_in_step(tmp_path: Path) -> No
         await library.refresh()
         changes.append(1)
 
-    desk = TeamSkills(hub, "r_one", folder, lambda: "ch_1", on_change=changed)
+    desk = HubSkills(hub, "r_one", folder, lambda: "ch_1", on_change=changed)
     hub.skills = (skill("deploy", "Run make ship."), skill("review", "Two reviewers."))
     asyncio.run(desk.refresh())
     assert [s.name for s in library.skills] == ["deploy", "review"]
@@ -84,8 +84,8 @@ def test_the_team_skills_are_written_read_and_kept_in_step(tmp_path: Path) -> No
     asyncio.run(desk.refresh())
     assert [s.name for s in library.skills] == ["review"]
     assert not (folder / "deploy").exists()
-    # The team's skill is turned off in Plural, not removed here.
-    with pytest.raises(SkillError, match="team"):
+    # The organization's skill is turned off in Plural, not removed here.
+    with pytest.raises(SkillError, match="organization"):
         asyncio.run(library.remove("review"))
 
 
@@ -93,13 +93,13 @@ def test_a_project_skill_of_the_same_name_wins(tmp_path: Path) -> None:
     own = tmp_path / "ws" / ".agents" / "skills" / "deploy"
     own.mkdir(parents=True)
     (own / "SKILL.md").write_text("---\nname: deploy\ndescription: ours\n---\nlocal")
-    folder = tmp_path / "team"
+    folder = tmp_path / "hub"
     library = SkillLibrary(
-        project=tmp_path / "ws", home=tmp_path / "home", builtin=None, team=folder
+        project=tmp_path / "ws", home=tmp_path / "home", builtin=None, hub=folder
     )
     hub = FakeHub()
     hub.skills = (skill("deploy", "team"),)
-    asyncio.run(TeamSkills(hub, "r_one", folder, lambda: "ch_1").refresh())
+    asyncio.run(HubSkills(hub, "r_one", folder, lambda: "ch_1").refresh())
     asyncio.run(library.refresh())
     found = library.get("deploy")
     assert found is not None

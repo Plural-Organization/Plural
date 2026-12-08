@@ -79,7 +79,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "orgs/{id}/connector-consents"),
     ("PUT", "connector-consents/{id}"),
     ("DELETE", "connector-consents/{id}"),
-    # Team skills (ADR 0031).
+    # Skills on the hub (ADR 0031).
     ("GET", "orgs/{id}/skills"),
     ("POST", "orgs/{id}/skills"),
     ("GET", "channels/{id}/skills"),

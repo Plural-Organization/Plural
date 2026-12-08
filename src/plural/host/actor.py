@@ -1206,7 +1206,7 @@ class SessionActor:
                 # A briefing runs on the host's model and money: someone from the hub, whatever
                 # their role, waits for the host each time.
                 if (
-                    self._state.briefing_sharing is BriefingSharing.TEAM
+                    self._state.briefing_sharing is BriefingSharing.ORGANIZATION
                     and account_of(participant.id) is None
                 ):
                     await self._grant_briefing(asked.request, decided_by=None)
@@ -2450,7 +2450,7 @@ class SessionActor:
         if account_of(participant.id) is None:
             raise Forbidden("only another session of the organization asks this session's agent")
         if self._state.briefing_sharing is BriefingSharing.OFF:
-            raise Conflict("this session does not take asks from the team")
+            raise Conflict("this session does not take asks from the organization")
         if any(ask.participant_id == participant.id for ask in self._state.peer_requests.values()):
             raise Conflict("your session already asked, wait for the answer")
         request = PeerRequestView(
@@ -2462,9 +2462,9 @@ class SessionActor:
             asked_at=self._clock.now(),
         )
         await self._emit(PeerAsked(request=request), actor_id=participant.id)
-        # In danger mode a teammate's prompt would run with no approval at all: the host lets it in.
+        # In danger mode another session's prompt would run with no approval: the host lets it in.
         if (
-            self._state.briefing_sharing is BriefingSharing.TEAM
+            self._state.briefing_sharing is BriefingSharing.ORGANIZATION
             and self._state.permission_mode is not PermissionMode.DANGER
         ):
             await self._emit(
@@ -2478,7 +2478,7 @@ class SessionActor:
             return
         where = f" (working on {request.from_repo})" if request.from_repo else ""
         body = (
-            f"{request.name}'s session{where} asks you, from another session of the team. "
+            f"{request.name}'s session{where} asks you, from another session of the organization. "
             "Answer from this repository and what you know here; their agent reads only your "
             "last message, so make it complete.\n\n" + request.text
         )
