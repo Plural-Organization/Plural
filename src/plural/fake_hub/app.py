@@ -376,6 +376,17 @@ class FakeHub:
         )
         self.organizations[organization.id] = organization
         self.members[(organization.id, account)] = member
+        # A team starts with a place to talk, as Slack and Discord do: no empty sidebar to fill.
+        general = Channel(
+            id=self._id("ch"),
+            organization_id=organization.id,
+            name="general",
+            description=None,
+            created_by=account,
+            created_at=now,
+        )
+        self.channels[general.id] = general
+        self.chat.channel_changed(general)
         if account not in self.founders:
             self.founders.add(account)
             self.trial_eligible.add(organization.id)

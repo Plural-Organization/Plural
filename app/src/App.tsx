@@ -39,6 +39,7 @@ import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
+import { TeamStart, teamStartHidden } from "./components/hub/TeamStart";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
@@ -342,6 +343,8 @@ export function App() {
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const organization = useOrganization(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
+  // Bumped when the team's first steps are closed, so the start screen drops them.
+  const [, setTeamClosed] = useState(0);
   // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
   const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -816,6 +819,19 @@ export function App() {
               onJoin={() => setJoining(true)}
               onOpen={open}
               onSettings={(section) => setSettings(section)}
+              team={
+                view !== null && organization.data !== null && !teamStartHidden(view.organization.id) ? (
+                  <TeamStart
+                    organization={view.organization.id}
+                    name={view.organization.name}
+                    organized={organization.data}
+                    me={view.me}
+                    onAsk={setAsking}
+                    onContext={() => setContextFor({ channel: null })}
+                    onClose={() => setTeamClosed((count) => count + 1)}
+                  />
+                ) : null
+              }
             />
           )}
           {chat !== null && view !== null && chatAt !== null && chatChannel !== undefined && settings === null && !mission ? (
@@ -827,6 +843,8 @@ export function App() {
                   topic={chatAt.topic}
                   onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
                   onContext={(from) => (chatDirect !== undefined ? from !== null && setContextFromDirect(from) : setContextFor({ channel: chatAt.channel, from }))}
+                  onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
+                  onShare={() => setAsking({ kind: "share", channel: chatAt.channel, organizationName: view.organization.name })}
                   direct={chatDirect === undefined ? undefined : { group: chatDirect.members.length > 2, face: (size) => <ConversationFace conversation={chatDirect} me={view.me.account_id} nameOf={memberName} size={size} /> }}
                   people={{
                     me: view.me.account_id,
@@ -998,6 +1016,7 @@ function Welcome({
   onJoin,
   onOpen,
   onSettings,
+  team,
 }: {
   agent: { id: string; label: string; ready: boolean } | null;
   account: { linked: boolean; email: string | null } | null;
@@ -1012,6 +1031,8 @@ function Welcome({
   onJoin: () => void;
   onOpen: (folder: string, room: string) => void;
   onSettings: (section: "ai" | "connectors" | "account") => void;
+  /** The organization's first steps, while it has some left and they are not closed. */
+  team: React.ReactNode;
 }) {
   const { wallpaper } = useAppearance();
   return (
@@ -1096,9 +1117,12 @@ function Welcome({
             </div>
           ) : null}
         </section>
-        {engineMissing ? null : (
+        {engineMissing && team === null ? null : (
         <aside className="flex min-w-0 flex-col gap-2 self-center">
-          <p className="px-1 text-xs font-medium text-foreground/70">{t("This computer")}</p>
+          {team}
+          {engineMissing ? null : (
+          <>
+          <p className={cn("px-1 text-xs font-medium text-foreground/70", team !== null && "mt-3")}>{t("This computer")}</p>
           <div className="flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl bg-card/70 ring-1 ring-foreground/10 shadow-[inset_0_1px_1px_rgb(255_255_255/8%),0_20px_50px_-20px_rgb(0_0_0/60%)] backdrop-blur-xl">
             <StatusRow
               icon={agent ? <ProviderLogo id={agent.id} label={agent.label} size={28} /> : <BotIcon className="size-5" />}
@@ -1115,6 +1139,8 @@ function Welcome({
               onClick={() => onSettings("account")}
             />
           </div>
+          </>
+          )}
         </aside>
         )}
       </div>

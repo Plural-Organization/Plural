@@ -818,7 +818,7 @@ function MemberList({ people }: { people: ChatPeople }) {
   );
 }
 
-export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct }: {
+export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare }: {
   chat: OrgChat;
   channel: HubChannel;
   topic: string | null;
@@ -827,6 +827,9 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   onContext: (from: ChatMessage | null) => void;
   /** Direct messages shown in place of a channel: their face, and no channel context. */
   direct?: { face: (size: number) => React.ReactNode; group: boolean };
+  /** First moves offered at the start of a channel: bring people in, share a session. */
+  onInvite?: () => void;
+  onShare?: () => void;
 }) {
   // This view reads the whole chat: it is the one that shows each message and typing mark.
   const state = useChat(chat, (snapshot) => snapshot);
@@ -926,6 +929,26 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
               </span>
               <h2 className="mt-3 text-2xl font-bold">{t("Welcome to #{channel}!", { channel: channel.name })}</h2>
               <p className="mt-1 text-sm text-muted-foreground">{t("This is the start of the #{channel} channel.", { channel: channel.name })}</p>
+              {archived ? null : (
+                <>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {onInvite ? (
+                      <Button variant="outline" size="sm" onClick={onInvite}>
+                        <UsersIcon /> {t("Invite people")}
+                      </Button>
+                    ) : null}
+                    {onShare ? (
+                      <Button variant="outline" size="sm" onClick={onShare}>
+                        <MonitorIcon /> {t("Share a session here")}
+                      </Button>
+                    ) : null}
+                    <Button variant="outline" size="sm" onClick={() => onContext(null)}>
+                      <BookPlusIcon /> {t("Write a page for the team")}
+                    </Button>
+                  </div>
+                  <p className="mt-3 text-xs text-muted-foreground">{t("Mention @Plural in a message, and it answers here from the chat and the team's pages.")}</p>
+                </>
+              )}
             </div>
             )
           }
