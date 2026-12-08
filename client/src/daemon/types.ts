@@ -35,6 +35,19 @@ export interface PickedFolder {
 }
 
 // A saved session this computer keeps after its host stopped, which the person can pick up again.
+/** A session of another coding agent on this computer, to continue in Plural. */
+export interface ForeignSession {
+  /** "claude-code:<id>" or "codex:<id>". */
+  id: string;
+  source: "claude-code" | "codex";
+  title: string;
+  folder: string;
+  project: DaemonProject;
+  updated_at: string;
+  /** The Plural session it was continued in already, if it was. */
+  room: string | null;
+}
+
 export interface SavedSession {
   room: string;
   title: string;

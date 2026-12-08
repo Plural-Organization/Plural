@@ -500,6 +500,21 @@ class Daemon:
         )
         return JSONResponse(room, 201 if started else 200)
 
+    async def list_imports(self, request: Request) -> Response:
+        """Claude Code's and Codex's sessions on this computer, to continue in Plural."""
+        _require_local(request)
+        found = await self._operations.imports(project=self._project_for(request))
+        return JSONResponse({"sessions": found})
+
+    async def open_import(self, request: Request) -> Response:
+        """Continue one of them as a Plural session in the folder it worked in."""
+        _require_local(request)
+        name = self.person(request)
+        room, started = await self._operations.open_import(
+            str(request.path_params["session"]), name=name
+        )
+        return JSONResponse(room, 201 if started else 200)
+
     async def list_rooms(self, request: Request) -> Response:
         self.authorize(request)
         rooms = await self._operations.running(project=self._project_for(request))
@@ -646,6 +661,8 @@ def create_app(
             Route("/v1/sessions", _guarded(daemon.list_sessions)),
             Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
+            Route("/v1/imports", _guarded(daemon.list_imports)),
+            Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),
             Route("/v1/rooms", _guarded(daemon.start_room), methods=["POST"]),
             Route("/v1/rooms/takeover", _guarded(daemon.take_over_room), methods=["POST"]),

@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ComputerTeam, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, SavedSession, StartedRoom } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ComputerTeam, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
 
 /** The first host that takes a `channel`: an older daemon ignores the field and starts an ordinary private room. */
 export const SHARING_HOST = "0.4.0";
@@ -104,6 +104,12 @@ export function createDaemon(transport: DaemonTransport) {
       if (channel !== undefined) await requireSharing();
       return call<StartedRoom>("POST", `${session(id)}/resume`, channel === undefined ? undefined : { visibility: "shared", channel });
     },
+
+    /** Claude Code's and Codex's sessions on this computer, newest first (the app's socket only); null from an older daemon. */
+    imports: () => orNull<{ sessions: ForeignSession[] }>("GET", "/v1/imports").then((found) => found?.sessions ?? null),
+
+    /** Continues one of them as a Plural session in the folder it worked in. */
+    openImport: (id: string) => call<StartedRoom>("POST", `/v1/imports/${encodeURIComponent(id)}/open`),
 
     /** Removes a saved session and its history (the app's socket only). */
     deleteSession: (id: string) => call<void>("DELETE", session(id)),
