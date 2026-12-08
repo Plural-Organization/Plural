@@ -342,7 +342,7 @@ async def test_the_preview_opens_with_writing_and_closes_with_it(shared: Shared)
 async def test_a_briefing_waits_for_the_host_even_when_the_team_gets_them(shared: Shared) -> None:
     owner = await shared.owner()
     member = await shared.member()
-    sharing = BriefingSharingSet(mode=BriefingSharing.TEAM)
+    sharing = BriefingSharingSet(mode=BriefingSharing.ORGANIZATION)
     assert await shared.do(owner, sharing) is None
 
     guest = await shared.guest()

@@ -60,7 +60,7 @@ def test_a_pass_is_never_a_certificate_or_a_ticket() -> None:
     checks = verifier(hub)
     with pytest.raises(InvalidEntitlement, match="malformed"):
         checks.verify(room_pass, now=hub.now)
-    for audience in ("daemon", "teams", "remote"):
+    for audience in ("daemon", "remote"):
         with pytest.raises(InvalidEntitlement, match="malformed"):
             checks.ticket(room_pass, now=hub.now, audience=audience)
 

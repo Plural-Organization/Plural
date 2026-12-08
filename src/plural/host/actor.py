@@ -64,7 +64,6 @@ from plural.host.attachments import (
     size_text,
 )
 from plural.host.briefing import BriefingService
-from plural.host.conflicts import ConflictBoard
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
 from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, account_of
@@ -102,7 +101,6 @@ from plural.host.inbox import (
     RelayStateChanged,
     SkillsReply,
     SkillsUpdated,
-    TeamSweep,
     TypingExpired,
 )
 from plural.host.invites import InviteBook, RoomLink
@@ -119,11 +117,6 @@ from plural.host.plugins import (
 from plural.host.policy_gate import HostPolicyGate
 from plural.host.preview import PreviewProxy
 from plural.host.publisher import Publisher
-from plural.host.team_admission import (
-    TeamAdmission,
-    member_id_of,
-    participant_id_of,
-)
 from plural.host.transport.base import Connection
 from plural.protocol.codec import ProtocolError, decode_command
 from plural.protocol.commands import (
@@ -198,7 +191,6 @@ from plural.protocol.commands import (
     SkillsInstall,
     SkillsRemove,
     SkillsSearch,
-    TeamProof,
     TraceGet,
     TypingSet,
 )
@@ -436,12 +428,9 @@ class SessionActor:
         join_timeout_s: float = 120.0,
         max_pending_joins: int = 5,
         max_participants: int = 20,
-        team: TeamAdmission | None = None,
         hub: HubAdmission | None = None,
-        conflicts: ConflictBoard | None = None,
         briefing: BriefingService | None = None,
         ledger: ChangeLedger | None = None,
-        team_sweep_s: float = 30.0,
         imported: BriefingImport | None = None,
         import_url: str | None = None,
         handover_desk: HandoverDesk | None = None,
@@ -454,7 +443,6 @@ class SessionActor:
         self._handover_timer: asyncio.TimerHandle | None = None
         self._imported = imported
         self._import_url = import_url
-        self._team_sweep_s = team_sweep_s
         self._briefing = briefing
         self._ledger = ledger
         # What the agent changed in the current run, for run_end hooks.
@@ -469,18 +457,16 @@ class SessionActor:
         # The agent's own questions to people, and tasks it handed to lent agents, by id.
         self._asking: dict[str, asyncio.Future[tuple[str, ...] | None]] = {}
         self._tasks: dict[str, DelegationNeeded] = {}
-        # Asks from the team's other sessions: the run answering each, and its last words.
+        # Asks from the organization's other rooms: the run answering each, and its last words.
         self._peer_runs: dict[str, PeerRequestView] = {}
         self._peer_text: dict[str, str] = {}
         self._people: InboxPeople | None = None
         self._briefing_at: dict[str, datetime] = {}
-        self._team = team
         # None while the room is private.
         self._hub = hub
         # By connection id, and whether a question to the hub is on its way.
         self._arrivals: dict[str, HubArrival] = {}
         self._asking_hub = False
-        self._conflicts = conflicts
         self._access_denied: dict[str, datetime] = {}
         self._inbox = inbox
         self._store = store
@@ -641,8 +627,6 @@ class SessionActor:
 
     async def run(self) -> None:
         sweepers: list[asyncio.Task[None]] = []
-        if self._team is not None:
-            sweepers.append(asyncio.create_task(self._sweep_team_loop()))
         if self._hub is not None:
             self._hub.start()
             sweepers.append(asyncio.create_task(self._sweep_hub_loop(self._hub.sweep_s)))
@@ -658,23 +642,6 @@ class SessionActor:
                 sweeper.cancel()
             if self._hub is not None:
                 await self._hub.stop()
-
-    async def _sweep_team_loop(self) -> None:
-        while True:
-            await asyncio.sleep(self._team_sweep_s)
-            self._inbox.put(TeamSweep())
-
-    async def _sweep_team(self) -> None:
-        if self._team is None:
-            return
-        for person in list(self._state.participants.values()):
-            member = member_id_of(person.id)
-            if member is None or not person.connected:
-                continue
-            if await self._team.still_member(member):
-                continue
-            await self._emit(ParticipantRevoked(participant_id=person.id))
-            self._publisher.disconnect(person.id, "you are no longer in the team")
 
     async def _sweep_hub_loop(self, every_s: float) -> None:
         while True:
@@ -788,18 +755,11 @@ class SessionActor:
                 if self._plugins is not None:
                     self._plugins.observe(run_id, event)
             case ApprovalNeeded(approval=approval):
-                if self._conflicts is not None:
-                    warnings = self._conflicts.warnings_for(approval.call, self._clock.now())
-                    approval = approval.model_copy(
-                        update={"warnings": (*approval.warnings, *warnings)}
-                    )
                 await self._emit(ApprovalRequested(approval=approval))
                 delay = max((approval.timeout_at - self._clock.now()).total_seconds(), 0)
                 self._timers[approval.id] = asyncio.get_running_loop().call_later(
                     delay, self._inbox.put, ApprovalExpired(approval.id)
                 )
-            case TeamSweep():
-                await self._sweep_team()
             case HubSweep():
                 self._ask_hub()
             case HubAnswered(asked=asked, answer=answer):
@@ -1246,7 +1206,7 @@ class SessionActor:
                 # A briefing runs on the host's model and money: someone from the hub, whatever
                 # their role, waits for the host each time.
                 if (
-                    self._state.briefing_sharing is BriefingSharing.TEAM
+                    self._state.briefing_sharing is BriefingSharing.ORGANIZATION
                     and account_of(participant.id) is None
                 ):
                     await self._grant_briefing(asked.request, decided_by=None)
@@ -1325,15 +1285,14 @@ class SessionActor:
             member = self._hub.admit(hello.hub)
             self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
             return True
-        if hello.team is not None:
-            admission = await self._admit_team(hello.team)
-        else:
-            admission = self._gateway.admit(hello, self._state)
-            if isinstance(admission, Admission):
-                if (account := account_of(admission.participant.id)) is not None:
-                    self._hold(HubArrival(connection, envelope_id, hello, account, None))
-                    return True
-                await self._recheck_team(admission.participant)
+        # A v1 team's proof (`hello.team`) is not read: teams were replaced (ADR 0032).
+        admission = self._gateway.admit(hello, self._state)
+        if (
+            isinstance(admission, Admission)
+            and (account := account_of(admission.participant.id)) is not None
+        ):
+            self._hold(HubArrival(connection, envelope_id, hello, account, None))
+            return True
         if isinstance(admission, NeedsApproval):
             await self._knock(connection, admission)
             return False
@@ -1346,22 +1305,6 @@ class SessionActor:
     def _hold(self, arrival: HubArrival) -> None:
         self._arrivals[arrival.connection.id] = arrival
         self._ask_hub()
-
-    async def _admit_team(self, proof: TeamProof) -> Admission:
-        if self._team is None:
-            raise Forbidden("this session is not shared with a team")
-        member = await self._team.admit(proof, self._publisher.room)
-        participant = Participant(
-            id=participant_id_of(member.id), name=member.name, role=Role.VIEWER
-        )
-        return Admission(participant, self._gateway.issue(participant))
-
-    async def _recheck_team(self, participant: Participant) -> None:
-        member = member_id_of(participant.id)
-        if member is None:
-            return
-        if self._team is None or not await self._team.still_member(member):
-            raise Unauthorized("access revoked")
 
     async def _welcome(
         self, connection: Connection, admission: Admission, *, since: int | None
@@ -2504,10 +2447,10 @@ class SessionActor:
         return Helper(guest, person.name, self._state.helpers[guest].agent)
 
     async def _peer_ask(self, participant: Participant, text: str, from_repo: str | None) -> None:
-        if member_id_of(participant.id) is None:
-            raise Forbidden("only the team's other sessions ask this session's agent")
+        if account_of(participant.id) is None:
+            raise Forbidden("only another session of the organization asks this session's agent")
         if self._state.briefing_sharing is BriefingSharing.OFF:
-            raise Conflict("this session does not take asks from the team")
+            raise Conflict("this session does not take asks from the organization")
         if any(ask.participant_id == participant.id for ask in self._state.peer_requests.values()):
             raise Conflict("your session already asked, wait for the answer")
         request = PeerRequestView(
@@ -2519,9 +2462,9 @@ class SessionActor:
             asked_at=self._clock.now(),
         )
         await self._emit(PeerAsked(request=request), actor_id=participant.id)
-        # In danger mode a teammate's prompt would run with no approval at all: the host lets it in.
+        # In danger mode another session's prompt would run with no approval: the host lets it in.
         if (
-            self._state.briefing_sharing is BriefingSharing.TEAM
+            self._state.briefing_sharing is BriefingSharing.ORGANIZATION
             and self._state.permission_mode is not PermissionMode.DANGER
         ):
             await self._emit(
@@ -2535,7 +2478,7 @@ class SessionActor:
             return
         where = f" (working on {request.from_repo})" if request.from_repo else ""
         body = (
-            f"{request.name}'s session{where} asks you, from another session of the team. "
+            f"{request.name}'s session{where} asks you, from another session of the organization. "
             "Answer from this repository and what you know here; their agent reads only your "
             "last message, so make it complete.\n\n" + request.text
         )
@@ -2789,10 +2732,6 @@ class SessionActor:
 
     async def _ban(self, participant_id: str) -> None:
         """Whoever came by proving who they are is also refused for the rest of the session."""
-        member = member_id_of(participant_id)
-        if member is not None and self._team is not None:
-            self._team.ban(member)
-            await self._store.set_meta("team_banned", json.dumps(self._team.banned))
         account = account_of(participant_id)
         if account is not None and self._hub is not None:
             self._hub.ban(account)
@@ -2828,8 +2767,6 @@ class SessionActor:
                 self._preview.revoke(shut_out)
             case _:
                 pass
-        if self._conflicts is not None:
-            self._conflicts.observe(event, record.ts)
         if self._ledger is not None:
             self._ledger.observe(event)
         if self._run_changes is not None:

@@ -21,11 +21,11 @@ PROPOSE_TOOL: Final = "context_propose"
 READ_CHARS: Final = 20_000
 
 
-class TeamContextUnavailable(Exception):
+class OrgContextUnavailable(Exception):
     """The room has no channel, or the hub could not be asked."""
 
 
-class TeamContextDesk(Protocol):
+class OrgContextDesk(Protocol):
     async def search(self, query: str) -> ContextSearchPage: ...
     async def read(self, page: str) -> ContextEntry: ...
     async def propose(
@@ -60,19 +60,19 @@ class ContextSearchTool(TypedTool[SearchArgs]):
         name=SEARCH_TOOL,
         description=(
             "Search the pages the organization and this room's channel wrote for their agents: "
-            "what the team builds, its rules, its decisions. Returns the best pages with the lines "
-            "that matched; read a whole page with context_read."
+            "what the organization builds, its rules, its decisions. Returns the best pages with "
+            "the lines that matched; read a whole page with context_read."
         ),
         risk=ToolRisk.READ,
         args_model=SearchArgs,
         guidelines=(
-            "Before you guess at how this team does something (its conventions, decisions, names, "
-            "where things run), search its context with `context_search`. Say which page you "
-            "relied on.",
+            "Before you guess at how this organization does something (its conventions, "
+            "decisions, names, where things run), search its context with `context_search`. Say "
+            "which page you relied on.",
         ),
     )
 
-    def __init__(self, desk: TeamContextDesk) -> None:
+    def __init__(self, desk: OrgContextDesk) -> None:
         self._desk = desk
 
     def subject(self, args: SearchArgs) -> str:
@@ -81,10 +81,10 @@ class ContextSearchTool(TypedTool[SearchArgs]):
     async def run(self, args: SearchArgs, ctx: ToolCtx) -> ToolResult:
         try:
             found = await self._desk.search(args.query)
-        except TeamContextUnavailable as error:
+        except OrgContextUnavailable as error:
             raise ToolError(str(error)) from None
         if not found.items:
-            return ToolResult(f"No page of the team's context matches {args.query!r}.")
+            return ToolResult(f"No page of the organization's context matches {args.query!r}.")
         parts = [f"{heading(hit.entry)}\n{hit.snippet.strip()}" for hit in found.items]
         return ToolResult("\n\n".join(parts))
 
@@ -92,12 +92,14 @@ class ContextSearchTool(TypedTool[SearchArgs]):
 class ContextReadTool(TypedTool[ReadArgs]):
     spec = ToolSpec(
         name=READ_TOOL,
-        description="Read one page of the team's context in whole, by the id context_search gave.",
+        description=(
+            "Read one page of the organization's context in whole, by the id context_search gave."
+        ),
         risk=ToolRisk.READ,
         args_model=ReadArgs,
     )
 
-    def __init__(self, desk: TeamContextDesk) -> None:
+    def __init__(self, desk: OrgContextDesk) -> None:
         self._desk = desk
 
     def subject(self, args: ReadArgs) -> str:
@@ -106,7 +108,7 @@ class ContextReadTool(TypedTool[ReadArgs]):
     async def run(self, args: ReadArgs, ctx: ToolCtx) -> ToolResult:
         try:
             entry = await self._desk.read(args.page)
-        except TeamContextUnavailable as error:
+        except OrgContextUnavailable as error:
             raise ToolError(str(error)) from None
         body = entry.body.strip() or "(the page is empty)"
         if len(body) > READ_CHARS:
@@ -134,21 +136,21 @@ class ContextProposeTool(TypedTool[ProposeArgs]):
     spec = ToolSpec(
         name=PROPOSE_TOOL,
         description=(
-            "Suggest a new page for the team's context: a decision the people here made, a fact "
-            "or a rule worth keeping for the next agent. It waits in Proposed until a person "
-            "takes it in or declines it, and records this room as where it came from."
+            "Suggest a new page for the organization's context: a decision the people here made, "
+            "a fact or a rule worth keeping for the next agent. It waits in Proposed until a "
+            "person takes it in or declines it, and records this room as where it came from."
         ),
         risk=ToolRisk.READ,
         args_model=ProposeArgs,
         guidelines=(
             "When the people in the room settle a decision, a convention or a fact the next agent "
-            "should know, and no page of the team's context says it yet, suggest one with "
+            "should know, and no page of the organization's context says it yet, suggest one with "
             "`context_propose`. Keep it short and say so in your answer; never suggest what you "
             "only guessed.",
         ),
     )
 
-    def __init__(self, desk: TeamContextDesk) -> None:
+    def __init__(self, desk: OrgContextDesk) -> None:
         self._desk = desk
 
     def subject(self, args: ProposeArgs) -> str:
@@ -159,7 +161,7 @@ class ContextProposeTool(TypedTool[ProposeArgs]):
             entry = await self._desk.propose(
                 args.title.strip(), args.body.strip(), args.icon, args.organization
             )
-        except TeamContextUnavailable as error:
+        except OrgContextUnavailable as error:
             raise ToolError(str(error)) from None
         where = "organization's" if entry.channel_id is None else "channel's"
         return ToolResult(

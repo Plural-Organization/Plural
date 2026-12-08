@@ -12,8 +12,8 @@ import type {
   ConnectorPage,
   ContextEntry,
   RoomSkills,
-  TeamSkill,
-  TeamSkillPage,
+  HubSkill,
+  HubSkillPage,
   ContextRevision,
   ContextSearchPage,
   ContextSource,
@@ -501,22 +501,22 @@ export function createHub(transport: HubTransport) {
     },
 
     /** The organization's skills, for every room's agent (ADR 0031). */
-    orgSkills(organization: string): Promise<TeamSkillPage> {
+    orgSkills(organization: string): Promise<HubSkillPage> {
       return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/skills` });
     },
 
     /** Adds one for the whole organization; owners and admins. */
-    addOrgSkill(organization: string, skill: NewSkill): Promise<TeamSkill> {
+    addOrgSkill(organization: string, skill: NewSkill): Promise<HubSkill> {
       return answer(transport, { method: "POST", path: `/v1/orgs/${part(organization)}/skills`, body: skill });
     },
 
     /** The channel's own skills, for its rooms. */
-    channelSkills(channel: string): Promise<TeamSkillPage> {
+    channelSkills(channel: string): Promise<HubSkillPage> {
       return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/skills` });
     },
 
     /** Adds one for this channel's rooms; its creator and admins. */
-    addChannelSkill(channel: string, skill: NewSkill): Promise<TeamSkill> {
+    addChannelSkill(channel: string, skill: NewSkill): Promise<HubSkill> {
       return answer(transport, { method: "POST", path: `/v1/channels/${part(channel)}/skills`, body: skill });
     },
 
@@ -526,7 +526,7 @@ export function createHub(transport: HubTransport) {
     },
 
     /** Adds one for this room alone; its owner. */
-    addRoomSkill(channel: string, room: string, skill: NewSkill): Promise<TeamSkill> {
+    addRoomSkill(channel: string, room: string, skill: NewSkill): Promise<HubSkill> {
       return answer(transport, { method: "POST", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills`, body: skill });
     },
 
@@ -541,7 +541,7 @@ export function createHub(transport: HubTransport) {
     },
 
     /** Changes a skill's description or instructions. */
-    updateSkill(skill: string, change: { description?: string; body?: string }): Promise<TeamSkill> {
+    updateSkill(skill: string, change: { description?: string; body?: string }): Promise<HubSkill> {
       return answer(transport, { method: "PATCH", path: `/v1/skills/${part(skill)}`, body: change });
     },
 

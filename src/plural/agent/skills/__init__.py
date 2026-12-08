@@ -158,14 +158,14 @@ class SkillLibrary:
         home: Path,
         fetch: Fetch | None = None,
         builtin: Path | None = BUILTIN_DIR,
-        team: Path | None = None,
+        hub: Path | None = None,
     ) -> None:
         # Earlier roots win a name clash, so a project or home skill can replace a built-in one.
-        # The team's (ADR 0031) come after the project's and before this computer's own.
-        self._team = team
+        # The hub's (ADR 0031) come after the project's and before this computer's own.
+        self._hub = hub
         self._roots = (
             *((project.joinpath(*parts), SkillScope.PROJECT, False) for parts in SEARCH_DIRS),
-            *(((team, SkillScope.GLOBAL, False),) if team is not None else ()),
+            *(((hub, SkillScope.GLOBAL, False),) if hub is not None else ()),
             *((home.joinpath(*parts), SkillScope.GLOBAL, False) for parts in SEARCH_DIRS),
             *(((builtin, SkillScope.GLOBAL, True),) if builtin is not None else ()),
         )
@@ -271,8 +271,8 @@ class SkillLibrary:
             raise SkillError(f"no skill named {name}; installed: {self._names()}")
         if skill.builtin:
             raise SkillError(f"{name} is built into Plural and cannot be removed")
-        if self._team is not None and skill.path.parent == self._team:
-            raise SkillError(f"{name} is your team's; turn it off for this room in Plural")
+        if self._hub is not None and skill.path.parent == self._hub:
+            raise SkillError(f"{name} is your organization's; turn it off for this room in Plural")
         if skill.path.parent not in self._targets.values():
             raise SkillError(f"{name} lives in {skill.path.parent}; remove it there by hand")
         await asyncio.to_thread(shutil.rmtree, skill.path)

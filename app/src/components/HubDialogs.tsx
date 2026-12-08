@@ -2,7 +2,7 @@
 // after saying what that shows (ADR 0025).
 import { ChevronDownIcon, CopyIcon } from "lucide-react";
 import { ChannelConnectorsDialog, ConnectorsDialog } from "./hub/HubConnectors";
-import { type SkillsAt, TeamSkillsDialog } from "./hub/TeamSkillsDialog";
+import { type SkillsAt, HubSkillsDialog } from "./hub/HubSkillsDialog";
 import { useRef, useState, type ReactNode } from "react";
 import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
@@ -262,7 +262,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     return <OrgStudio key="edit-organization" organization={view.organization} owner={view.me.role === "owner"} members={members} channels={channels} onSaved={onChanged} onDeleted={() => { close(); onLeft(); }} onClose={close} />;
   }
   if (ask.kind === "skills") {
-    return <TeamSkillsDialog at={ask.at} onClose={close} />;
+    return <HubSkillsDialog at={ask.at} onClose={close} />;
   }
   if (ask.kind === "connectors") {
     return view === null ? null : <ConnectorsDialog view={view} members={members} onClose={close} />;

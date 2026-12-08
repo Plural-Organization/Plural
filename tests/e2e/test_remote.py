@@ -23,7 +23,6 @@ from plural.daemon.operations import Operations
 from plural.daemon.remote.link import RemoteLink
 from plural.daemon.remote.store import Decision, RemoteStore
 from plural.daemon.rooms import Rooms
-from plural.host.team import TeamStore
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.remote import machine_id
 from plural.protocol.ticket import TicketClaims
@@ -134,9 +133,7 @@ async def computer(tmp_path: Path) -> AsyncGenerator[Computer]:
     relay = f"ws://127.0.0.1:{port}"
     link = RemoteLink(
         store=store,
-        operations=Operations(
-            state, rooms, AgentSetup(state, {"ANTHROPIC_API_KEY": "k"}), TeamStore(state)
-        ),
+        operations=Operations(state, rooms, AgentSetup(state, {"ANTHROPIC_API_KEY": "k"})),
         confirm=confirm,
         signer=lambda: signer,
         certificate=my_certificate,
@@ -422,7 +419,6 @@ async def test_a_device_proves_it_holds_the_key_it_names(computer: Computer) -> 
     [
         ({"account": "a_stranger"}, 4404),
         ({"aud": "daemon"}, 4401),
-        ({"aud": "teams"}, 4401),
     ],
 )
 async def test_the_relay_joins_only_the_same_account_with_its_own_ticket(

@@ -1,4 +1,5 @@
-"""What a channel's room tells its agent of the team, and the tools to find more (ADR 0027)."""
+"""What a channel's room tells its agent of its organization, and the tools to find more
+(ADR 0027)."""
 
 import asyncio
 import json
@@ -10,7 +11,7 @@ import pytest
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolCtx, ToolError
-from plural.agent.tools.extra.team_context import (
+from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
     ContextReadTool,
     ContextSearchTool,
@@ -19,7 +20,7 @@ from plural.agent.tools.extra.team_context import (
     SearchArgs,
 )
 from plural.host.hub import HubRefused, HubUnreachable
-from plural.host.team_context import TeamContext
+from plural.host.org_context import OrgContext
 from plural.protocol.hub import ContextBrief, ContextEntry, ContextHit, ContextSearchPage
 
 NOW = datetime(2026, 12, 7, tzinfo=UTC)
@@ -79,11 +80,11 @@ def test_the_pinned_pages_go_into_the_system_prompt_organization_first() -> None
         channel=(page("ctx_2", "Rules", "Review first.", channel="ch_1"),),
     )
     hub.answers["/v1/channels/ch_1/context/brief"] = brief.model_dump_json().encode()
-    team = TeamContext(hub, lambda: "ch_1")
-    assert team.describe() is None
+    context = OrgContext(hub, lambda: "ch_1")
+    assert context.describe() is None
 
-    asyncio.run(team.refresh())
-    text = team.describe()
+    asyncio.run(context.refresh())
+    text = context.describe()
     assert text is not None
     assert text.startswith("<team_context>")
     assert text.index('<page id="ctx_1" title="🧭 Company" scope="organization">') < text.index(
@@ -94,21 +95,21 @@ def test_the_pinned_pages_go_into_the_system_prompt_organization_first() -> None
 
     # A hub that stops answering leaves the last pages in place.
     hub.answers["/v1/channels/ch_1/context/brief"] = HubUnreachable("down")
-    asyncio.run(team.refresh())
-    assert team.describe() == text
+    asyncio.run(context.refresh())
+    assert context.describe() == text
 
-    # A room the hub no longer shows has no team.
-    team.follow(lambda: None)
-    assert team.describe() is None
+    # A room the hub no longer shows has no organization.
+    context.follow(lambda: None)
+    assert context.describe() is None
 
 
 def test_nothing_pinned_says_nothing() -> None:
     hub = Hub()
     empty = ContextBrief(organization_id="org_1", channel_id="ch_1", organization=(), channel=())
     hub.answers["/v1/channels/ch_1/context/brief"] = empty.model_dump_json().encode()
-    team = TeamContext(hub, lambda: "ch_1")
-    asyncio.run(team.refresh())
-    assert team.describe() is None
+    context = OrgContext(hub, lambda: "ch_1")
+    asyncio.run(context.refresh())
+    assert context.describe() is None
 
 
 def test_search_and_read_name_each_page_and_its_id(tmp_path: Path) -> None:
@@ -127,19 +128,19 @@ def test_search_and_read_name_each_page_and_its_id(tmp_path: Path) -> None:
         .encode()
     )
     hub.answers["/v1/context/ctx_9"] = HubRefused(404, "not_found", "page not found")
-    team = TeamContext(hub, lambda: "ch_1")
+    context = OrgContext(hub, lambda: "ch_1")
     tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
 
-    found = asyncio.run(ContextSearchTool(team).run(SearchArgs(query="token refresh"), tool_ctx))
+    found = asyncio.run(ContextSearchTool(context).run(SearchArgs(query="token refresh"), tool_ctx))
     assert found.content == "## 🔑 Token refresh · page ctx_2 · channel\nRefresh 60 s early."
     assert hub.asked[-1] == ("GET", "/v1/channels/ch_1/context/search", "q=token%20refresh")
 
-    read = asyncio.run(ContextReadTool(team).run(ReadArgs(page="ctx_2"), tool_ctx))
+    read = asyncio.run(ContextReadTool(context).run(ReadArgs(page="ctx_2"), tool_ctx))
     assert read.content.startswith("## Token refresh · page ctx_2 · channel\n\nRefresh 60 s early.")
     with pytest.raises(ToolError, match="no page ctx_9"):
-        asyncio.run(ContextReadTool(team).run(ReadArgs(page="ctx_9"), tool_ctx))
+        asyncio.run(ContextReadTool(context).run(ReadArgs(page="ctx_9"), tool_ctx))
 
-    private = TeamContext(hub)
+    private = OrgContext(hub)
     with pytest.raises(ToolError, match="not shown in a channel"):
         asyncio.run(ContextSearchTool(private).run(SearchArgs(query="x"), tool_ctx))
 
@@ -153,8 +154,8 @@ def test_an_agent_suggests_a_page_that_waits_for_a_person(tmp_path: Path) -> Non
     hub.answers["/v1/orgs/org_1/context"] = (
         page("ctx_6", "Org", "x", status="proposed").model_dump_json().encode()
     )
-    team = TeamContext(hub, lambda: "ch_1", room="r_01ROOM")
-    tool = ContextProposeTool(team)
+    context = OrgContext(hub, lambda: "ch_1", room="r_01ROOM")
+    tool = ContextProposeTool(context)
     tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
 
     said = asyncio.run(tool.run(ProposeArgs(title="Release day", body="Thursdays."), tool_ctx))

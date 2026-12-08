@@ -1,7 +1,7 @@
 # pyright: reportPrivateUsage=false
 # The skills half of the fake hub, kept in its own file like the chat, the context and the
 # connectors: it uses the hub's helpers (identity, members, channels, rooms).
-"""Team skills on the fake hub (ADR 0031): SKILL.md files an organization, a channel or a room
+"""Skills on the fake hub (ADR 0031): SKILL.md files an organization, a channel or a room
 keeps for its agents. Kept in memory."""
 
 from typing import TYPE_CHECKING, Any
@@ -12,15 +12,15 @@ from starlette.routing import Route
 
 from plural.protocol.hub import (
     Channel,
+    HubSkill,
+    HubSkillCreate,
+    HubSkillPage,
+    HubSkillUpdate,
     OrgMember,
     OrgRole,
     RoomEntry,
     RoomSkills,
     SkillLevel,
-    TeamSkill,
-    TeamSkillCreate,
-    TeamSkillPage,
-    TeamSkillUpdate,
 )
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ def _admin(member: OrgMember) -> bool:
 class Skills:
     def __init__(self, hub: "FakeHub") -> None:
         self.hub = hub
-        self.skills: dict[str, TeamSkill] = {}
+        self.skills: dict[str, HubSkill] = {}
         # room id -> the inherited skills its owner turned off
         self.off: dict[str, set[str]] = {}
 
@@ -47,7 +47,7 @@ class Skills:
 
     def _at(
         self, level: SkillLevel, organization: str, channel: str | None, room: str | None
-    ) -> list[TeamSkill]:
+    ) -> list[HubSkill]:
         return sorted(
             (
                 s
@@ -63,7 +63,7 @@ class Skills:
     def _may_channel(self, channel: Channel, member: OrgMember, account: str) -> bool:
         return _admin(member) or channel.created_by == account
 
-    def _may(self, skill: TeamSkill, account: str) -> bool:
+    def _may(self, skill: HubSkill, account: str) -> bool:
         member = self.hub._member(skill.organization_id, account)
         if skill.level == SkillLevel.ORGANIZATION:
             return _admin(member)
@@ -75,7 +75,7 @@ class Skills:
 
     def _add(
         self,
-        asked: TeamSkillCreate,
+        asked: HubSkillCreate,
         account: str,
         level: SkillLevel,
         organization: str,
@@ -85,7 +85,7 @@ class Skills:
         if any(s.name == asked.name for s in self._at(level, organization, channel, room)):
             raise self._error(409, "name_taken", "a skill here already has that name")
         now = self.hub.clock()
-        skill = TeamSkill(
+        skill = HubSkill(
             id=self.hub._id("skill"),
             organization_id=organization,
             level=level,
@@ -114,8 +114,8 @@ class Skills:
     def resolved(self, channel: Channel, room_id: str) -> RoomSkills:
         org = channel.organization_id
         off = self.off.get(room_id, set())
-        chosen: dict[str, TeamSkill] = {}
-        turned_off: list[TeamSkill] = []
+        chosen: dict[str, HubSkill] = {}
+        turned_off: list[HubSkill] = []
         for skill in [
             *self._at(SkillLevel.ORGANIZATION, org, None, None),
             *self._at(SkillLevel.CHANNEL, org, channel.id, None),
@@ -147,7 +147,7 @@ class Skills:
         organization = str(request.path_params["organization"])
         self.hub._member(organization, account)
         items = self._at(SkillLevel.ORGANIZATION, organization, None, None)
-        return self.hub._json(TeamSkillPage(items=tuple(items)))
+        return self.hub._json(HubSkillPage(items=tuple(items)))
 
     async def add_org_skill(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -156,14 +156,14 @@ class Skills:
             raise self._error(
                 403, "forbidden", "only owners and admins add the organization's skills"
             )
-        asked = await self.hub._body(request, TeamSkillCreate)
+        asked = await self.hub._body(request, HubSkillCreate)
         return self._add(asked, account, SkillLevel.ORGANIZATION, organization)
 
     async def channel_skills(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
         channel, _ = self.hub._channel(str(request.path_params["channel"]), account)
         items = self._at(SkillLevel.CHANNEL, channel.organization_id, channel.id, None)
-        return self.hub._json(TeamSkillPage(items=tuple(items)))
+        return self.hub._json(HubSkillPage(items=tuple(items)))
 
     async def add_channel_skill(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -174,7 +174,7 @@ class Skills:
             )
         if channel.archived_at is not None:
             raise self._error(409, "channel_archived", "an archived channel is read-only")
-        asked = await self.hub._body(request, TeamSkillCreate)
+        asked = await self.hub._body(request, HubSkillCreate)
         return self._add(asked, account, SkillLevel.CHANNEL, channel.organization_id, channel.id)
 
     async def room_skills(self, request: Request) -> Response:
@@ -187,7 +187,7 @@ class Skills:
         channel, room = self._room(request, account)
         if room.owner_account_id != account:
             raise self._error(403, "forbidden", "only the room's owner adds its skills")
-        asked = await self.hub._body(request, TeamSkillCreate)
+        asked = await self.hub._body(request, HubSkillCreate)
         return self._add(
             asked, account, SkillLevel.ROOM, channel.organization_id, channel.id, room.id
         )
@@ -227,7 +227,7 @@ class Skills:
             raise self._error(404, "not_found", "skill not found")
         if not self._may(skill, account):
             raise self._error(403, "forbidden", "you may not change this skill")
-        asked = await self.hub._body(request, TeamSkillUpdate)
+        asked = await self.hub._body(request, HubSkillUpdate)
         changed = skill.model_copy(
             update={**asked.model_dump(exclude_none=True), "updated_at": self.hub.clock()}
         )

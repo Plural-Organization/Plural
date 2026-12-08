@@ -1,8 +1,9 @@
-"""What a room's agent knows of its team (ADR 0027): the pinned pages of the organization and of the
-room's channel go into the system prompt, and the agent searches and reads the rest.
+"""What a room's agent knows of its organization (ADR 0027): the pinned pages of the organization
+and of the room's channel go into the system prompt, and the agent searches and reads the rest.
 
-Only a room shown in a channel has a team. The host asks the hub as the signed-in account, so the
-agent sees what its owner may see, and asks again every half minute so an edit reaches the next run.
+Only a room shown in a channel has an organization. The host asks the hub as the signed-in account,
+so the agent sees what its owner may see, and asks again every half minute so an edit reaches the
+next run.
 """
 
 import asyncio
@@ -15,7 +16,7 @@ from urllib.parse import quote
 import structlog
 
 from plural.agent.prompts import tag
-from plural.agent.tools.extra.team_context import TeamContextUnavailable
+from plural.agent.tools.extra.org_context import OrgContextUnavailable
 from plural.host.hub import HubRefused, HubUnreachable
 from plural.protocol.hub import (
     CONTEXT_PINNED_MAX,
@@ -66,9 +67,9 @@ def brief_text(brief: ContextBrief) -> str | None:
         ]
 
     parts = [
-        "Pages your team pinned for its agents, the organization's first, then the channel's. The "
-        "channel's pages refine the organization's where they differ. More pages are found with "
-        "context_search. When an answer rests on a page, name it.",
+        "Pages your organization pinned for its agents, the organization's first, then the "
+        "channel's. The channel's pages refine the organization's where they differ. More pages "
+        "are found with context_search. When an answer rests on a page, name it.",
         *level("organization", brief.organization),
         *level("channel", brief.channel),
     ]
@@ -78,7 +79,7 @@ def brief_text(brief: ContextBrief) -> str | None:
     return tag("team_context", text)
 
 
-class TeamContext:
+class OrgContext:
     """The pinned pages for the system prompt, and search and reading for the agent's tools."""
 
     def __init__(
@@ -103,14 +104,14 @@ class TeamContext:
         self._channel = channel
 
     def describe(self) -> str | None:
-        """What the system prompt holds of the team; the last answer the hub gave."""
+        """What the system prompt holds of the organization; the last answer the hub gave."""
         return self._text if self._for == self._channel() else None
 
     def _where(self) -> str:
         channel = self._channel()
         if not channel:
-            raise TeamContextUnavailable(
-                "this room is not shown in a channel, so it has no team context"
+            raise OrgContextUnavailable(
+                "this room is not shown in a channel, so it has no organization context"
             )
         return channel
 
@@ -127,8 +128,8 @@ class TeamContext:
             self._for = channel
             self._at = self._clock()
         except (HubUnreachable, HubRefused) as error:
-            # The last answer stays: a page pinned a minute ago is still the team's.
-            log.warning("team_context.not_refreshed", reason=str(error))
+            # The last answer stays: a page pinned a minute ago is still the organization's.
+            log.warning("org_context.not_refreshed", reason=str(error))
 
     async def run(self) -> None:
         while True:
@@ -142,7 +143,7 @@ class TeamContext:
                 "GET", f"/v1/channels/{channel}/context/search", query=f"q={quote(query)}"
             )
         except (HubUnreachable, HubRefused) as error:
-            raise TeamContextUnavailable(f"the hub did not answer the search: {error}") from None
+            raise OrgContextUnavailable(f"the hub did not answer the search: {error}") from None
         return ContextSearchPage.model_validate_json(reply)
 
     async def read(self, page: str) -> ContextEntry:
@@ -151,10 +152,10 @@ class TeamContext:
             reply = await self._client.forward("GET", f"/v1/context/{quote(page)}")
         except HubRefused as error:
             if error.status == 404:
-                raise TeamContextUnavailable(f"there is no page {page}") from None
-            raise TeamContextUnavailable(f"the hub did not give the page: {error}") from None
+                raise OrgContextUnavailable(f"there is no page {page}") from None
+            raise OrgContextUnavailable(f"the hub did not give the page: {error}") from None
         except HubUnreachable as error:
-            raise TeamContextUnavailable(f"the hub did not give the page: {error}") from None
+            raise OrgContextUnavailable(f"the hub did not give the page: {error}") from None
         return ContextEntry.model_validate_json(reply)
 
     async def propose(
@@ -164,9 +165,7 @@ class TeamContext:
         if organization and self._organization is None:
             await self.refresh()
         if organization and self._organization is None:
-            raise TeamContextUnavailable(
-                "the hub did not say which organization this channel is in"
-            )
+            raise OrgContextUnavailable("the hub did not say which organization this channel is in")
         path = (
             f"/v1/orgs/{self._organization}/context"
             if organization
@@ -187,5 +186,5 @@ class TeamContext:
                 idempotency_key=uuid.uuid4().hex,
             )
         except (HubUnreachable, HubRefused) as error:
-            raise TeamContextUnavailable(f"the hub did not take the suggestion: {error}") from None
+            raise OrgContextUnavailable(f"the hub did not take the suggestion: {error}") from None
         return ContextEntry.model_validate_json(reply)

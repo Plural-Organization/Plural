@@ -6,7 +6,7 @@ import type { BriefingSharing } from "@plural/client";
 export const BRIEFING_CHOICES: { id: BriefingSharing; label: string }[] = [
   { id: "off", label: "Nobody can ask" },
   { id: "ask", label: "I decide each time" },
-  { id: "team", label: "My team gets them at once" },
+  { id: "team", label: "My organization gets them at once" },
 ];
 
 const COVERED: Record<BriefingSharing, true> = { off: true, ask: true, team: true };

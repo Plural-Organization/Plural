@@ -5,18 +5,17 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from plural.host.team import is_tunnel_host
 from plural.security.identity import (
     Identity,
     authorization,
     build_hub_proof,
-    build_team_proof,
-    join_message,
     request_message,
     room_join_message,
 )
 
-OUTPUT = Path(__file__).resolve().parents[1] / "client" / "test" / "fixtures" / "team-vectors.json"
+OUTPUT = (
+    Path(__file__).resolve().parents[1] / "client" / "test" / "fixtures" / "signing-vectors.json"
+)
 
 SEED = bytes(range(32))
 PKCS8_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
@@ -25,25 +24,13 @@ TIMESTAMP = 1767225600
 NONCE = "0011223344556677"
 
 REQUESTS = (
-    ("GET", "/teams/t_1/sessions", b""),
-    ("POST", "/teams/t_1/invites", b""),
-    ("post", "/teams/t_1/members", '{"name":"Алия","role":"member"}'.encode()),
+    ("GET", "/v1/orgs", b""),
+    ("POST", "/v1/channels/c_1/rooms/r_1/pass", b'{"key":"k"}'),
+    ("post", "/v1/orgs/o_1/channels", '{"name":"Алия"}'.encode()),
 )
 JOINS = (
     ("wss://relay.example.com/r_abc", "r_abc"),
     ("wss://127.0.0.1:8787/r_x?token=1", "r_x"),
-)
-TUNNEL_HOSTS = (
-    "abc.trycloudflare.com",
-    "ABC.Ngrok-Free.App:443",
-    "x.ngrok-free.dev",
-    "x.ngrok.io",
-    "x.loca.lt",
-    "relay.example.com",
-    "relay.example.com:8787",
-    "mytrycloudflare.com",
-    "trycloudflare.com",
-    "127.0.0.1:8787",
 )
 
 
@@ -72,19 +59,6 @@ def render() -> str:
             }
             for method, path, body in REQUESTS
         ],
-        "joins": [
-            {
-                "url": url,
-                "room": room,
-                "timestamp": TIMESTAMP,
-                "nonce": NONCE,
-                "message": join_message(url, room, TIMESTAMP, NONCE).decode(),
-                "proof": build_team_proof(
-                    identity, CERTIFICATE, url, room, timestamp=TIMESTAMP, nonce=NONCE
-                ).model_dump(),
-            }
-            for url, room in JOINS
-        ],
         "room_joins": [
             {
                 "url": url,
@@ -96,7 +70,6 @@ def render() -> str:
             }
             for url, room in JOINS
         ],
-        "tunnel_hosts": [{"host": host, "tunnel": is_tunnel_host(host)} for host in TUNNEL_HOSTS],
     }
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
@@ -106,7 +79,7 @@ def main() -> int:
     if "--check" in sys.argv:
         current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
         if current != rendered:
-            print("team vectors are stale: run scripts/gen_team_vectors.py", file=sys.stderr)
+            print("signing vectors are stale: run scripts/gen_signing_vectors.py", file=sys.stderr)
             return 1
         return 0
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)

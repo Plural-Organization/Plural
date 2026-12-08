@@ -32,15 +32,13 @@ import {
   SlashError,
   stepMatch,
   status,
-  type Briefing,
   type Command,
-  type Conflict,
   type ConnectionStatus,
   type PermissionMode,
   type PluginAsked,
   type Session,
 } from "@plural/client";
-import { COMMANDS, pluginHints, shortcutCommand, skillHints, type AskTarget } from "./commands";
+import { COMMANDS, pluginHints, shortcutCommand, skillHints } from "./commands";
 import { listSessions, resolveSession } from "@plural/engine/sessions";
 import { parseAsk } from "./lib/ask";
 import { feedId, FeedRow, PinnedPrompt, pinId } from "./components/Cards";
@@ -60,16 +58,11 @@ import { TopBar } from "./components/TopBar";
 import { SCOPES, TrayView, type Form, type FormStep, type McpWizard, type Row, type Tray } from "./components/Tray";
 import { addCommand, MCP_CATALOG, wizardFields } from "./mcpCatalog";
 import { Compacting, Working } from "./components/Working";
-import { InviteDialog } from "./components/InviteDialog";
-import { LeaveDialog } from "./components/LeaveDialog";
-import { ShareDialog } from "./components/ShareDialog";
-import { candidateFolders } from "./folders";
 import { callGraphRows, contextRows, helpRows, pluginRows, policyRows, skillRows, traceRows, usageRows, whoRows } from "./trays";
 import type { Alerts } from "./alerts";
 import type { UpdateState, Updater } from "./update";
-import { describeConflict, type SpaceRow, type Summary } from "./spaces";
 import { explain } from "./failure";
-import { absorb, emptyFeed, lastReply, withBanner, withBriefing, withNotice, type Feed, type FeedItem, type Tone } from "./feed";
+import { absorb, emptyFeed, lastReply, withBanner, withNotice, type Feed, type FeedItem, type Tone } from "./feed";
 import type { AgentControl } from "@plural/engine/control";
 import type { Keys } from "@plural/engine/credentials";
 import type { AgentChoice, PresetId } from "@plural/engine/presets";
@@ -89,11 +82,6 @@ export interface AppProps {
   version: string;
   guestLink: string | null;
   importUrl?: string | null;
-  teamLink?: string | null;
-  onInviteTeam?: () => Promise<string>;
-  onShareHost?: (folder: string) => Promise<void>;
-  // Leaving the team (or deleting it, for its owner): what the button says and what it does once confirmed.
-  onLeaveTeam?: { owner: boolean; run: () => Promise<void> };
   settings?: Settings;
   onSettings?: (settings: Settings) => void;
   // The prompts sent before, for the up key; without it they last until the program closes.
@@ -106,26 +94,19 @@ export interface AppProps {
   initialPrompt?: string | null;
   alerts?: Alerts;
   updater?: Updater;
-  active?: boolean;
-  viewing?: string | null;
-  spaces?: SpaceRow[];
-  teamName?: string | null;
-  sharing?: boolean;
-  teamError?: string | null;
-  onOpenSpace?: (id: string) => void;
-  onClose?: () => void;
   onSummary?: (summary: Summary) => void;
-  onGiveBriefing?: (briefing: { source: string; as_of_seq: number; text: string }) => Promise<void>;
-  // Asks a teammate's agent without opening their session; `target` is `name` or `name:repo`.
-  onAsk?: (target: string, request: { focus: string | null; update: boolean }, progress: (text: string) => void) => Promise<Briefing>;
-  askTargets?: AskTarget[];
-  conflicts?: Conflict[];
   splash?: boolean;
   onQuit: () => void;
   /** Leave this session for another one this client hosts: a fork, or one /resume found. */
   onSwitch?: (room: string) => void;
   /** Start a host on this computer that takes the room over, from this person's own link to it: the host offered them its seat. */
   onTakeOver?: (link: string) => void;
+}
+
+export type Phase = "idle" | "running" | "waiting" | "done";
+
+export interface Summary {
+  phase: Phase;
 }
 
 type Focus = "composer" | "inbox" | "search";
@@ -153,10 +134,6 @@ export function App({
   version,
   guestLink,
   importUrl = null,
-  teamLink = null,
-  onInviteTeam,
-  onShareHost,
-  onLeaveTeam,
   settings: initialSettings,
   onSettings,
   history,
@@ -168,19 +145,7 @@ export function App({
   initialPrompt = null,
   alerts,
   updater,
-  active = true,
-  viewing = null,
-  spaces,
-  teamName = null,
-  sharing = true,
-  teamError = null,
-  onOpenSpace,
-  onClose,
   onSummary,
-  onGiveBriefing,
-  onAsk,
-  askTargets,
-  conflicts = [],
   splash = false,
   onQuit,
   onSwitch,
@@ -193,9 +158,6 @@ export function App({
   setTheme(settings.theme);
   const syntax = useMemo(() => createSyntaxStyle(renderer), [renderer, settings.theme]);
   const [dialog, setDialog] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [leaveOpen, setLeaveOpen] = useState(false);
   const [setup, setSetup] = useState<{ first: boolean; back: boolean } | null>(null);
   const [extrasPrompt, setExtrasPrompt] = useState<{ preselect: string | null; reason: string | null; back: boolean } | null>(null);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -217,7 +179,7 @@ export function App({
   // The room a trace has in the tray, read when one arrives: beside the side panel when it shows.
   const traceWidth = useRef(width);
   traceWidth.current = width - (settings.panel && width >= MIN_WIDTH_FOR_PANEL ? SIDEBAR_WIDTH : 0) - 10;
-  const initial = useMemo(() => withBanner(emptyFeed(), { kind: "banner", id: "banner", room, version, guestLink, teamLink }), []);
+  const initial = useMemo(() => withBanner(emptyFeed(), { kind: "banner", id: "banner", room, version, guestLink }), []);
   const [feed, setFeed] = useState<Feed>(initial);
   const feedRef = useRef(initial);
   const [connection, setConnection] = useState<ConnectionStatus>(client.status);
@@ -575,26 +537,6 @@ export function App({
   const phase = canAnswer && items.length > 0 ? "waiting" : running ? "running" : finished ? "done" : "idle";
   useEffect(() => onSummary?.({ phase }), [phase]);
 
-  const knownConflicts = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    const keys = new Set(conflicts.map((conflict) => `${conflict.room}:${conflict.paths.join(",")}`));
-    for (const conflict of conflicts) {
-      if (!knownConflicts.current.has(`${conflict.room}:${conflict.paths.join(",")}`)) {
-        notify("warn", `${describeConflict(conflict)}${conflict.same_branch ? "" : ` on ${conflict.branch ?? "another branch"}`}`);
-        showToast("Same file", describeConflict(conflict), "accent", "⚠");
-      }
-    }
-    knownConflicts.current = keys;
-  }, [conflicts]);
-
-  useEffect(() => {
-    if (!active) {
-      setDialog(false);
-      setFocus((current) => (current === "search" ? "composer" : current));
-      setFound(null);
-    }
-  }, [active]);
-
   useEffect(() => {
     if (initialSettings) {
       setSettings(initialSettings);
@@ -758,34 +700,17 @@ export function App({
     const waiting = Object.values(state.briefing_requests);
     show("asks", [
       [{ text: `this session shares briefings: ${state.briefing_sharing}`, bold: true }, { text: "  (/ask share off|ask|team)", fg: theme.dim }],
-      [{ text: "ask a teammate's agent: /ask @name <question>", fg: theme.dim }],
       ...waiting.map((ask): Row => [{ text: ask.name }, { text: ask.focus ? `  ${ask.focus}` : "", fg: theme.dim }]),
     ]);
   };
-  const askTeammate = (target: string, request: { focus: string | null; update: boolean }): void => {
-    if (!onAsk) {
-      warn("ask", "you can ask a teammate's agent once you are in a team: plural team join");
-      return;
-    }
-    notify("dim", `asking @${target}${request.focus ? `: ${request.focus}` : ""}`);
-    onAsk(target, request, (text) => notify("dim", text)).then(
-      (briefing) => commit(withBriefing(feedRef.current, briefing)),
-      (error: unknown) => notify("warn", error instanceof Error ? error.message : String(error)),
-    );
-  };
-  // From a teammate's session the answer goes to my own host; in my own session I am the host.
+  // In my own session I am the host: the answer goes to my agent.
   const giveBriefing = (item: Extract<FeedItem, { kind: "briefing" }>): void => {
     const briefing = { source: item.from, as_of_seq: item.asOf, text: item.text };
-    if (onGiveBriefing) {
-      onGiveBriefing(briefing).then(
-        () => notify("ok", `${item.from}'s answer is in your agent's notes, it reads it at its next prompt. Click “you” to go back`),
-        (error: unknown) => notify("warn", error instanceof Error ? error.message : String(error)),
-      );
-    } else if (isHost) {
+    if (isHost) {
       send({ type: "briefing.import", ...briefing });
       notify("ok", `${item.from}'s answer is in your agent's notes, it reads it at its next prompt`);
     } else {
-      warn("ask", "an answer goes to your own agent: ask for it from your own session, or from a teammate's");
+      warn("ask", "an answer goes to your own agent: give it from your own session");
     }
   };
   // One function for the life of the app, like copyText: a feed entry is not redrawn for a new callback.
@@ -1265,12 +1190,10 @@ export function App({
         } else if (intent.kind === "give") {
           const last = feedRef.current.items.filter((entry) => entry.kind === "briefing").at(-1);
           if (last === undefined || last.kind !== "briefing") {
-            warn("ask", "there is no answer here yet, /ask @name <question> asks for one");
+            warn("ask", "there is no answer here yet, /ask <question> in a joined session asks for one");
           } else {
             giveBriefing(last);
           }
-        } else if (intent.target !== null) {
-          askTeammate(intent.target, { focus: intent.focus, update: intent.update });
         } else if (isHost) {
           showBriefingSharing();
         } else {
@@ -1520,12 +1443,7 @@ export function App({
   };
 
   useKeyboard((key) => {
-    if (!active || dialog || inviteOpen || shareOpen || leaveOpen || intro || extrasPrompt !== null || setup !== null) {
-      return;
-    }
-    if (key.ctrl && key.name === "w" && viewing !== null && onClose) {
-      key.preventDefault();
-      onClose();
+    if (dialog || intro || extrasPrompt !== null || setup !== null) {
       return;
     }
     if (key.name === "f2") {
@@ -1661,7 +1579,7 @@ export function App({
 
   useSelectionHandler((selection) => {
     const text = selection.getSelectedText();
-    if (!active || !text || !settings.copyOnSelect) {
+    if (!text || !settings.copyOnSelect) {
       return;
     }
     if (copying.current) {
@@ -1715,17 +1633,9 @@ export function App({
   }
 
   return (
-    <box flexDirection="row" width={width} height={height} backgroundColor={theme.bg} visible={active}>
+    <box flexDirection="row" width={width} height={height} backgroundColor={theme.bg}>
       <box flexDirection="column" flexGrow={1} minWidth={0}>
-        <TopBar state={state} update={update} team={teamName ?? null} sharing={sharing} onSettings={() => setDialog(true)} />
-        {viewing !== null ? (
-          <box flexShrink={0} height={1} paddingX={2} backgroundColor={theme.panel}>
-            <text fg={theme.info} wrapMode="none">
-              viewing {viewing}
-              <span fg={theme.dim}> · ctrl+w closes</span>
-            </text>
-          </box>
-        ) : null}
+        <TopBar state={state} update={update} onSettings={() => setDialog(true)} />
         {pinnedItem ? (
           <PinnedPrompt
             item={pinnedItem}
@@ -1795,14 +1705,13 @@ export function App({
           <SearchBar query={query} count={hits.length} position={hitIndex} preview={matched} onQuery={search} onStep={step} onClose={closeSearch} />
         ) : null}
         <Composer
-          focused={active && focus === "composer" && !dialog && !inviteOpen && !shareOpen && !leaveOpen && extrasPrompt === null && setup === null}
+          focused={focus === "composer" && !dialog && extrasPrompt === null && setup === null}
           placeholder={asking ? `${asking.label}${asking.hint ? ` · ${asking.hint}` : ""}` : placeholder}
           remember={!asking?.secret}
           {...(history ? { history } : {})}
           role={me?.role}
           people={mentionable(state, projection.meId)}
           commands={suggested}
-          askTargets={askTargets}
           seed={seed}
           label={editing ? "editing the proposal: enter approves it, esc cancels" : null}
           route={asking || editing ? () => null : (text) => routeOf(text, state, projection.meId)}
@@ -1891,38 +1800,7 @@ export function App({
       {extrasPrompt !== null && control ? (
         <ExtrasDialog width={width} height={height} control={control} preselect={extrasPrompt.preselect} reason={extrasPrompt.reason} onClose={closeExtras} />
       ) : null}
-      {inviteOpen ? (
-        <InviteDialog
-          width={width}
-          height={height}
-          canTeam={onInviteTeam !== undefined}
-          teamName={teamName}
-          onRoom={() => {
-            setInviteOpen(false);
-            send({ type: "invite.create", role: "participant", ttl_s: 3600, reusable: true });
-          }}
-          onTeam={async () => {
-            const command = await onInviteTeam!();
-            copy(command, "Team invite copied", "reusable · no expiry");
-            setInviteOpen(false);
-          }}
-          onClose={() => setInviteOpen(false)}
-        />
-      ) : null}
-      {shareOpen && onShareHost ? (
-        <ShareDialog
-          width={width}
-          height={height}
-          teamName={teamName}
-          folders={candidateFolders(process.cwd())}
-          onShare={onShareHost}
-          onClose={() => setShareOpen(false)}
-        />
-      ) : null}
-      {leaveOpen && onLeaveTeam && teamName ? (
-        <LeaveDialog width={width} height={height} teamName={teamName} owner={onLeaveTeam.owner} onConfirm={onLeaveTeam.run} onClose={() => setLeaveOpen(false)} />
-      ) : null}
-      {showPanel ? <Sidebar projection={projection} room={room} spaces={spaces} teamName={teamName} teamError={teamError} onOpenSpace={onOpenSpace} inbox={items} running={running} status={runStatus} onSettings={() => setDialog(true)} onInvite={() => setInviteOpen(true)} onShare={onShareHost ? () => setShareOpen(true) : undefined} onLeaveTeam={onLeaveTeam ? { label: onLeaveTeam.owner ? "disband team" : "leave team", press: () => setLeaveOpen(true) } : undefined} update={update} /> : null}
+      {showPanel ? <Sidebar projection={projection} room={room} inbox={items} running={running} status={runStatus} onSettings={() => setDialog(true)} onInvite={() => send({ type: "invite.create", role: "participant", ttl_s: 3600, reusable: true })} update={update} /> : null}
     </box>
   );
 }

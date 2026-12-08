@@ -1,16 +1,6 @@
 import { expect, test } from "vitest";
-import { hubProof, isTunnelHost, joinMessage, requestMessage, roomJoinMessage } from "../src";
-import vectors from "./fixtures/team-vectors.json";
-
-test("the messages signed match the Python reference", () => {
-  for (const item of vectors.requests) {
-    const hash = item.message.split("\n").at(-1)!;
-    expect(requestMessage(item.method, item.path, hash, item.timestamp, item.nonce)).toBe(item.message);
-  }
-  for (const item of vectors.joins) {
-    expect(joinMessage(item.url, item.room, item.timestamp, item.nonce)).toBe(item.message);
-  }
-});
+import { hubProof, roomJoinMessage } from "../src";
+import vectors from "./fixtures/signing-vectors.json";
 
 test("a join with a room pass is the one the Python host checks, signature included", async () => {
   const pkcs8 = Uint8Array.from(vectors.identity.pkcs8_hex.match(/../g)!, (byte) => parseInt(byte, 16));
@@ -20,11 +10,5 @@ test("a join with a room pass is the one the Python host checks, signature inclu
     const { ts, nonce, room_pass: roomPass } = item.proof;
     expect(roomJoinMessage(item.url, item.room, ts, nonce)).toBe(item.message);
     expect(await hubProof(roomPass, sign, item.url, item.room, { timestamp: ts, nonce })).toEqual(item.proof);
-  }
-});
-
-test("tunnel hosts are told apart as the Python host does", () => {
-  for (const item of vectors.tunnel_hosts) {
-    expect(isTunnelHost(item.host), item.host).toBe(item.tunnel);
   }
 });
