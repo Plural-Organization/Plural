@@ -21,6 +21,7 @@ from plural.protocol.commands import (
     PromptSubmit,
     ProposalDecide,
     SessionHello,
+    TypingSet,
 )
 from plural.protocol.envelope import Envelope, ErrorCode, Kind
 from plural.protocol.events import (
@@ -28,6 +29,7 @@ from plural.protocol.events import (
     AttachmentAdded,
     ErrorRaised,
     Event,
+    ParticipantTyping,
     PromptAccepted,
     ProposalCreated,
     RunEnded,
@@ -237,6 +239,30 @@ async def test_a_short_disconnect_does_not_write_leave_and_join_events(host: Hos
     host.inbox.put(Disconnected(again))
     await eventually(lambda: not host.actor.state.participants[participant_id].connected)
     assert host.actor.state.last_seq == before + 1
+
+
+async def test_typing_ends_with_the_connection_even_inside_the_grace(host: Host) -> None:
+    owner = MemoryConnection("c_host")
+    await connect(host, owner, SessionHello(client=CLIENT, token=host.host_token))
+    invite = host.invites.create(Role.PARTICIPANT, 600)
+    guest = MemoryConnection("c_guest")
+    welcome = await connect(
+        host, guest, SessionHello(client=CLIENT, invite=invite.code, name="Alia")
+    )
+    send(host, guest, TypingSet(typing=True))
+    await eventually(lambda: owner.first(ParticipantTyping) is not None)
+
+    host.inbox.put(Disconnected(guest))
+    again = MemoryConnection("c_guest_again")
+    await connect(host, again, SessionHello(client=CLIENT, token=welcome.token))
+    send(host, again, TypingSet(typing=True))
+    # Stopped when the connection dropped, so typing again is news to the room.
+    await eventually(
+        lambda: (
+            [e.typing for e in owner.events() if isinstance(e, ParticipantTyping)]
+            == [True, False, True]
+        )
+    )
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32

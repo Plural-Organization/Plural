@@ -2427,6 +2427,8 @@ class SessionActor:
         participant_id = self._publisher.unbind(connection)
         if participant_id is None or self._publisher.is_online(participant_id):
             return
+        # Typing belongs to the connection that dropped; only the seat waits out the grace.
+        await self._set_typing(participant_id, typing=False)
         participant = self._state.participants.get(participant_id)
         if (
             participant is None
