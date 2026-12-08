@@ -104,7 +104,7 @@ export function AssistantDialog({ organization, may, onClose }: { organization: 
           {problem !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem}</p> : null}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button data-dialog-close variant="ghost" onClick={onClose}>
             {t("Done")}
           </Button>
         </DialogFooter>

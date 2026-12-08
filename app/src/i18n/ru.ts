@@ -1490,4 +1490,5 @@ export const ru: Record<string, string> = {
   "Share a session here": "Поделиться сессией здесь",
   "Write a page for the team": "Написать страницу для команды",
   "Mention @Plural in a message, and it answers here from the chat and the team's pages.": "Упомяните @Plural в сообщении, и он ответит здесь по чату и страницам команды.",
+  "Profile": "Профиль",
 };

@@ -2,6 +2,7 @@
 // after saying what that shows (ADR 0025).
 import { ChevronDownIcon, CopyIcon } from "lucide-react";
 import { ChannelConnectorsDialog, ConnectorsDialog } from "./hub/HubConnectors";
+import { OrgSettings, type SettingsSection } from "./hub/OrgSettings";
 import { type SkillsAt, TeamSkillsDialog } from "./hub/TeamSkillsDialog";
 import { AssistantDialog } from "./hub/AssistantDialog";
 import { useRef, useState, type ReactNode } from "react";
@@ -30,7 +31,8 @@ export type HubAsk =
   | { kind: "connectors" }
   | { kind: "channel-connectors"; channel: HubChannel; may: boolean }
   | { kind: "skills"; at: SkillsAt }
-  | { kind: "assistant"; organization: string; may: boolean };
+  | { kind: "assistant"; organization: string; may: boolean }
+  | { kind: "settings"; section: SettingsSection };
 
 /** A session this computer keeps that could be shared. */
 export interface Shareable {
@@ -230,7 +232,7 @@ function Share({ organizationName, allowed, sessions, onShare, onClose }: {
   );
 }
 
-export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk, onOrganization, onChanged, onLeft, onShare }: {
+export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk, onOrganization, onChanged, onLeft, onShare, onPages }: {
   ask: HubAsk | null;
   /** What to call this person in an organization they join. */
   name: string;
@@ -250,9 +252,36 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
   onLeft: () => void;
   /** Shares `session` in `channel`, or a new room in a folder asked for; false when none was chosen. */
   onShare: (channel: string, session: Shareable | null) => Promise<boolean>;
+  /** Opens the organization's pages. */
+  onPages: () => void;
 }) {
   if (ask === null) return null;
   const close = () => onAsk(null);
+  // The organization's own settings are sections of one window.
+  const section: SettingsSection | null =
+    ask.kind === "settings" ? ask.section
+    : ask.kind === "members" ? "people"
+    : ask.kind === "connectors" ? "connectors"
+    : ask.kind === "assistant" ? "plural"
+    : ask.kind === "edit-organization" ? "profile"
+    : ask.kind === "skills" && ask.at.level === "organization" ? "skills"
+    : null;
+  if (section !== null) {
+    return view === null ? null : (
+      <OrgSettings
+        view={view}
+        members={members}
+        channels={channels}
+        section={section}
+        onSection={(next) => onAsk({ kind: "settings", section: next })}
+        onPages={() => { close(); onPages(); }}
+        onInvite={() => onAsk({ kind: "invite", organization: view.organization.id })}
+        onChanged={onChanged}
+        onLeft={() => { close(); onLeft(); }}
+        onClose={close}
+      />
+    );
+  }
   if (ask.kind === "invite") {
     return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} onClose={close} />;
   }
@@ -331,6 +360,8 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
   if (ask.kind === "share") {
     return <Share key="share" organizationName={ask.organizationName} allowed={view === null || canShare(view.me)} sessions={sessions} onShare={(session) => onShare(ask.channel, session)} onClose={close} />;
   }
+  // Settings opened above, or not at all with no organization on screen.
+  if (ask.kind === "settings") return null;
   const switcher = (
     <button type="button" className="self-start text-xs text-muted-foreground underline hover:text-foreground" onClick={() => onAsk({ kind: "add", join: !ask.join })}>
       {ask.join ? t("Create a new organization instead") : t("I have an invite code")}

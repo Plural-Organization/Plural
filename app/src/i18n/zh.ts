@@ -1490,4 +1490,5 @@ export const zh: Record<string, string> = {
   "Share a session here": "在此分享会话",
   "Write a page for the team": "为团队写一页",
   "Mention @Plural in a message, and it answers here from the chat and the team's pages.": "在消息中提及 @Plural，它会根据聊天和团队页面在这里回答。",
+  "Profile": "资料",
 };

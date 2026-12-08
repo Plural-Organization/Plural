@@ -155,26 +155,16 @@ export function OrgSidebar({
               <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
             </MenuTrigger>
             <MenuPopup align="start" className="min-w-48">
-              <MenuItem onClick={() => onAsk({ kind: "members" })}>
+              <MenuItem onClick={() => onAsk({ kind: "settings", section: "people" })}>
                 <UsersIcon /> {t("Members")}
               </MenuItem>
               <MenuItem onClick={() => onContext(null)}>
                 <BookOpenIcon /> {t("Organization pages")}
               </MenuItem>
-              <MenuItem onClick={() => onAsk({ kind: "connectors" })}>
-                <PlugIcon /> {t("Connectors")}
+              <MenuSeparator />
+              <MenuItem onClick={() => onAsk({ kind: "settings", section: manages ? "plural" : "people" })}>
+                <Settings2Icon /> {t("Organization settings")}
               </MenuItem>
-              <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "organization", organization: view.organization.id, may: manages } })}>
-                <BookMarkedIcon /> {t("Skills")}
-              </MenuItem>
-              <MenuItem onClick={() => onAsk({ kind: "assistant", organization: view.organization.id, may: manages })}>
-                <SparklesIcon /> {t("Plural in the chat")}
-              </MenuItem>
-              {view.me.role === "owner" ? (
-                <MenuItem onClick={() => onAsk({ kind: "edit-organization" })}>
-                  <PencilIcon /> {t("Organization settings")}
-                </MenuItem>
-              ) : null}
             </MenuPopup>
           </Menu>
         </div>

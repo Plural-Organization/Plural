@@ -921,6 +921,7 @@ export function App() {
           organizations.refresh();
         }}
         onShare={shareRoom}
+        onPages={() => setContextFor({ channel: null })}
       />
         </Suspense>
       ) : null}

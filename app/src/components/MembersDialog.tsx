@@ -216,7 +216,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
               </Button>
             </>
           ) : (
-            <Button variant="ghost" disabled={busy} onClick={onClose}>
+            <Button data-dialog-close variant="ghost" disabled={busy} onClick={onClose}>
               {t("Close")}
             </Button>
           )}

@@ -1490,4 +1490,5 @@ export const kk: Record<string, string> = {
   "Share a session here": "Сессиямен осында бөлісу",
   "Write a page for the team": "Командаға бет жазу",
   "Mention @Plural in a message, and it answers here from the chat and the team's pages.": "Хабарламада @Plural-ды атаңыз, ол осында чат пен команда беттері бойынша жауап береді.",
+  "Profile": "Профиль",
 };
