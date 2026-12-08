@@ -36,7 +36,7 @@ import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import type { ChatMessage, SharedRoom, StartedRoom } from "@plural/client";
+import type { ChatMessage, ForeignSession, SharedRoom, StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -49,7 +49,7 @@ import { TeamStart, teamStartShown } from "./components/hub/TeamStart";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, listForeign, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -109,6 +109,8 @@ export function App() {
   useLang();
   const [me, setMe] = useState<{ name: string; platform: string } | null>(null);
   const [sessions, setSessions] = useState<SavedSession[]>([]);
+  // Claude Code's and Codex's sessions on this computer that Plural has not continued yet.
+  const [foreign, setForeign] = useState<ForeignSession[]>([]);
   const [hosted, setHosted] = useState<Hosted[]>([]);
   const [folders, setFolders] = useState<string[]>(savedFolders);
   const [active, setActive] = useState<string | null>(null);
@@ -204,6 +206,9 @@ export function App() {
   const refresh = useCallback(async () => {
     const [list, running] = await Promise.all([listSessions().catch(() => [] as SavedSession[]), listHosted().catch(() => [] as Hosted[])]);
     setSessions(list);
+    void listForeign()
+      .then((rows) => setForeign(rows.filter((row) => row.room === null)))
+      .catch(() => setForeign([]));
     setHosted(running);
     setListed(true);
   }, []);
@@ -937,6 +942,10 @@ export function App() {
                 .slice(0, 3)
                 .map((entry) => ({ room: entry.room, folder: entry.workspace!, title: entry.title, updatedAt: entry.updated_at }))}
               engineMissing={engineMissing}
+              foreign={engineMissing ? [] : foreign}
+              onForeign={(item) => {
+                if (item.project.path !== undefined) void start(item.project.path, item.id);
+              }}
               rooms={savedRooms().filter((saved) => !joinedList.some((item) => item.room === saved.room))}
               onReopen={(saved) => {
                 addJoined(linkOf(saved), saved.name);
@@ -1156,6 +1165,8 @@ function Welcome({
   agent,
   account,
   recent,
+  foreign,
+  onForeign,
   engineMissing,
   rooms,
   onReopen,
@@ -1169,6 +1180,9 @@ function Welcome({
   agent: { id: string; label: string; ready: boolean } | null;
   account: { linked: boolean; email: string | null } | null;
   recent: Recent[];
+  /** Other agents' sessions on this computer, to continue in Plural. */
+  foreign: ForeignSession[];
+  onForeign: (item: ForeignSession) => void;
   /** A browser with no Plural on this computer: it can join rooms, not host them. */
   engineMissing: boolean;
   /** Rooms this browser was in and has not joined again. */
@@ -1264,6 +1278,7 @@ function Welcome({
               ))}
             </div>
           ) : null}
+          {foreign.length > 0 ? <ForeignList items={foreign} onOpen={onForeign} /> : null}
         </section>
         {engineMissing && team === null ? null : (
         <aside className="flex min-w-0 flex-col gap-2 self-center">
@@ -1293,6 +1308,44 @@ function Welcome({
         )}
       </div>
       </div>
+    </div>
+  );
+}
+
+const AGENT: Record<ForeignSession["source"], { logo: string; name: string }> = {
+  "claude-code": { logo: "claude_code", name: "Claude Code" },
+  codex: { logo: "codex_cli", name: "Codex" },
+};
+
+/** Sessions Claude Code and Codex ran on this computer: one click continues one here, history and all. */
+function ForeignList({ items, onOpen }: { items: ForeignSession[]; onOpen: (item: ForeignSession) => void }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items.slice(0, 20) : items.slice(0, 3);
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <p className="text-xs font-medium text-foreground/70">{t("Continue from Claude Code or Codex")}</p>
+      {shown.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => onOpen(item)}
+          className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ProviderLogo id={AGENT[item.source].logo} label={AGENT[item.source].name} size={28} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm">{item.title}</span>
+            <span className="block truncate text-2xs text-foreground/60">
+              {AGENT[item.source].name} · {item.folder} · {agoPhrase(item.updated_at)}
+            </span>
+          </span>
+          <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+        </button>
+      ))}
+      {items.length > 3 ? (
+        <button type="button" onClick={() => setAll(!all)} className="self-start rounded-md px-2 py-1 text-2xs text-foreground/60 transition hover:text-foreground">
+          {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 20) - 3 })}
+        </button>
+      ) : null}
     </div>
   );
 }

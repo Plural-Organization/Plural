@@ -1454,4 +1454,6 @@ export const zh: Record<string, string> = {
   "Forward": "前进",
   "Hide the sidebar": "隐藏侧边栏",
   "Show the sidebar": "显示侧边栏",
+  "Continue from Claude Code or Codex": "从 Claude Code 或 Codex 继续",
+  "Show fewer": "收起",
 };

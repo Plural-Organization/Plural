@@ -1454,4 +1454,6 @@ export const kk: Record<string, string> = {
   "Forward": "Алға",
   "Hide the sidebar": "Бүйір панелін жасыру",
   "Show the sidebar": "Бүйір панелін көрсету",
+  "Continue from Claude Code or Codex": "Claude Code немесе Codex-тен жалғастыру",
+  "Show fewer": "Азырақ көрсету",
 };
