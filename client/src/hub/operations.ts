@@ -11,6 +11,9 @@ import type {
   ConnectorConsentPage,
   ConnectorPage,
   ContextEntry,
+  RoomSkills,
+  TeamSkill,
+  TeamSkillPage,
   ContextRevision,
   ContextSearchPage,
   ContextSource,
@@ -171,6 +174,12 @@ export interface ChannelChange {
  * A change to a room that is already shared. Only the fields given change. `ownerAccountId`
  * hands the room over and is given alone.
  */
+export interface NewSkill {
+  name: string;
+  description: string;
+  body: string;
+}
+
 export interface NewConnector {
   name: string;
   title: string;
@@ -489,6 +498,56 @@ export function createHub(transport: HubTransport) {
     /** The owner says no; the room's agent does without it. */
     declineConnector(consent: string): Promise<ConnectorConsent> {
       return answer(transport, { method: "DELETE", path: `/v1/connector-consents/${part(consent)}` });
+    },
+
+    /** The organization's skills, for every room's agent (ADR 0031). */
+    orgSkills(organization: string): Promise<TeamSkillPage> {
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/skills` });
+    },
+
+    /** Adds one for the whole organization; owners and admins. */
+    addOrgSkill(organization: string, skill: NewSkill): Promise<TeamSkill> {
+      return answer(transport, { method: "POST", path: `/v1/orgs/${part(organization)}/skills`, body: skill });
+    },
+
+    /** The channel's own skills, for its rooms. */
+    channelSkills(channel: string): Promise<TeamSkillPage> {
+      return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/skills` });
+    },
+
+    /** Adds one for this channel's rooms; its creator and admins. */
+    addChannelSkill(channel: string, skill: NewSkill): Promise<TeamSkill> {
+      return answer(transport, { method: "POST", path: `/v1/channels/${part(channel)}/skills`, body: skill });
+    },
+
+    /** What a room's agent gets, and what its owner turned off. */
+    roomSkills(channel: string, room: string): Promise<RoomSkills> {
+      return answer(transport, { method: "GET", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills` });
+    },
+
+    /** Adds one for this room alone; its owner. */
+    addRoomSkill(channel: string, room: string, skill: NewSkill): Promise<TeamSkill> {
+      return answer(transport, { method: "POST", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills`, body: skill });
+    },
+
+    /** The room's owner turns off a skill it inherits. */
+    turnOffSkill(channel: string, room: string, skill: string): Promise<RoomSkills> {
+      return answer(transport, { method: "PUT", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills-off/${part(skill)}` });
+    },
+
+    /** Turns it back on. */
+    turnOnSkill(channel: string, room: string, skill: string): Promise<RoomSkills> {
+      return answer(transport, { method: "DELETE", path: `/v1/channels/${part(channel)}/rooms/${part(room)}/skills-off/${part(skill)}` });
+    },
+
+    /** Changes a skill's description or instructions. */
+    updateSkill(skill: string, change: { description?: string; body?: string }): Promise<TeamSkill> {
+      return answer(transport, { method: "PATCH", path: `/v1/skills/${part(skill)}`, body: change });
+    },
+
+    /** Removes a skill from its level, and so from every room that had it. */
+    removeSkill(skill: string): Promise<void> {
+      return answer(transport, { method: "DELETE", path: `/v1/skills/${part(skill)}` });
     },
 
     /** A short pass into a shared room for the device that holds the private half of `key`. */

@@ -102,6 +102,17 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/hub/orgs/{id}/connector-consents"),
   route("PUT", "/v1/hub/connector-consents/{id}"),
   route("DELETE", "/v1/hub/connector-consents/{id}"),
+  // Team skills (ADR 0031).
+  route("GET", "/v1/hub/orgs/{id}/skills"),
+  route("POST", "/v1/hub/orgs/{id}/skills"),
+  route("GET", "/v1/hub/channels/{id}/skills"),
+  route("POST", "/v1/hub/channels/{id}/skills"),
+  route("GET", "/v1/hub/channels/{id}/rooms/{id2}/skills"),
+  route("POST", "/v1/hub/channels/{id}/rooms/{id2}/skills"),
+  route("PUT", "/v1/hub/channels/{id}/rooms/{id2}/skills-off/{id3}"),
+  route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}/skills-off/{id3}"),
+  route("PATCH", "/v1/hub/skills/{id}"),
+  route("DELETE", "/v1/hub/skills/{id}"),
   // Context of the organization and its channels (ADR 0027).
   { ...route("GET", "/v1/hub/orgs/{id}/context"), query: CONTEXT_STATUS },
   route("POST", "/v1/hub/orgs/{id}/context"),

@@ -15,6 +15,7 @@ export {
   type NewChannel,
   type NewInvite,
   type NewConnector,
+  type NewSkill,
   type RoomChange,
   type RoomPublication,
 } from "./operations";
@@ -75,6 +76,10 @@ export type {
   ConnectorConsentPage,
   ConnectorPage,
   Conversation,
+  RoomSkills,
+  SkillLevel,
+  TeamSkill,
+  TeamSkillPage,
   ConversationEvent,
   ConversationPage,
   RoomEntryRequest,

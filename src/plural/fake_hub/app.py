@@ -15,6 +15,7 @@ from starlette.routing import Route
 from plural.fake_hub.chat import Chat
 from plural.fake_hub.connectors import Connectors
 from plural.fake_hub.context import Context
+from plural.fake_hub.skills import Skills
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
     BillingRole,
@@ -122,6 +123,7 @@ class FakeHub:
         self.chat = Chat(self)
         self.context = Context(self)
         self.connectors = Connectors(self)
+        self.skills = Skills(self)
 
     @staticmethod
     def _id(prefix: str) -> str:
@@ -391,9 +393,11 @@ class FakeHub:
         self.chat.forget_organization(organization_id, channels)
         self.context.forget_organization(organization_id)
         self.connectors.forget_organization(organization_id)
+        self.skills.forget_organization(organization_id)
         for room in [r for r in self.rooms.values() if r.channel_id in channels]:
             del self.rooms[room.id]
             self._forget_entries(room.id)
+            self.skills.forget_room(room.id)
         for channel in channels:
             del self.channels[channel]
         for invite in [i for i in self.invites.values() if i.organization_id == organization_id]:
@@ -735,6 +739,7 @@ class FakeHub:
             self._manage(member)
         del self.rooms[room.id]
         self._forget_entries(room.id)
+        self.skills.forget_room(room.id)
         return Response(status_code=204)
 
     async def room_pass(self, request: Request) -> Response:
@@ -1002,6 +1007,7 @@ class FakeHub:
             *self.chat.routes(),
             *self.context.routes(),
             *self.connectors.routes(),
+            *self.skills.routes(),
         ]
 
 

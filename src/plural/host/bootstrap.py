@@ -73,6 +73,7 @@ from plural.host.system import SystemClock, UlidGenerator
 from plural.host.team import DirectoryClient, TeamProfile, TeamStore
 from plural.host.team_admission import TeamAdmission
 from plural.host.team_context import TeamContext
+from plural.host.team_skills import TeamSkills
 from plural.host.transport.base import HostTransport
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
@@ -119,6 +120,8 @@ class Host:
     team_context: TeamContext | None = None
     # The room's connector tools, kept fresh; None for a private room.
     connectors: RoomConnectors | None = None
+    # The room's team skills, written to its skills folder; None for a private room.
+    team_skills: TeamSkills | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
@@ -140,6 +143,8 @@ class Host:
                     group.create_task(self.team_context.run(), name="team_context")
                 if self.connectors is not None:
                     group.create_task(self.connectors.run(), name="connectors")
+                if self.team_skills is not None:
+                    group.create_task(self.team_skills.run(), name="team_skills")
         except* HandedAway:
             raise HandedAway(f"the room {self.room} is another host's now") from None
 
@@ -310,7 +315,13 @@ async def _assemble(
         store, workspace.root, settings, clock.now(), profile.team_name if profile else None
     )
     inbox = Inbox()
-    skills = SkillLibrary(project=workspace.root, home=Path.home())
+    shared = bool(settings.channel or await store.meta(HUB_CHANNEL))
+    # A room shown in a channel also gets its team's skills, written here (ADR 0031).
+    skills = SkillLibrary(
+        project=workspace.root,
+        home=Path.home(),
+        team=state_dir / "team-skills" / room if shared else None,
+    )
     tools = builtin_tools()
     agent = provider or build_provider(settings, api_key)
     web_search = WebSearchSlot()
@@ -374,9 +385,15 @@ async def _assemble(
     tools.register(TeammateTool(people))
     hub_client = HubClient(AccountStore(state_dir))
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
-    team_context = (
-        TeamContext(hub_client, room=room)
-        if settings.channel or await store.meta(HUB_CHANNEL)
+    team_context = TeamContext(hub_client, room=room) if shared else None
+
+    async def skills_changed() -> None:
+        await skills.refresh()
+        inbox.put(SkillsUpdated())
+
+    team_skills = (
+        TeamSkills(hub_client, room, state_dir / "team-skills" / room, on_change=skills_changed)
+        if shared
         else None
     )
     # Its channel's connectors, and the personal ones of who is in it, through the hub (ADR 0030).
@@ -486,6 +503,8 @@ async def _assemble(
         team_context.follow(lambda: presence.channel)
         if connectors is not None:
             connectors.follow(lambda: presence.channel)
+        if team_skills is not None:
+            team_skills.follow(lambda: presence.channel)
     hub = (
         await _hub_admission(settings, store, clock, room, shown, hub_client)
         if shown is not None
@@ -593,6 +612,7 @@ async def _assemble(
         shown=shown,
         team_context=team_context,
         connectors=connectors,
+        team_skills=team_skills,
         displaced=displaced,
     )
 

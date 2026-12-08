@@ -79,6 +79,17 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "orgs/{id}/connector-consents"),
     ("PUT", "connector-consents/{id}"),
     ("DELETE", "connector-consents/{id}"),
+    # Team skills (ADR 0031).
+    ("GET", "orgs/{id}/skills"),
+    ("POST", "orgs/{id}/skills"),
+    ("GET", "channels/{id}/skills"),
+    ("POST", "channels/{id}/skills"),
+    ("GET", "channels/{id}/rooms/{id}/skills"),
+    ("POST", "channels/{id}/rooms/{id}/skills"),
+    ("PUT", "channels/{id}/rooms/{id}/skills-off/{id}"),
+    ("DELETE", "channels/{id}/rooms/{id}/skills-off/{id}"),
+    ("PATCH", "skills/{id}"),
+    ("DELETE", "skills/{id}"),
     # Context of the organization and its channels (ADR 0027).
     ("GET", "orgs/{id}/context"),
     ("POST", "orgs/{id}/context"),

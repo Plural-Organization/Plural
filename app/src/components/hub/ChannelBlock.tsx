@@ -2,7 +2,7 @@
 // under the channel's line, so it is plain what belongs where. Every level folds, and what is
 // folded is remembered on this computer. A session shows what its agent does, and more on hover.
 import { PreviewCard } from "@base-ui/react/preview-card";
-import { ArchiveIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, EyeOffIcon, HashIcon, LockIcon, LockOpenIcon, MessagesSquareIcon, PencilIcon, PlugIcon, PlusIcon, SquareTerminalIcon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, EyeOffIcon, HashIcon, LockIcon, LockOpenIcon, MessagesSquareIcon, PencilIcon, PlugIcon, PlusIcon, SquareTerminalIcon, UsersIcon, XIcon } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import type { HubChannel, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
@@ -207,6 +207,9 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
             <MenuItem onClick={() => onAsk({ kind: "channel-connectors", channel, may: manages || channel.created_by === me })}>
               <PlugIcon /> {t("Connectors")}
             </MenuItem>
+            <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "channel", channel, may: manages || channel.created_by === me } })}>
+              <BookMarkedIcon /> {t("Skills")}
+            </MenuItem>
             {manages ? (
               <>
                 <MenuItem onClick={() => onAsk({ kind: "rename-channel", channel: channel.id, name: channel.name })}>
@@ -314,6 +317,9 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                       <MenuPopup align="end" className="min-w-64">
                         {room.entry === "owner" ? (
                           <>
+                            <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "room", room, may: true } })}>
+                              <BookMarkedIcon /> {t("Skills")}
+                            </MenuItem>
                             {room.visibility !== "open" ? (
                               <MenuItem onClick={() => onPeople(room)}>
                                 <UsersIcon /> {t("Who may join")}

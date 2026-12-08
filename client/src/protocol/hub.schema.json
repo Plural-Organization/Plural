@@ -3388,6 +3388,38 @@
       ],
       "type": "object"
     },
+    "RoomSkills": {
+      "description": "What a room's agent gets: the organization's, the channel's and the room's own skills, a\nlower level's skill replacing a higher one of the same name; and the inherited ones its owner\nturned off.",
+      "properties": {
+        "off": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TeamSkill"
+          },
+          "maxItems": 500,
+          "type": "array"
+        },
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "skills": {
+          "items": {
+            "$ref": "#/$defs/TeamSkill"
+          },
+          "maxItems": 500,
+          "type": "array"
+        }
+      },
+      "required": [
+        "room_id",
+        "skills",
+        "off"
+      ],
+      "type": "object"
+    },
     "RoomStatus": {
       "enum": [
         "idle",
@@ -3766,6 +3798,174 @@
           "anyOf": [
             {
               "$ref": "#/$defs/RoomVisibility"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "SkillLevel": {
+      "enum": [
+        "organization",
+        "channel",
+        "room"
+      ],
+      "type": "string"
+    },
+    "TeamSkill": {
+      "description": "A skill a team keeps on the hub: one SKILL.md, for the agents of the organization, of one\nchannel, or of one room. A room gets the organization's and its channel's and its own; its\nowner may turn off what it inherits. Owners and admins add the organization's, the channel's\ncreator and admins the channel's, the room's owner the room's (open decision 4).",
+      "properties": {
+        "body": {
+          "maxLength": 50000,
+          "type": "string"
+        },
+        "channel_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "created_by": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 400,
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/SkillLevel"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "type": "string"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "level",
+        "channel_id",
+        "room_id",
+        "name",
+        "description",
+        "body",
+        "created_by",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "TeamSkillCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "maxLength": 50000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 400,
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "body"
+      ],
+      "type": "object"
+    },
+    "TeamSkillPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TeamSkill"
+          },
+          "maxItems": 500,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "TeamSkillUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "maxLength": 50000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "minLength": 1,
+              "type": "string"
             },
             {
               "type": "null"
@@ -4225,6 +4425,9 @@
     "room_pass_request": {
       "$ref": "#/$defs/RoomPassRequest"
     },
+    "room_skills": {
+      "$ref": "#/$defs/RoomSkills"
+    },
     "shared_room": {
       "$ref": "#/$defs/SharedRoom"
     },
@@ -4236,6 +4439,18 @@
     },
     "shared_room_update": {
       "$ref": "#/$defs/SharedRoomUpdate"
+    },
+    "team_skill": {
+      "$ref": "#/$defs/TeamSkill"
+    },
+    "team_skill_create": {
+      "$ref": "#/$defs/TeamSkillCreate"
+    },
+    "team_skill_page": {
+      "$ref": "#/$defs/TeamSkillPage"
+    },
+    "team_skill_update": {
+      "$ref": "#/$defs/TeamSkillUpdate"
     },
     "topic": {
       "$ref": "#/$defs/Topic"
@@ -4320,7 +4535,12 @@
     "connector_result",
     "connector_call_page",
     "connector_consent",
-    "connector_consent_page"
+    "connector_consent_page",
+    "team_skill",
+    "team_skill_create",
+    "team_skill_update",
+    "team_skill_page",
+    "room_skills"
   ],
   "type": "object"
 }

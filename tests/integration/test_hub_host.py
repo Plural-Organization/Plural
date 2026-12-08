@@ -137,10 +137,11 @@ def test_a_shared_room_is_shown_goes_offline_and_stays_removed(tmp_path: Path) -
             assert (shown["status"], shown["title"]) == ("idle", "Fix login")
         rooms = {method for method, path in hub.seen if "/rooms/" in path}
         assert rooms == {"PATCH", "GET"}
-        # The only read is its connectors' tools, through the hub (ADR 0030).
-        tools = f"/v1/channels/{hub.channel}/rooms/{room}/connector-tools"
+        # It reads its connectors' tools (ADR 0030) and its team's skills (ADR 0031).
+        shown_at = f"/v1/channels/{hub.channel}/rooms/{room}"
         assert {path for method, path in hub.seen if method == "GET" and "/rooms/" in path} == {
-            tools
+            f"{shown_at}/connector-tools",
+            f"{shown_at}/skills",
         }
         # The room reads what its organization and channel pinned for its agent (ADR 0027).
         assert ("GET", f"/v1/channels/{hub.channel}/context/brief") in hub.seen

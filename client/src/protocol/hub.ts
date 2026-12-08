@@ -47,6 +47,11 @@ export type InviteRole = "admin" | "member";
 export type OrgPlan = "team_free" | "team_pro" | "enterprise";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "SkillLevel".
+ */
+export type SkillLevel = "organization" | "channel" | "room";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "RoomStatus".
  */
 export type RoomStatus = "idle" | "running" | "waiting" | "offline" | "archived";
@@ -133,10 +138,15 @@ export interface HubSchema {
   room_entry_request_page: RoomEntryRequestPage;
   room_pass: RoomPass;
   room_pass_request: RoomPassRequest;
+  room_skills: RoomSkills;
   shared_room: SharedRoom;
   shared_room_page: SharedRoomPage;
   shared_room_publish: SharedRoomPublish;
   shared_room_update: SharedRoomUpdate;
+  team_skill: TeamSkill;
+  team_skill_create: TeamSkillCreate;
+  team_skill_page: TeamSkillPage;
+  team_skill_update: TeamSkillUpdate;
   topic: Topic;
   topic_create: TopicCreate;
   topic_page: TopicPage;
@@ -1580,6 +1590,47 @@ export interface RoomPassRequest {
   key: string;
 }
 /**
+ * What a room's agent gets: the organization's, the channel's and the room's own skills, a
+ * lower level's skill replacing a higher one of the same name; and the inherited ones its owner
+ * turned off.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomSkills".
+ */
+export interface RoomSkills {
+  /**
+   * @maxItems 500
+   */
+  off: TeamSkill[];
+  room_id: string;
+  /**
+   * @maxItems 500
+   */
+  skills: TeamSkill[];
+}
+/**
+ * A skill a team keeps on the hub: one SKILL.md, for the agents of the organization, of one
+ * channel, or of one room. A room gets the organization's and its channel's and its own; its
+ * owner may turn off what it inherits. Owners and admins add the organization's, the channel's
+ * creator and admins the channel's, the room's owner the room's (open decision 4).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamSkill".
+ */
+export interface TeamSkill {
+  body: string;
+  channel_id: string | null;
+  created_at: string;
+  created_by: string;
+  description: string;
+  id: string;
+  level: SkillLevel;
+  name: string;
+  organization_id: string;
+  room_id: string | null;
+  updated_at: string;
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SharedRoom".
  */
@@ -1655,6 +1706,33 @@ export interface SharedRoomUpdate {
   title?: string | null;
   url?: string | null;
   visibility?: RoomVisibility | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamSkillCreate".
+ */
+export interface TeamSkillCreate {
+  body: string;
+  description: string;
+  name: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamSkillPage".
+ */
+export interface TeamSkillPage {
+  /**
+   * @maxItems 500
+   */
+  items: TeamSkill[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "TeamSkillUpdate".
+ */
+export interface TeamSkillUpdate {
+  body?: string | null;
+  description?: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
