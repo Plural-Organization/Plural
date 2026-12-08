@@ -69,7 +69,7 @@ export function ResizeHandle({ side, width, onWidth, className }: { side: "left"
         if (event.key === "ArrowLeft") onWidth(width + (side === "left" ? -16 : 16));
         if (event.key === "ArrowRight") onWidth(width + (side === "left" ? 16 : -16));
       }}
-      className={cn("group/resize absolute inset-y-0 z-20 w-2 cursor-col-resize touch-none outline-none [-webkit-app-region:no-drag]", side === "left" ? "-end-1" : "-start-1", className)}
+      className={cn("group/resize absolute inset-y-0 z-20 w-2 cursor-col-resize touch-none outline-none phone:hidden [-webkit-app-region:no-drag]", side === "left" ? "-end-1" : "-start-1", className)}
     >
       <span
         className={cn(

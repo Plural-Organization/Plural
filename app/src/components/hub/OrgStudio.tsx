@@ -142,9 +142,9 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
   const failed = (error: unknown) => setProblem(t(reason(error)));
 
   return (
-    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Organization settings")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
-        <aside className="flex w-[24rem] shrink-0 flex-col border-e">
+    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8 phone:p-0" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
+      <div role="dialog" aria-modal="true" aria-label={t("Organization settings")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0">
+        <aside className="flex w-[24rem] shrink-0 flex-col border-e phone:w-full phone:border-e-0">
           <div className="border-b px-5 pt-5 pb-4">
             <h2 className="text-lg font-semibold">{t("Organization settings")}</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">{t("Everyone in {organization} sees these.", { organization: organization.name })}</p>
@@ -198,7 +198,7 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
           </div>
         </aside>
 
-        <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-6 overflow-hidden p-6">
+        <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-6 overflow-hidden p-6 phone:hidden">
           <OrgBanner look={draft} className="absolute inset-0 scale-125 opacity-45 blur-3xl saturate-150" />
           <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-background/20 to-background/75" />
           <p className="relative text-xs font-medium text-muted-foreground">{t("How members see it")}</p>

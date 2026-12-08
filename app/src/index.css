@@ -9,6 +9,8 @@
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
+/* A phone-sized browser window (lib/device.ts sets the class). */
+@custom-variant phone (&:where(.phone, .phone *));
 @custom-variant any-hover {
   @media (any-hover: hover) {
     &:hover {
@@ -1495,4 +1497,37 @@ body:has(.usage-notice) .onboarding-body {
   }
   .context-page .ProseMirror-selectednode img { outline: 2px solid var(--primary); }
   .context-drag { transition: opacity 120ms ease; }
+}
+
+/* Phones (lib/device.ts). Unlayered, so these win over the utilities they adjust. */
+.phone,
+.phone body,
+.phone #root {
+  height: var(--phone-height, 100dvh);
+}
+.phone body {
+  min-height: 0;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.phone #root {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* Under 16px, iOS zooms the page into a field when it is tapped. */
+.phone :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select, [contenteditable="true"]) {
+  font-size: 16px;
+}
+@keyframes phone-in {
+  from {
+    opacity: 0.35;
+    transform: translateX(22%);
+  }
+}
+.phone-screen {
+  animation: phone-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone-screen {
+    animation: none;
+  }
 }

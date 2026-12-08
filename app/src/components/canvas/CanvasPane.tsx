@@ -5,6 +5,7 @@ import { EllipsisIcon, FileTextIcon, GlobeIcon, MaximizeIcon, MinimizeIcon, PenT
 import { useEffect, useMemo, useState } from "react";
 import { t } from "~/i18n";
 import type { CanvasDoc } from "~/lib/canvas";
+import { usePhone } from "~/lib/device";
 import type { Site } from "~/lib/site";
 import { cn } from "~/lib/utils";
 import { ResizeHandle } from "../ResizeHandle";
@@ -61,6 +62,8 @@ export function CanvasPane(props: CanvasPaneProps) {
   }, [state.board.open]);
   const canDraw = me !== undefined && me.role !== "viewer";
   const [full, setFull] = useState(false);
+  // On a phone the canvas has no chat beside it to share the width with.
+  const phone = usePhone();
   const doc = props.docs.find((item) => item.id === props.docId) ?? props.docs.at(-1) ?? null;
   const pointerKey = JSON.stringify([...projection.cursors]);
   // A pointer is on the board or on the site preview, and shows only there.
@@ -93,8 +96,8 @@ export function CanvasPane(props: CanvasPaneProps) {
 
   return (
     <aside
-      className={cn("@container/canvas flex min-w-[min(18rem,40%)] shrink flex-col border-s bg-background", full ? "absolute inset-0 z-30" : "relative")}
-      style={full ? undefined : { width: props.width, maxWidth: "70%" }}
+      className={cn("@container/canvas flex min-w-[min(18rem,40%)] shrink flex-col border-s bg-background", full || phone ? "absolute inset-0 z-30" : "relative")}
+      style={full || phone ? undefined : { width: props.width, maxWidth: "70%" }}
       aria-label={tab === "board" ? t("Board") : tab === "doc" ? t("Documents") : t("Preview")}
       // Escape closes a document only from inside it; the board and the preview keep theirs.
       onKeyDown={(event) => {
@@ -104,7 +107,7 @@ export function CanvasPane(props: CanvasPaneProps) {
         }
       }}
     >
-      {full ? null : <ResizeHandle side="right" width={props.width} onWidth={props.onWidth} />}
+      {full || phone ? null : <ResizeHandle side="right" width={props.width} onWidth={props.onWidth} />}
       <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-2.5">
         <div className="no-drag flex items-center rounded-lg bg-muted/60 p-0.5" role="tablist">
           {tabs.map((item) => (
@@ -147,7 +150,7 @@ export function CanvasPane(props: CanvasPaneProps) {
             </>
           ) : null}
           <Tip label={full ? t("Back to half the screen") : t("Full screen")}>
-            <Button size="icon-xs" variant="ghost-muted" aria-label={full ? t("Back to half the screen") : t("Full screen")} aria-pressed={full} onClick={() => setFull(!full)}>
+            <Button size="icon-xs" variant="ghost-muted" className="phone:hidden" aria-label={full ? t("Back to half the screen") : t("Full screen")} aria-pressed={full} onClick={() => setFull(!full)}>
               {full ? <MinimizeIcon /> : <MaximizeIcon />}
             </Button>
           </Tip>

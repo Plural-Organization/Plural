@@ -441,7 +441,7 @@ function FileRow({ file, open, busy, disabled, onOpen, onToggleStage, onDiscard 
         title={t("Discard changes")}
         aria-label={t("Discard changes to {name}", { name: baseName(file.path) })}
         onClick={onDiscard}
-        className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100"
+        className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
       >
         <Undo2Icon />
       </Button>

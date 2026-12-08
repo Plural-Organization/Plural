@@ -74,12 +74,13 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
   },
 ];
 /** Remote control is a browser build with `VITE_REMOTE=true`; elsewhere the page does not exist. */
-const available = (item: Entry) => item.id !== "computers" || shell().can.remote;
+const available = (item: Entry) => (item.id !== "computers" || shell().can.remote) && (shell().can.host || !NEEDS_ENGINE.has(item.id));
+const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "apps", "connectors"]);
 const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
 export function Settings({ setup, initial = "general", onClose, onRunSetup, onOpenRoom }: { setup: Setup; initial?: Section; onClose: () => void; onRunSetup: () => void; onOpenRoom: (link: JoinLink) => void }) {
-  const [section, setSection] = useState<Section>(initial);
+  const [section, setSection] = useState<Section>(() => (ALL.some((item) => item.id === initial && available(item)) ? initial : "general"));
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -115,7 +116,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
   }, [onClose, query]);
 
   return createPortal(
-    <div className="overlay settings-sheet fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+    <div className="overlay settings-sheet fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 phone:p-0">
       <div className="settings-scrim absolute inset-0 bg-black/55 backdrop-blur-[3px]" onClick={onClose} />
       <div
         ref={panel}
@@ -123,10 +124,11 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
         role="dialog"
         aria-modal
         aria-label={t("Settings")}
-        className="settings-panel @container relative flex h-full max-h-[52rem] w-full max-w-[72rem] overflow-hidden rounded-2xl border bg-background shadow-[0_40px_120px_-30px_rgb(0_0_0/70%)] outline-none"
+        className="settings-panel @container relative flex h-full max-h-[52rem] w-full max-w-[72rem] overflow-hidden rounded-2xl border bg-background shadow-[0_40px_120px_-30px_rgb(0_0_0/70%)] outline-none phone:max-h-none phone:flex-col phone:rounded-none phone:border-0 phone:pt-[env(safe-area-inset-top)] phone:pb-[env(safe-area-inset-bottom)]"
       >
-        <nav aria-label={t("Settings")} className="flex w-14 shrink-0 flex-col border-e bg-sidebar @3xl:w-56">
-          <div className="p-2 @3xl:p-3">
+        <nav aria-label={t("Settings")} className="flex w-14 shrink-0 flex-col border-e bg-sidebar @3xl:w-56 phone:w-full phone:border-e-0 phone:border-b">
+          <div className="p-2 @3xl:p-3 phone:flex phone:h-13 phone:items-center phone:px-4">
+            <h2 className="hidden text-base font-semibold phone:block">{t("Settings")}</h2>
             <label className="hidden h-8 items-center gap-2 rounded-lg bg-foreground/[0.04] px-2.5 ring-1 ring-foreground/8 focus-within:ring-2 focus-within:ring-primary/60 @3xl:flex">
               <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
               <input
@@ -146,12 +148,12 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
               <Kbd className="h-5 min-w-5 justify-center">/</Kbd>
             </label>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 pb-2 @3xl:px-2">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 pb-2 @3xl:px-2 phone:flex-none phone:flex-row phone:gap-1 phone:overflow-x-auto phone:px-3 phone:[scrollbar-width:none]">
             {GROUPS.map((group, index) => {
               const items = group.items.filter(matches);
               if (items.length === 0) return null;
               return (
-                <div key={index} className={cn("flex flex-col gap-px", index > 0 && "mt-3", index === GROUPS.length - 1 && needle === "" && "@3xl:mt-auto @3xl:pt-3")}>
+                <div key={index} className={cn("flex flex-col gap-px phone:mt-0 phone:flex-row phone:gap-1", index > 0 && "mt-3", index === GROUPS.length - 1 && needle === "" && "@3xl:mt-auto @3xl:pt-3")}>
                   {group.title ? <p className="hidden px-2.5 pb-1 text-2xs font-medium text-muted-foreground @3xl:block">{t(group.title)}</p> : null}
                   {items.map((item) => (
                     <button
@@ -162,12 +164,12 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
                       aria-label={t(item.label)}
                       aria-current={section === item.id ? "page" : undefined}
                       className={cn(
-                        "flex min-h-8 items-center justify-center gap-2.5 rounded-lg text-sm transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring @3xl:justify-start @3xl:px-2.5",
+                        "flex min-h-8 items-center justify-center gap-2.5 phone:min-h-10 phone:shrink-0 phone:gap-2 phone:px-3 rounded-lg text-sm transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring @3xl:justify-start @3xl:px-2.5",
                         section === item.id ? "bg-foreground/[0.07] font-medium text-foreground" : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
                       )}
                     >
                       <item.icon className="size-4 shrink-0" strokeWidth={1.75} />
-                      <span className="hidden min-w-0 py-1.5 text-start leading-tight @3xl:inline">{t(item.label)}</span>
+                      <span className="hidden min-w-0 py-1.5 text-start leading-tight @3xl:inline phone:inline phone:whitespace-nowrap">{t(item.label)}</span>
                     </button>
                   ))}
                 </div>
@@ -178,7 +180,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
           <button
             type="button"
             onClick={() => setSection("account")}
-            className="flex items-center justify-center gap-2.5 border-t p-3 text-left outline-none hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @3xl:justify-start"
+            className="flex items-center justify-center gap-2.5 border-t p-3 text-left outline-none hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @3xl:justify-start phone:hidden"
             title={t("Account")}
             aria-label={t("Account")}
           >
@@ -191,7 +193,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
         </nav>
 
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          <Button size="icon-sm" variant="ghost" className="absolute end-3 top-3 z-10" onClick={onClose} title={`${t("Close")} (Esc)`} aria-label={t("Close")}>
+          <Button size="icon-sm" variant="ghost" className="absolute end-3 top-3 z-10 phone:fixed phone:top-[calc(env(safe-area-inset-top)+0.6rem)]" onClick={onClose} title={`${t("Close")} (Esc)`} aria-label={t("Close")}>
             <XIcon />
           </Button>
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -694,7 +696,7 @@ function About({ setup, onRunSetup }: { setup: Setup; onRunSetup: () => void }) 
   const engine = setup.engine;
   return (
     <Page title="About" note={version ? t("Plural for desktop, version {version}.", { version }) : "Plural for desktop."}>
-      <Section title="Engine">
+      {shell().can.host ? <Section title="Engine">
         <Row
           title="Plural engine"
           badge={
@@ -717,7 +719,7 @@ function About({ setup, onRunSetup }: { setup: Setup; onRunSetup: () => void }) 
             <RotateCcwIcon /> {t("Run setup")}
           </Button>
         </Row>
-      </Section>
+      </Section> : null}
       <Updates />
       <Section title="Credits">
         <Row title="Interface" note="Adapted from T3 Code (MIT License)." />

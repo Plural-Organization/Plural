@@ -27,8 +27,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { cn, sentenceCase } from "~/lib/utils";
+import { usePhone, usePhoneBack } from "~/lib/device";
 import { shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
+import { BackButton } from "./PhoneBack";
 import { rememberFolderId, startRoom } from "~/state/rooms";
 import { useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
@@ -508,7 +510,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   );
   const meter = contextMeter(state);
   const others = Object.values(state.participants).filter((person) => person.id !== projection.meId);
+  const phone = usePhone();
   const [details, setDetails] = useState<DetailsTab | null>(() => {
+    // On a phone the panel covers the chat, so a session never opens with it.
+    if (phone) return null;
     try {
       return (localStorage.getItem("plural.desktop.details") as DetailsTab | null) ?? null;
     } catch {
@@ -525,6 +530,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     }
     if (tab === "trace" && session.trace === null) session.openTrace();
   };
+  usePhoneBack(active && details !== null, () => showDetails(null));
+  usePhoneBack(active && canvas !== null, () => setCanvas(null));
   // "/trace" asks for the trace from the box; the panel it shows in opens with it.
   useEffect(() => {
     if (session.trace?.waiting) setDetails("trace");
@@ -686,8 +693,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <header ref={headerRef} className={cn("drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-(--workspace-gutter)", empty && "border-transparent")}>
         {/* The title keeps its room first: badges, avatars and labels drop out as the column narrows
             (container queries on the chat column), and the more menu carries what they said. */}
-        <div className="no-drag flex min-w-0 flex-1 items-center gap-2">
-          <h1 className="min-w-12 shrink truncate text-sm font-medium text-foreground" title={title}>
+        <div className="no-drag flex min-w-0 flex-1 items-center gap-2 phone:gap-1.5">
+          <BackButton />
+          <h1 className="min-w-12 shrink truncate text-sm font-medium text-foreground phone:text-base" title={title}>
             {title}
           </h1>
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
@@ -780,7 +788,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {/* What the header drops at narrow widths stays one click away here. */}
               {narrow ? (
               <>
-                {hosted !== null ? (
+                {hosted !== null && shell().can.reveal ? (
                   <MenuItem onClick={() => void shell().reveal(hosted.folder)}>
                     <FolderIcon /> <span className="min-w-0 flex-1 truncate">{folderName(hosted.folder)}</span>
                     <span className="text-2xs text-muted-foreground">{t("Show in Finder")}</span>

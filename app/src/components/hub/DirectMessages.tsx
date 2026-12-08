@@ -79,7 +79,7 @@ export function DirectList({ conversations, me, nameOf, active, unread, folded, 
                 data-unread={fresh || undefined}
                 data-active={active === conversation.id || undefined}
                 onClick={() => onOpen(conversation.id)}
-                className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-start text-sm text-sidebar-foreground/80 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
+                className="flex h-8 w-full min-w-0 items-center gap-2 phone:h-12 phone:text-base rounded-md px-2 text-start text-sm text-sidebar-foreground/80 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
               >
                 <ConversationFace conversation={conversation} me={me} nameOf={nameOf} />
                 <span className={cn("min-w-0 flex-1 truncate", fresh && "font-semibold text-sidebar-foreground")}>{name}</span>

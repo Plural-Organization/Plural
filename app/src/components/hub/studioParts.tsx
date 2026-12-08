@@ -42,7 +42,7 @@ export function PictureTile({ label, picture, round, square, onPick, onClear }: 
     <div className="flex items-center gap-3">
       <button type="button" aria-label={label} onClick={() => input.current?.click()} className={cn("group/tile relative flex shrink-0 items-center justify-center overflow-hidden border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring", round ? "size-20 rounded-full" : square ? "size-20 rounded-2xl" : "h-20 w-[12.5rem] rounded-xl")}>
         {picture}
-        <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white opacity-0 transition-opacity group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100">
+        <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white opacity-0 transition-opacity group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100 pointer-coarse:opacity-60">
           <ImagePlusIcon className="size-5" />
         </span>
       </button>

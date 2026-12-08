@@ -2,12 +2,13 @@
 // the open page on the right, written in place and saved as you type. Every page says who wrote it
 // and where it came from, and keeps its versions, so nothing in the context is a mystery.
 import type { Editor } from "@tiptap/react";
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, Trash2Icon, XIcon } from "lucide-react";
 import { ConfirmDelete } from "../ConfirmDelete";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { ChatMessage, ContextChange, ContextEntry, ContextRevision, HubChannel } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { usePhoneBack } from "~/lib/device";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
 import { between, idempotency, pageFrom, pageTree, PINNED_MAX, pinnedSize, trail, useContextEntries, useContextHistory, useContextSearch, type ContextScope, type PageNode } from "~/state/knowledge";
@@ -45,6 +46,7 @@ export function ContextPanel({ organization, channel, version, me, manages, name
   const [shelf, setShelf] = useState<Shelf>("pages");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open>(null);
+  usePhoneBack(open !== null, () => setOpen(null));
   const [asked, setAsked] = useState(0);
   const [mine, setMine] = useState<Map<string, ContextEntry>>(new Map());
   const [problem, setProblem] = useState<string | null>(null);
@@ -150,13 +152,16 @@ export function ContextPanel({ organization, channel, version, me, manages, name
   const shelfName = (value: Shelf) => (value === "pages" ? t("Pages") : value === "proposed" ? t("Proposed") : t("Archived"));
 
   return (
-    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Context")} className="relative flex h-full max-h-[56rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
-        <aside className="flex w-[17.5rem] shrink-0 flex-col border-e bg-muted/30">
+    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8 phone:p-0" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={t("Context")} className="relative flex h-full max-h-[56rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0">
+        <aside className={cn("flex w-[17.5rem] shrink-0 flex-col border-e bg-muted/30 phone:w-full phone:border-e-0", open !== null && "phone:hidden")}>
           <div className="flex flex-col gap-2.5 px-3 pt-4 pb-2">
             <div className="flex items-center gap-2 px-1.5">
               <BookOpenIcon className="size-4.5 text-primary" />
               <h2 className="text-sm font-semibold">{t("Context")}</h2>
+              <button type="button" onClick={onClose} aria-label={t("Close")} className="ms-auto hidden size-10 items-center justify-center rounded-md text-muted-foreground phone:flex">
+                <XIcon className="size-5" />
+              </button>
             </div>
             {channel ? (
               <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-0.5">
@@ -246,9 +251,12 @@ export function ContextPanel({ organization, channel, version, me, manages, name
           </div>
         </aside>
 
-        <section className="relative flex min-w-0 flex-1 flex-col">
-          <button type="button" onClick={onClose} aria-label={t("Close")} className="absolute end-3 top-2.5 z-10 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground">
+        <section className={cn("relative flex min-w-0 flex-1 flex-col", open === null && "phone:hidden")}>
+          <button type="button" onClick={onClose} aria-label={t("Close")} className="absolute end-3 top-2.5 z-10 rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground phone:hidden">
             <XIcon className="size-4" />
+          </button>
+          <button type="button" onClick={() => setOpen(null)} aria-label={t("Back")} className="absolute start-1 top-0.5 z-10 hidden size-10 items-center justify-center rounded-md text-muted-foreground phone:flex">
+            <ChevronLeftIcon className="size-6" />
           </button>
           {problem ? (
             <p role="alert" className="mx-6 me-12 mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -406,7 +414,7 @@ function Tree({ items, writes, openId, may, onOpen, onAdd, onMove, onArchive, on
             if (zone) land(entry, zone);
           }}
           className={cn(
-            "group/row relative flex h-7 items-center gap-1 rounded-md pe-1 text-sm transition-colors",
+            "phone:min-h-11 phone:text-base group/row relative flex h-7 items-center gap-1 rounded-md pe-1 text-sm transition-colors",
             openId === entry.id ? "bg-accent font-medium text-foreground" : "text-foreground/85 hover:bg-accent/60",
             zone === "inside" && "bg-primary/15 ring-1 ring-primary/40",
             dragged === entry.id && "opacity-50",
@@ -424,16 +432,16 @@ function Tree({ items, writes, openId, may, onOpen, onAdd, onMove, onArchive, on
           </button>
           {entry.pinned ? <PinIcon className="size-3 shrink-0 text-primary" aria-label={t("Pinned")} /> : null}
           {writes ? (
-            <button type="button" onClick={() => onAdd(entry.id)} title={t("Add a page inside")} aria-label={t("Add a page inside")} className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100">
+            <button type="button" onClick={() => onAdd(entry.id)} title={t("Add a page inside")} aria-label={t("Add a page inside")} className="flex size-5 shrink-0 items-center justify-center phone:size-9 rounded text-muted-foreground opacity-0 pointer-coarse:opacity-100 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100">
               <PlusIcon className="size-3.5" />
             </button>
           ) : null}
           {may(entry) ? (
             <>
-              <button type="button" onClick={() => onArchive(entry)} title={t("Archive")} aria-label={t("Archive")} className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100">
+              <button type="button" onClick={() => onArchive(entry)} title={t("Archive")} aria-label={t("Archive")} className="flex size-5 shrink-0 items-center justify-center phone:size-9 rounded text-muted-foreground opacity-0 pointer-coarse:opacity-100 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100">
                 <ArchiveIcon className="size-3.5" />
               </button>
-              <button type="button" onClick={() => onRemove(entry)} title={t("Delete forever")} aria-label={t("Delete forever")} className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-destructive-foreground focus-visible:opacity-100">
+              <button type="button" onClick={() => onRemove(entry)} title={t("Delete forever")} aria-label={t("Delete forever")} className="flex size-5 shrink-0 items-center justify-center phone:size-9 rounded text-muted-foreground opacity-0 pointer-coarse:opacity-100 group-hover/row:opacity-100 hover:bg-accent hover:text-destructive-foreground focus-visible:opacity-100">
                 <Trash2Icon className="size-3.5" />
               </button>
             </>
@@ -476,7 +484,7 @@ function Shelved({ items, empty, openId, nameOf, may, onOpen, onRemove }: { item
       {items.map((entry) => (
         <li key={entry.id} className="group/row relative">
           {may(entry) ? (
-            <button type="button" onClick={() => onRemove(entry)} title={t("Delete forever")} aria-label={t("Delete forever")} className="absolute end-1.5 top-1.5 z-10 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-destructive-foreground focus-visible:opacity-100">
+            <button type="button" onClick={() => onRemove(entry)} title={t("Delete forever")} aria-label={t("Delete forever")} className="absolute end-1.5 top-1.5 z-10 flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 pointer-coarse:opacity-100 group-hover/row:opacity-100 hover:bg-accent hover:text-destructive-foreground focus-visible:opacity-100">
               <Trash2Icon className="size-3.5" />
             </button>
           ) : null}
@@ -552,7 +560,7 @@ function Title({ value, editable, autoFocus, onChange, onDown }: { value: string
           onDown();
         }
       }}
-      className="w-full resize-none overflow-hidden bg-transparent text-[2rem] leading-tight font-bold tracking-tight outline-none placeholder:text-muted-foreground/45"
+      className="w-full resize-none overflow-hidden bg-transparent text-[2rem] phone:text-[1.75rem]! leading-tight font-bold tracking-tight outline-none placeholder:text-muted-foreground/45"
     />
   );
 }
@@ -567,7 +575,7 @@ function Cover({ icon, editable, onPick }: { icon: string | null; editable: bool
           {icon}
         </button>
       ) : editable ? (
-        <button type="button" onClick={() => setPicking(true)} className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/cover:opacity-100 hover:bg-accent focus-visible:opacity-100">
+        <button type="button" onClick={() => setPicking(true)} className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/cover:opacity-100 pointer-coarse:opacity-100 hover:bg-accent focus-visible:opacity-100">
           <SmileIcon className="size-3.5" />
           {t("Add an icon")}
         </button>
@@ -661,7 +669,7 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-11 shrink-0 items-center gap-1.5 ps-5 pe-12 text-sm">
+        <header className="flex h-11 shrink-0 items-center gap-1.5 ps-5 pe-12 text-sm phone:ps-12 phone:pe-2">
           <ol className="flex min-w-0 flex-1 items-center gap-0.5 text-muted-foreground">
             {path.map((above) => (
               <li key={above.id} className="flex min-w-0 items-center gap-0.5">
@@ -752,7 +760,7 @@ function Page({ entry, path, fresh, channel, version, writes, archives, room, na
         ) : null}
 
         <div data-page-scroll="" className="relative min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-3xl px-14 pt-10">
+          <div className="mx-auto w-full max-w-3xl px-14 pt-10 phone:px-5 phone:pt-12">
             {looking ? (
               <>
                 <div className="mb-6 flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm">
@@ -897,7 +905,7 @@ function Draft({ channel, onCancel, onSend, onError }: { channel: string | null;
         </Button>
       </header>
       <div data-page-scroll="" className="relative min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-14 pt-8">
+        <div className="mx-auto w-full max-w-3xl px-14 pt-8 phone:px-5">
           <p className="mb-5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{t("Owners and admins write the organization's context. Your page waits for one of them to take it in.")}</p>
           <Cover icon={icon} editable onPick={setIcon} />
           <Title value={title} editable autoFocus onChange={setTitle} onDown={() => editor.current?.chain().focus("start").run()} />

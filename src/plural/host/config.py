@@ -10,6 +10,7 @@ from plural.agent.providers.base import Effort
 from plural.agent.providers.catalog import Preset, preset
 from plural.agent.providers.cli import CLI_PROVIDERS
 from plural.agent.providers.preset import Adapter
+from plural.protocol.hub import RoomVisibility
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 
 # The relay a host uses when none is named. Everything else is opt-in: --local stays on
@@ -43,6 +44,11 @@ class HostSettings(BaseSettings):
     mcp_url: str | None = None
     # The hub channel this room is shared in. None: the room is private (ADR 0023).
     channel: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
+    # Who in the channel sees and may enter a room shared now. None: the hub keeps what the room
+    # had, and a room new to it is open to the organization.
+    audience: RoomVisibility | None = None
+    # The organization a private room belongs to, remembered on this computer only.
+    organization: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
     preset: str | None = None
     provider: Adapter | None = None
     model: str | None = None

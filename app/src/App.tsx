@@ -10,10 +10,15 @@ import type { HubAsk, Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
 import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
+import { BackButton, PhoneBack } from "./components/PhoneBack";
+import { PhoneSignIn } from "./components/PhoneSignIn";
+import { NewSessionDialog, type NewSession } from "./components/NewSessionDialog";
+import { placeOf, useViewHistory, type Place } from "./lib/viewHistory";
+import { usePhone, usePhoneBack } from "./lib/device";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
-import { hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { canShare, hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
 import { ChannelChat } from "./components/hub/ChannelChat";
@@ -139,6 +144,8 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [toggleSidebar]);
   const browser = shell().kind === "browser";
+  const phone = usePhone();
+  const hosts = shell().can.host;
   const [searching, setSearching] = useState(false);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -172,6 +179,7 @@ export function App() {
   const openJoined = (room: string) => {
     setSettings(null);
     setMission(false);
+    setChatAt(null);
     setActive(room);
   };
   const leave = (room: string) => {
@@ -283,8 +291,9 @@ export function App() {
   }, [folders, sessions, hosted, starting, joinedList, parents, branchNotes]);
 
   // The app is for working together, so its sessions go through the relay.
-  // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there.
-  const start = async (folder: string, resume: string | null, quiet = false, channel?: string): Promise<string | null> => {
+  // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there;
+  // `place` says who sees it, or which organization a private one belongs to.
+  const start = async (folder: string, resume: string | null, quiet = false, channel?: string, place?: Parameters<typeof startRoom>[4]): Promise<string | null> => {
     if (!quiet) {
       setSettings(null);
       setMission(false);
@@ -295,7 +304,7 @@ export function App() {
       // The relay lets a computer open five rooms at once: the one looked at longest ago makes room.
       // A room being continued under another setting no longer takes a place.
       for (const old of toMakeRoom(hosted.filter((item) => item.room !== resume), resume)) await stopRoom(old);
-      const entry = await startRoom(folder, resume, false, channel);
+      const entry = await startRoom(folder, resume, false, channel, place);
       // A host that could not share says why in its note, which a session with history does not show.
       if (resume !== null && channel !== undefined && entry.note !== null) setProblem(entry.note);
       setHosted(await listHosted());
@@ -324,7 +333,7 @@ export function App() {
     return picked.path;
   };
 
-  // A private session is listed only among one's own, so starting one leaves the organization.
+  // A private session started with no organization on screen is listed only among one's own.
   const startPrivate = async (folder: string) => {
     chooseOrganization(null);
     await start(folder, null);
@@ -385,6 +394,13 @@ export function App() {
       // Only remembers the choice.
     }
   };
+  const openedOrg = useRef(false);
+  useEffect(() => {
+    const first = organizations.data?.[0];
+    if (!phone || openedOrg.current || first === undefined) return;
+    openedOrg.current = true;
+    if (view === null) chooseOrganization(first.organization.id);
+  }, [phone, organizations.data]);
   useNavKeys({
     desktop: !browser,
     organizations: [null, ...(organizations.data?.map((item) => item.organization.id) ?? [])],
@@ -396,7 +412,6 @@ export function App() {
   });
   const way = (room: SharedRoom) => wayIn(room, view?.me.account_id ?? "", hosted, sessions);
   const openShared = (channel: string, room: SharedRoom) => {
-    setChatAt(null);
     const found = way(room);
     if (found.kind === "here" || found.kind === "resume") void open(found.folder, room.id);
     else if (found.kind === "join") {
@@ -427,13 +442,20 @@ export function App() {
   };
 
   const open = async (folder: string, room: string): Promise<void> => {
-    setSettings(null);
-    setMission(false);
+    const uncover = () => {
+      setSettings(null);
+      setMission(false);
+      setChatAt(null);
+    };
     if (hosted.some((entry) => entry.room === room)) {
       // A transition: the sidebar answers the click at once, the session's layout follows.
-      startTransition(() => setActive(room));
+      startTransition(() => {
+        uncover();
+        setActive(room);
+      });
       return;
     }
+    uncover();
     await start(folder, room);
   };
 
@@ -486,18 +508,52 @@ export function App() {
     return !raw || raw.startsWith("(no prompt") ? "New session" : raw;
   };
 
+  // In an organization a new session asks who sees it and where; the channel on screen is offered.
+  const [creating, setCreating] = useState<{ channel: string | null } | null>(null);
+  const newSession = (channel: string | null) => {
+    // A browser with no engine here is taken to set one up, as for opening a folder.
+    if (notReady(setup.engine) && browser) return setGuest(false);
+    setCreating({ channel: channel ?? (chatAt !== null && chatDirect === undefined ? chatAt.channel : null) });
+  };
+  const createSession = async ({ folder, channel, audience, kept }: NewSession) => {
+    if (view === null) return;
+    // Before anything is stopped to make room for the new one.
+    if (channel !== null) await requireSharing();
+    const place = channel === null ? { organization: view.organization.id } : audience === "private" || audience === "hidden" ? { audience } : {};
+    setSettings(null);
+    setMission(false);
+    setProblem(null);
+    setChatAt(null);
+    const failed = await start(folder, null, true, channel ?? undefined, place);
+    if (failed !== null) throw new Error(failed);
+    // An older host does not keep it under the organization: it is among one's own sessions.
+    if (channel === null && !kept) chooseOrganization(null);
+    organization.refresh();
+  };
+  const own = useMemo(() => {
+    if (view === null) return [];
+    const mine = new Set([
+      ...sessions.filter((session) => !session.shared && session.organization === view.organization.id).map((session) => session.room),
+      ...hosted.filter((entry) => entry.organization === view.organization.id).map((entry) => entry.room),
+    ]);
+    return projects
+      .flatMap((project) => project.threads.filter((thread) => mine.has(thread.room)).map((thread) => ({ ...thread, parent: null, folder: project.folder })))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [view?.organization.id, sessions, hosted, projects]);
+
   useEffect(
     () =>
       shell().onMenu((action) => {
         if (action === "new-session") {
           const folder = projects[0]?.folder;
-          if (folder) void startPrivate(folder);
+          if (view !== null) newSession(null);
+          else if (folder) void startPrivate(folder);
           else void openFolder();
         } else if (action === "join-session") {
           setJoining(true);
         }
       }),
-    [projects],
+    [projects, view, chatAt, chatDirect, setup.engine],
   );
 
   // Mission control, the tray and the quick prompt watch every session this app hosts or joined.
@@ -546,12 +602,60 @@ export function App() {
   const newOne = starting !== null && (starting.room === null || !hosted.some((entry) => entry.room === starting.room)) && !mission && settings === null;
   const showingJoined = !newOne && isJoined(active) && active !== null && mounted.includes(active);
 
+  // A phone shows one screen: the lists, or what was picked from them.
+  const screen = phone && (settings !== null || mission || starting !== null || active !== null || problem !== null || (chatAt !== null && chatChannel !== undefined));
+  const back = usePhoneBack(
+    screen,
+    () => {
+      setSettings(null);
+      setMission(false);
+      setChatAt(null);
+      setActive(null);
+      setProblem(null);
+    },
+    "bottom",
+  );
+  usePhoneBack(contextFor !== null, () => setContextFor(null));
+
+  // Back never starts an agent: a session that stopped since is stepped over.
+  const reachable = (place: Place) =>
+    (place.org === null || organizations.data?.some((item) => item.organization.id === place.org) === true) &&
+    (place.kind !== "session" || hosted.some((entry) => entry.room === place.room) || isJoined(place.room));
+  const trail = useViewHistory(starting === null ? placeOf({ org: orgId, settings, mission, chat: chatAt, session: active }) : null, reachable, (place) => {
+    if (place.org !== orgId) chooseOrganization(place.org);
+    setProblem(null);
+    setSettings(place.kind === "settings" ? place.section : null);
+    setMission(place.kind === "mission");
+    setChatAt(place.kind === "chat" ? { channel: place.channel, topic: place.topic } : null);
+    if (place.kind === "session") setActive(place.room);
+    else if (place.kind === "home") setActive(null);
+  });
+
   // Without the engine nothing runs, so its step shows until it is there, tour or not.
   // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
   // A guest joins rooms without it, and gets back here when they ask to host.
   const engineMissing = browser && notReady(setup.engine);
-  const needsEngine = !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
-  if ((touring && !guest) || needsEngine) {
+  const needsEngine = hosts && !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
+  // A phone has no engine to set up: it signs in, or joins by a link.
+  if (!hosts && !guest && shell().can.hub) {
+    if (setup.loading) return <DeferredScreen />;
+    if (!setup.account?.linked) {
+      return (
+        <div className="h-full bg-background">
+          <PhoneSignIn
+            account={setup.account}
+            onChanged={setup.refresh}
+            onJoin={() => {
+              setGuest(true);
+              setJoining(true);
+            }}
+          />
+          <UsageNotice firstRunOver={false} />
+        </div>
+      );
+    }
+  }
+  if ((hosts && touring && !guest) || needsEngine) {
     return (
       <div className="h-full bg-background">
         <Suspense fallback={<DeferredScreen />}>
@@ -583,18 +687,23 @@ export function App() {
   const rail = organizations.data !== null;
   // Keep the sidebar at its full inner width while its shell collapses. That avoids
   // reflowing every row during the transition and preserves its state while hidden.
-  const sidebarShellWidth = `calc(${sidebarWidth}px${rail ? " + 4.5rem" : ""})`;
+  const sidebarShellWidth = phone ? "100%" : `calc(${sidebarWidth}px${rail ? " + 4.5rem" : ""})`;
+  // A phone's lists are its first screen, so they are never hidden there.
+  const hidden = sidebarHidden && !phone;
 
   return (
     <SetupContext.Provider value={setup}>
+    <PhoneBack.Provider value={phone ? back : null}>
     {intro ? <Intro onDone={endIntro} /> : null}
-    <div className="flex h-full flex-col bg-sidebar">
+    <div className="relative flex h-full flex-col bg-sidebar">
       <WindowBar
         // The window buttons lie over the page only in the desktop app on a Mac.
         mac={!browser && me?.platform === "darwin"}
         icon={view === null ? <LogoMark className="size-3.5" /> : <OrgFace name={view.organization.name} logo={view.organization.logo} />}
         title={view?.organization.name ?? (rail ? t("My sessions") : "Plural")}
-        onShowSidebar={sidebarHidden ? toggleSidebar : undefined}
+        sidebarHidden={hidden}
+        onToggleSidebar={toggleSidebar}
+        nav={trail}
         onSearch={() => setSearching(true)}
         // The keys of the computer the page is on, which need not be the one the engine runs on.
         searchKeys={/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
@@ -603,19 +712,19 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         <div
           data-sidebar-shell
-          aria-hidden={sidebarHidden || undefined}
-          inert={sidebarHidden || undefined}
+          aria-hidden={hidden || screen || undefined}
+          inert={hidden || screen || undefined}
           className={cn(
             "relative shrink-0 overflow-hidden transition-[width] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
-            sidebarHidden && "pointer-events-none",
+            hidden && "pointer-events-none",
           )}
-          style={{ width: sidebarHidden ? 0 : sidebarShellWidth }}
+          style={{ width: hidden ? 0 : sidebarShellWidth }}
         >
           <div
             data-app-sidebar
             className={cn(
               "relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[transform,opacity] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
-              sidebarHidden && "-translate-x-2 opacity-0",
+              hidden && "-translate-x-2 opacity-0",
             )}
             style={{ width: sidebarShellWidth }}
           >
@@ -624,7 +733,7 @@ export function App() {
                 <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
               ) : null}
               {/* The room below is the user card's, which lies over both columns. */}
-              <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem]", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
+              <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem] phone:min-w-0 phone:flex-1", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
                 {view !== null ? (
                   <OrgSidebar
                     view={view}
@@ -634,13 +743,17 @@ export function App() {
                     joined={new Set(joinedList.map((item) => item.room))}
                     width={sidebarWidth}
                     onWidth={setSidebarWidth}
-                    onCollapse={toggleSidebar}
                     wayIn={way}
                     onOpen={openShared}
                     onLeave={leave}
                     onRemoveRoom={(channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => console.warn("room not removed", error))}
                     onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
                     onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
+                    own={own}
+                    onNewSession={newSession}
+                    onOpenOwn={(folder, room) => void open(folder, room)}
+                    onStop={(room) => void stop(room)}
+                    onDelete={askDelete}
                     onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
                     onAsk={setAsking}
                     onJoinLink={() => setJoining(true)}
@@ -673,7 +786,6 @@ export function App() {
                 <AppSidebar
                   width={sidebarWidth}
                   onWidth={setSidebarWidth}
-                  onCollapse={toggleSidebar}
                   projects={projects}
                   loading={!listed}
                   pending={starting !== null && starting.room === null ? starting.folder : null}
@@ -709,7 +821,7 @@ export function App() {
             )}
           </div>
         </div>
-        <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden border-t bg-background surface-grain", !sidebarHidden && "border-s")}>
+        <main className={cn("flex min-w-0 flex-1 flex-col overflow-hidden bg-background surface-grain", phone ? cn("phone-screen absolute inset-0 z-40", !screen && "hidden") : cn("relative border-t", !hidden && "border-s"))}>
           {problem !== null ? (
             <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
@@ -812,7 +924,7 @@ export function App() {
           })}
           {showingJoined || (!newOne && current !== null && mounted.includes(current.room)) ? null : starting !== null && (current === null || newOne) ? (
             <StartingView room={starting.room} folderName={folderName(starting.folder)} note={null} />
-          ) : (
+          ) : phone ? null : (
             <Welcome
               agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
               account={setup.account}
@@ -921,6 +1033,23 @@ export function App() {
         </Suspense>
       ) : null}
       <UsageNotice firstRunOver />
+      {creating !== null && view !== null ? (
+        <NewSessionDialog
+          organization={view.organization.id}
+          organizationName={view.organization.name}
+          channels={organization.data?.channels ?? []}
+          channel={creating.channel}
+          folders={projects.map((project) => project.folder)}
+          mayShare={canShare(view.me)}
+          onPickFolder={pickFolder}
+          onCreate={createSession}
+          onJoin={() => {
+            setCreating(null);
+            setJoining(true);
+          }}
+          onClose={() => setCreating(null)}
+        />
+      ) : null}
       <SearchPalette
         open={searching}
         onOpenChange={setSearching}
@@ -942,10 +1071,11 @@ export function App() {
           chooseOrganization(id);
         }}
         commands={[
+          ...(hosts && view !== null ? [{ label: t("New session"), run: () => newSession(null) }] : []),
           { label: t("Mission control"), run: () => (setSettings(null), setMission(true)) },
           { label: t("Quick prompt"), run: () => setQuick(true) },
           { label: t("Join with a link"), run: () => setJoining(true) },
-          { label: t("Open a project folder"), run: chooseFolder },
+          ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }] : []),
           { label: t("Settings"), run: () => setSettings("general") },
           ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
         ]}
@@ -990,6 +1120,7 @@ export function App() {
         </DialogPopup>
       </Dialog>
     </div>
+    </PhoneBack.Provider>
     </SetupContext.Provider>
   );
 }
