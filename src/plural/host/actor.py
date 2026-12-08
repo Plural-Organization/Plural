@@ -747,10 +747,13 @@ class SessionActor:
         for participant_id in list(self._state.participants):
             if account_of(participant_id) is None:
                 continue
-            for connection in self._publisher.connections_of(participant_id):
+            connections = self._publisher.connections_of(participant_id)
+            for connection in connections:
                 await self._on_disconnect(connection)
-                connection.close(CANNOT_ASK)
+            # Parted before the close reaches them, so whoever sees it closed sees them gone.
             await self._finish_disconnect(participant_id)
+            for connection in connections:
+                connection.close(CANNOT_ASK)
 
     async def _handle(self, message: InboxMessage) -> None:
         match message:
