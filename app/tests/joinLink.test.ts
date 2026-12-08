@@ -34,7 +34,7 @@ describe("readLink", () => {
   });
 
   test("tells a team invite from a room link", () => {
-    expect(() => readLink(TEAM)).toThrow(/team invite/);
+    expect(() => readLink(TEAM)).toThrow(/Teams are now organizations/);
   });
 
   test("keeps the old messages for an empty or foreign paste", () => {
@@ -52,12 +52,12 @@ test("a https page cannot open a plain ws link", () => {
 describe("sharedOnLoad", () => {
   test("sees a room carried by ?join=", () => {
     const href = `https://plural.example/?join=${encodeURIComponent(INVITE)}`;
-    expect(sharedOnLoad({ href, search: new URL(href).search })).toBe(INVITE);
+    expect(sharedOnLoad({ search: new URL(href).search })).toBe(INVITE);
   });
 
-  test("sees a team invite carried by the address itself, and nothing on a plain page", () => {
-    expect(sharedOnLoad({ href: TEAM, search: new URL(TEAM).search })).toBe(TEAM);
-    expect(sharedOnLoad({ href: "https://plural.example/", search: "" })).toBe("");
+  test("offers nothing for a team invite or a plain page", () => {
+    expect(sharedOnLoad({ search: new URL(TEAM).search })).toBe("");
+    expect(sharedOnLoad({ search: "" })).toBe("");
   });
 });
 

@@ -219,7 +219,6 @@ class Rooms:
         name: str | None = None,
         agent: AgentConfig | None = None,
         relay: str | None = None,
-        team: str | None = None,
         resume: str | None = None,
         takeover: str | None = None,
         local: bool = False,
@@ -234,7 +233,7 @@ class Rooms:
         self._starting += 1
         try:
             return await self._launch(
-                folder, title, name, agent, relay, team, resume, takeover, local, channel
+                folder, title, name, agent, relay, resume, takeover, local, channel
             )
         finally:
             self._starting -= 1
@@ -246,7 +245,6 @@ class Rooms:
         name: str | None,
         agent: AgentConfig | None,
         relay: str | None,
-        team: str | None = None,
         resume: str | None = None,
         takeover: str | None = None,
         local: bool = False,
@@ -266,8 +264,6 @@ class Rooms:
             arguments += ["--name", name]
         if relay and not local:
             arguments += ["--relay", relay]
-        if team and not local:
-            arguments += ["--team-id", team]
         if channel and not local:
             arguments += ["--channel", channel]
         try:

@@ -7,7 +7,7 @@ import { basename, dirname, join, isAbsolute, resolve } from "node:path";
 import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
-import { engine, Login, logout, run, teamCreate, teamInvite, teamJoin, teamLeave, teamMembers, teams, useTeam } from "./services";
+import { engine, Login, logout, run } from "./services";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
@@ -340,21 +340,6 @@ ipcMain.handle("plural:engine", async () => {
   if (found.engine.installed && found.engine.problem === null) analytics?.setAccount(found.account);
   return found;
 });
-ipcMain.handle("plural:teams", () => teams());
-ipcMain.handle("plural:team-use", (_event, id: string) => useTeam(id));
-ipcMain.handle("plural:team-create", async (_event, name: string, member: string) => {
-  const made = await teamCreate(String(name), String(member));
-  if (made.ok) analytics?.track("team_created");
-  return made;
-});
-ipcMain.handle("plural:team-join", async (_event, code: string, member: string, relay: string | null) => {
-  const joined = await teamJoin(String(code), String(member), relay ? String(relay) : null);
-  if (joined.ok) analytics?.track("team_joined");
-  return joined;
-});
-ipcMain.handle("plural:team-invite", () => teamInvite());
-ipcMain.handle("plural:team-members", () => teamMembers());
-ipcMain.handle("plural:team-leave", () => teamLeave());
 ipcMain.handle("plural:install-engine", () => {
   // The installer runs where the person sees it, in their own terminal, never hidden in the app.
   if (process.platform === "darwin") {

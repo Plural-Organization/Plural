@@ -1,19 +1,14 @@
 import io
-from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 import pytest
-from typer.testing import CliRunner
 
 from plural import __version__
-from plural.cli.main import app
 from plural.host import team
 from plural.host.relay_http import ConnectFailed
-from plural.host.team import TeamError, TeamProfile, TeamStore
-from plural.protocol.team import MemberView, TeamRole
+from plural.host.team import TeamError
 
 
 class _Response(io.BytesIO):
@@ -82,20 +77,6 @@ def test_two_failed_connections_say_the_relay_did_not_answer(
         team._call("GET", "https://relay.example/teams", None, {})  # pyright: ignore[reportPrivateUsage]
 
 
-def _profile(relay: str) -> TeamProfile:
-    member = MemberView(
-        id="m_1", name="ann", key="k", role=TeamRole.OWNER, joined_at=datetime.now(UTC)
-    )
-    return TeamProfile(
-        relay=relay,
-        team_id="t_1",
-        team_name="core",
-        team_key="k",
-        certificate="c",
-        member=member,
-    )
-
-
 def _answer(monkeypatch: pytest.MonkeyPatch, outcome: int | Exception) -> None:
     def fake_urlopen(request: Request, **_: Any) -> _Response:
         if isinstance(outcome, Exception):
@@ -133,81 +114,6 @@ def test_a_closed_tunnel_is_named_not_shown_as_a_relay_answer(
         team._call("GET", "https://gone.trycloudflare.com/teams/t_1", None, {})  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(TeamError, match="the relay answered 530"):
         team._call("GET", "https://relay.example.com/teams/t_1", None, {})  # pyright: ignore[reportPrivateUsage]
-
-
-@pytest.fixture
-def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TeamStore:
-    monkeypatch.setenv("PLURAL_DATA_DIR", str(tmp_path))
-    return TeamStore(tmp_path)
-
-
-def test_a_team_whose_tunnel_closed_is_left_instead_of_blocking_a_new_one(
-    monkeypatch: pytest.MonkeyPatch, home: TeamStore
-) -> None:
-    home.save(_profile("wss://gone.trycloudflare.com"))
-    _answer(monkeypatch, 530)
-    result = CliRunner().invoke(app, ["team", "leave"])
-    assert result.exit_code == 0
-    assert "tunnel is closed" in result.output
-    assert home.load() is None
-
-
-def test_a_closed_tunnel_does_not_stop_creating_another_team(
-    monkeypatch: pytest.MonkeyPatch, home: TeamStore
-) -> None:
-    home.save(_profile("wss://gone.trycloudflare.com"))
-    _answer(monkeypatch, 530)
-    result = CliRunner().invoke(app, ["team", "create", "again", "--relay", "wss://r.example.com"])
-    assert "already in" not in result.output
-    assert "You left core" in result.output
-
-
-@pytest.mark.parametrize(
-    ("relay", "outcome"),
-    [
-        ("wss://up.trycloudflare.com", 200),
-        ("wss://gone.trycloudflare.com", URLError("offline")),
-        ("wss://relay.example.com", 530),
-    ],
-)
-def test_a_team_is_kept_when_its_tunnel_answers_the_machine_is_offline_or_it_is_no_tunnel(
-    monkeypatch: pytest.MonkeyPatch, home: TeamStore, relay: str, outcome: int | Exception
-) -> None:
-    home.save(_profile(relay))
-    _answer(monkeypatch, outcome)
-    assert CliRunner().invoke(app, ["team", "status"]).exit_code == 0
-    assert home.load() is not None
-
-
-@pytest.mark.parametrize(
-    ("relay", "left"),
-    [("wss://gone.trycloudflare.com", True), ("wss://relay.example.com", False)],
-)
-def test_leaving_a_team_whose_relay_does_not_answer_forgets_it_only_on_a_tunnel(
-    monkeypatch: pytest.MonkeyPatch, home: TeamStore, relay: str, left: bool
-) -> None:
-    home.save(_profile(relay))
-
-    async def unreachable(*_: object) -> None:
-        raise team.RelayUnreachable("the relay at gone did not answer, try again in a moment")
-
-    # The tunnel's name is gone from DNS, so the relay looks offline rather than closed.
-    def unknown(_relay: str) -> str:
-        return "unknown"
-
-    monkeypatch.setattr(team, "relay_state", unknown)
-    monkeypatch.setattr(team.DirectoryClient, "remove", unreachable)
-    result = CliRunner().invoke(app, ["team", "leave"])
-    if left:
-        assert result.exit_code == 0, result.output
-        assert "removed from this computer only" in result.output
-        assert home.load() is None
-    else:
-        assert result.exit_code == 1
-        assert "did not answer" in result.output
-        kept = home.load()
-        assert kept is not None
-        assert kept.relay == relay
 
 
 def test_a_relay_that_never_answers_is_unreachable_not_a_plain_error(

@@ -45,7 +45,6 @@ from plural.host.board_desk import InboxDesk, InboxPreview
 from plural.host.briefing import BriefingService
 from plural.host.chat_import import ChatDesk
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
-from plural.host.conflicts import ConflictBoard
 from plural.host.connectors import RoomConnectors
 from plural.host.extras import extra_for
 from plural.host.gateway import Gateway
@@ -71,8 +70,6 @@ from plural.host.publisher import Publisher
 from plural.host.repo import git_branch
 from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator
-from plural.host.team import DirectoryClient, TeamProfile, TeamStore
-from plural.host.team_admission import TeamAdmission
 from plural.host.team_context import TeamContext
 from plural.host.team_skills import TeamSkills
 from plural.host.transport.base import HostTransport
@@ -111,7 +108,6 @@ class Host:
     host_link: str
     mcp: McpHub | None = None
     web_search: WebSearchSlot | None = None
-    conflicts: ConflictBoard | None = None
     import_url: str | None = None
     chat_link: McpLink | None = None
     plugins: PluginHost | None = None
@@ -244,11 +240,9 @@ async def remember_session(
     workspace: Path,
     settings: HostSettings,
     now: datetime,
-    team: str | None = None,
 ) -> None:
     await store.set_meta("workspace", str(workspace))
     await store.set_meta("host_name", settings.host_name)
-    await store.set_meta("team", team or "")
     if await store.meta("created_at") is None:
         await store.set_meta("created_at", now.isoformat())
     if settings.title:
@@ -311,10 +305,7 @@ async def _assemble(
     helper = build_helper(settings) if provider is None else None
     state_dir = settings.state_dir
     signer = TokenSigner(await asyncio.to_thread(load_or_create_host_key, state_dir / "host_key"))
-    profile = await _team_profile(settings) if settings.team else None
-    await remember_session(
-        store, workspace.root, settings, clock.now(), profile.team_name if profile else None
-    )
+    await remember_session(store, workspace.root, settings, clock.now())
     inbox = Inbox()
     shared = bool(settings.channel or await store.meta(HUB_CHANNEL))
     # A room shown in a channel also gets its team's skills, written here (ADR 0031).
@@ -418,22 +409,9 @@ async def _assemble(
         tools.register(ContextSearchTool(team_context))
         tools.register(ContextReadTool(team_context))
         tools.register(ContextProposeTool(team_context))
-    if settings.team:
-        # A team session can ask the team's other sessions, each on its own repository.
-        from plural.host.team import TeamStore
-        from plural.host.team_sessions import TeamSessions
-
-        sessions = TeamSessions(
-            TeamStore(settings.state_dir, settings.team_id),
-            room=room,
-            repo=lambda: settings.workspace.name,
-        )
-        tools.register(AskSessionTool(sessions))
     # A room shown in a channel asks the other rooms of its organization (ADR 0032).
     org_sessions = (
-        OrgSessions(hub_client, room=room, repo=lambda: settings.workspace.name)
-        if shared and not settings.team
-        else None
+        OrgSessions(hub_client, room=room, repo=lambda: settings.workspace.name) if shared else None
     )
     if org_sessions is not None:
         tools.register(AskSessionTool(org_sessions))
@@ -501,11 +479,9 @@ async def _assemble(
         ids=ids,
         clock=clock,
         # The relay is what hands the room to another host; a direct address cannot move.
-        allowed=bool(settings.relay_url) and not settings.team,
+        allowed=bool(settings.relay_url),
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
-    team = await _team_admission(settings, store, clock, room, profile) if profile else None
-    board = ConflictBoard(workspace.root) if settings.team else None
     shown = await open_hub_presence(settings, room, store, lambda: actor.state, client=hub_client)
     if team_context is not None and shown is not None:
         presence = shown
@@ -572,12 +548,9 @@ async def _assemble(
         join_timeout_s=settings.join_timeout_s,
         max_pending_joins=settings.max_pending_joins,
         max_participants=settings.max_participants,
-        team=team,
         hub=hub,
-        conflicts=board,
         briefing=briefing,
         ledger=ledger,
-        team_sweep_s=settings.team_roster_ttl_s,
         imported=imported,
         import_url=import_url,
         handover_desk=handover_desk,
@@ -616,7 +589,6 @@ async def _assemble(
         mcp=mcp,
         code_mode=code_mode,
         web_search=web_search,
-        conflicts=board,
         import_url=import_url,
         chat_link=chat_link,
         plugins=plugins,
@@ -653,32 +625,6 @@ async def _chat_link(
     )
     secret = await asyncio.to_thread(load_or_create_secret, settings.state_dir)
     return McpLink(settings.mcp_url, secret, desk.offer), import_address(settings.mcp_url, secret)
-
-
-async def _team_profile(settings: HostSettings) -> TeamProfile:
-    profile = await asyncio.to_thread(TeamStore(settings.state_dir, settings.team_id).load)
-    if profile is None:
-        raise ConfigError("this session is for a team, but you are not in one")
-    return profile
-
-
-async def _team_admission(
-    settings: HostSettings,
-    store: SqliteEventStore,
-    clock: SystemClock,
-    room: str,
-    profile: TeamProfile,
-) -> TeamAdmission:
-    directory = DirectoryClient(TeamStore(settings.state_dir, settings.team_id), profile)
-    return TeamAdmission(
-        team_id=profile.team_id,
-        team_key=profile.team_key,
-        members=directory.members,
-        urls=(settings.room_url(room),),
-        clock=clock,
-        banned=await _meta_names(store, "team_banned"),
-        roster_ttl_s=settings.team_roster_ttl_s,
-    )
 
 
 async def _meta_names(store: SqliteEventStore, key: str) -> list[str]:

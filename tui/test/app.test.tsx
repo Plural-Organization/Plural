@@ -66,28 +66,14 @@ describe("App", () => {
     expect(text).toContain("vlad (host)");
   });
 
-  test("the banner shows the room link and, for a team host, the team link next to it", async () => {
+  test("the banner shows the room link", async () => {
     const setup = await testRender(
-      <App
-        client={session()}
-        room="r_1"
-        version="0.2.0"
-        guestLink="wss://calm.example.dev/r_1?invite=x"
-        teamLink="plural team join tm-abcde-fghj2 --relay wss://calm.example.dev"
-        onQuit={() => undefined}
-      />,
+      <App client={session()} room="r_1" version="0.2.0" guestLink="wss://calm.example.dev/r_1?invite=x" onQuit={() => undefined} />,
       { width: 160, height: 36 },
     );
     open.push(setup);
-    const text = await frame(setup, "plural team join tm-abcde-fghj2");
+    const text = await frame(setup, "plural join");
     expect(text).toMatch(/room\s+plural join "wss:\/\/calm\.example\.dev\/r_1\?invite=x"/);
-    expect(text).toMatch(/team\s+plural team join/);
-    expect(text).toContain("plural team join tm-abcde-fghj2 --relay wss://calm.example.dev");
-  });
-
-  test("a session that is not a team host has no team link", async () => {
-    const text = await frame(await mount(session()), "plural join");
-    expect(text).not.toMatch(/team\s+plural team join/);
   });
 
   test("the splash draws the logo, then opens the session once it is joined", async () => {

@@ -100,11 +100,6 @@ class SkillsUpdated:
 
 
 @dataclass(frozen=True, slots=True)
-class TeamSweep:
-    pass
-
-
-@dataclass(frozen=True, slots=True)
 class HubSweep:
     """Time to ask the hub again about the people it let in."""
 
@@ -262,7 +257,6 @@ InboxMessage = (
     | McpUpdated
     | BriefingReady
     | ChatAccepted
-    | TeamSweep
     | HubSweep
     | HubAnswered
     | SkillsReply

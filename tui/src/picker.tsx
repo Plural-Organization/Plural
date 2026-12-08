@@ -9,7 +9,7 @@ import { theme } from "@plural/engine/theme";
 
 export type Pick = { kind: "host"; info: SessionInfo } | { kind: "joined"; room: JoinedRoom };
 
-type Tone = "team" | "private" | "joined";
+type Tone = "hosted" | "joined";
 
 interface Row {
   pick: Pick;
@@ -21,8 +21,7 @@ interface Row {
 }
 
 const TONES: Record<Tone, () => string> = {
-  team: () => theme.accent,
-  private: () => theme.dim,
+  hosted: () => theme.dim,
   joined: () => theme.info,
 };
 
@@ -31,10 +30,10 @@ export function rowsFor(sessions: SessionInfo[], joined: JoinedRoom[], folder: s
   const rows: Row[] = hosted.map((info) => ({
     pick: { kind: "host", info },
     title: info.title,
-    badge: info.team ? `◆ team ${info.team}` : "○ private",
-    tone: info.team ? "team" : "private",
+    badge: "○ hosted",
+    tone: "hosted",
     detail: `${ago(info.updated_at, now)} · ${info.prompts} prompts${info.people > 1 ? ` · ${info.people} people` : ""}${info.workspace ? ` · ${info.workspace}` : ""}`,
-    search: `${info.title} ${info.room} ${info.workspace ?? ""} ${info.team ?? "private"}`.toLowerCase(),
+    search: `${info.title} ${info.room} ${info.workspace ?? ""}`.toLowerCase(),
   }));
   const guest: Row[] = joined.map((room) => ({
     pick: { kind: "joined", room },

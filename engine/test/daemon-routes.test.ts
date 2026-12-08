@@ -129,7 +129,6 @@ describe("the shared client and the list agree", () => {
     () => daemon.resumeSession("r"),
     () => daemon.deleteSession("r"),
     () => daemon.settings(),
-    () => daemon.teams(),
     () => daemon.agentCatalog(),
     () => daemon.saveAgent(agent),
     () => daemon.saveKey("p", "k"),

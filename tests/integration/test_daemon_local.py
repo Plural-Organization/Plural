@@ -226,12 +226,13 @@ async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
         )
         assert (status, body["error"]["code"]) == (403, "local_only")
         assert daemon.host_arguments() == []
-        # It has no team and no relay to name.
-        for extra in ({"relay": "wss://r.example"}, {"team": "t_1"}):
-            status, body = await daemon.local(
-                "POST", "/v1/rooms", {"folder": picked["folder"], "local": True, **extra}
-            )
-            assert (status, body["error"]["code"]) == (400, "bad_request")
+        # It has no relay to name.
+        status, body = await daemon.local(
+            "POST",
+            "/v1/rooms",
+            {"folder": picked["folder"], "local": True, "relay": "wss://r.example"},
+        )
+        assert (status, body["error"]["code"]) == (400, "bad_request")
         status, room = await daemon.local(
             "POST", "/v1/rooms", {"folder": picked["folder"], "local": True}
         )
@@ -244,7 +245,6 @@ async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
         # Each such room listens on a port of its own.
         assert int(arguments[arguments.index("--port") + 1]) > 0
         assert "--relay" not in arguments
-        assert "--team-id" not in arguments
         await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
 
 

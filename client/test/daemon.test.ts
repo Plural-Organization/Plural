@@ -21,7 +21,7 @@ describe("what each call sends", () => {
     ["pick a folder", (d) => d.pickFolder(), { method: "POST", path: "/v1/folders/pick" }],
     ["register a folder", (d) => d.registerFolder("/Users/a/app"), { method: "POST", path: "/v1/folders", body: { path: "/Users/a/app" } }],
     ["start a room", (d) => d.startRoom("f_1", "  Spike  "), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: "Spike" } }],
-    ["start with an agent, a relay and a team", (d) => d.startRoom("f_1", "", { agent, relay: "  wss://r.example  ", team: "t_1" }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, agent, relay: "wss://r.example", team: "t_1" } }],
+    ["start with an agent and a relay", (d) => d.startRoom("f_1", "", { agent, relay: "  wss://r.example  " }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, agent, relay: "wss://r.example" } }],
     ["start a room that stays on this computer", (d) => d.startRoom("f_1", "", { local: true }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, local: true } }],
     ["take a room over", (d) => d.takeOverRoom("f_1", "wss://r/x?token=t"), { method: "POST", path: "/v1/rooms/takeover", body: { folder: "f_1", link: "wss://r/x?token=t" } }],
     ["stop a room", (d) => d.stopRoom("r_1"), { method: "DELETE", path: "/v1/rooms/r_1" }],
@@ -60,14 +60,12 @@ describe("what comes back", () => {
     const answers: Record<string, unknown> = {
       "/v1/rooms": { rooms: [{ room: "r_1" }] },
       "/v1/sessions": { sessions: [{ room: "r_2" }] },
-      "/v1/teams": { teams: [{ id: "t_1" }] },
       "/v1/bridges": { providers: [{ id: "telegram" }] },
       "/v1/settings": { relay: null },
     };
     const { daemon } = recording((request) => ({ status: 200, body: answers[request.path] }));
     expect(await daemon.rooms()).toEqual([{ room: "r_1" }]);
     expect(await daemon.sessions()).toEqual([{ room: "r_2" }]);
-    expect(await daemon.teams()).toEqual([{ id: "t_1" }]);
     expect(await daemon.bridges()).toEqual([{ id: "telegram" }]);
     expect(await daemon.settings()).toEqual({ relay: "" });
   });
@@ -83,7 +81,6 @@ describe("what comes back", () => {
     const { daemon } = recording(() => ({ status: 404, body: { error: { code: "not_found", message: "Not Found" } } }));
     expect(await daemon.rooms()).toBeNull();
     expect(await daemon.sessions()).toBeNull();
-    expect(await daemon.teams()).toBeNull();
     expect(await daemon.remoteStatus()).toBeNull();
     // Only the lists have an older answer; a call that changes something fails.
     await expect(daemon.stopRoom("r_1")).rejects.toBeInstanceOf(DaemonError);

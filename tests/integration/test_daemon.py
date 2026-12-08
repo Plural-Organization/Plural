@@ -7,7 +7,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -26,16 +26,13 @@ from plural.daemon.rooms import Rooms
 from plural.daemon.serve import DaemonServer
 from plural.daemon.terminal import TerminalUnavailable
 from plural.host.account import AccountStore, Entitlement
-from plural.host.team import TeamError, TeamProfile, TeamStore
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.events import ParticipantJoined
 from plural.protocol.models import Participant, Role
-from plural.protocol.team import MemberView, TeamRole
 from plural.protocol.ticket import TicketClaims
 from plural.security.accounts_key import AccountsKey
 from plural.security.entitlement import EntitlementVerifier
-from plural.security.identity import Identity
 from plural.security.tokens import b64encode
 from plural.storage.running import announce
 from plural.storage.sessions import session_path
@@ -93,15 +90,6 @@ class Picker:
         return self.answer
 
 
-def team(team_id: str, name: str, relay: str = "wss://relay.example") -> TeamProfile:
-    member = MemberView(
-        id="m_me", name="alia", key="k", role=TeamRole.MEMBER, joined_at=datetime.now(UTC)
-    )
-    return TeamProfile(
-        relay=relay, team_id=team_id, team_name=name, team_key="K", certificate="C", member=member
-    )
-
-
 class Confirm:
     """The person at the computer, answering the system's own question."""
 
@@ -112,24 +100,6 @@ class Confirm:
     async def ask(self, question: str) -> bool:
         self.asked.append(question)
         return self.answer
-
-
-class RelayTeams:
-    """Stands in for the relays' /teams/mine: what each relay answers for this computer."""
-
-    def __init__(self) -> None:
-        self.answers: dict[str, list[TeamProfile] | str] = {}
-        self.asked: list[tuple[str, str, str]] = []
-
-    async def __call__(
-        self, relay: str, identity: Identity, certificate: str, prove: Callable[[bytes], str]
-    ) -> list[TeamProfile]:
-        self.asked.append((relay, identity.public_b64, certificate))
-        prove(b"check that the computer can sign")
-        answer = self.answers.get(relay, [])
-        if isinstance(answer, str):
-            raise TeamError(answer)
-        return answer
 
 
 class Terminal:
@@ -153,8 +123,6 @@ class Daemon:
     agent: AgentSetup
     terminal: Terminal
     received: Path
-    teams: TeamStore
-    relays: "RelayTeams"
     confirm: Confirm
     socket: Path | None = None
 
@@ -283,8 +251,6 @@ async def running_daemon(
     script = tmp_path / "fake_host.py"
     script.write_text(FAKE_HOST)
     picker = Picker()
-    teams = TeamStore(tmp_path / "state")
-    relays = RelayTeams()
     agent = AgentSetup(tmp_path / "state", environ={})
     terminal = Terminal()
     key = AccountsKey(
@@ -301,11 +267,9 @@ async def running_daemon(
         rooms=Rooms([sys.executable, str(script)], limit=limit),
         agent=agent,
         terminal=terminal,
-        teams=teams,
         bridges=BridgeService(
             tmp_path / "state", rooms=lambda: [], client=ClientInfo(kind="test", version="0")
         ),
-        fetch_teams=relays,
         clock=lambda: now,
         confirm=confirm,
     )
@@ -327,8 +291,6 @@ async def running_daemon(
             agent,
             terminal,
             tmp_path / "received.jsonl",
-            teams,
-            relays,
             confirm,
             socket_file,
         )
@@ -909,61 +871,6 @@ async def test_a_relay_that_is_not_one_is_refused_and_starts_nothing(tmp_path: P
         assert daemon.host_arguments() == []
 
 
-# --- teams --------------------------------------------------------------------------------------
-
-
-async def test_the_computer_gets_its_account_teams_and_lists_them(tmp_path: Path) -> None:
-    async with running_daemon(tmp_path) as daemon:
-        daemon.teams.keep(team("t_old", "Zeta", relay="wss://own.example"))
-        daemon.relays.answers = {
-            "wss://relay.plrl.host": [team("t_new", "Backend", relay="wss://relay.plrl.host")],
-            "wss://own.example": "the relay answered 405",
-        }
-        status, body, _ = await daemon.call("GET", "/v1/teams", ticket=daemon.ticket(nonce="t"))
-        assert status == 200
-        assert [(item["id"], item["name"]) for item in body["teams"]] == [
-            ("t_new", "Backend"),
-            ("t_old", "Zeta"),
-        ]
-        assert body["errors"] == ["wss://own.example: the relay answered 405"]
-        relays = [relay for relay, _, _ in daemon.relays.asked]
-        assert relays == ["wss://relay.plrl.host", "wss://own.example"]
-        assert all(key == daemon.teams.identity().public_b64 for _, key, _ in daemon.relays.asked)
-        assert TeamStore(tmp_path / "state", "t_new").load() is not None
-
-
-async def test_an_unlinked_computer_lists_only_the_teams_it_has(tmp_path: Path) -> None:
-    async with running_daemon(tmp_path, linked=False) as daemon:
-        daemon.teams.keep(team("t_1", "Backend"))
-        # Unlinked, the ticket check refuses first: nothing is asked of any relay.
-        status, body, _ = await daemon.call("GET", "/v1/teams", ticket=daemon.ticket(nonce="u"))
-        assert (status, body["error"]["code"]) == (409, "not_linked")
-        assert daemon.relays.asked == []
-
-
-async def test_a_team_room_starts_on_its_team_and_ignores_a_relay(tmp_path: Path) -> None:
-    async with running_daemon(tmp_path) as daemon:
-        daemon.teams.keep(team("t_1", "Backend"))
-        folder = await picked(daemon, tmp_path / "project", "a")
-        status, room, _ = await daemon.call(
-            "POST",
-            "/v1/rooms",
-            ticket=daemon.ticket(nonce="b"),
-            body={"folder": folder, "team": "t_1", "relay": "wss://elsewhere.example"},
-        )
-        assert status == 201, room
-        arguments = daemon.host_arguments()[-1]
-        assert arguments[arguments.index("--team-id") + 1] == "t_1"
-        assert "--relay" not in arguments
-        status, body, _ = await daemon.call(
-            "POST",
-            "/v1/rooms",
-            ticket=daemon.ticket(nonce="c"),
-            body={"folder": folder, "team": "t_unknown"},
-        )
-        assert (status, body["error"]["code"]) == (400, "unknown_team")
-
-
 async def test_a_room_is_shared_only_when_both_the_visibility_and_the_channel_say_so(
     tmp_path: Path,
 ) -> None:
@@ -1117,12 +1024,10 @@ async def test_a_session_that_cannot_be_continued_says_why_and_starts_nothing(
 ) -> None:
     state = tmp_path / "state"
     await keep_session(state, "r_gone1", workspace=tmp_path / "deleted")
-    await keep_session(state, "r_team01", workspace=tmp_path, team="t_unknown")
     async with running_daemon(tmp_path) as daemon:
         cases = {
             "r_nothere": (404, "no_session"),
             "r_gone1": (409, "folder_missing"),
-            "r_team01": (400, "unknown_team"),
             "not-a-room": (400, "bad_session"),
         }
         for index, (room, (expected, code)) in enumerate(cases.items()):
@@ -1133,18 +1038,15 @@ async def test_a_session_that_cannot_be_continued_says_why_and_starts_nothing(
         assert daemon.host_arguments() == []
 
 
-async def test_a_team_session_is_continued_on_its_team(tmp_path: Path) -> None:
+async def test_a_v1_team_session_is_continued_as_a_room_of_its_own(tmp_path: Path) -> None:
     state = tmp_path / "state"
     await keep_session(state, "r_team01", workspace=tmp_path, team="t_1")
     async with running_daemon(tmp_path) as daemon:
-        daemon.teams.keep(team("t_1", "Backend"))
         status, room, _ = await daemon.call(
             "POST", "/v1/sessions/r_team01/resume", ticket=daemon.ticket(nonce="a")
         )
         assert status == 201, room
-        arguments = daemon.host_arguments()[-1]
-        assert arguments[arguments.index("--team-id") + 1] == "t_1"
-        assert "--relay" not in arguments
+        assert "--team-id" not in daemon.host_arguments()[-1]
 
 
 @pytest.mark.parametrize(
