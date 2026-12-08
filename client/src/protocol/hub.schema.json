@@ -2455,7 +2455,7 @@
           "anyOf": [
             {
               "maxLength": 200000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -2587,7 +2587,7 @@
           "anyOf": [
             {
               "maxLength": 200000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -2643,7 +2643,7 @@
           "anyOf": [
             {
               "maxLength": 400000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -2681,7 +2681,7 @@
           "anyOf": [
             {
               "maxLength": 48000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -2863,7 +2863,7 @@
           "anyOf": [
             {
               "maxLength": 400000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -2888,7 +2888,7 @@
           "anyOf": [
             {
               "maxLength": 48000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -2982,7 +2982,7 @@
           "anyOf": [
             {
               "maxLength": 200000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -3000,7 +3000,7 @@
           "anyOf": [
             {
               "maxLength": 400000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -3144,7 +3144,7 @@
           "anyOf": [
             {
               "maxLength": 200000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
@@ -3169,7 +3169,7 @@
           "anyOf": [
             {
               "maxLength": 400000,
-              "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
               "type": "string"
             },
             {
