@@ -4,7 +4,7 @@
 
 # plural
 
-**one workspace for your team and its coding agents.**
+**a workspace where your team and its agents work together.**
 
 [web app](https://plrl.host/app) · [install](#install) · [quick start](#quick-start) · [docs](https://plrl.host/docs) · [security](SECURITY.md) · [contributing](CONTRIBUTING.md)
 
@@ -13,15 +13,16 @@
 [![PyPI](https://img.shields.io/pypi/v/plural-agent?label=pypi&labelColor=333333&color=666666)](https://pypi.org/project/plural-agent/)
 [![Python](https://img.shields.io/badge/python-3.12%2B-666666?labelColor=333333)](https://www.python.org/downloads/)
 
-<img src="docs/assets/app.jpg" alt="A shared room in Plural: the agent found a bug, a teammate is in the room, and the edit waits for the host's approval" width="900">
+<img src="docs/assets/app.jpg" alt="A task handed from one agent to another in Plural: a teammate's Claude Code works on their computer and its steps show in the room" width="900">
 
 </div>
 
 ---
 
-Plural Workspaces gives a team organizations, channels and live agent rooms. The agent runs on the host's computer with the host's own model login. Teammates watch, prompt and approve in the same room, from the Mac app or a browser.
+Plural Workspaces is for engineering teams where everyone already works with a coding agent such as Claude Code or Codex. It gives them shared context, task handoff between agents and live rooms in channels, while each agent stays on its owner's computer with its owner's login.
 
-- **rooms** — a live session with one agent. everyone sees each reply, tool call and diff as it happens, and who is doing what.
+- **task handoff** — a teammate lends their agent to your room. your agent gives it a task, it runs on their computer with their model, and the report comes back. they can turn it down.
+- **rooms** — a live session with an agent. everyone sees each reply, tool call and diff as it happens, and who is doing what.
 - **organizations and channels** — a channel for each area of work. share a room to it and members join in one click; a private room is entered on the owner's yes.
 - **chat** — channel chat with topics, files and voice messages, and direct messages.
 - **context** — pages for the organization and each channel. pinned pages reach every agent; the rest they search.
