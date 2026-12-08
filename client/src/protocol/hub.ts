@@ -7,6 +7,11 @@
 
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "GroundKind".
+ */
+export type GroundKind = "message" | "context" | "connector" | "room" | "person";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "JsonValue".
  */
 export type JsonValue = unknown;
@@ -40,6 +45,11 @@ export type SeatStatus = "none" | "inactive" | "active";
  * via the `definition` "InviteRole".
  */
 export type InviteRole = "admin" | "member";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "AssistantProvider".
+ */
+export type AssistantProvider = "anthropic" | "openai";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgPlan".
@@ -108,6 +118,7 @@ export interface HubSchema {
   conversation: Conversation;
   conversation_create: ConversationCreate;
   conversation_page: ConversationPage;
+  ground: Ground;
   hub_event_page: HubEventPage;
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
@@ -120,6 +131,8 @@ export interface HubSchema {
   message_create: MessageCreate;
   message_edit: MessageEdit;
   message_page: MessagePage;
+  org_assistant: OrgAssistant;
+  org_assistant_update: OrgAssistantUpdate;
   org_profile_update: OrgProfileUpdate;
   organization: Organization;
   organization_create: OrganizationCreate;
@@ -290,6 +303,10 @@ export interface ChatMessage {
   created_at: string;
   deleted_at: string | null;
   edited_at: string | null;
+  /**
+   * @maxItems 30
+   */
+  grounds: Ground[];
   id: string;
   /**
    * @maxItems 50
@@ -478,6 +495,18 @@ export interface ChatMessage {
   topic_id: string | null;
 }
 /**
+ * What one of Plural's answers rests on: a message of the chat, a context page, a connector
+ * call, or a room or person it asked.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Ground".
+ */
+export interface Ground {
+  id: string | null;
+  kind: GroundKind;
+  label: string;
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "Reaction".
  */
@@ -552,7 +581,7 @@ export interface ConnectorCallRecord {
   ok: boolean;
   on_behalf: string | null;
   organization_id: string;
-  room_id: string;
+  room_id: string | null;
   tool: string;
 }
 /**
@@ -1388,6 +1417,31 @@ export interface MessagePage {
    * @maxItems 100
    */
   items: ChatMessage[];
+}
+/**
+ * How Plural answers when someone mentions it in the organization's chats. The key is
+ * written, never read back.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgAssistant".
+ */
+export interface OrgAssistant {
+  enabled: boolean;
+  has_key: boolean;
+  model: string | null;
+  organization_id: string;
+  provider: AssistantProvider | null;
+  updated_at: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgAssistantUpdate".
+ */
+export interface OrgAssistantUpdate {
+  api_key?: string | null;
+  enabled?: boolean | null;
+  model?: string | null;
+  provider?: AssistantProvider | null;
 }
 /**
  * How a person shows in one organization. Only the fields sent change; all but `name`

@@ -11,6 +11,8 @@ import type {
   ConnectorConsentPage,
   ConnectorPage,
   ContextEntry,
+  OrgAssistant,
+  OrgAssistantUpdate,
   RoomSkills,
   TeamSkill,
   TeamSkillPage,
@@ -498,6 +500,16 @@ export function createHub(transport: HubTransport) {
     /** The owner says no; the room's agent does without it. */
     declineConnector(consent: string): Promise<ConnectorConsent> {
       return answer(transport, { method: "DELETE", path: `/v1/connector-consents/${part(consent)}` });
+    },
+
+    /** How Plural answers when mentioned in the organization's chats (ADR 0032). */
+    orgAssistant(organization: string): Promise<OrgAssistant> {
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/assistant` });
+    },
+
+    /** Owners and admins turn Plural on or off and give it a model key; the key is not read back. */
+    updateOrgAssistant(organization: string, change: OrgAssistantUpdate): Promise<OrgAssistant> {
+      return answer(transport, { method: "PATCH", path: `/v1/orgs/${part(organization)}/assistant`, body: change });
     },
 
     /** The organization's skills, for every room's agent (ADR 0031). */

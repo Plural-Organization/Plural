@@ -192,7 +192,11 @@ class Connectors:
         return tools
 
     def _record(
-        self, connector: Connector, call: ConnectorCall, where: tuple[str, str, str], ok: bool
+        self,
+        connector: Connector,
+        call: ConnectorCall,
+        where: tuple[str, str | None, str],
+        ok: bool,
     ) -> None:
         channel_id, room_id, account = where
         self.calls.append(

@@ -1,5 +1,5 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, PanelLeftCloseIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
+import { BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, PanelLeftCloseIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, SparklesIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 import type { ChosenPresence, Conversation, OrganizationView, Profile, RoomVisibility, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -166,6 +166,9 @@ export function OrgSidebar({
               </MenuItem>
               <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "organization", organization: view.organization.id, may: manages } })}>
                 <BookMarkedIcon /> {t("Skills")}
+              </MenuItem>
+              <MenuItem onClick={() => onAsk({ kind: "assistant", organization: view.organization.id, may: manages })}>
+                <SparklesIcon /> {t("Plural in the chat")}
               </MenuItem>
               {view.me.role === "owner" ? (
                 <MenuItem onClick={() => onAsk({ kind: "edit-organization" })}>

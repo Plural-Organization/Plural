@@ -76,6 +76,11 @@ export type {
   ConnectorConsentPage,
   ConnectorPage,
   Conversation,
+  AssistantProvider,
+  Ground,
+  GroundKind,
+  OrgAssistant,
+  OrgAssistantUpdate,
   RoomSkills,
   SkillLevel,
   TeamSkill,
@@ -87,3 +92,6 @@ export type {
   RoomRequestEvent,
   RoomVisibility,
 } from "../protocol/hub";
+
+/** Plural itself: the author of its answers and the name people mention (ADR 0032). */
+export const PLURAL_ACCOUNT = "a_plural";

@@ -3,6 +3,7 @@
 import { ChevronDownIcon, CopyIcon } from "lucide-react";
 import { ChannelConnectorsDialog, ConnectorsDialog } from "./hub/HubConnectors";
 import { type SkillsAt, TeamSkillsDialog } from "./hub/TeamSkillsDialog";
+import { AssistantDialog } from "./hub/AssistantDialog";
 import { useRef, useState, type ReactNode } from "react";
 import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
@@ -28,7 +29,8 @@ export type HubAsk =
   | { kind: "archive-channel"; channel: string; name: string }
   | { kind: "connectors" }
   | { kind: "channel-connectors"; channel: HubChannel; may: boolean }
-  | { kind: "skills"; at: SkillsAt };
+  | { kind: "skills"; at: SkillsAt }
+  | { kind: "assistant"; organization: string; may: boolean };
 
 /** A session this computer keeps that could be shared. */
 export interface Shareable {
@@ -260,6 +262,9 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
   if (ask.kind === "edit-organization") {
     if (view === null) return null;
     return <OrgStudio key="edit-organization" organization={view.organization} owner={view.me.role === "owner"} members={members} channels={channels} onSaved={onChanged} onDeleted={() => { close(); onLeft(); }} onClose={close} />;
+  }
+  if (ask.kind === "assistant") {
+    return <AssistantDialog organization={ask.organization} may={ask.may} onClose={close} />;
   }
   if (ask.kind === "skills") {
     return <TeamSkillsDialog at={ask.at} onClose={close} />;

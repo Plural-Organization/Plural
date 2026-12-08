@@ -1,9 +1,9 @@
 // A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ChatMessage, HubChannel, OrgMember, Profile, Topic } from "@plural/client";
+import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
@@ -49,8 +49,33 @@ const clock = (iso: string) => new Intl.DateTimeFormat(lang(), { hour: "2-digit"
 const day = (iso: string) => new Intl.DateTimeFormat(lang(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(iso));
 
 /** The text with each `@name` of a member marked, the ones naming this person brighter. */
+/** Who a message can mention: the people here, and Plural (ADR 0032). */
+type Mentionable = Pick<OrgMember, "account_id" | "name">;
+const PLURAL: Mentionable = { account_id: PLURAL_ACCOUNT, name: "Plural" };
+const mentionable = (people: ChatPeople): Mentionable[] => [PLURAL, ...people.members];
+
+/** What one of Plural's answers rests on, under it. */
+function Grounds({ items }: { items: readonly Ground[] }) {
+  const icon = { message: MessagesSquareIcon, context: BookOpenIcon, connector: PlugIcon, room: MonitorIcon, person: UserIcon } as const;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      <span className="text-2xs text-muted-foreground">{t("Based on")}</span>
+      {items.map((ground, index) => {
+        const Icon = icon[ground.kind];
+        const jump = ground.kind === "message" && ground.id ? () => document.querySelector(`[data-message="${ground.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }) : undefined;
+        return (
+          <button key={index} type="button" disabled={jump === undefined} onClick={jump} title={ground.label} className="flex max-w-56 items-center gap-1 rounded-md border bg-muted/40 px-1.5 py-0.5 text-2xs text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground">
+            <Icon className="size-3 shrink-0" />
+            <span className="truncate">{ground.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function Body({ text, people }: { text: string; people: ChatPeople }) {
-  const names = new Map(people.members.map((member) => [member.name.toLowerCase(), member.account_id]));
+  const names = new Map(mentionable(people).map((member) => [member.name.toLowerCase(), member.account_id]));
   const parts = text.split(/(@[^\s@,.!?:;]+)/g);
   return (
     <>
@@ -198,6 +223,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
                 </p>
               ) : null}
               {message.attachments.length > 0 ? <Attachments items={message.attachments} /> : null}
+              {message.grounds && message.grounds.length > 0 ? <Grounds items={message.grounds} /> : null}
             </>
           )}
           {message.reactions.length > 0 ? (
@@ -386,7 +412,7 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
   const [caret, setCaret] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null);
   const asking = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
-  const suggestions = asking ? people.members.filter((member) => member.name.toLowerCase().startsWith(asking[1]!.toLowerCase())).slice(0, 6) : [];
+  const suggestions = asking ? mentionable(people).filter((member) => member.name.toLowerCase().startsWith(asking[1]!.toLowerCase())).slice(0, 6) : [];
   const [chosen, setChosen] = useState(0);
 
   useEffect(() => {
@@ -417,7 +443,7 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
     }
   };
 
-  const mention = (member: OrgMember) => {
+  const mention = (member: Mentionable) => {
     const start = caret - (asking?.[1]?.length ?? 0) - 1;
     const next = `${text.slice(0, start)}@${member.name} ${text.slice(caret)}`;
     setText(next);
@@ -430,7 +456,7 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
     const body = text.trim();
     const files = [...pending, ...extra];
     if ((body === "" && files.length === 0) || busy) return;
-    const mentions = people.members.filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![^\\s@,.!?:;])`, "i").test(body)).map((member) => member.account_id);
+    const mentions = mentionable(people).filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![^\\s@,.!?:;])`, "i").test(body)).map((member) => member.account_id);
     setBusy(true);
     setProblem(null);
     try {

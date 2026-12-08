@@ -245,7 +245,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
                     {record.connector}/{record.tool}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    {name(record.on_behalf ?? record.account_id)} · {record.room_id}
+                    {name(record.on_behalf ?? record.account_id)} · {record.room_id ?? t("Plural in the chat")}
                   </span>
                   <time className="shrink-0 tabular-nums text-muted-foreground">{new Date(record.at).toLocaleString()}</time>
                 </li>

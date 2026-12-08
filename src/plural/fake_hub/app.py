@@ -12,6 +12,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from plural.fake_hub.assistant import Assistant, Brain, default_brain
 from plural.fake_hub.chat import Chat
 from plural.fake_hub.connectors import Connectors
 from plural.fake_hub.context import Context
@@ -104,7 +105,9 @@ class FakeHubError(Exception):
 class FakeHub:
     """The initial Hub contract, deliberately without production auth or persistence."""
 
-    def __init__(self, clock: Clock, relays: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, clock: Clock, relays: tuple[str, ...] = (), brain: Brain = default_brain
+    ) -> None:
         self.clock = clock
         # The relays a shared room's address may be on; the passes are signed with a test key.
         self.relays = tuple(relay.rstrip("/") for relay in relays)
@@ -124,6 +127,7 @@ class FakeHub:
         self.context = Context(self)
         self.connectors = Connectors(self)
         self.skills = Skills(self)
+        self.assistant = Assistant(self, brain)
 
     @staticmethod
     def _id(prefix: str) -> str:
@@ -394,6 +398,7 @@ class FakeHub:
         self.context.forget_organization(organization_id)
         self.connectors.forget_organization(organization_id)
         self.skills.forget_organization(organization_id)
+        self.assistant.forget_organization(organization_id)
         for room in [r for r in self.rooms.values() if r.channel_id in channels]:
             del self.rooms[room.id]
             self._forget_entries(room.id)
@@ -1008,6 +1013,7 @@ class FakeHub:
             *self.context.routes(),
             *self.connectors.routes(),
             *self.skills.routes(),
+            *self.assistant.routes(),
         ]
 
 
@@ -1015,8 +1021,10 @@ def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def create_app(clock: Clock = now_utc, relays: tuple[str, ...] = ()) -> Starlette:
-    hub = FakeHub(clock, relays)
+def create_app(
+    clock: Clock = now_utc, relays: tuple[str, ...] = (), brain: Brain = default_brain
+) -> Starlette:
+    hub = FakeHub(clock, relays, brain)
 
     async def problem(_: Request, error: Exception) -> Response:
         assert isinstance(error, FakeHubError)

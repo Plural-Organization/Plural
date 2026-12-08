@@ -1,5 +1,12 @@
 {
   "$defs": {
+    "AssistantProvider": {
+      "enum": [
+        "anthropic",
+        "openai"
+      ],
+      "type": "string"
+    },
     "Attachment": {
       "description": "A picture, a voice message or a file, uploaded to a channel and then sent in a message.",
       "properties": {
@@ -480,6 +487,14 @@
           ],
           "default": null
         },
+        "grounds": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Ground"
+          },
+          "maxItems": 30,
+          "type": "array"
+        },
         "id": {
           "maxLength": 64,
           "minLength": 3,
@@ -559,6 +574,7 @@
         "reactions",
         "attachments",
         "thread_id",
+        "grounds",
         "created_at",
         "edited_at",
         "deleted_at"
@@ -765,10 +781,18 @@
           "type": "string"
         },
         "room_id": {
-          "maxLength": 64,
-          "minLength": 3,
-          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "tool": {
           "type": "string"
@@ -1811,6 +1835,48 @@
       ],
       "type": "string"
     },
+    "Ground": {
+      "description": "What one of Plural's answers rests on: a message of the chat, a context page, a connector\ncall, or a room or person it asked.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "$ref": "#/$defs/GroundKind"
+        },
+        "label": {
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "GroundKind": {
+      "enum": [
+        "message",
+        "context",
+        "connector",
+        "room",
+        "person"
+      ],
+      "type": "string"
+    },
     "HubEventPage": {
       "description": "What happened in an organization after `after`. The hub holds the request open until\nsomething happens or `wait` seconds pass; asking again with `cursor` continues the stream.\nA cursor older than the hub keeps gives `reset`: load again, then follow from `cursor`.",
       "properties": {
@@ -2205,6 +2271,121 @@
         "items",
         "before"
       ],
+      "type": "object"
+    },
+    "OrgAssistant": {
+      "description": "How Plural answers when someone mentions it in the organization's chats. The key is\nwritten, never read back.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "has_key": {
+          "default": false,
+          "type": "boolean"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistantProvider"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "organization_id",
+        "enabled",
+        "provider",
+        "model",
+        "has_key",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "OrgAssistantUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssistantProvider"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
       "type": "object"
     },
     "OrgEntitlements": {
@@ -4335,6 +4516,9 @@
     "conversation_page": {
       "$ref": "#/$defs/ConversationPage"
     },
+    "ground": {
+      "$ref": "#/$defs/Ground"
+    },
     "hub_event_page": {
       "$ref": "#/$defs/HubEventPage"
     },
@@ -4370,6 +4554,12 @@
     },
     "message_page": {
       "$ref": "#/$defs/MessagePage"
+    },
+    "org_assistant": {
+      "$ref": "#/$defs/OrgAssistant"
+    },
+    "org_assistant_update": {
+      "$ref": "#/$defs/OrgAssistantUpdate"
     },
     "org_profile_update": {
       "$ref": "#/$defs/OrgProfileUpdate"
@@ -4469,6 +4659,9 @@
     }
   },
   "required": [
+    "ground",
+    "org_assistant",
+    "org_assistant_update",
     "organization",
     "organization_create",
     "organization_page",
