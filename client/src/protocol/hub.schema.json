@@ -1879,6 +1879,7 @@
                 "connector_consent": "#/$defs/ConnectorConsentEvent",
                 "context": "#/$defs/ContextEvent",
                 "conversation": "#/$defs/ConversationEvent",
+                "inbox": "#/$defs/InboxEvent",
                 "member": "#/$defs/MemberEvent",
                 "message": "#/$defs/MessageEvent",
                 "profile": "#/$defs/ProfileEvent",
@@ -1919,6 +1920,9 @@
               },
               {
                 "$ref": "#/$defs/ConnectorConsentEvent"
+              },
+              {
+                "$ref": "#/$defs/InboxEvent"
               },
               {
                 "$ref": "#/$defs/RemovedEvent"
@@ -2178,6 +2182,24 @@
       },
       "required": [
         "verb"
+      ],
+      "type": "object"
+    },
+    "InboxEvent": {
+      "description": "An inbox item new or changed (ADR 0026); told to its sender and addressee only.",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/InboxItem"
+        },
+        "kind": {
+          "const": "inbox",
+          "default": "inbox",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "item"
       ],
       "type": "object"
     },

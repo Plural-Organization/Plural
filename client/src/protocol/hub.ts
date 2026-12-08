@@ -37,6 +37,16 @@ export type OrgRole = "owner" | "admin" | "member";
 export type SeatStatus = "none" | "inactive" | "active";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxKind".
+ */
+export type InboxKind = "message" | "ask" | "task" | "review";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxState".
+ */
+export type InboxState = "new" | "seen" | "snoozed" | "accepted" | "answered" | "declined" | "done" | "withdrawn";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SkillLevel".
  */
 export type SkillLevel = "organization" | "channel" | "room";
@@ -47,16 +57,6 @@ export type SkillLevel = "organization" | "channel" | "room";
  * via the `definition` "InboxVerb".
  */
 export type InboxVerb = "seen" | "snooze" | "accept" | "answer" | "decline" | "pass_on" | "done" | "withdraw";
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "InboxKind".
- */
-export type InboxKind = "message" | "ask" | "task" | "review";
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "InboxState".
- */
-export type InboxState = "new" | "seen" | "snoozed" | "accepted" | "answered" | "declined" | "done" | "withdrawn";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "InviteRole".
@@ -1099,6 +1099,7 @@ export interface HubEventPage {
     | RoomRequestEvent
     | ConversationEvent
     | ConnectorConsentEvent
+    | InboxEvent
     | RemovedEvent
   )[];
   reset: boolean;
@@ -1272,75 +1273,14 @@ export interface ConnectorConsentEvent {
   kind: "connector_consent";
 }
 /**
- * Something deleted for good: a topic with its messages, or a page of the context.
+ * An inbox item new or changed (ADR 0026); told to its sender and addressee only.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "RemovedEvent".
+ * via the `definition` "InboxEvent".
  */
-export interface RemovedEvent {
-  channel_id: string | null;
-  id: string;
-  kind: "removed";
-  what: "topic" | "context";
-}
-/**
- * A skill an organization keeps on the hub: one SKILL.md, for the agents of the organization,
- * of one channel, or of one room. A room gets the organization's and its channel's and its own;
- * its owner may turn off what it inherits. Owners and admins add the organization's, the
- * channel's creator and admins the channel's, the room's owner the room's (open decision 4).
- *
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "HubSkill".
- */
-export interface HubSkill {
-  body: string;
-  channel_id: string | null;
-  created_at: string;
-  created_by: string;
-  description: string;
-  id: string;
-  level: SkillLevel;
-  name: string;
-  organization_id: string;
-  room_id: string | null;
-  updated_at: string;
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "HubSkillCreate".
- */
-export interface HubSkillCreate {
-  body: string;
-  description: string;
-  name: string;
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "HubSkillPage".
- */
-export interface HubSkillPage {
-  /**
-   * @maxItems 500
-   */
-  items: HubSkill[];
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "HubSkillUpdate".
- */
-export interface HubSkillUpdate {
-  body?: string | null;
-  description?: string | null;
-}
-/**
- * This interface was referenced by `HubSchema`'s JSON-Schema
- * via the `definition` "InboxAction".
- */
-export interface InboxAction {
-  pass_to_account?: string | null;
-  snooze_until?: string | null;
-  text?: string | null;
-  verb: InboxVerb;
+export interface InboxEvent {
+  item: InboxItem;
+  kind: "inbox";
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -1454,6 +1394,77 @@ export interface QuoteRef {
   source: string | null;
   text: string;
   type: "quote";
+}
+/**
+ * Something deleted for good: a topic with its messages, or a page of the context.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RemovedEvent".
+ */
+export interface RemovedEvent {
+  channel_id: string | null;
+  id: string;
+  kind: "removed";
+  what: "topic" | "context";
+}
+/**
+ * A skill an organization keeps on the hub: one SKILL.md, for the agents of the organization,
+ * of one channel, or of one room. A room gets the organization's and its channel's and its own;
+ * its owner may turn off what it inherits. Owners and admins add the organization's, the
+ * channel's creator and admins the channel's, the room's owner the room's (open decision 4).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkill".
+ */
+export interface HubSkill {
+  body: string;
+  channel_id: string | null;
+  created_at: string;
+  created_by: string;
+  description: string;
+  id: string;
+  level: SkillLevel;
+  name: string;
+  organization_id: string;
+  room_id: string | null;
+  updated_at: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillCreate".
+ */
+export interface HubSkillCreate {
+  body: string;
+  description: string;
+  name: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillPage".
+ */
+export interface HubSkillPage {
+  /**
+   * @maxItems 500
+   */
+  items: HubSkill[];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "HubSkillUpdate".
+ */
+export interface HubSkillUpdate {
+  body?: string | null;
+  description?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxAction".
+ */
+export interface InboxAction {
+  pass_to_account?: string | null;
+  snooze_until?: string | null;
+  text?: string | null;
+  verb: InboxVerb;
 }
 /**
  * The sender is whoever signed the request: it is never taken from the body.

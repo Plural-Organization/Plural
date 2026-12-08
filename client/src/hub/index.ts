@@ -55,6 +55,7 @@ export type {
   Topic,
   TopicEvent,
   TypingEvent,
+  InboxEvent,
   InboxItem as HubInboxItem,
   InboxKind as HubInboxKind,
   InboxState as HubInboxState,

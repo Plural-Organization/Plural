@@ -14,12 +14,14 @@ from starlette.routing import Route
 from plural.protocol.hub import (
     CardRef,
     InboxAction,
+    InboxEvent,
     InboxItem,
     InboxItemCreate,
     InboxKind,
     InboxPage,
     InboxState,
     InboxVerb,
+    QuoteRef,
     RoomRef,
 )
 
@@ -46,6 +48,15 @@ class FakeInbox:
     def __init__(self, hub: "FakeHub") -> None:
         self.hub = hub
         self.items: dict[str, InboxItem] = {}
+
+    def forget_member(self, organization_id: str, account: str) -> None:
+        """Whoever leaves takes the items to and from them with them."""
+        for item in list(self.items.values()):
+            if item.organization_id == organization_id and account in (
+                item.from_account,
+                item.to_account,
+            ):
+                del self.items[item.id]
 
     def _view(self, item: InboxItem) -> InboxItem:
         """A snoozed item comes back as new when its time is up, without anyone writing."""
@@ -100,8 +111,13 @@ class FakeInbox:
                 **fields,
             }
         )
-        self.items[item.id] = item
+        self._keep(item)
         return item
+
+    def _keep(self, item: InboxItem) -> None:
+        self.items[item.id] = item
+        only = frozenset({item.from_account, item.to_account})
+        self.hub.chat.tell(item.organization_id, InboxEvent(item=item), only)
 
     async def _required_key(self, request: Request) -> None:
         if request.headers.get("idempotency-key") is None:
@@ -153,7 +169,8 @@ class FakeInbox:
             to_account=item.from_account,
             kind=InboxKind.MESSAGE,
             text=text,
-            attachments=(),
+            # The sender's inbox does not hold what they sent, so the reply carries it.
+            attachments=(QuoteRef(text=item.text[:4000], source=item.kind.value),),
         )
 
     def _bad_state(self, item: InboxItem) -> Exception:
@@ -162,6 +179,7 @@ class FakeInbox:
     def _apply(self, item: InboxItem, account: str, act: InboxAction) -> InboxItem:
         """The item after the action; raises when the action does not fit it."""
         now = self.hub.clock()
+        change: dict[str, object]
         verb = act.verb
         if verb == InboxVerb.WITHDRAW:
             if item.from_account != account:
@@ -173,6 +191,16 @@ class FakeInbox:
             raise _not_found()
         if verb == InboxVerb.SEEN and item.state == InboxState.SEEN:
             return item
+        if item.kind == InboxKind.MESSAGE:
+            # A message asks nothing: `done` puts it away and tells nobody, so two people do not
+            # send each other "done" for ever.
+            if verb == InboxVerb.DECLINE:
+                raise self._bad_state(item)
+            if verb == InboxVerb.DONE:
+                if item.state not in OPEN:
+                    raise self._bad_state(item)
+                change = {"state": InboxState.DONE, "snoozed_until": None, "updated_at": now}
+                return item.model_copy(update=change)
         if verb == InboxVerb.DONE:
             if item.state != InboxState.ACCEPTED:
                 raise self._bad_state(item)
@@ -183,7 +211,7 @@ class FakeInbox:
             return self._finish(item, InboxState.ANSWERED, act.text or "")
         if item.state not in OPEN:
             raise self._bad_state(item)
-        change: dict[str, object] = {"updated_at": now}
+        change = {"updated_at": now}
         if verb == InboxVerb.SEEN:
             change["state"] = InboxState.SEEN
         elif verb == InboxVerb.SNOOZE:
@@ -245,7 +273,9 @@ class FakeInbox:
         if found is None or account not in (found.to_account, found.from_account):
             raise _not_found()
         item = self._view(found)
-        self.items[item.id] = self._apply(item, account, act)
+        changed = self._apply(item, account, act)
+        if changed != found:
+            self._keep(changed)
         return hub._remember(token, self.items[item.id], 200)  # pyright: ignore[reportPrivateUsage]
 
     def routes(self) -> list[Route]:

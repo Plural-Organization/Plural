@@ -470,6 +470,7 @@ class FakeHub:
         self._revoke_invites(organization_id, target.account_id, None)
         del self.members[(organization_id, target.account_id)]
         self.connectors.forget_member(organization_id, target.account_id)
+        self.inbox.forget_member(organization_id, target.account_id)
         return Response(status_code=204)
 
     async def list_channels(self, request: Request) -> Response:

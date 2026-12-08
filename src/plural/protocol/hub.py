@@ -1196,6 +1196,13 @@ class ConnectorConsentEvent(Model):
     consent: ConnectorConsent
 
 
+class InboxEvent(Model):
+    """An inbox item new or changed (ADR 0026); told to its sender and addressee only."""
+
+    kind: Literal["inbox"] = "inbox"
+    item: InboxItem
+
+
 class RemovedEvent(Model):
     """Something deleted for good: a topic with its messages, or a page of the context."""
 
@@ -1216,6 +1223,7 @@ HubEvent = Annotated[
     | RoomRequestEvent
     | ConversationEvent
     | ConnectorConsentEvent
+    | InboxEvent
     | RemovedEvent,
     Field(discriminator="kind"),
 ]
