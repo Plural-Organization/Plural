@@ -46,7 +46,7 @@ The sender's host builds the attachments and redacts them with the same pass as 
 
 `new` → `seen` → one of `accepted` (put to work), `answered`, `declined`, `done`; or `snoozed` and back
 to `new` at `snoozed_until`. Only the addressee changes the state, except that the sender may withdraw
-an item nobody has acted on yet (`new`, `seen` or `snoozed`; the sender is not told that it was snoozed).
+an item nobody has acted on yet (`new`, `seen` or `snoozed`).
 Every transition is an idempotent `POST` to `/v1/inbox/items/{item}/actions` with an `Idempotency-Key`;
 replaying the same action answers with the stored result.
 

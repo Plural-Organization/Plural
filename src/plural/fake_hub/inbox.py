@@ -189,8 +189,7 @@ class FakeInbox:
         if verb == InboxVerb.WITHDRAW:
             if item.from_account != account:
                 raise _not_found()
-            # Until the addressee has done something with it, snoozed too: a sender who was not told
-            # it is snoozed must not meet a refusal that says so.
+            # Until the addressee has acted on it; putting it off is not acting on it.
             if item.state not in OPEN:
                 raise self._bad_state(item)
             return item.model_copy(
