@@ -26,7 +26,7 @@ import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
 import { ChannelChat } from "./components/hub/ChannelChat";
 import { ContextTarget, ConversationFace, conversationName } from "./components/hub/DirectMessages";
-import { asShown, nameOf } from "./components/hub/people";
+import { asShown, nameOf, OrgProfiles } from "./components/hub/people";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
 import { useStoredWidth } from "./components/ResizeHandle";
@@ -738,6 +738,7 @@ export function App() {
   return (
     <SetupContext.Provider value={setup}>
     <PhoneBack.Provider value={phone ? back : null}>
+    <OrgProfiles value={shownProfiles}>
     {intro ? <Intro onDone={endIntro} /> : null}
     <div className="relative flex h-full flex-col bg-sidebar">
       <WindowBar
@@ -1206,6 +1207,7 @@ export function App() {
         </DialogPopup>
       </Dialog>
     </div>
+    </OrgProfiles>
     </PhoneBack.Provider>
     </SetupContext.Provider>
   );
