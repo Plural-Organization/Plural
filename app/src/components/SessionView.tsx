@@ -598,6 +598,18 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     const element = scroller.current;
     if (element !== null && stick.current) element.scrollTop = element.scrollHeight;
   }, [feed.items, activity?.text, active]);
+  // The feed also grows with nothing new in it: when it is shown after loading (a hidden list
+  // cannot scroll), and as pictures, code and long answers lay out. Each time, the bottom is kept.
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    const follow = new ResizeObserver(() => {
+      if (stick.current) element.scrollTop = element.scrollHeight;
+    });
+    follow.observe(element);
+    for (const child of element.children) follow.observe(child);
+    return () => follow.disconnect();
+  }, []);
 
   // Switched here from another version of a message: put that message where it was on screen.
   useEffect(() => {

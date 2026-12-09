@@ -189,6 +189,7 @@ function Section({ title, note, children }: { title: string; note: string; child
 
 function EngineInstall({ problem, onCheck }: { problem: string | null; onCheck: () => Promise<void> }) {
   const [command, setCommand] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
   return (
     <div className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
@@ -196,8 +197,11 @@ function EngineInstall({ problem, onCheck }: { problem: string | null; onCheck: 
       {command !== null ? (
         <div className="flex items-center gap-2 rounded-xl bg-code px-3 py-2 font-mono text-2xs">
           <span className="min-w-0 flex-1 truncate">{command}</span>
-          <Button size="icon-xs" variant="ghost" onClick={() => void shell().copy(command)}>
-            <CopyIcon />
+          <Button size="icon-xs" variant="ghost" aria-label={copied ? t("Copied") : t("Copy")} onClick={() => void shell().copy(command).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          })}>
+            {copied ? <CheckIcon className="text-success" /> : <CopyIcon />}
           </Button>
         </div>
       ) : null}
