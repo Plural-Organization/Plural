@@ -78,7 +78,8 @@ export const wasHandled = (id: string): boolean => handled.has(id);
 export function ruleFor(item: HubInboxItem, all: readonly InboxRule[]): InboxRule | null {
   if (item.kind !== "ask" || item.state !== "new") return null;
   const rule = all.find((found) => found.account === item.from_account);
-  return rule !== undefined && item.created_at > rule.since ? rule : null;
+  // Compared as times: the hub may write its own offset or fractions.
+  return rule !== undefined && Date.parse(item.created_at) > Date.parse(rule.since) ? rule : null;
 }
 
 /**

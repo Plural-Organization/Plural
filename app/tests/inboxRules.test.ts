@@ -85,3 +85,11 @@ describe("a draft in the room", () => {
     expect(startCommand(attached, "Aigerim", "follow_up", "draft")).toMatchObject({ mode: "draft", client_request_id: expect.stringMatching(/^draft-itm_1-/) });
   });
 });
+
+describe("the time of a rule", () => {
+  it("is compared as a time, whatever way the hub writes it", () => {
+    const rule: InboxRule = { account: "a_col", does: "queue", since: "2026-12-07T10:00:00.500Z" };
+    expect(ruleFor(item("a", { created_at: "2026-12-07T10:00:01+00:00" }), [rule])).toBe(rule);
+    expect(ruleFor(item("a", { created_at: "2026-12-07T10:00:00.250000Z" }), [rule])).toBeNull();
+  });
+});
