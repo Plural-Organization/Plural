@@ -100,5 +100,5 @@ export type {
   RoomVisibility,
 } from "../protocol/hub";
 
-/** Plural itself: the author of its answers and the name people mention (ADR 0032). */
+/** Plural itself: the author of its answers and the name people mention (ADR 0033). */
 export const PLURAL_ACCOUNT = "a_plural";

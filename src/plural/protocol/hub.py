@@ -694,7 +694,7 @@ class AttachmentData(Model):
     data: str
 
 
-# Plural itself, as the author of its answers and as a name people mention (ADR 0032). Not a
+# Plural itself, as the author of its answers and as a name people mention (ADR 0033). Not a
 # member of any organization: the app shows it with Plural's mark.
 PLURAL_ACCOUNT: Final = "a_plural"
 
@@ -1003,7 +1003,7 @@ class RoomSkills(Model):
     off: tuple[HubSkill, ...] = Field(default=(), max_length=500)
 
 
-# -- Plural in the chat (ADR 0032) -------------------------------------------------------------
+# -- Plural in the chat (ADR 0033) -------------------------------------------------------------
 
 
 class AssistantProvider(StrEnum):
@@ -1161,7 +1161,7 @@ class ConnectorCallRecord(Model):
     connector: ConnectorName
     tool: str
     channel_id: ResourceId
-    # None when Plural called it to answer in the chat (ADR 0032).
+    # None when Plural called it to answer in the chat (ADR 0033).
     room_id: ResourceId | None = None
     # The room's owner, whose computer asked; for Plural in the chat, who mentioned it.
     account_id: ResourceId

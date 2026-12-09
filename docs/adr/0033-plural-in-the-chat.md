@@ -1,4 +1,4 @@
-# ADR 0032: Plural in the chat
+# ADR 0033: Plural in the chat
 
 Status: accepted (2026-12-08)
 

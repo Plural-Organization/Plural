@@ -1,4 +1,4 @@
-// Plural in the chat (plan stage 4.1, ADR 0032): owners and admins turn it on and give it the
+// Plural in the chat (plan stage 4.1, ADR 0033): owners and admins turn it on and give it the
 // organization's model key. The key goes to the hub and is never shown again.
 import { useEffect, useState } from "react";
 import type { AssistantProvider, OrgAssistant } from "@plural/client";

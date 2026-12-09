@@ -468,7 +468,7 @@ class SessionActor:
         self._tasks: dict[str, DelegationNeeded] = {}
         # Asks from the organization's other rooms: the run answering each, and its last words.
         self._peer_runs: dict[str, PeerRequestView] = {}
-        # Where Plural's questions from the team's chat are answered (ADR 0032).
+        # Where Plural's questions from the team's chat are answered (ADR 0033).
         self._hub_answers: RoomQuestions | None = None
         self._hub_asked: dict[str, RoomQuestion] = {}
         self._peer_text: dict[str, str] = {}

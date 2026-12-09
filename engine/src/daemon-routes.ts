@@ -105,7 +105,7 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/hub/orgs/{id}/connector-consents"),
   route("PUT", "/v1/hub/connector-consents/{id}"),
   route("DELETE", "/v1/hub/connector-consents/{id}"),
-  // Plural in the chat (ADR 0032).
+  // Plural in the chat (ADR 0033).
   route("GET", "/v1/hub/orgs/{id}/assistant"),
   route("PATCH", "/v1/hub/orgs/{id}/assistant"),
   // Team skills (ADR 0031).

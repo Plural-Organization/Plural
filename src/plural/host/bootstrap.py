@@ -131,7 +131,7 @@ class Host:
     connectors: RoomConnectors | None = None
     # The room's skills from the hub, written to its skills folder; None for a private room.
     hub_skills: HubSkills | None = None
-    # Plural's questions from the team's chat (ADR 0032); None for a private room.
+    # Plural's questions from the team's chat (ADR 0033); None for a private room.
     room_questions: RoomQuestions | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None

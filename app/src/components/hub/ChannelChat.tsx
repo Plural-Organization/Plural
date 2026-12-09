@@ -53,7 +53,7 @@ const clock = (iso: string) => new Intl.DateTimeFormat(lang(), { hour: "2-digit"
 const day = (iso: string) => new Intl.DateTimeFormat(lang(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(iso));
 
 /** The text with each `@name` of a member marked, the ones naming this person brighter. */
-/** Who a message can mention: the people here, and Plural (ADR 0032). */
+/** Who a message can mention: the people here, and Plural (ADR 0033). */
 type Mentionable = Pick<OrgMember, "account_id" | "name">;
 const PLURAL: Mentionable = { account_id: PLURAL_ACCOUNT, name: "Plural" };
 // A channel this quiet still offers its first moves at its start.

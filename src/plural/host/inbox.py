@@ -120,7 +120,7 @@ class HubAnswered:
 
 @dataclass(frozen=True, slots=True)
 class HubQuestion:
-    """Plural asks this room's agent for someone in the team's chat (ADR 0032)."""
+    """Plural asks this room's agent for someone in the team's chat (ADR 0033)."""
 
     question: RoomQuestion
 

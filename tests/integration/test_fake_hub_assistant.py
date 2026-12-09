@@ -1,5 +1,5 @@
 # pyright: reportPrivateUsage=false
-"""Plural in the chat on the public fake (plan stage 4.1, ADR 0032): mentioned in a channel or a
+"""Plural in the chat on the public fake (plan stage 4.1, ADR 0033): mentioned in a channel or a
 topic, it reads the thread and the team's context, may call the channel's connectors, and answers
 in the same place, naming what it rests on."""
 

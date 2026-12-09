@@ -1,5 +1,5 @@
 # pyright: reportPrivateUsage=false
-"""Plural in the chat (plan stage 4.1, ADR 0032): mentioned in a channel, a topic or a direct
+"""Plural in the chat (plan stage 4.1, ADR 0033): mentioned in a channel, a topic or a direct
 chat, the hub asks the organization's model and answers in the same place.
 
 It reads the thread (a topic's messages and the channel's last ones), the pinned context of the

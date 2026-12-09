@@ -527,7 +527,7 @@ export function createHub(transport: HubTransport) {
       return answer(transport, { method: "DELETE", path: `/v1/connector-consents/${part(consent)}` });
     },
 
-    /** How Plural answers when mentioned in the organization's chats (ADR 0032). */
+    /** How Plural answers when mentioned in the organization's chats (ADR 0033). */
     orgAssistant(organization: string): Promise<OrgAssistant> {
       return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/assistant` });
     },

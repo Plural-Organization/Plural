@@ -1,4 +1,4 @@
-"""Plural asks a room's agent through the room's host (plan stage 4.2, ADR 0032): the question
+"""Plural asks a room's agent through the room's host (plan stage 4.2, ADR 0033): the question
 waits for the owner, the agent answers, and Plural goes on in the chat with that answer."""
 
 import asyncio

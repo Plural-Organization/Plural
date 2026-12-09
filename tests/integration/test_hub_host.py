@@ -139,7 +139,7 @@ def test_a_shared_room_is_shown_goes_offline_and_stays_removed(tmp_path: Path) -
         rooms = {method for method, path in hub.seen if "/rooms/" in path}
         assert rooms == {"PATCH", "GET"}
         # It reads its connectors' tools (ADR 0030), its team's skills (ADR 0031) and Plural's
-        # questions (ADR 0032).
+        # questions (ADR 0033).
         shown_at = f"/v1/channels/{hub.channel}/rooms/{room}"
         assert {path for method, path in hub.seen if method == "GET" and "/rooms/" in path} == {
             f"{shown_at}/connector-tools",

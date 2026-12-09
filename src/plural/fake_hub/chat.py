@@ -311,7 +311,7 @@ class Chat:
                     for a in self._mentions(channel.organization_id, asked.mentions)
                     if (audience := self._audience(channel.id)) is None or a in audience
                 ),
-                # Plural answers wherever it is mentioned (ADR 0032).
+                # Plural answers wherever it is mentioned (ADR 0033).
                 *((PLURAL_ACCOUNT,) if PLURAL_ACCOUNT in asked.mentions else ()),
             ),
             grounds=grounds,

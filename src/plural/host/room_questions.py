@@ -1,4 +1,4 @@
-"""Plural's questions for this room (plan stage 4.2, ADR 0032): someone in the team's chat asked
+"""Plural's questions for this room (plan stage 4.2, ADR 0033): someone in the team's chat asked
 Plural, and Plural asks this room's agent. The host takes them from the hub every few seconds and
 puts each through the same path as a question from another session: the owner lets it in, unless
 the room is open and takes the team's asks; the agent's answer goes back to the hub.
