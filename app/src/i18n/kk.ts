@@ -1227,6 +1227,8 @@ export const kk: Record<string, string> = {
   "Based on": "Негізі",
   "It stays on the hub and is never shown again. Every answer is paid from it.": "Кілт hub-та сақталады және қайта көрсетілмейді. Әр жауап соның есебінен төленеді.",
   "Mention @Plural in a channel, a topic or a direct chat, and it answers there from the chat, the team's pages and the channel's connectors.": "@Plural-ды арнада, тақырыпта немесе жеке чатта атаңыз, ол сол жерде чат, команда беттері және арна коннекторлары бойынша жауап береді.",
+  "Required, e.g. {model}": "Міндетті, мысалы {model}",
+  "{model} unless you name one": "Басқасын көрсетпесеңіз, {model}",
   "Owners and admins set up Plural.": "Plural-ды иелер мен әкімшілер баптайды.",
   "Plural in the chat": "Чаттағы Plural",
   "Remove the key": "Кілтті жою",

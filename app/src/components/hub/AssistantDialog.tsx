@@ -12,9 +12,10 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, Dia
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 
-const PROVIDERS: { id: AssistantProvider; label: string; model: string }[] = [
-  { id: "anthropic", label: "Anthropic", model: "claude-sonnet-5-5" },
-  { id: "openai", label: "OpenAI", model: "gpt-5" },
+// The hub asks Anthropic's model below when none is set; OpenAI has no default, so one is required.
+const PROVIDERS: { id: AssistantProvider; label: string; model: string; required: boolean }[] = [
+  { id: "anthropic", label: "Anthropic", model: "claude-opus-5-5", required: false },
+  { id: "openai", label: "OpenAI", model: "gpt-5", required: true },
 ];
 
 export function AssistantDialog({ organization, may, onClose }: { organization: string; may: boolean; onClose: () => void }) {
@@ -79,7 +80,7 @@ export function AssistantDialog({ organization, may, onClose }: { organization: 
                     </Button>
                   ))}
                 </div>
-                <Input value={model} disabled={!may} placeholder={chosen.model} maxLength={120} onChange={(event) => setModel(event.target.value)} />
+                <Input value={model} disabled={!may} placeholder={chosen.required ? t("Required, e.g. {model}", { model: chosen.model }) : t("{model} unless you name one", { model: chosen.model })} maxLength={120} onChange={(event) => setModel(event.target.value)} />
               </div>
               <label className="flex flex-col gap-1 text-xs font-medium">
                 {t("The organization's API key")}
@@ -93,7 +94,7 @@ export function AssistantDialog({ organization, may, onClose }: { organization: 
                       {t("Remove the key")}
                     </Button>
                   ) : <span />}
-                  <Button disabled={busy} onClick={() => void save({ provider, model: model.trim() || null, ...(key.trim() ? { api_key: key.trim() } : {}) })}>
+                  <Button disabled={busy || (chosen.required && !model.trim())} onClick={() => void save({ provider, model: model.trim() || null, ...(key.trim() ? { api_key: key.trim() } : {}) })}>
                     {busy ? <Spinner size="sm" /> : null} {t("Save")}
                   </Button>
                 </div>

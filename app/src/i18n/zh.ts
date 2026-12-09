@@ -1227,6 +1227,8 @@ export const zh: Record<string, string> = {
   "Based on": "依据",
   "It stays on the hub and is never shown again. Every answer is paid from it.": "密钥保存在 hub 上，不会再显示。每个回答都由它付费。",
   "Mention @Plural in a channel, a topic or a direct chat, and it answers there from the chat, the team's pages and the channel's connectors.": "在频道、话题或私聊中提及 @Plural，它会根据聊天、团队页面和频道连接器在原处回答。",
+  "Required, e.g. {model}": "必填，例如 {model}",
+  "{model} unless you name one": "未指定时使用 {model}",
   "Owners and admins set up Plural.": "Plural 由所有者和管理员设置。",
   "Plural in the chat": "聊天中的 Plural",
   "Remove the key": "删除密钥",

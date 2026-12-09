@@ -1227,6 +1227,8 @@ export const ru: Record<string, string> = {
   "Based on": "Опирается на",
   "It stays on the hub and is never shown again. Every answer is paid from it.": "Ключ хранится на hub и больше не показывается. Каждый ответ оплачивается с него.",
   "Mention @Plural in a channel, a topic or a direct chat, and it answers there from the chat, the team's pages and the channel's connectors.": "Упомяните @Plural в канале, обсуждении или личном чате, и он ответит там же. Он опирается на переписку, страницы команды и коннекторы канала.",
+  "Required, e.g. {model}": "Обязательно, например {model}",
+  "{model} unless you name one": "{model}, если не указать другую",
   "Owners and admins set up Plural.": "Plural настраивают владельцы и админы.",
   "Plural in the chat": "Plural в чате",
   "Remove the key": "Удалить ключ",
