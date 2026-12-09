@@ -1458,4 +1458,5 @@ export const ru: Record<string, string> = {
   "Show fewer": "Показать меньше",
   "A teammate's session": "Сессия коллеги",
   "From {agent}: opens in Plural with its history": "Из {agent}: откроется в Plural со всей историей",
+  "It cannot answer until the organization's API key is saved below.": "Пока ключ API организации не сохранён ниже, @Plural не ответит.",
 };

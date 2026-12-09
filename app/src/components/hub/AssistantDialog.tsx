@@ -69,6 +69,7 @@ export function AssistantDialog({ organization, may, onClose }: { organization: 
                 <span className="text-sm">{t("Answers when mentioned")}</span>
                 <Switch on={enabled} disabled={!may || busy} label={t("Answers when mentioned")} onChange={(on) => { setEnabled(on); void save({ enabled: on }); }} />
               </div>
+              {enabled && !shown.has_key ? <p className="-mt-2 text-xs text-warning-foreground">{t("It cannot answer until the organization's API key is saved below.")}</p> : null}
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-medium">{t("Model")}</span>
                 <div className="flex gap-1">

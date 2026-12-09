@@ -197,7 +197,7 @@ export function HubSkillsDialog({ at, onClose }: { at: SkillsAt; onClose: () => 
                     ),
                   )}
                 </ul>
-                {own !== null && own.length === 0 ? <p className="py-3 text-center text-sm text-muted-foreground">{t("No skills here yet")}</p> : null}
+                {own !== null && own.length === 0 ? <p className="rounded-lg border border-dashed py-4 text-center text-xs text-muted-foreground">{t("No skills here yet")}</p> : null}
               </section>
               {at.may ? (
                 <Button variant="outline" className="self-start" onClick={() => setEditing("new")}>

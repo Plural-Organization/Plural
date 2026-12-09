@@ -261,7 +261,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
                 ))}
               </ul>
               {list.data !== null && shown.length === 0 ? (
-                <p className="py-4 text-center text-sm text-muted-foreground">{tab === "mine" ? t("You have not connected your own accounts") : t("The organization has no connectors yet")}</p>
+                <p className="rounded-lg border border-dashed py-4 text-center text-xs text-muted-foreground">{tab === "mine" ? t("You have not connected your own accounts") : t("The organization has no connectors yet")}</p>
               ) : null}
               {tab === "mine" || admin ? (
                 <Button variant="outline" className="self-start" onClick={() => setAdding(true)}>

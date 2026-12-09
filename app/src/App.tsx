@@ -1209,7 +1209,7 @@ function Welcome({
       {wallpaper === "none" ? <div className="pixel-grid" /> : <Backdrop />}
       <div className="drag-region absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
       <div className="relative flex min-h-full">
-      <div className="relative m-auto grid w-full max-w-5xl grid-cols-1 items-center gap-8 px-7 py-8 @xl:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] @2xl:gap-10">
+      <div className="relative m-auto grid w-full max-w-5xl grid-cols-1 items-center gap-8 px-7 py-8 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] @2xl:gap-10">
         <section className="flex min-w-0 flex-col gap-5 dark:[text-shadow:0_1px_14px_rgb(0_0_0/55%)]">
           <LogoMark className="size-10 text-foreground" />
           <div className="space-y-3">
@@ -1348,7 +1348,7 @@ function ContinueList({ items }: { items: ContinueItem[] }) {
         </button>
       ))}
       {items.length > 5 ? (
-        <button type="button" onClick={() => setAll(!all)} className="no-drag self-start rounded-md px-2 py-1 text-2xs text-foreground/60 transition hover:text-foreground">
+        <button type="button" onClick={() => setAll(!all)} className="no-drag self-start rounded-md px-2 py-1.5 text-xs text-foreground/70 transition hover:bg-foreground/8 hover:text-foreground">
           {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 15) - 5 })}
         </button>
       ) : null}

@@ -1458,4 +1458,5 @@ export const kk: Record<string, string> = {
   "Show fewer": "Азырақ көрсету",
   "A teammate's session": "Әріптестің сессиясы",
   "From {agent}: opens in Plural with its history": "{agent}-тен: Plural-да бүкіл тарихымен ашылады",
+  "It cannot answer until the organization's API key is saved below.": "Төменде ұйымның API кілті сақталмайынша, @Plural жауап бермейді.",
 };

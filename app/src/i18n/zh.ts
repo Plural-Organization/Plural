@@ -1458,4 +1458,5 @@ export const zh: Record<string, string> = {
   "Show fewer": "收起",
   "A teammate's session": "队友的会话",
   "From {agent}: opens in Plural with its history": "来自 {agent}：在 Plural 中连同历史打开",
+  "It cannot answer until the organization's API key is saved below.": "在下方保存组织的 API 密钥之前，@Plural 无法回答。",
 };
