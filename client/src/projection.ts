@@ -7,6 +7,8 @@ export class Projection {
   reasoning = 0;
   typing = new Set<string>();
   selections = new Map<string, TextSelection>();
+  /** Who was put out, so what is said about them after they are gone still names them. */
+  departed = new Map<string, Participant>();
   cursors = new Map<string, BoardCursor>();
   compacting: { tokens: number; since: number } | null = null;
   basePolicy: PolicyRuleView[] = [];
@@ -37,6 +39,10 @@ export class Projection {
   apply(record: EventRecord): boolean {
     if (record.seq <= this.state.last_seq) {
       return false;
+    }
+    if (record.event.type === "participant.revoked") {
+      const leaving = this.state.participants[record.event.participant_id];
+      if (leaving !== undefined) this.departed.set(leaving.id, leaving);
     }
     this.state = reduce(this.state, record);
     const event = record.event;
