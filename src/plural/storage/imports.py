@@ -185,8 +185,10 @@ def _codex_head(path: Path) -> Foreign | None:
 _THROWAWAY = ("/tmp/", "/private/tmp/")
 
 
-def _worth_listing(item: Foreign) -> bool:
-    return item.workspace is not None and not (item.workspace + "/").startswith(_THROWAWAY)
+def _worth_listing(item: Foreign, home: Path) -> bool:
+    # A session started in the home folder itself is not about a project: no folder to put it under.
+    folder = item.workspace
+    return folder is not None and not (folder + "/").startswith(_THROWAWAY) and Path(folder) != home
 
 
 def find(home: Path) -> list[Foreign]:
@@ -202,7 +204,7 @@ def find(home: Path) -> list[Foreign]:
         for path in _newest(codex.glob("*/*/*/*.jsonl")):
             if (head := _codex_head(path)) is not None:
                 found.append(head)
-    kept = [item for item in found if _worth_listing(item)]
+    kept = [item for item in found if _worth_listing(item, home)]
     return sorted(kept, key=lambda item: item.updated_at, reverse=True)
 
 
