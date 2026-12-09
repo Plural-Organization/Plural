@@ -245,7 +245,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
                     {record.connector}/{record.tool}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    {name(record.on_behalf ?? record.account_id)} · {record.room_id}
+                    {name(record.on_behalf ?? record.account_id)} · {record.room_id ?? t("Plural in the chat")}
                   </span>
                   <time className="shrink-0 tabular-nums text-muted-foreground">{new Date(record.at).toLocaleString()}</time>
                 </li>
@@ -261,7 +261,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
                 ))}
               </ul>
               {list.data !== null && shown.length === 0 ? (
-                <p className="py-4 text-center text-sm text-muted-foreground">{tab === "mine" ? t("You have not connected your own accounts") : t("The organization has no connectors yet")}</p>
+                <p className="rounded-lg border border-dashed py-4 text-center text-xs text-muted-foreground">{tab === "mine" ? t("You have not connected your own accounts") : t("The organization has no connectors yet")}</p>
               ) : null}
               {tab === "mine" || admin ? (
                 <Button variant="outline" className="self-start" onClick={() => setAdding(true)}>
@@ -275,7 +275,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
           {(problem ?? list.problem) !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem ?? list.problem}</p> : null}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button data-dialog-close variant="ghost" onClick={onClose}>
             {t("Done")}
           </Button>
         </DialogFooter>
@@ -312,7 +312,7 @@ export function ChannelConnectorsDialog({ channel, organization, may, onManage, 
           <DialogTitle className="flex items-center gap-1.5">
             <HashIcon className="size-4 text-muted-foreground" /> {channel.name} · {t("Connectors")}
           </DialogTitle>
-          <DialogDescription>{t("Rooms in this channel get the tools of what is on here. Their agents call them through the hub, with no keys on anyone's computer.")}</DialogDescription>
+          <DialogDescription>{t("Sessions in this channel get the tools of what is on here. Their agents call them through the hub, with no keys on anyone's computer.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-2">
           {list.data === null || on === null ? <Spinner /> : null}

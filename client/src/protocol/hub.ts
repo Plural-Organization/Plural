@@ -7,6 +7,11 @@
 
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "GroundKind".
+ */
+export type GroundKind = "message" | "context" | "connector" | "room" | "person";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "JsonValue".
  */
 export type JsonValue = unknown;
@@ -37,14 +42,36 @@ export type OrgRole = "owner" | "admin" | "member";
 export type SeatStatus = "none" | "inactive" | "active";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxKind".
+ */
+export type InboxKind = "message" | "ask" | "task" | "review";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxState".
+ */
+export type InboxState = "new" | "seen" | "snoozed" | "accepted" | "answered" | "declined" | "done" | "withdrawn";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SkillLevel".
  */
 export type SkillLevel = "organization" | "channel" | "room";
+/**
+ * What a person does with an item (ADR 0026). Only the addressee acts, except `withdraw`.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxVerb".
+ */
+export type InboxVerb = "seen" | "snooze" | "accept" | "answer" | "decline" | "pass_on" | "done" | "withdraw";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "InviteRole".
  */
 export type InviteRole = "admin" | "member";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "AssistantProvider".
+ */
+export type AssistantProvider = "anthropic" | "openai";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgPlan".
@@ -75,6 +102,11 @@ export type Presence = "online" | "idle" | "dnd" | "invisible" | "offline";
  * via the `definition` "RoomEntry".
  */
 export type RoomEntry = "owner" | "allowed" | "asked" | "none";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionStatus".
+ */
+export type RoomQuestionStatus = "pending" | "answered" | "declined" | "expired";
 
 /**
  * Schema root that keeps every Hub type reachable by the TS generator.
@@ -108,11 +140,16 @@ export interface HubSchema {
   conversation: Conversation;
   conversation_create: ConversationCreate;
   conversation_page: ConversationPage;
+  ground: Ground;
   hub_event_page: HubEventPage;
   hub_skill: HubSkill;
   hub_skill_create: HubSkillCreate;
   hub_skill_page: HubSkillPage;
   hub_skill_update: HubSkillUpdate;
+  inbox_action: InboxAction;
+  inbox_item: InboxItem;
+  inbox_item_create: InboxItemCreate;
+  inbox_page: InboxPage;
   invite: OrganizationInvite;
   invite_accept: InviteAccept;
   invite_create: InviteCreate;
@@ -124,6 +161,8 @@ export interface HubSchema {
   message_create: MessageCreate;
   message_edit: MessageEdit;
   message_page: MessagePage;
+  org_assistant: OrgAssistant;
+  org_assistant_update: OrgAssistantUpdate;
   org_profile_update: OrgProfileUpdate;
   organization: Organization;
   organization_create: OrganizationCreate;
@@ -142,6 +181,9 @@ export interface HubSchema {
   room_entry_request_page: RoomEntryRequestPage;
   room_pass: RoomPass;
   room_pass_request: RoomPassRequest;
+  room_question: RoomQuestion;
+  room_question_answer: RoomQuestionAnswer;
+  room_question_page: RoomQuestionPage;
   room_skills: RoomSkills;
   shared_room: SharedRoom;
   shared_room_page: SharedRoomPage;
@@ -290,6 +332,10 @@ export interface ChatMessage {
   created_at: string;
   deleted_at: string | null;
   edited_at: string | null;
+  /**
+   * @maxItems 30
+   */
+  grounds: Ground[];
   id: string;
   /**
    * @maxItems 50
@@ -478,6 +524,18 @@ export interface ChatMessage {
   topic_id: string | null;
 }
 /**
+ * What one of Plural's answers rests on: a message of the chat, a context page, a connector
+ * call, or a room or person it asked.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Ground".
+ */
+export interface Ground {
+  id: string | null;
+  kind: GroundKind;
+  label: string;
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "Reaction".
  */
@@ -552,7 +610,7 @@ export interface ConnectorCallRecord {
   ok: boolean;
   on_behalf: string | null;
   organization_id: string;
-  room_id: string;
+  room_id: string | null;
   tool: string;
 }
 /**
@@ -1078,6 +1136,7 @@ export interface HubEventPage {
     | RoomRequestEvent
     | ConversationEvent
     | ConnectorConsentEvent
+    | InboxEvent
     | RemovedEvent
   )[];
   reset: boolean;
@@ -1251,6 +1310,130 @@ export interface ConnectorConsentEvent {
   kind: "connector_consent";
 }
 /**
+ * An inbox item new or changed (ADR 0026); told to its sender and addressee only.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxEvent".
+ */
+export interface InboxEvent {
+  item: InboxItem;
+  kind: "inbox";
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxItem".
+ */
+export interface InboxItem {
+  /**
+   * @maxItems 8
+   */
+  attachments:
+    | []
+    | [RoomRef | BranchRef | CardRef | QuoteRef]
+    | [RoomRef | BranchRef | CardRef | QuoteRef, RoomRef | BranchRef | CardRef | QuoteRef]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ];
+  created_at: string;
+  from_account: string;
+  from_room: string | null;
+  id: string;
+  kind: InboxKind;
+  organization_id: string;
+  reply_to: string | null;
+  result: string | null;
+  snoozed_until: string | null;
+  state: InboxState;
+  text: string;
+  to_account: string;
+  to_room: string | null;
+  updated_at: string;
+}
+/**
+ * A shared room of the sender. A private room cannot be named, only quoted.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomRef".
+ */
+export interface RoomRef {
+  channel_id: string;
+  room_id: string;
+  type: "room";
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "BranchRef".
+ */
+export interface BranchRef {
+  branch: string;
+  repo: string;
+  type: "branch";
+}
+/**
+ * The card of a shared room as it was when the item was sent (ADR 0021).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "CardRef".
+ */
+export interface CardRef {
+  room_id: string;
+  text: string;
+  type: "card";
+}
+/**
+ * A piece the sender picked by hand. The host redacts secrets before it is sent.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "QuoteRef".
+ */
+export interface QuoteRef {
+  source: string | null;
+  text: string;
+  type: "quote";
+}
+/**
  * Something deleted for good: a topic with its messages, or a page of the context.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -1310,6 +1493,93 @@ export interface HubSkillPage {
 export interface HubSkillUpdate {
   body?: string | null;
   description?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxAction".
+ */
+export interface InboxAction {
+  pass_to_account?: string | null;
+  snooze_until?: string | null;
+  text?: string | null;
+  verb: InboxVerb;
+}
+/**
+ * The sender is whoever signed the request: it is never taken from the body.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxItemCreate".
+ */
+export interface InboxItemCreate {
+  /**
+   * @maxItems 8
+   */
+  attachments?:
+    | []
+    | [RoomRef | BranchRef | CardRef | QuoteRef]
+    | [RoomRef | BranchRef | CardRef | QuoteRef, RoomRef | BranchRef | CardRef | QuoteRef]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ];
+  from_room?: string | null;
+  kind: InboxKind;
+  organization_id: string;
+  text: string;
+  to_account: string;
+  to_room?: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "InboxPage".
+ */
+export interface InboxPage {
+  /**
+   * @maxItems 100
+   */
+  items: InboxItem[];
+  next_cursor: string | null;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -1441,6 +1711,31 @@ export interface MessagePage {
    * @maxItems 100
    */
   items: ChatMessage[];
+}
+/**
+ * How Plural answers when someone mentions it in the organization's chats. The key is
+ * written, never read back.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgAssistant".
+ */
+export interface OrgAssistant {
+  enabled: boolean;
+  has_key: boolean;
+  model: string | null;
+  organization_id: string;
+  provider: AssistantProvider | null;
+  updated_at: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgAssistantUpdate".
+ */
+export interface OrgAssistantUpdate {
+  api_key?: string | null;
+  enabled?: boolean | null;
+  model?: string | null;
+  provider?: AssistantProvider | null;
 }
 /**
  * How a person shows in one organization. Only the fields sent change; all but `name`
@@ -1641,6 +1936,47 @@ export interface RoomPass {
  */
 export interface RoomPassRequest {
   key: string;
+}
+/**
+ * Plural asks a room's agent for someone in the chat (plan stage 4.2). The room's host takes
+ * it and lets its agent answer; in a room that is not open, only once its owner says yes.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestion".
+ */
+export interface RoomQuestion {
+  answer: string | null;
+  answered_at: string | null;
+  asked_by: string;
+  asked_by_name: string;
+  channel_id: string;
+  created_at: string;
+  id: string;
+  open: boolean;
+  organization_id: string;
+  room_id: string;
+  status: "pending" | "answered" | "declined" | "expired";
+  text: string;
+}
+/**
+ * The room's host gives its agent's answer, or says the owner did not let it in.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionAnswer".
+ */
+export interface RoomQuestionAnswer {
+  declined?: boolean;
+  text?: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionPage".
+ */
+export interface RoomQuestionPage {
+  /**
+   * @maxItems 50
+   */
+  items: RoomQuestion[];
 }
 /**
  * What a room's agent gets: the organization's, the channel's and the room's own skills, a

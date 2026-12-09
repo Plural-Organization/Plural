@@ -3324,7 +3324,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           },
           "attachments": [],
           "via": null,
@@ -3443,7 +3444,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         }
       },
@@ -3526,7 +3528,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -3568,7 +3571,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "direct"
+            "origin": "direct",
+            "read_only": false
           },
           "attachments": [],
           "via": null,
@@ -3662,7 +3666,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -3716,7 +3721,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "direct"
+            "origin": "direct",
+            "read_only": false
           },
           "attachments": [],
           "via": null,
@@ -3816,7 +3822,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -3965,7 +3972,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -4107,7 +4115,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -4244,7 +4253,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -4386,7 +4396,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -4525,7 +4536,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -4664,7 +4676,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -4810,7 +4823,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -4970,7 +4984,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -5071,7 +5086,8 @@
             "provenance": {
               "initiator_id": "p_alia",
               "initiator_role": "participant",
-              "origin": "proposal"
+              "origin": "proposal",
+              "read_only": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
             "suggested_patterns": [
@@ -5148,7 +5164,8 @@
             "provenance": {
               "initiator_id": "p_alia",
               "initiator_role": "participant",
-              "origin": "proposal"
+              "origin": "proposal",
+              "read_only": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
             "suggested_patterns": [
@@ -5183,7 +5200,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -5356,7 +5374,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -5531,7 +5550,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -5746,7 +5766,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -5922,7 +5943,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -6137,7 +6159,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -6342,7 +6365,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -6556,7 +6580,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -6764,7 +6789,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -6967,7 +6993,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -7181,7 +7208,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -7389,7 +7417,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -7597,7 +7626,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -7821,7 +7851,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -8032,7 +8063,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -8256,7 +8288,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -8480,7 +8513,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -8719,7 +8753,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -8966,7 +9001,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -9201,7 +9237,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -9450,7 +9487,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -9696,7 +9734,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -9827,7 +9866,8 @@
             "provenance": {
               "initiator_id": "p_alia",
               "initiator_role": "participant",
-              "origin": "proposal"
+              "origin": "proposal",
+              "read_only": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
             "suggested_patterns": [
@@ -9904,7 +9944,8 @@
             "provenance": {
               "initiator_id": "p_alia",
               "initiator_role": "participant",
-              "origin": "proposal"
+              "origin": "proposal",
+              "read_only": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
             "suggested_patterns": [
@@ -9993,7 +10034,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -10250,7 +10292,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [
@@ -10376,7 +10419,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "direct"
+            "origin": "direct",
+            "read_only": false
           },
           "attachments": [],
           "via": null,
@@ -10524,7 +10568,8 @@
           "provenance": {
             "initiator_id": "p_alia",
             "initiator_role": "participant",
-            "origin": "proposal"
+            "origin": "proposal",
+            "read_only": false
           }
         },
         "transcript": [

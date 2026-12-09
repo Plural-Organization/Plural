@@ -17,3 +17,14 @@ test("people coming and going leave no line in the chat", () => {
   const left = absorb(joined, { type: "participant.left", participant_id: "p_bek" } as unknown as Event, new Projection());
   expect(left.items).toEqual([]);
 });
+
+test("someone put out is named, not shown by their id", () => {
+  const projection = new Projection();
+  const person = { id: "p_hub_a_mem", name: "Member B", role: "viewer", connected: true } as never;
+  const at = (seq: number, event: unknown) => ({ seq, id: `e${seq}`, ts: "2026-12-09T12:00:00Z", actor_id: null, event }) as never;
+  projection.apply(at(1, { type: "participant.joined", participant: person }));
+  const revoked = { type: "participant.revoked", participant_id: "p_hub_a_mem" } as unknown as Event;
+  projection.apply(at(2, revoked));
+  const feed = absorb(emptyFeed(), revoked, projection);
+  expect(feed.items[0]).toMatchObject({ kind: "notice", text: "access revoked for Member B" });
+});

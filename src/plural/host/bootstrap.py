@@ -24,6 +24,7 @@ from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
+from plural.agent.tools.extra.colleagues import AskColleagueTool
 from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
     ContextReadTool,
@@ -44,6 +45,7 @@ from plural.host.attachments import AttachmentVault
 from plural.host.board_desk import InboxDesk, InboxPreview
 from plural.host.briefing import BriefingService
 from plural.host.chat_import import ChatDesk
+from plural.host.colleagues import HubColleagues
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
 from plural.host.connectors import RoomConnectors
 from plural.host.extras import extra_for
@@ -52,7 +54,15 @@ from plural.host.handover import HandedAway, HandoverDesk
 from plural.host.hub import HubClient, HubPresence, open_hub_presence
 from plural.host.hub_admission import HubAdmission, account_of
 from plural.host.hub_skills import HubSkills
-from plural.host.inbox import HostDisplaced, Inbox, McpUpdated, RelayStateChanged, SkillsUpdated
+from plural.host.inbox import (
+    HostDisplaced,
+    HubQuestion,
+    HubQuestionGone,
+    Inbox,
+    McpUpdated,
+    RelayStateChanged,
+    SkillsUpdated,
+)
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
@@ -70,6 +80,7 @@ from plural.host.providers import (
 )
 from plural.host.publisher import Publisher
 from plural.host.repo import git_branch
+from plural.host.room_questions import RoomQuestions
 from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator
 from plural.host.transport.base import HostTransport
@@ -78,13 +89,14 @@ from plural.host.transport.relay_link import RelayLink
 from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
 from plural.protocol.events import HostHandedOver
+from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import HOST_PARTICIPANT_ID, Participant, Role
 from plural.security.accounts_key import AccountsKey
 from plural.security.keys import load_or_create_host_key
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL
+from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -119,6 +131,8 @@ class Host:
     connectors: RoomConnectors | None = None
     # The room's skills from the hub, written to its skills folder; None for a private room.
     hub_skills: HubSkills | None = None
+    # Plural's questions from the team's chat (ADR 0033); None for a private room.
+    room_questions: RoomQuestions | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
@@ -142,6 +156,8 @@ class Host:
                     group.create_task(self.connectors.run(), name="connectors")
                 if self.hub_skills is not None:
                     group.create_task(self.hub_skills.run(), name="hub_skills")
+                if self.room_questions is not None:
+                    group.create_task(self.room_questions.run(), name="room_questions")
         except* HandedAway:
             raise HandedAway(f"the room {self.room} is another host's now") from None
 
@@ -247,6 +263,8 @@ async def remember_session(
         await store.set_meta("created_at", now.isoformat())
     if settings.title:
         await store.set_meta("title", settings.title)
+    if settings.organization:
+        await store.set_meta(ORGANIZATION, settings.organization)
 
 
 async def build_host(settings: HostSettings, *, provider: LLMProvider | None = None) -> Host:
@@ -376,6 +394,11 @@ async def _assemble(
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
     hub_client = HubClient(AccountStore(state_dir))
+    # A colleague's inbox, found among the account's organizations; a private room is not named.
+    tools.register(
+        AskColleagueTool(HubColleagues(hub_client), room if shared else None),
+        exposure=Exposure.DEFERRED,
+    )
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
     org_context = OrgContext(hub_client, room=room) if shared else None
 
@@ -383,6 +406,15 @@ async def _assemble(
         await skills.refresh()
         inbox.put(SkillsUpdated())
 
+    async def hub_asked(question: RoomQuestion) -> None:
+        inbox.put(HubQuestion(question))
+
+    async def hub_gone(question_id: str) -> None:
+        inbox.put(HubQuestionGone(question_id))
+
+    room_questions = (
+        RoomQuestions(hub_client, room, hub_asked, on_gone=hub_gone) if shared else None
+    )
     hub_skills = (
         HubSkills(hub_client, room, state_dir / "team-skills" / room, on_change=skills_changed)
         if shared
@@ -492,6 +524,8 @@ async def _assemble(
             hub_skills.follow(lambda: presence.channel)
         if org_sessions is not None:
             org_sessions.follow(lambda: presence.channel)
+        if room_questions is not None:
+            room_questions.follow(lambda: presence.channel)
     hub = (
         await _hub_admission(settings, store, clock, room, shown, hub_client)
         if shown is not None
@@ -561,6 +595,8 @@ async def _assemble(
     desk.attach(actor.board)
     people.attach(lambda: actor.state)
     actor.lend_through(people)
+    if room_questions is not None:
+        actor.answer_hub_through(room_questions)
     await actor.start()
     transport: HostTransport = (
         RelayLink(
@@ -597,6 +633,7 @@ async def _assemble(
         org_context=org_context,
         connectors=connectors,
         hub_skills=hub_skills,
+        room_questions=room_questions,
         displaced=displaced,
     )
 

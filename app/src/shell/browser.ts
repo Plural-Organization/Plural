@@ -4,6 +4,7 @@
 import { createDaemon, DaemonError, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
+import { handheld } from "~/lib/device";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
 import { BrowserAnalytics } from "./browserAnalytics";
@@ -17,6 +18,8 @@ const REMOTE = ACCOUNTS_URL !== "" && (import.meta.env.VITE_REMOTE as string | u
 const NOT_HERE = "That needs the Plural app on your computer.";
 
 const accounts = accountsClient(ACCOUNTS_URL);
+// A phone or tablet has no engine: it is never asked for one.
+const HOSTS = !handheld();
 let currentAnalytics: BrowserAnalytics | null = null;
 
 function browserAnalytics(): BrowserAnalytics {
@@ -40,6 +43,7 @@ const engineStatus = createDaemon(fetchTransport({ base: DAEMON_URL }));
 
 /** The daemon call in the shape the main process answers with, so the page treats both alike. */
 async function forwarded(request: DaemonRequest): Promise<ForwardedReply> {
+  if (!HOSTS) return { status: 0, body: { error: { code: "unreachable", message: NOT_HERE } } };
   try {
     return await engineCalls.send(request);
   } catch (error) {
@@ -112,18 +116,25 @@ const bridge: PluralDesktop = {
     if (/^https:\/\//.test(url)) window.open(url, "_blank", "noopener,noreferrer");
   },
   async engine() {
-    const [status, me] = await Promise.all([engineStatus.status(), ACCOUNTS_URL === "" ? Promise.resolve(null) : accounts.me().catch(() => null)]);
-    const problem =
-      status === null
+    // `undefined`: the accounts service could not be asked, which says nothing about the sign-in.
+    const [status, me] = await Promise.all([HOSTS ? engineStatus.status() : null, ACCOUNTS_URL === "" ? null : accounts.me().catch(() => undefined)]);
+    const problem = !HOSTS
+      ? null
+      : status === null
         ? t("Plural on this computer cannot be reached. Run `plural login` on it.")
-        : me !== null && !status.linked
+        : me && !status.linked
           ? t("Plural on this computer is not signed in. Run `plural login` on it, then approve it on the page it opens.")
           : null;
-    // With accounts, signed in means this page is; without them, the computer's own link is all there is to know.
-    return {
-      engine: { installed: status !== null, command: "plural daemon", problem },
-      account: ACCOUNTS_URL === "" ? { linked: status?.linked ?? false, email: null, expiresAt: null } : { linked: me !== null, email: me?.email ?? null, expiresAt: null },
-    };
+    // With accounts, signed in means this page is, whatever the computer says; without them, the computer's own link is all there is to know.
+    const account =
+      ACCOUNTS_URL === ""
+        ? status === null
+          ? null
+          : { linked: status.linked, email: null, expiresAt: null }
+        : me === undefined
+          ? null
+          : { linked: me !== null, email: me?.email ?? null, expiresAt: null };
+    return { engine: { installed: status !== null, command: "plural daemon", problem }, account };
   },
   installEngine: async () => ({ opened: false, command: INSTALL }),
   updateCheck: async () => ({ supported: false, current: "", latest: null, problem: null }),
@@ -164,7 +175,7 @@ export function browserShell(): Shell {
   return {
     ...bridge,
     kind: "browser",
-    can: { git: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "" },
+    can: { host: HOSTS, git: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "", imports: false },
     hubTransport: () => fetchHubTransport({ base: ACCOUNTS_URL }),
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),

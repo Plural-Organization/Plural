@@ -19,6 +19,8 @@ export type FeedItem =
       name: string;
       role: Role;
       viaProposal: boolean;
+      /** A colleague's inbox item the host put to work (ADR 0026). */
+      viaInbox?: boolean;
       text: string;
       files?: string[];
       /** The plugin command that sent it; `full` is what the agent got when the room sees a short `text`. */
@@ -98,7 +100,7 @@ function replace(items: FeedItem[], id: string, change: (item: FeedItem) => Feed
 export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
   const state = projection.state;
   const nameOf = (participantId: string | null): string => {
-    const participant = state.participants[participantId ?? ""];
+    const participant = state.participants[participantId ?? ""] ?? projection.departed.get(participantId ?? "");
     return participant ? label(state, participant) : (participantId ?? "system");
   };
   const note = (tone: Tone, text: string): Feed => withNotice(feed, tone, text);
@@ -146,7 +148,7 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
     case "participant.role_changed":
       return note("dim", `${nameOf(event.participant_id)} is now ${event.role}`);
     case "participant.revoked":
-      return note("danger", `access revoked for ${event.participant_id}`);
+      return note("danger", `access revoked for ${nameOf(event.participant_id)}`);
     case "briefing.requested":
       return event.request.participant_id === projection.meId
         ? note("dim", "you asked for a briefing of this session, waiting for the host")
@@ -264,6 +266,7 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
             name: author ? label(state, author) : event.author_id,
             role: author?.role ?? event.provenance.initiator_role,
             viaProposal: event.provenance.origin === "proposal",
+            viaInbox: event.provenance.origin === "inbox",
             ...promptText(event.text, event.via, event.display),
             files: event.attachments.map((id) => state.attachments[id]?.name ?? "a file"),
           },

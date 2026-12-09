@@ -91,17 +91,18 @@ def test_over_the_free_limits_nothing_new_is_published_until_room_is_made() -> N
     hub = Hub()
     org = hub.org("a_own")
     hub.add("a_own", org, "a_col")
-    channels = [hub.channel("a_own", org, name).json()["id"] for name in ("a", "b", "c")]
+    # With the #general every organization starts with, three channels: one over the free two.
+    channels = [hub.channel("a_own", org, name).json()["id"] for name in ("a", "b")]
     assert hub.publish("a_own", channels[0], "r_one").status_code == 201
 
     hub.now += timedelta(days=15)
     assert code(hub.publish("a_own", channels[0], "r_one", "running")) == "over_limit"
     assert len(hub.send("a_own", "GET", f"/v1/channels/{channels[0]}/rooms").json()["items"]) == 1
 
-    assert hub.send("a_col", "DELETE", f"/v1/orgs/{org}/channels/{channels[2]}").status_code == 403
-    assert hub.send("a_own", "DELETE", f"/v1/orgs/{org}/channels/{channels[2]}").status_code == 204
+    assert hub.send("a_col", "DELETE", f"/v1/orgs/{org}/channels/{channels[1]}").status_code == 403
+    assert hub.send("a_own", "DELETE", f"/v1/orgs/{org}/channels/{channels[1]}").status_code == 204
     assert hub.publish("a_own", channels[0], "r_one", "running").status_code == 200
-    assert code(hub.publish("a_own", channels[2], "r_two")) == "channel_archived"
+    assert code(hub.publish("a_own", channels[1], "r_two")) == "channel_archived"
 
 
 def test_an_archived_room_is_read_only() -> None:
@@ -326,3 +327,10 @@ def test_lists_come_in_pages_that_survive_a_removal() -> None:
     assert listed.status_code == 200
     assert len(listed.json()["items"]) == 100
     assert listed.json()["next_cursor"] is not None
+
+
+def test_a_new_organization_starts_with_general() -> None:
+    hub = Hub()
+    org = hub.org("a_own")
+    channels = hub.send("a_own", "GET", f"/v1/orgs/{org}/channels").json()["items"]
+    assert [c["name"] for c in channels] == ["general"]

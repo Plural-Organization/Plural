@@ -13,6 +13,7 @@ describe("what a page may ask of the daemon", () => {
       ["PUT", "/v1/rooms/r_01HZX/agent"],
       ["POST", "/v1/sessions/r_01HZX/resume"],
       ["DELETE", "/v1/sessions/r_01HZX"],
+      ["POST", "/v1/imports/claude-code%3Aabc/open"],
       ["DELETE", "/v1/agent/key/anthropic"],
       ["POST", "/v1/bridges/telegram/test"],
       ["DELETE", "/v1/bridges/telegram/owners/u%201"],
@@ -128,6 +129,8 @@ describe("the shared client and the list agree", () => {
     () => daemon.sessions(),
     () => daemon.resumeSession("r"),
     () => daemon.deleteSession("r"),
+    () => daemon.imports(),
+    () => daemon.openImport("codex:1"),
     () => daemon.settings(),
     () => daemon.agentCatalog(),
     () => daemon.saveAgent(agent),
@@ -184,6 +187,8 @@ describe("the shared client and the list agree", () => {
     () => hub.allowConnector("ccon_1"),
     () => hub.declineConnector("ccon_1"),
     () => hub.orgSkills("org_1"),
+    () => hub.orgAssistant("org_1"),
+    () => hub.updateOrgAssistant("org_1", { enabled: false }),
     () => hub.addOrgSkill("org_1", { name: "deploy", description: "d", body: "b" }),
     () => hub.channelSkills("ch_1"),
     () => hub.addChannelSkill("ch_1", { name: "deploy", description: "d", body: "b" }),
@@ -223,6 +228,9 @@ describe("the shared client and the list agree", () => {
     () => hub.deleteContext("ctx_1"),
     () => hub.contextHistory("ctx_1"),
     () => hub.searchContext("org_1", "auth tokens", "ch_1"),
+    () => hub.inbox(),
+    () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-10"),
+    () => hub.actOnInboxItem("itm_1", { verb: "accept" }, "idempotency-11"),
   ];
   // The same operations again, on the other route they reach: a channel's context besides the organization's.
   const otherRoutes: (() => Promise<unknown>)[] = [

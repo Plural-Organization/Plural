@@ -98,7 +98,7 @@ export function SearchPalette({
       const away = wayIn(room).kind === "away";
       return {
         id: room.id,
-        group: t("Shared rooms"),
+        group: t("Shared sessions"),
         label: room.title ?? t("New session"),
         hint: [`#${channel.name}`, room.repo, away ? t("The host is offline") : null].filter(Boolean).join(" · "),
         icon: <MessageSquareIcon />,

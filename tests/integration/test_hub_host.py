@@ -22,6 +22,7 @@ from plural.fake_hub.local import link_computer as sign_in
 from plural.host.account import AccountStore
 from plural.host.config import HostSettings
 from plural.host.hub import HubPresence, HubRefused, HubUnreachable, open_hub_presence
+from plural.protocol.hub import RoomVisibility, SharedRoomPublish
 from plural.protocol.models import SessionState
 from plural.security.identity import Identity, authorization
 from plural.storage.sessions import fork_session, session_path
@@ -137,11 +138,13 @@ def test_a_shared_room_is_shown_goes_offline_and_stays_removed(tmp_path: Path) -
             assert (shown["status"], shown["title"]) == ("idle", "Fix login")
         rooms = {method for method, path in hub.seen if "/rooms/" in path}
         assert rooms == {"PATCH", "GET"}
-        # It reads its connectors' tools (ADR 0030) and its team's skills (ADR 0031).
+        # It reads its connectors' tools (ADR 0030), its team's skills (ADR 0031) and Plural's
+        # questions (ADR 0033).
         shown_at = f"/v1/channels/{hub.channel}/rooms/{room}"
         assert {path for method, path in hub.seen if method == "GET" and "/rooms/" in path} == {
             f"{shown_at}/connector-tools",
             f"{shown_at}/skills",
+            f"{shown_at}/questions",
         }
         # The room reads what its organization and channel pinned for its agent (ADR 0027).
         assert ("GET", f"/v1/channels/{hub.channel}/context/brief") in hub.seen
@@ -202,9 +205,11 @@ class Answers:
     def __init__(self) -> None:
         self.error: Exception | None = None
         self.sent: list[str] = []
+        self.bodies: list[object] = []
 
     async def request(self, method: str, path: str, body: object) -> bytes:
         self.sent.append(method)
+        self.bodies.append(body)
         if self.error is not None:
             raise self.error
         return b""
@@ -237,6 +242,21 @@ async def test_an_unreachable_hub_and_a_full_plan_are_waited_out(tmp_path: Path)
     assert await resumed.step() is not None
     assert not resumed.stopped
     assert hub.sent[-1] == "PATCH"
+
+
+async def test_a_restricted_room_is_published_that_way_the_first_time(tmp_path: Path) -> None:
+    hub = Answers()
+    settings = HostSettings(
+        workspace=tmp_path, data_dir=tmp_path, channel="ch_one", audience=RoomVisibility.HIDDEN
+    )
+    state = SessionState()
+    presence = await open_hub_presence(settings, ROOM, Memory(), lambda: state, client=hub)
+    assert presence is not None
+    assert await presence.step() is None
+
+    published = hub.bodies[0]
+    assert isinstance(published, SharedRoomPublish)
+    assert published.visibility == RoomVisibility.HIDDEN
 
 
 def test_a_fork_of_a_shared_room_is_private(tmp_path: Path) -> None:

@@ -10,10 +10,18 @@ import type { HubAsk, Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
 import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
+import { BackButton, PhoneBack } from "./components/PhoneBack";
+import { PhoneSignIn } from "./components/PhoneSignIn";
+import { NewSessionDialog, type NewSession } from "./components/NewSessionDialog";
+import { placeOf, useViewHistory, type Place } from "./lib/viewHistory";
+import { usePhone, usePhoneBack } from "./lib/device";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
-import { hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { canShare, hub, useInbox, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
+import { unseenCount } from "./state/inbox";
+import { useInboxAlerts } from "./state/useInboxAlerts";
+import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
 import { ChannelChat } from "./components/hub/ChannelChat";
@@ -31,7 +39,7 @@ import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import type { ChatMessage, SharedRoom, StartedRoom } from "@plural/client";
+import { parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -40,10 +48,11 @@ import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
+import { TeamStart, teamStartShown } from "./components/hub/TeamStart";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, listForeign, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -61,6 +70,7 @@ const Settings = lazy(() => import("./components/setup/Settings").then((module) 
 // Panels that open on demand. ContextPanel alone carries the whole page editor.
 const MissionControl = lazy(() => import("./components/MissionControl").then((module) => ({ default: module.MissionControl })));
 const HubDialogs = lazy(() => import("./components/HubDialogs").then((module) => ({ default: module.HubDialogs })));
+const InboxDialog = lazy(() => import("./components/hub/InboxDialog").then((module) => ({ default: module.InboxDialog })));
 const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
 const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
@@ -103,6 +113,8 @@ export function App() {
   useLang();
   const [me, setMe] = useState<{ name: string; platform: string } | null>(null);
   const [sessions, setSessions] = useState<SavedSession[]>([]);
+  // Claude Code's and Codex's sessions on this computer that Plural has not continued yet.
+  const [foreign, setForeign] = useState<ForeignSession[]>([]);
   const [hosted, setHosted] = useState<Hosted[]>([]);
   const [folders, setFolders] = useState<string[]>(savedFolders);
   const [active, setActive] = useState<string | null>(null);
@@ -139,6 +151,8 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [toggleSidebar]);
   const browser = shell().kind === "browser";
+  const phone = usePhone();
+  const hosts = shell().can.host;
   const [searching, setSearching] = useState(false);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -170,8 +184,10 @@ export function App() {
   const [mission, setMission] = useState(false);
   const [quick, setQuick] = useState(false);
   const openJoined = (room: string) => {
+    setProblem(null);
     setSettings(null);
     setMission(false);
+    setChatAt(null);
     setActive(room);
   };
   const leave = (room: string) => {
@@ -195,6 +211,11 @@ export function App() {
   const refresh = useCallback(async () => {
     const [list, running] = await Promise.all([listSessions().catch(() => [] as SavedSession[]), listHosted().catch(() => [] as Hosted[])]);
     setSessions(list);
+    if (shell().can.imports) {
+      void listForeign()
+        .then((rows) => setForeign(rows.filter((row) => row.room === null)))
+        .catch(() => setForeign([]));
+    }
     setHosted(running);
     setListed(true);
   }, []);
@@ -278,13 +299,21 @@ export function App() {
         list.unshift({ room: entry.room, title: "New session", updatedAt: new Date().toISOString(), running: true, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null });
       }
     }
+    // Claude Code's and Codex's sessions in a folder already open here sit under it, after Plural's own.
+    for (const item of foreign) {
+      const path = item.project.path === undefined ? null : canonicalFolder(item.project.path);
+      const found = path === null ? undefined : byFolder.get(path);
+      if (found === undefined) continue;
+      found.threads.push({ room: item.id, title: item.title, updatedAt: item.updated_at, running: false, starting: starting?.room === item.id, people: 0, parent: null, source: item.source });
+    }
     const latest = (item: Project) => item.threads.reduce((max, thread) => (thread.updatedAt > max ? thread.updatedAt : max), "");
     return [...byFolder.values()].sort((a, b) => latest(b).localeCompare(latest(a)));
-  }, [folders, sessions, hosted, starting, joinedList, parents, branchNotes]);
+  }, [folders, sessions, foreign, hosted, starting, joinedList, parents, branchNotes]);
 
   // The app is for working together, so its sessions go through the relay.
-  // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there.
-  const start = async (folder: string, resume: string | null, quiet = false, channel?: string): Promise<string | null> => {
+  // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there;
+  // `place` says who sees it, or which organization a private one belongs to.
+  const start = async (folder: string, resume: string | null, quiet = false, channel?: string, place?: Parameters<typeof startRoom>[4]): Promise<string | null> => {
     if (!quiet) {
       setSettings(null);
       setMission(false);
@@ -295,7 +324,7 @@ export function App() {
       // The relay lets a computer open five rooms at once: the one looked at longest ago makes room.
       // A room being continued under another setting no longer takes a place.
       for (const old of toMakeRoom(hosted.filter((item) => item.room !== resume), resume)) await stopRoom(old);
-      const entry = await startRoom(folder, resume, false, channel);
+      const entry = await startRoom(folder, resume, false, channel, place);
       // A host that could not share says why in its note, which a session with history does not show.
       if (resume !== null && channel !== undefined && entry.note !== null) setProblem(entry.note);
       setHosted(await listHosted());
@@ -314,6 +343,17 @@ export function App() {
     }
   };
 
+  // A private session for a colleague's item, in a folder the person chose. It never ends another to make room.
+  const startForInbox = async (folder: string) => {
+    if (toMakeRoom(hosted, null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
+    const entry = await startRoom(folder, null);
+    rememberFolder(folder);
+    setFolders(savedFolders());
+    setHosted(await listHosted());
+    void refresh();
+    return { room: entry.room, link: parseLink(entry.hostLink), title: folderName(entry.folder) };
+  };
+
   const pickFolder = async (): Promise<string | null> => {
     const picked = await shell().pickFolder();
     if (picked === null) return null;
@@ -324,7 +364,7 @@ export function App() {
     return picked.path;
   };
 
-  // A private session is listed only among one's own, so starting one leaves the organization.
+  // A private session started with no organization on screen is listed only among one's own.
   const startPrivate = async (folder: string) => {
     chooseOrganization(null);
     await start(folder, null);
@@ -342,7 +382,10 @@ export function App() {
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const organization = useOrganization(view?.organization.id ?? null);
+  const pluralOn = usePluralOn(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
+  // Bumped when the team's first steps are closed, so the start screen drops them.
+  const [, setTeamClosed] = useState(0);
   // The organization's chat (ADR 0026): which channel or topic is on screen, and the live state.
   const [chatAt, setChatAt] = useState<{ channel: string; topic: string | null } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -354,6 +397,16 @@ export function App() {
   const chatProfiles = useChat(chat, (state) => state.profiles);
   const chatConversations = useChat(chat, (state) => state.conversations);
   const contextAt = useChat(chat, (state) => state.contextAt);
+  // The inbox spans organizations; the open one's events say at once that something came (ADR 0026).
+  const inbox = useInbox(who);
+  const inboxAt = useChat(chat, (state) => state.inboxAt);
+  useEffect(() => {
+    if (inboxAt) inbox.refresh();
+  }, [inboxAt]);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  useInboxAlerts(inbox.data, () => setInboxOpen(true));
+  useRuleRunner(inbox.data, () => setInboxOpen(true));
+  const inboxEntry = inbox.data === null ? undefined : { waiting: unseenCount(inbox.data.items, Date.now()), onOpen: () => setInboxOpen(true) };
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
     if (chat === null || channelIds === "") return;
@@ -385,6 +438,13 @@ export function App() {
       // Only remembers the choice.
     }
   };
+  const openedOrg = useRef(false);
+  useEffect(() => {
+    const first = organizations.data?.[0];
+    if (!phone || openedOrg.current || first === undefined) return;
+    openedOrg.current = true;
+    if (view === null) chooseOrganization(first.organization.id);
+  }, [phone, organizations.data]);
   useNavKeys({
     desktop: !browser,
     organizations: [null, ...(organizations.data?.map((item) => item.organization.id) ?? [])],
@@ -396,7 +456,6 @@ export function App() {
   });
   const way = (room: SharedRoom) => wayIn(room, view?.me.account_id ?? "", hosted, sessions);
   const openShared = (channel: string, room: SharedRoom) => {
-    setChatAt(null);
     const found = way(room);
     if (found.kind === "here" || found.kind === "resume") void open(found.folder, room.id);
     else if (found.kind === "join") {
@@ -427,13 +486,20 @@ export function App() {
   };
 
   const open = async (folder: string, room: string): Promise<void> => {
-    setSettings(null);
-    setMission(false);
+    const uncover = () => {
+      setSettings(null);
+      setMission(false);
+      setChatAt(null);
+    };
     if (hosted.some((entry) => entry.room === room)) {
       // A transition: the sidebar answers the click at once, the session's layout follows.
-      startTransition(() => setActive(room));
+      startTransition(() => {
+        uncover();
+        setActive(room);
+      });
       return;
     }
+    uncover();
     await start(folder, room);
   };
 
@@ -486,18 +552,52 @@ export function App() {
     return !raw || raw.startsWith("(no prompt") ? "New session" : raw;
   };
 
+  // In an organization a new session asks who sees it and where; the channel on screen is offered.
+  const [creating, setCreating] = useState<{ channel: string | null } | null>(null);
+  const newSession = (channel: string | null) => {
+    // A browser with no engine here is taken to set one up, as for opening a folder.
+    if (notReady(setup.engine) && browser) return setGuest(false);
+    setCreating({ channel: channel ?? (chatAt !== null && chatDirect === undefined ? chatAt.channel : null) });
+  };
+  const createSession = async ({ folder, channel, audience, kept }: NewSession) => {
+    if (view === null) return;
+    // Before anything is stopped to make room for the new one.
+    if (channel !== null) await requireSharing();
+    const place = channel === null ? { organization: view.organization.id } : audience === "private" || audience === "hidden" ? { audience } : {};
+    setSettings(null);
+    setMission(false);
+    setProblem(null);
+    setChatAt(null);
+    const failed = await start(folder, null, true, channel ?? undefined, place);
+    if (failed !== null) throw new Error(failed);
+    // An older host does not keep it under the organization: it is among one's own sessions.
+    if (channel === null && !kept) chooseOrganization(null);
+    organization.refresh();
+  };
+  const own = useMemo(() => {
+    if (view === null) return [];
+    const mine = new Set([
+      ...sessions.filter((session) => !session.shared && session.organization === view.organization.id).map((session) => session.room),
+      ...hosted.filter((entry) => entry.organization === view.organization.id).map((entry) => entry.room),
+    ]);
+    return projects
+      .flatMap((project) => project.threads.filter((thread) => mine.has(thread.room)).map((thread) => ({ ...thread, parent: null, folder: project.folder })))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [view?.organization.id, sessions, hosted, projects]);
+
   useEffect(
     () =>
       shell().onMenu((action) => {
         if (action === "new-session") {
           const folder = projects[0]?.folder;
-          if (folder) void startPrivate(folder);
+          if (view !== null) newSession(null);
+          else if (folder) void startPrivate(folder);
           else void openFolder();
         } else if (action === "join-session") {
           setJoining(true);
         }
       }),
-    [projects],
+    [projects, view, chatAt, chatDirect, setup.engine],
   );
 
   // Mission control, the tray and the quick prompt watch every session this app hosts or joined.
@@ -546,12 +646,60 @@ export function App() {
   const newOne = starting !== null && (starting.room === null || !hosted.some((entry) => entry.room === starting.room)) && !mission && settings === null;
   const showingJoined = !newOne && isJoined(active) && active !== null && mounted.includes(active);
 
+  // A phone shows one screen: the lists, or what was picked from them.
+  const screen = phone && (settings !== null || mission || starting !== null || active !== null || problem !== null || (chatAt !== null && chatChannel !== undefined));
+  const back = usePhoneBack(
+    screen,
+    () => {
+      setSettings(null);
+      setMission(false);
+      setChatAt(null);
+      setActive(null);
+      setProblem(null);
+    },
+    "bottom",
+  );
+  usePhoneBack(contextFor !== null, () => setContextFor(null));
+
+  // Back never starts an agent: a session that stopped since is stepped over.
+  const reachable = (place: Place) =>
+    (place.org === null || organizations.data?.some((item) => item.organization.id === place.org) === true) &&
+    (place.kind !== "session" || hosted.some((entry) => entry.room === place.room) || isJoined(place.room));
+  const trail = useViewHistory(starting === null ? placeOf({ org: orgId, settings, mission, chat: chatAt, session: active }) : null, reachable, (place) => {
+    if (place.org !== orgId) chooseOrganization(place.org);
+    setProblem(null);
+    setSettings(place.kind === "settings" ? place.section : null);
+    setMission(place.kind === "mission");
+    setChatAt(place.kind === "chat" ? { channel: place.channel, topic: place.topic } : null);
+    if (place.kind === "session") setActive(place.room);
+    else if (place.kind === "home") setActive(null);
+  });
+
   // Without the engine nothing runs, so its step shows until it is there, tour or not.
   // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
   // A guest joins rooms without it, and gets back here when they ask to host.
   const engineMissing = browser && notReady(setup.engine);
-  const needsEngine = !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
-  if ((touring && !guest) || needsEngine) {
+  const needsEngine = hosts && !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
+  // A phone has no engine to set up: it signs in, or joins by a link.
+  if (!hosts && !guest && shell().can.hub) {
+    if (setup.loading) return <DeferredScreen />;
+    if (!setup.account?.linked) {
+      return (
+        <div className="h-full bg-background">
+          <PhoneSignIn
+            account={setup.account}
+            onChanged={setup.refresh}
+            onJoin={() => {
+              setGuest(true);
+              setJoining(true);
+            }}
+          />
+          <UsageNotice firstRunOver={false} />
+        </div>
+      );
+    }
+  }
+  if ((hosts && touring && !guest) || needsEngine) {
     return (
       <div className="h-full bg-background">
         <Suspense fallback={<DeferredScreen />}>
@@ -583,18 +731,23 @@ export function App() {
   const rail = organizations.data !== null;
   // Keep the sidebar at its full inner width while its shell collapses. That avoids
   // reflowing every row during the transition and preserves its state while hidden.
-  const sidebarShellWidth = `calc(${sidebarWidth}px${rail ? " + 4.5rem" : ""})`;
+  const sidebarShellWidth = phone ? "100%" : `calc(${sidebarWidth}px${rail ? " + 4.5rem" : ""})`;
+  // A phone's lists are its first screen, so they are never hidden there.
+  const hidden = sidebarHidden && !phone;
 
   return (
     <SetupContext.Provider value={setup}>
+    <PhoneBack.Provider value={phone ? back : null}>
     {intro ? <Intro onDone={endIntro} /> : null}
-    <div className="flex h-full flex-col bg-sidebar">
+    <div className="relative flex h-full flex-col bg-sidebar">
       <WindowBar
         // The window buttons lie over the page only in the desktop app on a Mac.
         mac={!browser && me?.platform === "darwin"}
         icon={view === null ? <LogoMark className="size-3.5" /> : <OrgFace name={view.organization.name} logo={view.organization.logo} />}
         title={view?.organization.name ?? (rail ? t("My sessions") : "Plural")}
-        onShowSidebar={sidebarHidden ? toggleSidebar : undefined}
+        sidebarHidden={hidden}
+        onToggleSidebar={toggleSidebar}
+        nav={trail}
         onSearch={() => setSearching(true)}
         // The keys of the computer the page is on, which need not be the one the engine runs on.
         searchKeys={/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
@@ -603,19 +756,19 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         <div
           data-sidebar-shell
-          aria-hidden={sidebarHidden || undefined}
-          inert={sidebarHidden || undefined}
+          aria-hidden={hidden || screen || undefined}
+          inert={hidden || screen || undefined}
           className={cn(
             "relative shrink-0 overflow-hidden transition-[width] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
-            sidebarHidden && "pointer-events-none",
+            hidden && "pointer-events-none",
           )}
-          style={{ width: sidebarHidden ? 0 : sidebarShellWidth }}
+          style={{ width: hidden ? 0 : sidebarShellWidth }}
         >
           <div
             data-app-sidebar
             className={cn(
               "relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[transform,opacity] duration-200 ease-(--ease-drawer) motion-reduce:transition-none",
-              sidebarHidden && "-translate-x-2 opacity-0",
+              hidden && "-translate-x-2 opacity-0",
             )}
             style={{ width: sidebarShellWidth }}
           >
@@ -624,7 +777,7 @@ export function App() {
                 <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
               ) : null}
               {/* The room below is the user card's, which lies over both columns. */}
-              <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem]", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
+              <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem] phone:min-w-0 phone:flex-1", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
                 {view !== null ? (
                   <OrgSidebar
                     view={view}
@@ -634,17 +787,22 @@ export function App() {
                     joined={new Set(joinedList.map((item) => item.room))}
                     width={sidebarWidth}
                     onWidth={setSidebarWidth}
-                    onCollapse={toggleSidebar}
                     wayIn={way}
                     onOpen={openShared}
                     onLeave={leave}
                     onRemoveRoom={(channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => console.warn("room not removed", error))}
                     onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
                     onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
+                    own={own}
+                    onNewSession={newSession}
+                    onOpenOwn={(folder, room) => void open(folder, room)}
+                    onStop={(room) => void stop(room)}
+                    onDelete={askDelete}
                     onShare={(channel) => setAsking({ kind: "share", channel, organizationName: view.organization.name })}
                     onAsk={setAsking}
                     onJoinLink={() => setJoining(true)}
                     mission={missionToggle}
+                    inbox={inboxEntry}
                     chatAt={chatAt}
                     chat={chat}
                     conversations={chatConversations}
@@ -673,12 +831,12 @@ export function App() {
                 <AppSidebar
                   width={sidebarWidth}
                   onWidth={setSidebarWidth}
-                  onCollapse={toggleSidebar}
                   projects={projects}
                   loading={!listed}
                   pending={starting !== null && starting.room === null ? starting.folder : null}
                   active={active}
                   mission={missionToggle}
+                  inbox={inboxEntry}
                   // Rooms opened from a channel are listed there, while the channels can be shown.
                   joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
                   onJoin={() => setJoining(true)}
@@ -709,7 +867,7 @@ export function App() {
             )}
           </div>
         </div>
-        <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden border-t bg-background surface-grain", !sidebarHidden && "border-s")}>
+        <main className={cn("flex min-w-0 flex-1 flex-col overflow-hidden bg-background surface-grain", phone ? cn("phone-screen absolute inset-0 z-40", !screen && "hidden") : cn("relative border-t", !hidden && "border-s"))}>
           {problem !== null ? (
             <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
@@ -812,16 +970,20 @@ export function App() {
           })}
           {showingJoined || (!newOne && current !== null && mounted.includes(current.room)) ? null : starting !== null && (current === null || newOne) ? (
             <StartingView room={starting.room} folderName={folderName(starting.folder)} note={null} />
-          ) : (
+          ) : phone ? null : (
             <Welcome
               agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
               account={setup.account}
               recent={sessions
                 .filter((entry) => entry.workspace !== null && entry.prompts > 0)
-                .slice(0, 3)
+                .slice(0, 15)
                 .map((entry) => ({ room: entry.room, folder: entry.workspace!, title: entry.title, updatedAt: entry.updated_at }))}
               engineMissing={engineMissing}
-              rooms={savedRooms().filter((saved) => !joinedList.some((item) => item.room === saved.room))}
+              foreign={engineMissing ? [] : foreign}
+              onForeign={(item) => {
+                if (item.project.path !== undefined) void start(item.project.path, item.id);
+              }}
+              rooms={savedRooms().filter((saved) => !joinedList.some((item) => item.room === saved.room) && !sessions.some((item) => item.room === saved.room))}
               onReopen={(saved) => {
                 addJoined(linkOf(saved), saved.name);
                 openJoined(saved.room);
@@ -831,6 +993,18 @@ export function App() {
               onJoin={() => setJoining(true)}
               onOpen={open}
               onSettings={(section) => setSettings(section)}
+              team={
+                view !== null && organization.data !== null && teamStartShown(view) ? (
+                  <TeamStart
+                    organization={view.organization.id}
+                    name={view.organization.name}
+                    organized={organization.data}
+                    onAsk={setAsking}
+                    onContext={() => setContextFor({ channel: null })}
+                    onClose={() => setTeamClosed((count) => count + 1)}
+                  />
+                ) : null
+              }
             />
           )}
           {chat !== null && view !== null && chatAt !== null && chatChannel !== undefined && settings === null && !mission ? (
@@ -842,6 +1016,8 @@ export function App() {
                   topic={chatAt.topic}
                   onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
                   onContext={(from) => (chatDirect !== undefined ? from !== null && setContextFromDirect(from) : setContextFor({ channel: chatAt.channel, from }))}
+                  onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
+                  onShare={() => setAsking({ kind: "share", channel: chatAt.channel, organizationName: view.organization.name })}
                   direct={chatDirect === undefined ? undefined : { group: chatDirect.members.length > 2, face: (size) => <ConversationFace conversation={chatDirect} me={view.me.account_id} nameOf={memberName} size={size} /> }}
                   people={{
                     me: view.me.account_id,
@@ -849,6 +1025,7 @@ export function App() {
                     profiles: shownProfiles,
                     manages: view.me.role === "owner" || view.me.role === "admin",
                     onEditProfile: () => setEditingProfile(true),
+                    plural: pluralOn,
                   }}
                 />
               </ErrorBoundary>
@@ -856,6 +1033,26 @@ export function App() {
           ) : null}
         </main>
       </div>
+      {inboxOpen && inbox.data !== null ? (
+        <Suspense fallback={null}>
+          <InboxDialog
+            inbox={inbox.data}
+            sessions={cards.filter((card) => card.isHost && card.status !== "offline" && card.status !== "connecting")}
+            fresh={{
+              folders: folders.slice(0, 8),
+              start: startForInbox,
+              pick: pickFolder,
+              open: (room) => {
+                setInboxOpen(false);
+                setMission(false);
+                setActive(room);
+              },
+            }}
+            onChanged={inbox.refresh}
+            onClose={() => setInboxOpen(false)}
+          />
+        </Suspense>
+      ) : null}
       {contextFromDirect !== null ? (
         <ContextTarget
           channels={organization.data?.channels ?? []}
@@ -917,10 +1114,28 @@ export function App() {
           organizations.refresh();
         }}
         onShare={shareRoom}
+        onPages={() => setContextFor({ channel: null })}
       />
         </Suspense>
       ) : null}
       <UsageNotice firstRunOver />
+      {creating !== null && view !== null ? (
+        <NewSessionDialog
+          organization={view.organization.id}
+          organizationName={view.organization.name}
+          channels={organization.data?.channels ?? []}
+          channel={creating.channel}
+          folders={projects.map((project) => project.folder)}
+          mayShare={canShare(view.me)}
+          onPickFolder={pickFolder}
+          onCreate={createSession}
+          onJoin={() => {
+            setCreating(null);
+            setJoining(true);
+          }}
+          onClose={() => setCreating(null)}
+        />
+      ) : null}
       <SearchPalette
         open={searching}
         onOpenChange={setSearching}
@@ -942,10 +1157,11 @@ export function App() {
           chooseOrganization(id);
         }}
         commands={[
+          ...(hosts && view !== null ? [{ label: t("New session"), run: () => newSession(null) }] : []),
           { label: t("Mission control"), run: () => (setSettings(null), setMission(true)) },
           { label: t("Quick prompt"), run: () => setQuick(true) },
           { label: t("Join with a link"), run: () => setJoining(true) },
-          { label: t("Open a project folder"), run: chooseFolder },
+          ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }] : []),
           { label: t("Settings"), run: () => setSettings("general") },
           ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
         ]}
@@ -990,6 +1206,7 @@ export function App() {
         </DialogPopup>
       </Dialog>
     </div>
+    </PhoneBack.Provider>
     </SetupContext.Provider>
   );
 }
@@ -1005,6 +1222,8 @@ function Welcome({
   agent,
   account,
   recent,
+  foreign,
+  onForeign,
   engineMissing,
   rooms,
   onReopen,
@@ -1013,10 +1232,14 @@ function Welcome({
   onJoin,
   onOpen,
   onSettings,
+  team,
 }: {
   agent: { id: string; label: string; ready: boolean } | null;
   account: { linked: boolean; email: string | null } | null;
   recent: Recent[];
+  /** Other agents' sessions on this computer, to continue in Plural. */
+  foreign: ForeignSession[];
+  onForeign: (item: ForeignSession) => void;
   /** A browser with no Plural on this computer: it can join rooms, not host them. */
   engineMissing: boolean;
   /** Rooms this browser was in and has not joined again. */
@@ -1027,6 +1250,8 @@ function Welcome({
   onJoin: () => void;
   onOpen: (folder: string, room: string) => void;
   onSettings: (section: "ai" | "connectors" | "account") => void;
+  /** The organization's first steps, while it has some left and they are not closed. */
+  team: React.ReactNode;
 }) {
   const { wallpaper } = useAppearance();
   return (
@@ -1034,7 +1259,7 @@ function Welcome({
       {wallpaper === "none" ? <div className="pixel-grid" /> : <Backdrop />}
       <div className="drag-region absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
       <div className="relative flex min-h-full">
-      <div className="relative m-auto grid w-full max-w-5xl grid-cols-1 items-center gap-8 px-7 py-8 @xl:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] @2xl:gap-10">
+      <div className="relative m-auto grid w-full max-w-5xl grid-cols-1 items-center gap-8 px-7 py-8 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] @2xl:gap-10">
         <section className="flex min-w-0 flex-col gap-5 dark:[text-shadow:0_1px_14px_rgb(0_0_0/55%)]">
           <LogoMark className="size-10 text-foreground" />
           <div className="space-y-3">
@@ -1068,52 +1293,42 @@ function Welcome({
               </>
             )}
           </div>
-          {rooms.length > 0 ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <p className="text-xs font-medium text-foreground/70">{t("Rooms you were in")}</p>
-              {rooms.slice(0, 3).map((saved) => (
-                <button
-                  key={saved.room}
-                  type="button"
-                  onClick={() => onReopen(saved)}
-                  className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Avatar name={saved.room} className="size-7" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-mono text-sm">{saved.room}</span>
-                    <span className="block truncate text-2xs text-foreground/60">{t("as {name} on {where}", { name: saved.name, where: hostOf(saved.url) })}</span>
-                  </span>
-                  <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {recent.length > 0 ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <p className="text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
-              {recent.map((item) => (
-                <button
-                  key={item.room}
-                  type="button"
-                  onClick={() => onOpen(item.folder, item.room)}
-                  className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Avatar name={item.room} className="size-7" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{item.title}</span>
-                    <span className="block truncate text-2xs text-foreground/60">
-                      {folderName(item.folder)} · {agoPhrase(item.updatedAt)}
-                    </span>
-                  </span>
-                  <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
-                </button>
-              ))}
-            </div>
-          ) : null}
+          <ContinueList
+            items={[
+              ...recent.map((item) => ({
+                key: `own:${item.room}`,
+                icon: <Avatar name={item.room} className="size-7" />,
+                title: item.title,
+                note: folderName(item.folder),
+                at: item.updatedAt,
+                open: () => onOpen(item.folder, item.room),
+              })),
+              ...foreign.map((item) => ({
+                key: `agent:${item.id}`,
+                icon: <ProviderLogo id={AGENT[item.source].logo} label={AGENT[item.source].name} size={28} />,
+                title: item.title,
+                note: `${AGENT[item.source].name} · ${item.folder}`,
+                at: item.updated_at,
+                open: () => onForeign(item),
+              })),
+              // A session of one's own that was also joined by link is listed once, as one's own.
+              ...rooms.filter((saved) => !recent.some((item) => item.room === saved.room)).map((saved) => ({
+                key: `joined:${saved.room}`,
+                icon: <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/8 text-foreground/70"><LinkIcon className="size-3.5" /></span>,
+                title: t("A teammate's session"),
+                note: t("as {name} on {where}", { name: saved.name, where: hostOf(saved.url) }),
+                at: new Date(saved.savedAt).toISOString(),
+                open: () => onReopen(saved),
+              })),
+            ].sort((x, y) => y.at.localeCompare(x.at))}
+          />
         </section>
-        {engineMissing ? null : (
+        {engineMissing && team === null ? null : (
         <aside className="flex min-w-0 flex-col gap-2 self-center">
-          <p className="px-1 text-xs font-medium text-foreground/70">{t("This computer")}</p>
+          {team}
+          {engineMissing ? null : (
+          <>
+          <p className={cn("px-1 text-xs font-medium text-foreground/70", team !== null && "mt-3")}>{t("This computer")}</p>
           <div className="flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl bg-card/70 ring-1 ring-foreground/10 shadow-[inset_0_1px_1px_rgb(255_255_255/8%),0_20px_50px_-20px_rgb(0_0_0/60%)] backdrop-blur-xl">
             <StatusRow
               icon={agent ? <ProviderLogo id={agent.id} label={agent.label} size={28} /> : <BotIcon className="size-5" />}
@@ -1130,10 +1345,63 @@ function Welcome({
               onClick={() => onSettings("account")}
             />
           </div>
+          </>
+          )}
         </aside>
         )}
       </div>
       </div>
+    </div>
+  );
+}
+
+const AGENT: Record<ForeignSession["source"], { logo: string; name: string }> = {
+  "claude-code": { logo: "claude_code", name: "Claude Code" },
+  codex: { logo: "codex_cli", name: "Codex" },
+};
+
+interface ContinueItem {
+  key: string;
+  icon: React.ReactNode;
+  title: string;
+  note: string;
+  at: string;
+  open: () => void;
+}
+
+/**
+ * Everything one can pick up again, newest first, in one list: Plural's own sessions, Claude Code's and
+ * Codex's (a click brings one in with its history), and teammates' sessions this app was in.
+ */
+function ContinueList({ items }: { items: ContinueItem[] }) {
+  const [all, setAll] = useState(false);
+  if (items.length === 0) return null;
+  const shown = items.slice(0, all ? 15 : 5);
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="px-2 text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
+      {shown.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          onClick={item.open}
+          className="no-drag group flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {item.icon}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm">{item.title}</span>
+            <span className="block truncate text-2xs text-foreground/60">
+              {item.note} · {agoPhrase(item.at)}
+            </span>
+          </span>
+          <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+        </button>
+      ))}
+      {items.length > 5 ? (
+        <button type="button" onClick={() => setAll(!all)} className="no-drag self-start rounded-md px-2 py-1.5 text-xs text-foreground/70 transition hover:bg-foreground/8 hover:text-foreground">
+          {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 15) - 5 })}
+        </button>
+      ) : null}
     </div>
   );
 }

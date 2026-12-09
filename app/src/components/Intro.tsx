@@ -2,6 +2,7 @@
 // and the pixels settle into Plural's logo, a group of people, before the wordmark rises under it.
 // Plays once, skips on any click or key, and steps aside for people who prefer less motion.
 import { useEffect, useMemo, useState } from "react";
+import { handheld } from "~/lib/device";
 import { LOGO_ROWS } from "~/lib/logo-grid";
 import { Critter } from "./details/Crew";
 
@@ -145,7 +146,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
         <p className="intro-tag mt-2 text-sm text-white/55">Your team, one agent, the same room.</p>
       </div>
 
-      <p className="intro-skip absolute bottom-6 text-2xs tracking-[0.2em] text-white/30 uppercase">Click or press any key to skip</p>
+      <p className="intro-skip absolute bottom-6 text-2xs tracking-[0.2em] text-white/30 uppercase">{handheld() ? "Tap to skip" : "Click or press any key to skip"}</p>
     </div>
   );
 }

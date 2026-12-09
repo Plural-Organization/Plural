@@ -125,6 +125,12 @@ def settled(messages: Iterable[Message]) -> list[Message]:
 def attribute(turn: UserTurn) -> str:
     if turn.provenance.origin is Origin.PROPOSAL:
         return f"[{turn.author.name}, proposal approved by host]\n{turn.text}"
+    if turn.provenance.origin is Origin.INBOX:
+        source = turn.author.name
+        note = prompt("inbox_note").format(source=source)
+        if turn.provenance.read_only:
+            note = f"{note}\n{prompt('inbox_draft_note').format(source=source)}"
+        return f"{note}\n{tag('inbox_item', turn.text, source=source)}"
     return f"[{turn.author.name}]\n{turn.text}"
 
 

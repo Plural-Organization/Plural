@@ -1,7 +1,7 @@
 // The rooms this computer hosts and the sessions it keeps, as the screens know them, asked of the daemon through
 // the shared client (ADR 0022). The screens name a folder by its path; the engine names it by an id that the
 // person's own dialog or the engine's lists gave, which is kept here.
-import { DaemonError, type SavedSession as Row, type StartedRoom } from "@plural/client";
+import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type StartedRoom } from "@plural/client";
 import { daemon, type Hosted, type SavedSession } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
@@ -36,6 +36,7 @@ export function toHosted(room: StartedRoom, fallbackFolder = ""): Hosted {
     guestLink: room.guest_link,
     note: room.notes && room.notes.length > 0 ? room.notes.join(" ") : null,
     external: room.external === true,
+    ...(room.organization === undefined ? {} : { organization: room.organization }),
   };
 }
 
@@ -64,6 +65,7 @@ function toSession(row: Row): SavedSession {
     ...(row.project === undefined ? {} : { project: row.project }),
     running: row.running,
     ...(row.shared === undefined ? {} : { shared: row.shared }),
+    ...(row.organization == null ? {} : { organization: row.organization }),
   };
 }
 
@@ -85,19 +87,34 @@ export async function listSessions(): Promise<SavedSession[]> {
   return rows.map(toSession);
 }
 
+/** Claude Code's and Codex's sessions on this computer, to continue here; empty from an older daemon. */
+export async function listForeign(): Promise<ForeignSession[]> {
+  const rows = (await daemon().imports()) ?? [];
+  for (const row of rows) if (row.project.path !== undefined) ids.set(row.project.path, row.project.id);
+  return rows;
+}
+
+/** Another agent's session, not a Plural one: its id names the agent ("codex:…"), a room's starts "r_". */
+export const isForeign = (id: string): boolean => /^(claude-code|codex):/.test(id);
+
 /** Throws when this computer's host cannot share a room in a channel, before anything is stopped or chosen. */
 export const requireSharing = (): Promise<void> => daemon().requireSharing();
+
+/** Whether this computer's host can limit who sees a room, and keep a private one under an organization. */
+export const takesAudience = async (): Promise<boolean> => (await daemon().status())?.audience === true;
 
 /**
  * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this
  * computer, which a helper's private work needs; with `channel` it is shared there, a saved session
- * with its past. A new room's folder must be one the engine named.
+ * with its past. A new room's folder must be one the engine named. `place` says who sees a new shared
+ * room, or which organization a new private one belongs to.
  */
-export async function startRoom(folder: string, resume: string | null, local = false, channel?: string): Promise<Hosted> {
+export async function startRoom(folder: string, resume: string | null, local = false, channel?: string, place: Pick<RoomOptions, "audience" | "organization"> = {}): Promise<Hosted> {
+  if (resume !== null && isForeign(resume)) return toHosted(await daemon().openImport(resume), folder);
   if (resume !== null) return toHosted(await daemon().resumeSession(resume, channel), folder);
   const id = ids.get(folder);
   if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
-  return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(channel === undefined ? {} : { channel }) }), folder);
+  return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);
 }
 
 /** A room this app can end: not one a terminal hosts. */

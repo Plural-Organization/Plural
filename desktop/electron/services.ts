@@ -65,7 +65,7 @@ export interface Account {
 
 export const engine = cached(engineNow, 3000);
 
-async function engineNow(): Promise<{ engine: Engine; account: Account }> {
+async function engineNow(): Promise<{ engine: Engine; account: Account | null }> {
   const result = await run(["whoami", "--json"], null, 30_000);
   const command = hostCommand().join(" ");
   if (result.err === "not-installed") {
@@ -79,7 +79,7 @@ async function engineNow(): Promise<{ engine: Engine; account: Account }> {
       account: { linked: parsed.linked === true, email: parsed.email ?? null, expiresAt: parsed.certificate_expires_at ?? null },
     };
   } catch {
-    return { engine: { installed: true, command, problem: lastLine(result) || "plural-host answered with something unexpected" }, account: { linked: false, email: null, expiresAt: null } };
+    return { engine: { installed: true, command, problem: lastLine(result) || "plural-host answered with something unexpected" }, account: null };
   }
 }
 

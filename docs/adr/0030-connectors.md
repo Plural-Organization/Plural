@@ -34,6 +34,14 @@ by whatever runs there. The owner decided (open decisions 1, 2 and 4):
 
 ## Consequences
 
+- A connector must be at a public address: the hub refuses localhost, private, link-local and
+  internal names, which would let whoever adds one reach the hub's own network. The fake allows
+  them only with `--private-connectors`. The real hub must also check where a name resolves, on
+  every call.
+- The room's host says on whose behalf a call is. Once someone allows their personal connector
+  in a room, that room's owner could call it as them: the yes is trust in the room's owner, and
+  the card asking for it says so. Hub-signed prompts would close this; not done yet.
+
 - No key reaches a room's computer, and a room's owner cannot use someone else's account.
 - `on_behalf` is said by the room's host, which the hub trusts as it trusts the room's
   transcript. The log names both, so a host lying about it is seen. A stricter hub would check

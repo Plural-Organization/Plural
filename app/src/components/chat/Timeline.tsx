@@ -136,6 +136,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
           <span className="font-medium text-foreground/80">{item.name}</span>
           {item.role !== "host" ? <span className="text-guest-foreground">guest</span> : null}
           {item.viaProposal ? <span>· approved by the host</span> : null}
+          {item.viaInbox ? <span>· from the host's inbox</span> : null}
         </div>
       ) : null}
       {shownFiles.length > 0 ? <MessageFiles files={shownFiles} mine={mine} onFetch={fetch} onOpen={extras ? (id) => extras.openPictures(pictures, Math.max(0, pictures.findIndex((file) => file.id === id))) : undefined} /> : null}
@@ -297,7 +298,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
           {running ? <Spinner size="sm" /> : failed ? <XIcon className="size-3.5" /> : <Icon className="size-3.5" />}
         </span>
         <span className={cn("shrink-0 font-medium", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>
-          {item.call.name === "ask_user" ? (running ? "Asking" : "Asked") : item.call.name === "context_search" ? t("Searched the organization's context") : item.call.name === "context_read" ? t("Read a page of the organization's context") : item.call.name}
+          {item.call.name === "ask_user" ? (running ? "Asking" : "Asked") : item.call.name === "context_search" ? t("Searched the team's pages") : item.call.name === "context_read" ? t("Read a team page") : item.call.name}
         </span>
         <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{item.call.subject}</span>
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}

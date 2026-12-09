@@ -5,10 +5,11 @@ import { CircleHelpIcon, DoorOpenIcon, FolderIcon, FolderPlusIcon, LinkIcon, Mes
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { agoPhrase } from "~/platform";
+import { agoPhrase, shell } from "~/platform";
 import { decideJoin, isWorking, respond, useMission, waitingCount, type Card, type Status } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
 import { LogoMark } from "./LogoMark";
+import { BackButton } from "./PhoneBack";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/kbd";
 import { Skeleton } from "./ui/skeleton";
@@ -67,7 +68,8 @@ export function MissionControl({
   return (
     <section ref={region} tabIndex={-1} aria-label={t("Mission control")} className="mission-in absolute inset-0 z-20 flex flex-col bg-background outline-none">
       <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-3 border-b px-4">
-        <h1 className="text-sm font-semibold tracking-tight">{t("Mission control")}</h1>
+        <BackButton />
+        <h1 className="shrink-0 text-sm font-semibold tracking-tight">{t("Mission control")}</h1>
         <p className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
           {cards.length === 0
             ? ""
@@ -83,7 +85,7 @@ export function MissionControl({
             <MessageSquareIcon /> {t("Quick prompt")}
             <Kbd className="ms-1">⌥Space</Kbd>
           </Button>
-          <Button size="icon-sm" variant="ghost" title={`${t("Close")} (Esc)`} aria-label={t("Close")} onClick={onClose}>
+          <Button size="icon-sm" variant="ghost" className="phone:hidden" title={`${t("Close")} (Esc)`} aria-label={t("Close")} onClick={onClose}>
             <XIcon />
           </Button>
         </div>
@@ -127,9 +129,11 @@ function Empty({ onOpenFolder, onJoin }: { onOpenFolder: () => void; onJoin: () 
         <p className="max-w-[38ch] text-xs leading-relaxed text-muted-foreground">{t("Sessions you host or join show up here, with what each agent is doing and what waits for you.")}</p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button size="sm" onClick={onOpenFolder}>
-          <FolderPlusIcon /> {t("Open a project folder")}
-        </Button>
+        {shell().can.host ? (
+          <Button size="sm" onClick={onOpenFolder}>
+            <FolderPlusIcon /> {t("Open a project folder")}
+          </Button>
+        ) : null}
         <Button size="sm" variant="outline" onClick={onJoin}>
           <LinkIcon /> {t("Join with a link")}
         </Button>

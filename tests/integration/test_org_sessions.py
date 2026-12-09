@@ -1,10 +1,15 @@
 """Which rooms a room's agent may ask (ADR 0032): the rooms of its organization, read from the fake
 hub as the room's owner."""
 
+import asyncio
 from typing import Any
 
+import pytest
 from test_hub_host import Hub
 
+from plural.agent.tools.extra.sessions import NoAnswer
+from plural.host import org_sessions
+from plural.host.hub import HubRefused
 from plural.host.org_sessions import OrgSessions
 from plural.protocol.commands import HubProof
 from plural.protocol.hub import RoomPass
@@ -31,10 +36,14 @@ class Direct:
         reply = self.hub.direct.request(
             method,
             f"{path}?{query}" if query else path,
-            headers={"x-plural-fake-account": self.account},
+            headers={
+                "x-plural-fake-account": self.account,
+                **({"idempotency-key": idempotency_key} if idempotency_key else {}),
+            },
             content=data,
         )
-        assert reply.status_code < 300, reply.text
+        if reply.status_code >= 300:
+            raise HubRefused(reply.status_code, reply.json().get("code", "x"), reply.text)
         return reply.content
 
     async def room_pass(self, channel: str, room: str) -> RoomPass:
@@ -109,3 +118,93 @@ async def test_a_room_shown_in_no_channel_has_nobody_to_ask() -> None:
     assert [s.label for s in await sessions.refresh()] == ["a_dev/backend"]
     shown[0] = None
     assert await sessions.refresh() == ()
+
+
+def asked_room(hub: Hub) -> tuple[OrgSessions, Any]:
+    join(hub, hub.org, "a_dev", "a_mem")
+    publish(hub, "a_dev", hub.channel, "r_back", repo="backend")
+    sessions = OrgSessions(
+        Direct(hub, "a_mem"), room="r_front", repo=lambda: "frontend", channel=lambda: hub.channel
+    )
+    return sessions, hub.direct
+
+
+def owners_inbox(direct: Any) -> list[dict[str, Any]]:
+    return direct.get("/v1/inbox", headers=headers("a_dev")).json()["items"]
+
+
+async def test_an_ask_waits_in_the_owners_inbox_for_what_they_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(org_sessions, "INBOX_FIRST_POLL_S", 0.01)
+    hub = Hub(relays=(RELAY,))
+    sessions, direct = asked_room(hub)
+    (back,) = await sessions.refresh()
+    said: list[str] = []
+    waiting = asyncio.ensure_future(
+        sessions.ask(back, "what does /v1/pay return?", said.append, asyncio.Event())
+    )
+    while not owners_inbox(direct):
+        await asyncio.sleep(0.01)
+    (item,) = owners_inbox(direct)
+    # It is a question for that room, and nothing has been let in anywhere.
+    assert (item["kind"], item["to_room"], item["from_room"]) == ("ask", "r_back", "r_front")
+    assert not waiting.done()
+    answered = direct.post(
+        f"/v1/inbox/items/{item['id']}/actions",
+        headers=headers("a_dev", **{"idempotency-key": "answer-key-1"}),
+        json={"verb": "answer", "text": "a receipt with an id"},
+    )
+    assert answered.status_code == 200, answered.text
+    assert await asyncio.wait_for(waiting, 5) == "a receipt with an id"
+    assert any("inbox" in line for line in said)
+
+
+async def test_stopping_the_run_takes_the_ask_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(org_sessions, "INBOX_FIRST_POLL_S", 0.01)
+    hub = Hub(relays=(RELAY,))
+    sessions, direct = asked_room(hub)
+    (back,) = await sessions.refresh()
+    stop = asyncio.Event()
+    waiting = asyncio.ensure_future(sessions.ask(back, "hello?", lambda _: None, stop))
+    while not owners_inbox(direct):
+        await asyncio.sleep(0.01)
+    stop.set()
+    with pytest.raises(NoAnswer, match="stopped"):
+        await asyncio.wait_for(waiting, 5)
+    assert [i["state"] for i in owners_inbox(direct)] == ["withdrawn"]
+
+
+async def test_a_person_who_has_not_answered_leaves_the_ask_in_their_inbox(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(org_sessions, "INBOX_FIRST_POLL_S", 0.01)
+    monkeypatch.setattr(org_sessions, "INBOX_WAIT_S", 0.05)
+    hub = Hub(relays=(RELAY,))
+    sessions, direct = asked_room(hub)
+    (back,) = await sessions.refresh()
+    with pytest.raises(NoAnswer, match="stays in their inbox"):
+        await sessions.ask(back, "hello?", lambda _: None, asyncio.Event())
+    assert len(owners_inbox(direct)) == 1
+
+
+async def test_a_hub_without_an_inbox_gets_the_ask_in_the_room_as_before() -> None:
+    hub = Hub(relays=(RELAY,))
+    sessions, _ = asked_room(hub)
+    (back,) = await sessions.refresh()
+
+    class NoInbox(Direct):
+        async def forward(self, method: str, path: str, *args: Any, **more: Any) -> bytes:
+            if path.startswith("/v1/inbox"):
+                raise HubRefused(404, "no_route", "not here")
+            return await super().forward(method, path, *args, **more)
+
+    sessions._client = NoInbox(hub, "a_mem")  # pyright: ignore[reportPrivateUsage]
+    assert (
+        await sessions._ask_through_inbox(  # pyright: ignore[reportPrivateUsage]
+            back, "hello?", lambda _: None, asyncio.Event()
+        )
+        is None
+    )
+    # Learnt once: the next ask goes straight to the room.
+    assert sessions._inbox is False  # pyright: ignore[reportPrivateUsage]

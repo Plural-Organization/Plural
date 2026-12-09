@@ -14,7 +14,7 @@ JSON over WebSocket. Every frame is an `Envelope` (`src/plural/protocol/envelope
 The Hub contract is HTTPS JSON under `/v1`; organization events will use resumable SSE at
 `/v1/events` (ADR 0024). Implemented so far:
 
-- `GET|POST /v1/orgs` — list or create organizations;
+- `GET|POST /v1/orgs` — list or create organizations; a new one starts with a `#general` channel, which counts toward the plan's channel limit;
 - `PATCH /v1/orgs/{organization}` — rename or set the logo (owner). Only the fields sent change and
   `logo: null` removes it. A logo is a `data:` URL of a PNG, JPEG or WebP, base64, at most 48,000
   characters, returned in the organization record;
@@ -111,6 +111,26 @@ How a host shares a room:
   global, no single-label or `.local`-like name), so a direct host and a development relay publish
   none. On `unknown_relay` the room is listed without one and the host says so.
 
+The inbox between colleagues (ADR 0026, proposed: the models exist, no hub serves them yet):
+
+- An `InboxItem` goes from one member of an organization to another. `kind` is `message`, `ask`,
+  `task` or `review`; `text` is 1-8,000 characters; at most 8 `attachments`, each a `room` or `branch`
+  reference, a `card` or a `quote` of at most 4,000 characters. A private room is never named, only
+  quoted by hand.
+- `POST /v1/inbox/items` (`InboxItemCreate`, `Idempotency-Key` required) creates one. The sender is the
+  authenticated account; a body that names one is rejected. A person who is not a member of the
+  organization, or the sender themselves, is `404`.
+- `GET /v1/inbox` lists the caller's items (`?state=`, cursor paging). Changes arrive on the event
+  stream as `inbox.item`.
+- `POST /v1/inbox/items/{item}/actions` (`InboxAction`, `Idempotency-Key` required) changes the state.
+  `verb` is `seen`, `snooze` (needs `snooze_until`), `accept`, `answer` (needs `text`), `decline`,
+  `pass_on` (needs `pass_to_account`), `done`, or `withdraw` (the sender, while `new` or `seen`). A
+  field the verb does not use is rejected.
+- Limits: 60 items a day from one sender to one person, 20 open from one sender to one person, 300
+  open for an addressee (`429`). Resolved items are deleted after 30 days, open ones after 90.
+- A task from an item runs as a guest prompt under the addressee's policy; nothing is run before the
+  addressee acts.
+
 Creation accepts `Idempotency-Key`. Collection replies have `items` and `next_cursor`; pass `limit`
 (1–100, default 100) and `cursor` to page. There is no
 Hub write model for a private room: write models reject unknown fields, so `visibility: "private"`
@@ -158,6 +178,10 @@ Questions: the agent's `ask_user` tool stops a run to ask the person whose promp
 Lent agents: a participant (never the host) sends `helper.set` with `agent` (a label such as "Claude Code") to lend the agent on their own computer, or no `agent` to stop; `helper.changed` keeps `SessionState.helpers` by participant, and a person who leaves stops lending. The agent's `teammate` tool (asks the host by default) sends a task to one of them: `delegation.requested` (`delegation`: `id`, `to`, `task`, `status`, `requested_at`) is logged for everyone, the person takes it with `delegation.accept` (`delegation.accepted`, status `working`), sends live lines with `delegation.progress` (not logged; they appear in the tool call's output) and ends it with `delegation.finish` (`report` up to 60,000 characters, or `error`, or `declined`). `delegation.finished` (`to`, `outcome`: `done`, `declined`, `failed`, `cancelled` or `expired`, `error`) closes it; the report goes to the agent as the tool's result and is not part of the event. Only the person a task went to may accept, report or decline it; it fails when they leave, is cancelled when the run ends, and the tool gives up after 30 minutes.
 
 Sessions asking sessions: in a room shown in a channel, the agent's `ask_session` tool (asks the host by default) lists the other rooms of the organization from the hub, joins one with a room pass as the hub's member, and sends `peer.ask` (`text` up to 8,000 characters, `from_repo`). Only an organization member's connection may send it, one open ask per session. See ADR 0032. `SessionState.briefing_sharing` decides there too: `off` refuses, `ask` waits for the host's `peer.decide` (`request_id`, `allow`), `team` lets it straight in, except in `danger` permission mode, where the host always decides. `peer.asked` (`request`: `id`, `participant_id`, `name`, `from_repo`, `text`, `asked_at`) lives in `SessionState.peer_requests` until `peer.resolved` (`granted`, `decided_by`); an allowed ask becomes a follow-up prompt with `via` `session`, so that session's own rules apply to its agent, and when the run ends `peer.answered` (`to`, `text` of the run's last message, or `error`) goes back. All three go only to the host and the asking session. The asking tool streams the other session's tool calls into its own output and gives up after 30 minutes.
+
+Inbox items (ADR 0026, proposed): `inbox.start` (host only: `item_id`, `from_account`, `from_name`, `text` up to 8,000 characters, up to 8 `attachments` as the hub has them, `delivery` `follow_up` by default or `now`/`steer`, `mode` `work` or `draft`, an optional `client_request_id`) puts a colleague's item to work in this room. It is accepted as a prompt of a synthetic viewer `p_inbox_<account>` named `from_name`, with `Provenance.origin` `inbox`, so it is a guest's prompt whoever sent the command: no rule that allows a tool by itself, and no permission mode, danger included, applies to the run, and every write or command asks the host. The text and what the sender attached (a branch, a quote, a room's card, a link to a shared room) reach the agent inside one `<inbox_item>` wrapper, labelled as written by the colleague. Starting the same `item_id` twice in `work` mode is `conflict`; a participant sending it is `forbidden`.
+
+`mode` `draft` is "check and answer": the run has `Provenance.read_only`, which denies every tool that is not read-only (writes, commands, `ask_colleague`, `ask_session` and MCP tools) before any rule or mode, with no question to anyone, and stays on for whatever joins the run. A draft is refused with `conflict` while the room has a run, so it never makes a running run read-only; it may be asked again and does not use up the item's `work` start. The agent is told to write the reply as a draft; the person edits and sends it.
 
 Whose agent answers guests: `session.set_guest_agent` (host only, `host` or `own`) sets `SessionState.guest_agent` and emits `session.guest_agent_changed`. With `own`, a prompt from a guest who lends an agent runs on that agent instead of the host's: the run is a single `teammate` call handed to them as a delegation (no approval, the host chose the mode), and the host's model is not called. A guest who lends nothing, and the host, still get the host's agent.
 

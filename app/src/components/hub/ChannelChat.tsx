@@ -1,9 +1,9 @@
 // A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ChatMessage, HubChannel, OrgMember, Profile, Topic } from "@plural/client";
+import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
@@ -17,6 +17,8 @@ import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { ConfirmDelete } from "../ConfirmDelete";
+import { BackButton } from "../PhoneBack";
+import { handheld, usePhone, usePhoneBack } from "~/lib/device";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "✅", "🙏", "😮", "😢", "🚀", "💯"];
@@ -29,6 +31,8 @@ export interface ChatPeople {
   profiles: Record<string, Profile>;
   manages: boolean;
   onEditProfile: () => void;
+  /** @Plural answers here: only then is it offered to mention. */
+  plural?: boolean;
 }
 
 const messages = (count: number) => (count === 1 ? t("1 message") : t("{count} messages", { count }));
@@ -49,8 +53,38 @@ const clock = (iso: string) => new Intl.DateTimeFormat(lang(), { hour: "2-digit"
 const day = (iso: string) => new Intl.DateTimeFormat(lang(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(iso));
 
 /** The text with each `@name` of a member marked, the ones naming this person brighter. */
-function Body({ text, people }: { text: string; people: ChatPeople }) {
-  const names = new Map(people.members.map((member) => [member.name.toLowerCase(), member.account_id]));
+/** Who a message can mention: the people here, and Plural (ADR 0033). */
+type Mentionable = Pick<OrgMember, "account_id" | "name">;
+const PLURAL: Mentionable = { account_id: PLURAL_ACCOUNT, name: "Plural" };
+// A channel this quiet still offers its first moves at its start.
+const QUIET = 10;
+
+const mentionable = (people: ChatPeople): Mentionable[] => (people.plural ? [PLURAL, ...people.members] : [...people.members]);
+
+/** What one of Plural's answers rests on, under it. */
+function Grounds({ items }: { items: readonly Ground[] }) {
+  const icon = { message: MessagesSquareIcon, context: BookOpenIcon, connector: PlugIcon, room: MonitorIcon, person: UserIcon } as const;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      <span className="text-2xs text-muted-foreground">{t("Based on")}</span>
+      {items.map((ground, index) => {
+        const Icon = icon[ground.kind];
+        const jump = ground.kind === "message" && ground.id ? () => document.querySelector(`[data-message="${ground.id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }) : undefined;
+        return (
+          <button key={index} type="button" disabled={jump === undefined} onClick={jump} title={ground.label} className="flex max-w-56 items-center gap-1 rounded-md border bg-muted/40 px-1.5 py-0.5 text-2xs text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground">
+            <Icon className="size-3 shrink-0" />
+            <span className="truncate">{ground.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Body({ text, people, mentions }: { text: string; people: ChatPeople; mentions: readonly string[] }) {
+  // @Plural is marked where the message reached it, whether or not it answers now; typed while it was off, it is text.
+  const marked = mentions.includes(PLURAL_ACCOUNT) ? [PLURAL, ...people.members] : people.members;
+  const names = new Map(marked.map((member) => [member.name.toLowerCase(), member.account_id]));
   const parts = text.split(/(@[^\s@,.!?:;]+)/g);
   return (
     <>
@@ -155,7 +189,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
   const topic = message.thread_id ? topicOf(message.thread_id) : undefined;
   const card = { profile, member, account: message.author_account_id, mine, onEdit: people.onEditProfile };
   return (
-    <div data-message={message.id} className={cn("group/msg relative px-4 py-0.5 hover:bg-muted/40", !grouped && "mt-3", mentionsMe && "border-s-2 border-warning bg-warning/8 hover:bg-warning/12")}>
+    <div data-message={message.id} tabIndex={-1} className={cn("group/msg relative px-4 py-0.5 outline-none hover:bg-muted/40 pointer-coarse:focus-within:bg-muted/40", !grouped && "mt-3", mentionsMe && "border-s-2 border-warning bg-warning/8 hover:bg-warning/12")}>
       {replied !== undefined ? (
         <div className="ms-[3.25rem] mb-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground before:absolute before:start-[1.95rem] before:top-2.5 before:h-2 before:w-6 before:rounded-tl-md before:border-s-2 before:border-t-2 before:border-muted-foreground/40">
           <PersonAvatar profile={people.profiles[replied.author_account_id]} account={replied.author_account_id} name={nameOf(replied.author_account_id, people.members, people.profiles)} size={16} />
@@ -193,11 +227,12 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
             <>
               {message.body ? (
                 <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
-                  <Body text={message.body} people={people} />
+                  <Body text={message.body} people={people} mentions={message.mentions ?? []} />
                   {message.edited_at ? <span className="ms-1 text-2xs text-muted-foreground" title={when(message.edited_at)}>({t("edited")})</span> : null}
                 </p>
               ) : null}
               {message.attachments.length > 0 ? <Attachments items={message.attachments} /> : null}
+              {message.grounds && message.grounds.length > 0 ? <Grounds items={message.grounds} /> : null}
             </>
           )}
           {message.reactions.length > 0 ? (
@@ -218,7 +253,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
                 );
               })}
               <EmojiPicker onPick={(emoji) => actions.onReact(message, emoji, true)}>
-                <button type="button" aria-label={t("Add a reaction")} className="flex h-6 items-center rounded-md bg-muted/70 px-1.5 text-muted-foreground opacity-0 group-hover/msg:opacity-100 hover:text-foreground">
+                <button type="button" aria-label={t("Add a reaction")} className="flex h-6 items-center rounded-md bg-muted/70 px-1.5 text-muted-foreground opacity-0 group-hover/msg:opacity-100 pointer-coarse:opacity-100 hover:text-foreground">
                   <SmilePlusIcon className="size-3.5" />
                 </button>
               </EmojiPicker>
@@ -234,9 +269,9 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
         </div>
       </div>
       {!gone && !editing ? (
-        <div className="absolute end-4 -top-3 z-10 hidden items-center rounded-lg border bg-popover p-0.5 shadow-sm group-hover/msg:flex has-data-popup-open:flex">
+        <div className="absolute end-4 -top-3 z-10 hidden items-center rounded-lg border bg-popover p-0.5 shadow-sm group-hover/msg:flex has-data-popup-open:flex pointer-coarse:group-focus-within/msg:flex phone:-top-8 phone:p-1">
           {QUICK.slice(0, 3).map((emoji) => (
-            <button key={emoji} type="button" title={emoji} onClick={() => actions.onReact(message, emoji, !(message.reactions.find((item) => item.emoji === emoji)?.accounts.includes(people.me) ?? false))} className="flex size-7 items-center justify-center rounded-md text-sm hover:bg-accent">
+            <button key={emoji} type="button" title={emoji} onClick={() => actions.onReact(message, emoji, !(message.reactions.find((item) => item.emoji === emoji)?.accounts.includes(people.me) ?? false))} className="flex size-7 items-center justify-center phone:size-9 phone:text-lg rounded-md text-sm hover:bg-accent">
               {emoji}
             </button>
           ))}
@@ -249,7 +284,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
             <CornerUpLeftIcon />
           </Button>
           {actions.onContext ? (
-            <Button size="icon-xs" variant="ghost" title={t("Add to context")} aria-label={t("Add to context")} onClick={() => actions.onContext!(message)}>
+            <Button size="icon-xs" variant="ghost" title={t("Save as a page")} aria-label={t("Save as a page")} onClick={() => actions.onContext!(message)}>
               <BookPlusIcon />
             </Button>
           ) : null}
@@ -386,7 +421,7 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
   const [caret, setCaret] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null);
   const asking = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
-  const suggestions = asking ? people.members.filter((member) => member.name.toLowerCase().startsWith(asking[1]!.toLowerCase())).slice(0, 6) : [];
+  const suggestions = asking ? mentionable(people).filter((member) => member.name.toLowerCase().startsWith(asking[1]!.toLowerCase())).slice(0, 6) : [];
   const [chosen, setChosen] = useState(0);
 
   useEffect(() => {
@@ -417,7 +452,7 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
     }
   };
 
-  const mention = (member: OrgMember) => {
+  const mention = (member: Mentionable) => {
     const start = caret - (asking?.[1]?.length ?? 0) - 1;
     const next = `${text.slice(0, start)}@${member.name} ${text.slice(caret)}`;
     setText(next);
@@ -430,7 +465,7 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
     const body = text.trim();
     const files = [...pending, ...extra];
     if ((body === "" && files.length === 0) || busy) return;
-    const mentions = people.members.filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![^\\s@,.!?:;])`, "i").test(body)).map((member) => member.account_id);
+    const mentions = mentionable(people).filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![^\\s@,.!?:;])`, "i").test(body)).map((member) => member.account_id);
     setBusy(true);
     setProblem(null);
     try {
@@ -532,12 +567,12 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
                 return;
               }
               if (event.key === "Escape" && replying) onCancelReply();
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !handheld()) {
                 event.preventDefault();
                 void send();
               }
             }}
-            className="field-sizing-content max-h-48 min-h-6 flex-1 resize-none bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+            className="field-sizing-content max-h-48 min-h-6 min-w-0 flex-1 resize-none bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           />
           {text.trim() === "" && pending.length === 0 && !busy ? (
             <Button size="icon-sm" variant="ghost" aria-label={t("Record a voice message")} title={t("Record a voice message")} disabled={Boolean(disabled)} onClick={() => void startRecording()}>
@@ -703,7 +738,7 @@ function TopicList({ topics, active, onOpen, onNew }: { topics: Topic[] | undefi
   const [archived, setArchived] = useState(false);
   const shown = (topics ?? []).filter((topic) => (topic.archived_at != null) === archived);
   return (
-    <div className="dropdown-glass flex max-h-[28rem] w-[22rem] flex-col rounded-xl shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]">
+    <div className="dropdown-glass flex max-h-[28rem] w-[22rem] max-w-[calc(100vw-1rem)] flex-col rounded-xl shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]">
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <MessagesSquareIcon className="size-4 text-muted-foreground" />
         <p className="flex-1 text-sm font-semibold">{t("Topics")}</p>
@@ -750,7 +785,7 @@ function MemberList({ people }: { people: ChatPeople }) {
     { label: t("Offline"), items: sorted.filter((member) => !ONLINE.has(presence(member.account_id))) },
   ];
   return (
-    <aside aria-label={t("Members")} className="hidden w-60 shrink-0 overflow-y-auto border-s bg-sidebar/40 px-2 py-3 [--ring-bg:var(--color-background)] lg:block">
+    <aside aria-label={t("Members")} className="hidden w-60 shrink-0 overflow-y-auto border-s bg-sidebar/40 px-2 py-3 [--ring-bg:var(--color-background)] lg:block phone:absolute phone:inset-0 phone:z-20 phone:block phone:w-full phone:border-s-0 phone:bg-background">
       {groups.map((group) =>
         group.items.length === 0 ? null : (
           <section key={group.label} className="mb-4">
@@ -792,7 +827,7 @@ function MemberList({ people }: { people: ChatPeople }) {
   );
 }
 
-export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct }: {
+export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare }: {
   chat: OrgChat;
   channel: HubChannel;
   topic: string | null;
@@ -801,14 +836,21 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   onContext: (from: ChatMessage | null) => void;
   /** Direct messages shown in place of a channel: their face, and no channel context. */
   direct?: { face: (size: number) => React.ReactNode; group: boolean };
+  /** First moves offered at the start of a channel: bring people in, share a session. */
+  onInvite?: () => void;
+  onShare?: () => void;
 }) {
   // This view reads the whole chat: it is the one that shows each message and typing mark.
   const state = useChat(chat, (snapshot) => snapshot);
-  const [members, setMembers] = useState(true);
+  const phone = usePhone();
+  // On a phone the list covers the chat, so it is shut until asked for.
+  const [members, setMembers] = useState(!phone);
   const [starting, setStarting] = useState<{ from: ChatMessage | null } | null>(null);
   const [listing, setListing] = useState(false);
   const [removing, setRemoving] = useState<Topic | null>(null);
   const topics = state.topics[channel.id];
+  usePhoneBack(members, () => setMembers(false));
+  usePhoneBack(topic !== null, () => onTopic(null));
 
   useEffect(() => {
     void chat.loadTopics(channel.id).catch(() => undefined);
@@ -821,6 +863,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b px-4">
+        <BackButton />
         {direct ? direct.face(22) : <HashIcon className="size-5 shrink-0 text-muted-foreground" />}
         <h1 className="min-w-0 truncate text-sm font-semibold">{channel.name}</h1>
         {direct ? (
@@ -830,15 +873,15 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
         ) : null}
         {channel.description ? (
           <>
-            <span className="h-4 w-px bg-border" />
-            <p className="min-w-0 truncate text-xs text-muted-foreground">{channel.description}</p>
+            <span className="h-4 w-px bg-border phone:hidden" />
+            <p className="min-w-0 truncate text-xs text-muted-foreground phone:hidden">{channel.description}</p>
           </>
         ) : null}
         <span className="flex-1" />
         {!state.live && state.error !== null ? <span className="no-drag text-2xs text-warning" title={reason(state.error)}>{t("Reconnecting…")}</span> : null}
         <div className="no-drag flex items-center gap-0.5">
           {direct ? null : (
-            <Button size="icon-sm" variant="ghost" title={t("Channel context")} aria-label={t("Channel context")} onClick={() => onContext(null)}>
+            <Button size="icon-sm" variant="ghost" title={t("Channel pages")} aria-label={t("Channel pages")} onClick={() => onContext(null)}>
               <BookOpenIcon />
             </Button>
           )}
@@ -870,7 +913,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
           </Button>
         </div>
       </header>
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <ChatPane
           chat={chat}
           state={state}
@@ -900,12 +943,32 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
               </span>
               <h2 className="mt-3 text-2xl font-bold">{t("Welcome to #{channel}!", { channel: channel.name })}</h2>
               <p className="mt-1 text-sm text-muted-foreground">{t("This is the start of the #{channel} channel.", { channel: channel.name })}</p>
+              {archived || (state.threads[channel.id]?.items.length ?? 0) > QUIET ? null : (
+                <>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {onInvite ? (
+                      <Button variant="outline" size="sm" onClick={onInvite}>
+                        <UsersIcon /> {t("Invite people")}
+                      </Button>
+                    ) : null}
+                    {onShare ? (
+                      <Button variant="outline" size="sm" onClick={onShare}>
+                        <MonitorIcon /> {t("Share a session here")}
+                      </Button>
+                    ) : null}
+                    <Button variant="outline" size="sm" onClick={() => onContext(null)}>
+                      <BookPlusIcon /> {t("Write a page for the team")}
+                    </Button>
+                  </div>
+                  {people.plural ? <p className="mt-3 text-xs text-muted-foreground">{t("Mention @Plural in a message, and it answers here from the chat and the team's pages.")}</p> : null}
+                </>
+              )}
             </div>
             )
           }
         />
         {topic !== null ? (
-          <section aria-label={open?.title ?? t("Topic")} className="flex w-[min(26rem,45%)] shrink-0 flex-col border-s [--ring-bg:var(--color-background)]">
+          <section aria-label={open?.title ?? t("Topic")} className="flex w-[min(26rem,45%)] shrink-0 flex-col border-s [--ring-bg:var(--color-background)] phone:absolute phone:inset-0 phone:z-20 phone:w-full phone:border-s-0 phone:bg-background">
             <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
               <MessagesSquareIcon className="size-4 shrink-0 text-muted-foreground" />
               <p className="min-w-0 flex-1 truncate text-sm font-semibold">{open?.title ?? t("Topic")}</p>

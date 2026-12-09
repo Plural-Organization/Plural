@@ -2,13 +2,14 @@
 // Kept in this window's storage; every setting here is read somewhere and changes something.
 import { useSyncExternalStore } from "react";
 import { trackSetting } from "~/lib/analytics";
+import { handheld } from "~/lib/device";
 
 export type NotifyWhen = "off" | "background" | "always";
 export type SendKey = "enter" | "mod-enter";
 export type ChatMode = "all" | "mention";
 
 export interface Preferences {
-  /** System alerts when the agent finishes, fails, or waits for an approval. */
+  /** System alerts when the agent finishes, fails, or waits for an approval, and when the inbox gets something. */
   notify: NotifyWhen;
   /** Sessions listed under each project before "Show more". */
   perProject: number;
@@ -78,14 +79,14 @@ export function usePreferences(): Preferences {
   );
 }
 
-/** A system notification, if the person wants one now. Clicking it brings the window forward. */
-export function notify(title: string, body: string, onClick?: () => void): void {
+/** A system notification, if the person wants one now. Clicking it brings the window forward. `silent`: the caller made its own sound. */
+export function notify(title: string, body: string, onClick?: () => void, silent = false): void {
   const when = current.notify;
   if (when === "off") return;
   if (when === "background" && document.hasFocus()) return;
   if (typeof Notification === "undefined") return;
   const show = () => {
-    const note = new Notification(title, { body, silent: false });
+    const note = new Notification(title, { body, silent });
     note.onclick = () => {
       window.focus();
       onClick?.();
@@ -94,3 +95,6 @@ export function notify(title: string, body: string, onClick?: () => void): void 
   if (Notification.permission === "granted") show();
   else if (Notification.permission !== "denied") void Notification.requestPermission().then((answer) => answer === "granted" && show());
 }
+
+/** Whether a plain Enter sends: never on a phone or tablet, whose keyboard has no Shift+Enter. */
+export const sendsOnEnter = (): boolean => preferences().send === "enter" && !handheld();

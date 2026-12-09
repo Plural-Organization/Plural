@@ -40,7 +40,7 @@ export function PromptActions({
       {versions !== null && versions.total > 1 ? <VersionSwitch {...versions} /> : null}
       <div
         className={cn(
-          "flex items-center gap-0.5 opacity-0 transition-opacity duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:opacity-100 focus-within:opacity-100",
+          "flex items-center gap-0.5 opacity-0 transition-opacity duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
           busy !== null && "opacity-100",
           mine && "flex-row-reverse",
         )}

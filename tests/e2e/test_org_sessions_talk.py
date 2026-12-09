@@ -10,6 +10,7 @@ import pytest
 
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.host import hub as hub_module
+from plural.host import org_sessions
 from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
 from plural.protocol.commands import (
@@ -105,8 +106,64 @@ async def ask_through(owner: Watcher) -> None:
     )
 
 
+@pytest.fixture
+def no_inbox(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hub that has no inbox: the ask goes to the room itself, as before the inbox."""
+
+    async def none(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr(org_sessions.OrgSessions, "_ask_through_inbox", none)
+
+
+async def test_the_ask_waits_in_the_owners_inbox_and_comes_back_as_their_answer(
+    relay: RelayServer, hub: Hub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(org_sessions, "INBOX_FIRST_POLL_S", 0.05)
+    frontend = FakeProvider(
+        [
+            use_tool(
+                "ask_session", "c1", session="a_dev/backend", request="What does POST /orders take?"
+            ),
+            reply("Their backend says items and total."),
+        ]
+    )
+    back = await shown_host(relay, hub, tmp_path / "dev", "a_dev", "backend", FakeProvider([]))
+    front = await shown_host(relay, hub, tmp_path / "mem", "a_mem", "frontend", frontend)
+    dev, mem = await owner_of(back[0]), await owner_of(front[0])
+    try:
+        await ask_through(mem)
+        dev_headers = {"x-plural-fake-account": "a_dev"}
+        items: list[dict[str, str]] = []
+        for _ in range(300):
+            items = hub.direct.get("/v1/inbox", headers=dev_headers).json()["items"]
+            if items:
+                break
+            await asyncio.sleep(0.05)
+        (item,) = items
+        assert (item["kind"], item["from_account"], item["to_room"]) == (
+            "ask",
+            "a_mem",
+            back[0].room,
+        )
+        # Nothing was let into the backend's room: the person has not chosen.
+        assert not any(isinstance(event, PeerAsked) for event in dev.events)
+        answered = hub.direct.post(
+            f"/v1/inbox/items/{item['id']}/actions",
+            headers={**dev_headers, "idempotency-key": "answer-key-1"},
+            json={"verb": "answer", "text": "items and total; it answers 201."},
+        )
+        assert answered.status_code == 200, answered.text
+        ended = await mem.next(ToolEnded, timeout=15)
+        assert ended.ok, ended.output
+        assert "items and total; it answers 201." in ended.output
+        await mem.next(RunEnded)
+    finally:
+        await stop([front, back], [dev, mem])
+
+
 async def test_the_frontend_room_asks_the_backend_room_of_its_organization(
-    relay: RelayServer, hub: Hub, tmp_path: Path
+    relay: RelayServer, hub: Hub, tmp_path: Path, no_inbox: None
 ) -> None:
     backend = FakeProvider([reply("POST /orders takes items and total; it answers 201.")])
     frontend = FakeProvider(
@@ -145,7 +202,7 @@ async def test_the_frontend_room_asks_the_backend_room_of_its_organization(
 
 
 async def test_a_room_that_takes_no_asks_refuses_the_organizations(
-    relay: RelayServer, hub: Hub, tmp_path: Path
+    relay: RelayServer, hub: Hub, tmp_path: Path, no_inbox: None
 ) -> None:
     frontend = FakeProvider(
         [use_tool("ask_session", "c1", session="a_dev/backend", request="hi"), reply("ok")]

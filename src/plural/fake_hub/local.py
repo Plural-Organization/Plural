@@ -5,6 +5,7 @@ it is for loopback and throwaway data only.
 
 import json
 import secrets
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -49,41 +50,51 @@ def link_computer(data: Path, hub_url: str, account: str = "a_dev") -> None:
 
 
 class _Page:
-    """A browser page from one of `origins` counts as signed in as `account`."""
+    """A browser page from one of `origins` counts as signed in as `account`, or as the account
+    `accounts` names for its origin, so two people can try the apps side by side."""
 
-    def __init__(self, app: Starlette, origins: tuple[str, ...], account: str) -> None:
+    def __init__(
+        self,
+        app: Starlette,
+        origins: tuple[str, ...],
+        account: str,
+        accounts: Mapping[str, str],
+    ) -> None:
         self._app = app
         self._origins = origins
         self._account = account
+        self._accounts = accounts
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         headers = dict(scope.get("headers", ()))
-        if scope["type"] != "http" or headers.get(b"origin", b"").decode() not in self._origins:
+        origin = headers.get(b"origin", b"").decode()
+        account = self._accounts.get(origin, self._account)
+        if scope["type"] != "http" or origin not in self._origins:
             await self._app(scope, receive, send)
         elif scope["path"] == "/me":
-            email = f"{self._account}@example.com"
+            email = f"{account}@example.com"
             me: dict[str, Any] = {
-                "id": self._account,
+                "id": account,
                 "email": email,
                 "name": email,
                 "machines": [],
             }
             await JSONResponse(me)(scope, receive, send)
         elif scope["path"] == "/tickets":
-            await (await self._ticket(Request(scope, receive)))(scope, receive, send)
+            await (await self._ticket(Request(scope, receive), account))(scope, receive, send)
         else:
             if b"authorization" not in headers and ACCOUNT_HEADER not in headers:
-                added = (ACCOUNT_HEADER, self._account.encode())
+                added = (ACCOUNT_HEADER, account.encode())
                 scope = {**scope, "headers": [*scope["headers"], added]}
             await self._app(scope, receive, send)
 
-    async def _ticket(self, request: Request) -> JSONResponse:
+    async def _ticket(self, request: Request, account: str) -> JSONResponse:
         raw = await request.body()
         asked: dict[str, Any] = json.loads(raw) if raw else {}
         now = datetime.now(UTC)
         claims = TicketClaims(
             aud=asked.get("aud", "daemon"),
-            account=self._account,
+            account=account,
             nonce=secrets.token_hex(8),
             iat=now,
             exp=now + timedelta(seconds=60),
@@ -93,9 +104,14 @@ class _Page:
         return JSONResponse({"ticket": f"{b64encode(body)}.{b64encode(key.sign(body))}"})
 
 
-def for_browser(app: Starlette, origins: tuple[str, ...], account: str) -> ASGIApp:
+def for_browser(
+    app: Starlette,
+    origins: tuple[str, ...],
+    account: str,
+    accounts: Mapping[str, str] | None = None,
+) -> ASGIApp:
     return CORSMiddleware(
-        _Page(app, origins, account),
+        _Page(app, origins, account, accounts or {}),
         allow_origins=origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],

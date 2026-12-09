@@ -28,6 +28,8 @@ export interface SavedSession {
   project?: { id: string; name: string; path?: string };
   /** Hosted by a program on this computer right now. */
   running?: boolean;
+  /** The organization it was started in as a private session. */
+  organization?: string;
   /** Shown in a hub channel; an older engine does not say. */
   shared?: boolean;
 }
@@ -41,6 +43,8 @@ export interface Hosted {
   note: string | null;
   /** Hosted by a program on this computer that is not the engine's daemon (a terminal): the app can open it, not end it. */
   external: boolean;
+  /** The organization a private room is listed under. */
+  organization?: string;
 }
 
 export interface Engine {
@@ -128,7 +132,8 @@ export interface PluralDesktop {
   /** Tells the menu bar icon what waits for the person. */
   setTray(payload: TrayPayload): void;
   openUrl(url: string): Promise<void>;
-  engine(): Promise<{ engine: Engine; account: Account }>;
+  /** `account` is null when this check could not learn it: what was known before stands. */
+  engine(): Promise<{ engine: Engine; account: Account | null }>;
   installEngine(): Promise<{ opened: boolean; command: string }>;
   /** Looks for a newer release of this app; `supported` is false where the app cannot replace itself (not an installed Mac app). */
   updateCheck(): Promise<{ supported: boolean; current: string; latest: string | null; problem: string | null }>;
@@ -163,6 +168,8 @@ declare global {
 
 /** What only one shell can do. A screen asks before it offers something that needs this computer. */
 export interface Capabilities {
+  /** Run sessions on this device; false in a browser on a phone or tablet, where no engine runs. */
+  host: boolean;
   /** Read and change the git folder of a session. */
   git: boolean;
   /** Show a folder in the file manager. */
@@ -178,6 +185,8 @@ export interface Capabilities {
   remote: boolean;
   /** Organizations, channels and shared rooms (ADR 0021): the desktop app always, a browser build made for a Plural with accounts. */
   hub: boolean;
+  /** Continue this computer's Claude Code and Codex sessions, which its daemon lists only to the apps on it, never to a page. */
+  imports: boolean;
 }
 
 /** The shell around the page: the desktop app's main process, or the browser (ADR 0022). */
@@ -206,9 +215,9 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { git: true, reveal: true, computers: false, device: false, remote: false, hub: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
-          return { signedIn: account.linked, email: account.email };
+          return { signedIn: account?.linked === true, email: account?.email ?? null };
         }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }
     : browserShell();
   return current;

@@ -9,6 +9,7 @@ from plural.host.transport.base import Connection
 from plural.protocol.commands import BoardDraw, BoardErase, BoardMove, BoardOpen, BriefingImport
 from plural.protocol.envelope import Envelope
 from plural.protocol.events import SkillsFound
+from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     ApprovalView,
     BriefingRequestView,
@@ -115,6 +116,20 @@ class HubSweep:
 class HubAnswered:
     asked: frozenset[str]
     answer: HubAnswer
+
+
+@dataclass(frozen=True, slots=True)
+class HubQuestion:
+    """Plural asks this room's agent for someone in the team's chat (ADR 0033)."""
+
+    question: RoomQuestion
+
+
+@dataclass(frozen=True, slots=True)
+class HubQuestionGone:
+    """A question Plural asked is no longer waiting: answered, or Plural stopped waiting."""
+
+    question_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +282,8 @@ InboxMessage = (
     | ChatAccepted
     | HubSweep
     | HubAnswered
+    | HubQuestion
+    | HubQuestionGone
     | SkillsReply
     | BoardRequest
     | PreviewRequest

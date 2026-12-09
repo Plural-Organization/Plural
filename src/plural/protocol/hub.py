@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -406,6 +406,142 @@ class RoomAccess(Model):
     accounts: tuple[ResourceId, ...] = Field(max_length=100)
 
 
+class InboxKind(StrEnum):
+    MESSAGE = "message"
+    ASK = "ask"
+    TASK = "task"
+    REVIEW = "review"
+
+
+class InboxState(StrEnum):
+    NEW = "new"
+    SEEN = "seen"
+    SNOOZED = "snoozed"
+    ACCEPTED = "accepted"
+    ANSWERED = "answered"
+    DECLINED = "declined"
+    DONE = "done"
+    WITHDRAWN = "withdrawn"
+
+
+class InboxVerb(StrEnum):
+    """What a person does with an item (ADR 0026). Only the addressee acts, except `withdraw`."""
+
+    SEEN = "seen"
+    SNOOZE = "snooze"
+    ACCEPT = "accept"
+    ANSWER = "answer"
+    DECLINE = "decline"
+    PASS_ON = "pass_on"
+    DONE = "done"
+    WITHDRAW = "withdraw"
+
+
+InboxText = Annotated[str, Field(min_length=1, max_length=8_000)]
+QuoteText = Annotated[str, Field(min_length=1, max_length=4_000)]
+
+
+class RoomRef(Model):
+    """A shared room of the sender. A private room cannot be named, only quoted."""
+
+    type: Literal["room"] = "room"
+    channel_id: ResourceId
+    room_id: ResourceId
+
+
+class BranchRef(Model):
+    type: Literal["branch"] = "branch"
+    repo: str = Field(min_length=1, max_length=200)
+    branch: str = Field(min_length=1, max_length=200)
+
+
+class CardRef(Model):
+    """The card of a shared room as it was when the item was sent (ADR 0021)."""
+
+    type: Literal["card"] = "card"
+    room_id: ResourceId
+    text: QuoteText
+
+
+class QuoteRef(Model):
+    """A piece the sender picked by hand. The host redacts secrets before it is sent."""
+
+    type: Literal["quote"] = "quote"
+    text: QuoteText
+    source: str | None = Field(default=None, max_length=200)
+
+
+InboxAttachment = Annotated[RoomRef | BranchRef | CardRef | QuoteRef, Field(discriminator="type")]
+
+
+class InboxItem(Model):
+    id: ResourceId
+    organization_id: ResourceId
+    from_account: ResourceId
+    from_room: ResourceId | None = None
+    to_account: ResourceId
+    to_room: ResourceId | None = None
+    kind: InboxKind
+    text: InboxText
+    attachments: tuple[InboxAttachment, ...] = Field(default=(), max_length=8)
+    state: InboxState
+    snoozed_until: AwareDatetime | None = None
+    # What the addressee answered, or the reason they declined.
+    result: InboxText | None = None
+    # The item this one answers: set on what the hub tells a sender back, to find the reply.
+    reply_to: ResourceId | None = None
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+
+
+class InboxItemCreate(HubWrite):
+    """The sender is whoever signed the request: it is never taken from the body."""
+
+    organization_id: ResourceId
+    to_account: ResourceId
+    to_room: ResourceId | None = None
+    from_room: ResourceId | None = None
+    kind: InboxKind
+    text: InboxText
+    attachments: tuple[InboxAttachment, ...] = Field(default=(), max_length=8)
+
+
+class InboxAction(HubWrite):
+    verb: InboxVerb
+    # `answer`: the reply. `decline`: the reason, optional. `done`: the outcome, optional.
+    text: InboxText | None = None
+    snooze_until: AwareDatetime | None = None
+    pass_to_account: ResourceId | None = None
+
+    @model_validator(mode="after")
+    def fits_the_verb(self) -> "InboxAction":
+        wanted = {
+            InboxVerb.SNOOZE: "snooze_until",
+            InboxVerb.ANSWER: "text",
+            InboxVerb.PASS_ON: "pass_to_account",
+        }.get(self.verb)
+        if wanted is not None and getattr(self, wanted) is None:
+            raise ValueError(f"{self.verb.value} needs {wanted}")
+        allowed = {"verb"}
+        if wanted is not None:
+            allowed.add(wanted)
+        if self.verb in (InboxVerb.DECLINE, InboxVerb.DONE, InboxVerb.ANSWER, InboxVerb.PASS_ON):
+            allowed.add("text")
+        stray = {
+            name
+            for name in self.model_fields_set
+            if name not in allowed and getattr(self, name) is not None
+        }
+        if stray:
+            raise ValueError(f"{self.verb.value} does not take {', '.join(sorted(stray))}")
+        return self
+
+
+class InboxPage(Model):
+    items: tuple[InboxItem, ...] = Field(max_length=100)
+    next_cursor: Cursor | None = None
+
+
 class HubProblemDetail(Model):
     code: str = Field(min_length=1, max_length=80)
     message: str = Field(min_length=1, max_length=500)
@@ -558,6 +694,28 @@ class AttachmentData(Model):
     data: str
 
 
+# Plural itself, as the author of its answers and as a name people mention (ADR 0033). Not a
+# member of any organization: the app shows it with Plural's mark.
+PLURAL_ACCOUNT: Final = "a_plural"
+
+
+class GroundKind(StrEnum):
+    MESSAGE = "message"
+    CONTEXT = "context"
+    CONNECTOR = "connector"
+    ROOM = "room"
+    PERSON = "person"
+
+
+class Ground(Model):
+    """What one of Plural's answers rests on: a message of the chat, a context page, a connector
+    call, or a room or person it asked."""
+
+    kind: GroundKind
+    id: ResourceId | None = None
+    label: str = Field(max_length=200)
+
+
 class ChatMessage(Model):
     """One message in a channel's chat, or in one of its topics (`topic_id`)."""
 
@@ -573,6 +731,8 @@ class ChatMessage(Model):
     attachments: tuple[Attachment, ...] = Field(default=(), max_length=10)
     # The topic started from this message, shown under it in the channel.
     thread_id: ResourceId | None = None
+    # On Plural's answers: what it rests on.
+    grounds: tuple[Ground, ...] = Field(default=(), max_length=30)
     created_at: AwareDatetime
     edited_at: AwareDatetime | None = None
     deleted_at: AwareDatetime | None = None
@@ -843,6 +1003,73 @@ class RoomSkills(Model):
     off: tuple[HubSkill, ...] = Field(default=(), max_length=500)
 
 
+# -- Plural in the chat (ADR 0033) -------------------------------------------------------------
+
+
+class AssistantProvider(StrEnum):
+    ANTHROPIC = "anthropic"
+    OPENAI = "openai"
+
+
+class OrgAssistant(Model):
+    """How Plural answers when someone mentions it in the organization's chats. The key is
+    written, never read back."""
+
+    organization_id: ResourceId
+    enabled: bool = True
+    provider: AssistantProvider | None = None
+    model: str | None = Field(default=None, max_length=120)
+    has_key: bool = False
+    updated_at: AwareDatetime | None = None
+
+
+class OrgAssistantUpdate(HubWrite):
+    enabled: bool | None = None
+    provider: AssistantProvider | None = None
+    model: str | None = Field(default=None, max_length=120)
+    # An empty string removes the key.
+    api_key: str | None = Field(default=None, max_length=400)
+
+
+class RoomQuestionStatus(StrEnum):
+    PENDING = "pending"
+    ANSWERED = "answered"
+    DECLINED = "declined"
+    # No one answered in time; Plural went on without it.
+    EXPIRED = "expired"
+
+
+class RoomQuestion(Model):
+    """Plural asks a room's agent for someone in the chat (plan stage 4.2). The room's host takes
+    it and lets its agent answer; in a room that is not open, only once its owner says yes."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    channel_id: ResourceId
+    room_id: ResourceId
+    # Who mentioned Plural, and their name as the room shows it.
+    asked_by: ResourceId
+    asked_by_name: DisplayName
+    text: str = Field(min_length=1, max_length=4000)
+    # The room is open in its channel: its host may let it in without asking the owner.
+    open: bool
+    status: RoomQuestionStatus = RoomQuestionStatus.PENDING
+    answer: str | None = Field(default=None, max_length=8000)
+    created_at: AwareDatetime
+    answered_at: AwareDatetime | None = None
+
+
+class RoomQuestionPage(Model):
+    items: tuple[RoomQuestion, ...] = Field(max_length=50)
+
+
+class RoomQuestionAnswer(HubWrite):
+    """The room's host gives its agent's answer, or says the owner did not let it in."""
+
+    text: str = Field(default="", max_length=8000)
+    declined: bool = False
+
+
 # -- Connectors (ADR 0030) ---------------------------------------------------------------------
 
 # The name a connector's tools carry for the agent: `github__get_issue`.
@@ -934,8 +1161,9 @@ class ConnectorCallRecord(Model):
     connector: ConnectorName
     tool: str
     channel_id: ResourceId
-    room_id: ResourceId
-    # The room's owner, whose computer asked.
+    # None when Plural called it to answer in the chat (ADR 0033).
+    room_id: ResourceId | None = None
+    # The room's owner, whose computer asked; for Plural in the chat, who mentioned it.
     account_id: ResourceId
     on_behalf: ResourceId | None = None
     ok: bool
@@ -1062,6 +1290,13 @@ class ConnectorConsentEvent(Model):
     consent: ConnectorConsent
 
 
+class InboxEvent(Model):
+    """An inbox item new or changed (ADR 0026); told to its sender and addressee only."""
+
+    kind: Literal["inbox"] = "inbox"
+    item: InboxItem
+
+
 class RemovedEvent(Model):
     """Something deleted for good: a topic with its messages, or a page of the context."""
 
@@ -1082,6 +1317,7 @@ HubEvent = Annotated[
     | RoomRequestEvent
     | ConversationEvent
     | ConnectorConsentEvent
+    | InboxEvent
     | RemovedEvent,
     Field(discriminator="kind"),
 ]
@@ -1104,6 +1340,12 @@ class HubEventPage(Model):
 class HubContract(BaseModel):
     """Schema root that keeps every Hub type reachable by the TS generator."""
 
+    ground: Ground
+    room_question: RoomQuestion
+    room_question_page: RoomQuestionPage
+    room_question_answer: RoomQuestionAnswer
+    org_assistant: OrgAssistant
+    org_assistant_update: OrgAssistantUpdate
     organization: Organization
     organization_create: OrganizationCreate
     organization_page: OrganizationPage
@@ -1134,6 +1376,10 @@ class HubContract(BaseModel):
     conversation: Conversation
     conversation_create: ConversationCreate
     conversation_page: ConversationPage
+    inbox_item: InboxItem
+    inbox_item_create: InboxItemCreate
+    inbox_action: InboxAction
+    inbox_page: InboxPage
     problem: HubProblem
     profile: Profile
     profile_update: ProfileUpdate

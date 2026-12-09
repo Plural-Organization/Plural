@@ -161,12 +161,13 @@ function createWindow(): BrowserWindow {
     tray?.update({ items: [], strings: undefined } as unknown as TrayPayload);
   });
   window.webContents.on("render-process-gone", () => tray?.update({ items: [], strings: undefined } as unknown as TrayPayload));
-  // Only the app itself may ask for the microphone (voice); a previewed site gets nothing.
+  // Only the app itself may use the microphone (voice) and show alerts; a previewed site gets nothing.
+  const forApp = (permission: string) => permission === "media" || permission === "notifications";
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
     const top = details.requestingUrl ?? "";
-    callback(permission === "media" && contents === window.webContents && (details.isMainFrame ?? true) && own(top) && !("mediaTypes" in details && (details.mediaTypes ?? []).includes("video")));
+    callback(forApp(permission) && contents === window.webContents && (details.isMainFrame ?? true) && own(top) && !("mediaTypes" in details && (details.mediaTypes ?? []).includes("video")));
   });
-  window.webContents.session.setPermissionCheckHandler((_contents, permission, origin) => permission === "media" && own(origin));
+  window.webContents.session.setPermissionCheckHandler((_contents, permission, origin, details) => forApp(permission) && (details.isMainFrame ?? true) && own(origin));
   // A frame (the preview) may only show web pages, and the one page of the app that is made for a frame:
   // the sandboxed one the site built from the agent's files is written into.
   window.webContents.on("will-frame-navigate", (event) => {
@@ -337,7 +338,7 @@ const INSTALL = "curl -fsSL https://raw.githubusercontent.com/Plural-Organizatio
 ipcMain.handle("plural:engine", async () => {
   const found = await engine();
   // A check that failed says nothing about the account.
-  if (found.engine.installed && found.engine.problem === null) analytics?.setAccount(found.account);
+  if (found.engine.installed && found.account !== null) analytics?.setAccount(found.account);
   return found;
 });
 ipcMain.handle("plural:install-engine", () => {

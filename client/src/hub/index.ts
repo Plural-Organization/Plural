@@ -11,8 +11,10 @@ export {
   type OrgProfileChange,
   type NewTopic,
   type ProfileChange,
+  type InboxChoice,
   type MemberChange,
   type NewChannel,
+  type NewInboxItem,
   type NewInvite,
   type NewConnector,
   type NewSkill,
@@ -53,6 +55,11 @@ export type {
   Topic,
   TopicEvent,
   TypingEvent,
+  InboxEvent,
+  InboxItem as HubInboxItem,
+  InboxKind as HubInboxKind,
+  InboxState as HubInboxState,
+  InboxVerb as HubInboxVerb,
   InviteRole,
   InviteSummary,
   Organization,
@@ -76,6 +83,11 @@ export type {
   ConnectorConsentPage,
   ConnectorPage,
   Conversation,
+  AssistantProvider,
+  Ground,
+  GroundKind,
+  OrgAssistant,
+  OrgAssistantUpdate,
   RoomSkills,
   SkillLevel,
   HubSkill,
@@ -87,3 +99,6 @@ export type {
   RoomRequestEvent,
   RoomVisibility,
 } from "../protocol/hub";
+
+/** Plural itself: the author of its answers and the name people mention (ADR 0033). */
+export const PLURAL_ACCOUNT = "a_plural";

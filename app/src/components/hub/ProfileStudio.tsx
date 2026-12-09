@@ -100,9 +100,9 @@ export function ProfileStudio({ me, member, organization, onSave, onClose }: {
   const visible = { ...shown!, presence: me.presence === "invisible" ? ("offline" as const) : me.presence };
 
   return (
-    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Edit profile")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
-        <aside className="flex w-[24rem] shrink-0 flex-col border-e">
+    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8 phone:p-0" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
+      <div role="dialog" aria-modal="true" aria-label={t("Edit profile")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0">
+        <aside className="flex w-[24rem] shrink-0 flex-col border-e phone:w-full phone:border-e-0">
           <div className="border-b px-5 pt-5 pb-3">
             <h2 className="text-lg font-semibold">{t("Profiles")}</h2>
             {org ? (
@@ -204,7 +204,7 @@ export function ProfileStudio({ me, member, organization, onSave, onClose }: {
           </div>
         </aside>
 
-        <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden">
+        <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden phone:hidden">
           <div aria-hidden className="absolute inset-0 scale-125 bg-cover bg-center opacity-50 blur-3xl saturate-150" style={{ backgroundColor: draft.theme?.[1] ?? draft.banner_color, backgroundImage: draft.banner_image ? `url("${draft.banner_image}")` : draft.theme ? `linear-gradient(160deg, ${draft.theme[0]}, ${draft.theme[1]})` : undefined }} />
           <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-background/20 to-background/70" />
           <p className="relative text-xs font-medium text-muted-foreground">{tab === "org" ? t("How {organization} sees you", { organization: organization ?? "" }) : t("How everyone sees you")}</p>

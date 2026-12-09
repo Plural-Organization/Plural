@@ -3,12 +3,17 @@
 
 import asyncio
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 from plural.agent_setup import AgentSetup, AgentSetupError, Choice
 from plural.client.reconnect import JoinLink
 from plural.daemon.rooms import RoomError, Rooms
 from plural.host.control import AgentConfig
+from plural.host.system import UlidGenerator
+from plural.protocol.hub import RoomVisibility
+from plural.storage.imports import find as find_foreign
+from plural.storage.imports import imported, write_session
 from plural.storage.running import running_rooms
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import (
@@ -36,6 +41,8 @@ class Problem(Exception):
 class Operations:
     def __init__(self, state_dir: Path, rooms: Rooms, agent: AgentSetup) -> None:
         self._state = state_dir
+        # Where other agents keep their sessions; a test points it elsewhere.
+        self.home = Path.home()
         self.rooms = rooms
         self.agent = agent
 
@@ -124,6 +131,7 @@ class Operations:
                     "updated_at": info.updated_at.isoformat(),
                     "running": info.room in running,
                     "shared": info.shared,
+                    "organization": info.organization,
                     **(
                         {
                             "workspace": info.workspace,
@@ -151,6 +159,8 @@ class Operations:
         relay: str | None = None,
         local: bool = False,
         channel: str | None = None,
+        audience: RoomVisibility | None = None,
+        organization: str | None = None,
     ) -> dict[str, object]:
         """A new room, through `relay`. A `local` room stays on this computer and has none."""
         config = self.agent_config(choice)
@@ -163,6 +173,8 @@ class Operations:
                 relay=relay,
                 local=local,
                 channel=channel,
+                audience=audience,
+                organization=organization,
             )
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
@@ -233,6 +245,48 @@ class Operations:
     async def stop(self, room: str) -> None:
         if not await self.rooms.stop(room):
             raise Problem(404, "no_room", "no such room")
+
+    async def imports(
+        self, *, project: Callable[[Path], dict[str, str]]
+    ) -> list[dict[str, object]]:
+        """Other agents' sessions on this computer (Claude Code, Codex), newest first, each with
+        the Plural session it was already continued in, if one was."""
+        found, done = await asyncio.gather(
+            asyncio.to_thread(find_foreign, self.home), asyncio.to_thread(imported, self._state)
+        )
+        rows: list[dict[str, object]] = []
+        for item in found:
+            folder = await asyncio.to_thread(_existing_folder, item.workspace)
+            if folder is None:
+                continue
+            rows.append(
+                {
+                    "id": item.id,
+                    "source": item.source,
+                    "title": item.title,
+                    "folder": folder.name,
+                    "project": project(folder),
+                    "updated_at": item.updated_at.isoformat(),
+                    "room": done.get(item.id),
+                }
+            )
+        return rows
+
+    async def open_import(self, foreign: str, *, name: str) -> tuple[dict[str, object], bool]:
+        """Continue another agent's session in Plural: made into a Plural session the first time,
+        then resumed like any other."""
+        done = await asyncio.to_thread(imported, self._state)
+        room = done.get(foreign)
+        if room is None:
+            found = await asyncio.to_thread(find_foreign, self.home)
+            item = next((item for item in found if item.id == foreign), None)
+            if item is None:
+                raise Problem(404, "no_session", "this computer has no such session")
+            if await asyncio.to_thread(_existing_folder, item.workspace) is None:
+                raise Problem(409, "folder_missing", "the folder of this session is gone")
+            room = UlidGenerator().new("r_")
+            await write_session(self._state, item, room, host_name=name, now=datetime.now(UTC))
+        return await self.resume(room, name=name)
 
     async def delete_session(self, room: str) -> None:
         """Removes a saved session from this computer, ending it first when this daemon hosts it.

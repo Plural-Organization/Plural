@@ -25,11 +25,25 @@ def _linked(value: str) -> tuple[str, Path]:
     return account, Path(data)
 
 
+def _page(value: str) -> tuple[str, str | None]:
+    origin, separator, account = value.partition("=")
+    if separator and not ACCOUNT.fullmatch(account):
+        raise argparse.ArgumentTypeError("say it as URL or URL=a_name")
+    return origin, account or None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m plural.fake_hub", description=__doc__)
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--relay", action="append", default=[], help="a relay rooms may be on")
-    parser.add_argument("--origin", action="append", default=[], help="a browser page to serve")
+    parser.add_argument(
+        "--origin",
+        action="append",
+        default=[],
+        type=_page,
+        metavar="URL[=a_name]",
+        help="a browser page to serve, signed in as the first linked account or as a_name",
+    )
     parser.add_argument(
         "--link",
         action="append",
@@ -37,6 +51,11 @@ def main() -> None:
         type=_linked,
         metavar="a_name=DATA_DIR",
         help="sign that data directory in to this hub",
+    )
+    parser.add_argument(
+        "--private-connectors",
+        action="store_true",
+        help="let connectors be at local or private addresses, for an MCP server on this computer",
     )
     options = parser.parse_args()
     url = f"http://127.0.0.1:{options.port}"
@@ -46,9 +65,11 @@ def main() -> None:
         except ValueError as error:
             parser.error(str(error))
         print(f"{data} is signed in as {account}")
-    app = create_app(relays=tuple(options.relay))
+    app = create_app(relays=tuple(options.relay), private_connectors=options.private_connectors)
     page = options.link[0][0] if options.link else "a_dev"
-    served = for_browser(app, tuple(options.origin), page) if options.origin else app
+    origins = tuple(origin for origin, _ in options.origin)
+    accounts = {origin: account for origin, account in options.origin if account}
+    served = for_browser(app, origins, page, accounts) if origins else app
     print(f"Fake hub on {url}")
     uvicorn.run(served, host="127.0.0.1", port=options.port, log_level="warning")
 

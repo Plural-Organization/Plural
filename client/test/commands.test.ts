@@ -6,7 +6,7 @@ const names = (surface: "tui" | "web") => listedCommands(surface).map((hint) => 
 describe("the command registry", () => {
   test("each client is offered the commands it had before the list was shared, in one order", () => {
     expect(names("web")).toEqual([
-      "help", "who", "draw", "team", "invite", "import", "brief", "handover", "approver", "access", "preview", "kick", "mode", "replies", "danger", "policy", "skills",
+      "help", "who", "draw", "team", "invite", "import", "brief", "ask", "task", "review", "tell", "handover", "approver", "access", "preview", "kick", "mode", "replies", "danger", "policy", "skills",
       "mcp", "usage", "context", "trace", "plugins", "compact", "abort", "cancel", "copy", "leave",
     ]);
     expect(names("tui")).toEqual([
@@ -35,7 +35,8 @@ describe("the command registry", () => {
   test("a command that works on a surface but is not offered there still works", () => {
     expect(names("tui")).not.toContain("brief");
     expect(localCommand("tui", "brief")?.name).toBe("brief");
-    expect(names("web")).not.toContain("ask");
+    // The web client sends /ask to a colleague's inbox (ADR 0026); only /agents is carried but not offered there.
+    expect(names("web")).toContain("ask");
     expect(localCommand("web", "ask")?.name).toBe("ask");
     expect(names("web")).not.toContain("agents");
     expect(parseSlash("/agents")).toEqual({ type: "show.agents" });
