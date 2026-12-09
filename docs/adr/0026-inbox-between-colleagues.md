@@ -46,9 +46,9 @@ The sender's host builds the attachments and redacts them with the same pass as 
 
 `new` → `seen` → one of `accepted` (put to work), `answered`, `declined`, `done`; or `snoozed` and back
 to `new` at `snoozed_until`. Only the addressee changes the state, except that the sender may withdraw
-an item that is still `new` or `seen`. Every transition is an idempotent `POST` to
-`/v1/inbox/items/{item}/actions` with an `Idempotency-Key`; replaying the same action answers with the
-stored result.
+an item nobody has acted on yet (`new`, `seen` or `snoozed`; the sender is not told that it was snoozed).
+Every transition is an idempotent `POST` to `/v1/inbox/items/{item}/actions` with an `Idempotency-Key`;
+replaying the same action answers with the stored result.
 
 A `message` asks nothing: `done` puts it away from any open state and tells the sender nothing, and it
 cannot be declined. A reply the hub makes (an answer, a refusal, an outcome) is a `message` that quotes the
@@ -75,7 +75,9 @@ addressee with every computer asleep still finds it later.
 
 Limits: 60 items a day from one sender to one person, 20 open items from one sender to one person, and
 300 open items for an addressee. Past a limit the hub answers `429` with the reason. Automatic rules of
-the addressee (below) are not a way around them.
+the addressee (below) are not a way around them, and passing an item on is held to the addressee limit.
+The replies the hub makes (an answer, a refusal, an outcome) do not count against the sends of the one
+who made them: answering must never use up the answerer's own room to write to the asker.
 
 ### What the addressee can do with a card
 

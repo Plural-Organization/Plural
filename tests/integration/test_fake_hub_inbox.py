@@ -89,6 +89,11 @@ def test_only_the_addressee_acts_and_only_the_sender_withdraws() -> None:
     assert act(hub, "a_own", item, verb="withdraw").json()["state"] == "withdrawn"
     assert code(act(hub, "a_col", item, verb="accept")) == "bad_state"
 
+    later = send(hub, "a_own", org, "a_col").json()["id"]
+    soon = (hub.now + timedelta(hours=1)).isoformat()
+    assert act(hub, "a_col", later, verb="snooze", snooze_until=soon).json()["state"] == "snoozed"
+    assert act(hub, "a_own", later, verb="withdraw").json()["state"] == "withdrawn"
+
     started = send(hub, "a_own", org, "a_col").json()["id"]
     assert act(hub, "a_col", started, verb="accept").json()["state"] == "accepted"
     assert code(act(hub, "a_own", started, verb="withdraw")) == "bad_state"
@@ -180,6 +185,29 @@ def test_one_sender_cannot_flood_one_person() -> None:
 
     hub.now += timedelta(days=1, minutes=1)
     assert send(hub, "a_own", org, "a_col").status_code == 201
+
+
+def test_answering_never_uses_up_the_answerers_own_room_to_write_to_the_asker() -> None:
+    hub, org = team()
+    for _ in range(20):
+        item = send(hub, "a_own", org, "a_col").json()["id"]
+        assert act(hub, "a_col", item, verb="answer", text="here").status_code == 200
+    assert len(inbox(hub, "a_own")) == 20, "twenty replies wait for the asker"
+    assert send(hub, "a_col", org, "a_own").status_code == 201
+
+
+def test_passing_an_item_on_does_not_get_past_the_limit_of_the_third() -> None:
+    hub, org = team()
+    hub.add("a_own", org, "a_third")
+    for number in range(15):
+        who = f"a_s{number:02d}"
+        hub.add("a_own", org, who)
+        for _ in range(20):
+            assert send(hub, who, org, "a_third", "message").status_code == 201
+    item = send(hub, "a_own", org, "a_col", "task").json()["id"]
+    refused = act(hub, "a_col", item, verb="pass_on", pass_to_account="a_third")
+    assert (refused.status_code, code(refused)) == (429, "inbox_full")
+    assert inbox(hub, "a_col", "new")[0]["id"] == item
 
 
 def test_an_inbox_takes_only_so_many_open_items() -> None:

@@ -48,6 +48,9 @@ class FakeInbox:
     def __init__(self, hub: "FakeHub") -> None:
         self.hub = hub
         self.items: dict[str, InboxItem] = {}
+        # Items the hub made when a person resolved one. They are not a sender's own sends, or
+        # answering would use up the answerer's limit to the asker.
+        self.replies: set[str] = set()
 
     def forget_member(self, organization_id: str, account: str) -> None:
         """Whoever leaves takes the items to and from them with them."""
@@ -87,18 +90,19 @@ class FakeInbox:
             if i.organization_id == made.organization_id
             and i.from_account == sender
             and i.to_account == made.to_account
+            and i.id not in self.replies
         ]
         if sum(i.created_at > now - timedelta(days=1) for i in pair) >= PER_DAY:
             raise _error(429, "daily_limit", "too many items to this person today")
         if sum(i.state in OPEN for i in pair) >= OPEN_PER_PAIR:
             raise _error(429, "open_limit", "this person has too many of your items open")
-        waiting = sum(
-            self._view(i).state in OPEN
-            for i in self.items.values()
-            if i.to_account == made.to_account
-        )
-        if waiting >= OPEN_PER_ADDRESSEE:
+        if self._waiting_for(made.to_account) >= OPEN_PER_ADDRESSEE:
             raise _error(429, "inbox_full", "this person cannot take more items now")
+
+    def _waiting_for(self, account: str) -> int:
+        return sum(
+            self._view(i).state in OPEN for i in self.items.values() if i.to_account == account
+        )
 
     def _add(self, **fields: object) -> InboxItem:
         now = self.hub.clock()
@@ -163,7 +167,7 @@ class FakeInbox:
         return hub._json(InboxPage(items=page, next_cursor=cursor))  # pyright: ignore[reportPrivateUsage]
 
     def _tell_sender(self, item: InboxItem, text: str) -> None:
-        self._add(
+        reply = self._add(
             organization_id=item.organization_id,
             from_account=item.to_account,
             to_account=item.from_account,
@@ -172,6 +176,7 @@ class FakeInbox:
             # The sender's inbox does not hold what they sent, so the reply carries it.
             attachments=(QuoteRef(text=item.text[:4000], source=item.kind.value),),
         )
+        self.replies.add(reply.id)
 
     def _bad_state(self, item: InboxItem) -> Exception:
         return _error(409, "bad_state", f"an item that is {item.state.value} cannot do that")
@@ -184,9 +189,13 @@ class FakeInbox:
         if verb == InboxVerb.WITHDRAW:
             if item.from_account != account:
                 raise _not_found()
-            if item.state not in (InboxState.NEW, InboxState.SEEN):
+            # Until the addressee has done something with it, snoozed too: a sender who was not told
+            # it is snoozed must not meet a refusal that says so.
+            if item.state not in OPEN:
                 raise self._bad_state(item)
-            return item.model_copy(update={"state": InboxState.WITHDRAWN, "updated_at": now})
+            return item.model_copy(
+                update={"state": InboxState.WITHDRAWN, "snoozed_until": None, "updated_at": now}
+            )
         if item.to_account != account:
             raise _not_found()
         if verb == InboxVerb.SEEN and item.state == InboxState.SEEN:
@@ -213,7 +222,7 @@ class FakeInbox:
             raise self._bad_state(item)
         change = {"updated_at": now}
         if verb == InboxVerb.SEEN:
-            change["state"] = InboxState.SEEN
+            change.update(state=InboxState.SEEN, snoozed_until=None)
         elif verb == InboxVerb.SNOOZE:
             if act.snooze_until is None or act.snooze_until <= now:
                 raise _error(422, "bad_time", "snooze until a time that has not come")
@@ -244,6 +253,8 @@ class FakeInbox:
         self.hub._member(item.organization_id, target)  # pyright: ignore[reportPrivateUsage]
         if target in (item.to_account, item.from_account):
             raise _error(422, "bad_target", "pass it to someone else")
+        if self._waiting_for(target) >= OPEN_PER_ADDRESSEE:
+            raise _error(429, "inbox_full", "this person cannot take more items now")
         self._add(
             organization_id=item.organization_id,
             from_account=item.from_account,
