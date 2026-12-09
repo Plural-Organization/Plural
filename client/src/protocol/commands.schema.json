@@ -432,6 +432,30 @@
       ],
       "type": "string"
     },
+    "BranchRef": {
+      "properties": {
+        "branch": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "repo": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "branch",
+          "default": "branch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "branch"
+      ],
+      "type": "object"
+    },
     "BriefingDecide": {
       "properties": {
         "decision": {
@@ -539,6 +563,32 @@
       },
       "required": [
         "mode"
+      ],
+      "type": "object"
+    },
+    "CardRef": {
+      "description": "The card of a shared room as it was when the item was sent (ADR 0021).",
+      "properties": {
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "card",
+          "default": "card",
+          "type": "string"
+        }
+      },
+      "required": [
+        "room_id",
+        "text"
       ],
       "type": "object"
     },
@@ -1040,8 +1090,51 @@
       "type": "object"
     },
     "InboxStart": {
-      "description": "The host puts a colleague's inbox item to work in this room (ADR 0026).\n\nThe prompt runs as a guest's: under the room's policy, with the host's approvals, and never with\nthe host's own authority. `item_id` makes a second start of the same item a conflict.",
+      "description": "The host puts a colleague's inbox item to work in this room (ADR 0026).\n\nThe prompt runs as a guest's: under the room's policy, with the host's approvals, and never with\nthe host's own authority. `item_id` makes a second start of the same item a conflict, except\nfor a draft, which may be asked again. A draft runs read-only and only in a room with no run.",
       "properties": {
+        "attachments": {
+          "default": [],
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "branch": "#/$defs/BranchRef",
+                "card": "#/$defs/CardRef",
+                "quote": "#/$defs/QuoteRef",
+                "room": "#/$defs/RoomRef"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/RoomRef"
+              },
+              {
+                "$ref": "#/$defs/BranchRef"
+              },
+              {
+                "$ref": "#/$defs/CardRef"
+              },
+              {
+                "$ref": "#/$defs/QuoteRef"
+              }
+            ]
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "client_request_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "delivery": {
           "$ref": "#/$defs/Delivery",
           "default": "follow_up"
@@ -1061,6 +1154,10 @@
           "minLength": 1,
           "type": "string"
         },
+        "mode": {
+          "$ref": "#/$defs/InboxStartMode",
+          "default": "work"
+        },
         "text": {
           "maxLength": 8000,
           "minLength": 1,
@@ -1079,6 +1176,13 @@
         "text"
       ],
       "type": "object"
+    },
+    "InboxStartMode": {
+      "enum": [
+        "work",
+        "draft"
+      ],
+      "type": "string"
     },
     "InviteCreate": {
       "properties": {
@@ -1754,6 +1858,37 @@
       ],
       "type": "object"
     },
+    "QuoteRef": {
+      "description": "A piece the sender picked by hand. The host redacts secrets before it is sent.",
+      "properties": {
+        "source": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "text": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "quote",
+          "default": "quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
     "Role": {
       "enum": [
         "host",
@@ -1761,6 +1896,33 @@
         "viewer"
       ],
       "type": "string"
+    },
+    "RoomRef": {
+      "description": "A shared room of the sender. A private room cannot be named, only quoted.",
+      "properties": {
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "room_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "type": {
+          "const": "room",
+          "default": "room",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "room_id"
+      ],
+      "type": "object"
     },
     "RunAbort": {
       "properties": {

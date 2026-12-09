@@ -9,9 +9,11 @@ def from_proposal(author_id: str, role: Role) -> Provenance:
     return Provenance(initiator_id=author_id, initiator_role=role, origin=Origin.PROPOSAL)
 
 
-def from_inbox(sender_id: str, role: Role) -> Provenance:
+def from_inbox(sender_id: str, role: Role, *, read_only: bool = False) -> Provenance:
     """A colleague's item put to work. The sender is its initiator, never the host who said go."""
-    return Provenance(initiator_id=sender_id, initiator_role=role, origin=Origin.INBOX)
+    return Provenance(
+        initiator_id=sender_id, initiator_role=role, origin=Origin.INBOX, read_only=read_only
+    )
 
 
 GUEST_ORIGINS = frozenset({Origin.PROPOSAL, Origin.INBOX})
@@ -22,6 +24,14 @@ def is_guest_originated(provenance: Provenance) -> bool:
 
 
 def merge(current: Provenance, incoming: Provenance) -> Provenance:
+    merged = _merge(current, incoming)
+    # Once a run may only read, whatever joins it may only read too.
+    if (current.read_only or incoming.read_only) and not merged.read_only:
+        return merged.model_copy(update={"read_only": True})
+    return merged
+
+
+def _merge(current: Provenance, incoming: Provenance) -> Provenance:
     # An inbox item outranks other guests: danger mode may trust them, never it.
     if current.origin is not Origin.INBOX and incoming.origin is Origin.INBOX:
         return incoming

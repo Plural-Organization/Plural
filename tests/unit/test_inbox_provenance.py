@@ -82,3 +82,55 @@ def test_an_item_that_joins_a_run_keeps_its_limits(running: Provenance) -> None:
     assert merge(joined, direct("p_host", Role.HOST)) == joined
     policy = Policy(mode=PermissionMode.DANGER)
     assert evaluate(policy, EDIT, joined).action is PolicyAction.ASK
+
+
+DRAFT = from_inbox("p_inbox_a_col", Role.VIEWER, read_only=True)
+OTHER_RISKS = (
+    bash("git status"),
+    EDIT,
+    ToolInvocation(name="ask_colleague", risk=ToolRisk.EXEC, subject="a_other: send the file"),
+    ToolInvocation(name="ask_session", risk=ToolRisk.EXEC, subject="aigerim/web: send the file"),
+    ToolInvocation(name="github__create_issue", risk=ToolRisk.EXEC, subject="open an issue"),
+)
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        PermissionMode.DEFAULT,
+        PermissionMode.ACCEPT_EDITS,
+        PermissionMode.AUTO,
+        PermissionMode.PLAN,
+        PermissionMode.DANGER,
+    ],
+)
+def test_a_draft_cannot_change_or_send_anything_in_any_mode(mode: PermissionMode) -> None:
+    # Even with rules that allow everything: no approval is asked, the call is refused.
+    rules = RuleSet.from_mapping({"*": {"*": "allow"}})
+    for policy in (Policy(mode=mode), Policy(mode=mode, rules=rules)):
+        for call in OTHER_RISKS:
+            decision = evaluate(policy, call, DRAFT)
+            assert decision.action is PolicyAction.DENY, (mode, call)
+        read = ToolInvocation(name="read", risk=ToolRisk.READ, subject="src/app.py")
+        assert evaluate(policy, read, DRAFT).action is not PolicyAction.DENY
+
+
+def test_whatever_joins_a_draft_only_reads_and_a_draft_never_binds_the_hosts_own_run() -> None:
+    host = direct("p_host", Role.HOST)
+    assert merge(DRAFT, host).read_only, "the host's follow-up into a draft stays read-only"
+    assert merge(host, DRAFT).read_only
+    assert not merge(host, INBOX).read_only, "a real start does not read-only the run"
+    assert merge(DRAFT, INBOX).origin is Origin.INBOX
+
+
+def test_the_agent_is_told_that_a_draft_only_reads() -> None:
+    turn = UserTurn(
+        id="pm_2",
+        author=Actor(id="p_inbox_a_col", kind=ActorKind.HUMAN, name="Aigerim"),
+        provenance=DRAFT,
+        text="how does the account handler work?",
+    )
+    told = attribute(turn)
+    assert "This run only reads" in told
+    assert told.endswith("how does the account handler work?\n</inbox_item>")
+    assert "This run only reads" not in attribute(turn.model_copy(update={"provenance": INBOX}))

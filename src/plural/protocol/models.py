@@ -165,6 +165,9 @@ class Provenance(Model):
     initiator_id: str
     initiator_role: Role
     origin: Origin
+    # A run that may only read: nothing it does may change or send anything, whatever the room's
+    # mode and rules say. It stays on for everything that joins the run (ADR 0026).
+    read_only: bool = False
 
 
 class Usage(Model):

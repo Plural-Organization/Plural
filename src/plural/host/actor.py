@@ -104,6 +104,7 @@ from plural.host.inbox import (
     SkillsUpdated,
     TypingExpired,
 )
+from plural.host.inbox_text import item_text
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.people_desk import InboxPeople, lent_run
@@ -160,6 +161,7 @@ from plural.protocol.commands import (
     HostHandoverReady,
     ImportLink,
     InboxStart,
+    InboxStartMode,
     InviteCreate,
     JoinDecide,
     LinkRevoke,
@@ -2099,10 +2101,18 @@ class SessionActor:
 
     async def _inbox_start(self, command: InboxStart) -> None:
         """A colleague's item the host chose to start. It is a guest's prompt, never the host's:
-        the sender is its initiator, so no rule that allows a tool by itself applies to the run."""
-        if command.item_id in self._inbox_started:
+        the sender is its initiator, so no rule that allows a tool by itself applies to the run.
+
+        A draft only reads, and so it is never mixed into a run that is going: it would make that
+        run read-only too. It may be asked again, and does not use up the item's real start."""
+        draft = command.mode is InboxStartMode.DRAFT
+        if draft:
+            if self._state.run is not None:
+                raise Conflict("a draft needs a session that is not running")
+        elif command.item_id in self._inbox_started:
             raise Conflict("that inbox item was already started here")
-        self._inbox_started.add(command.item_id)
+        else:
+            self._inbox_started.add(command.item_id)
         sender = Participant(
             id=f"p_inbox_{command.from_account}", name=command.from_name, role=Role.VIEWER
         )
@@ -2111,10 +2121,11 @@ class SessionActor:
             await self._emit(ParticipantJoined(participant=sender), actor_id=sender.id)
         await self._accept(
             sender,
-            text=command.text,
+            text=item_text(command.text, command.attachments),
             delivery=command.delivery,
             attachments=(),
-            provenance=from_inbox(sender.id, sender.role),
+            provenance=from_inbox(sender.id, sender.role, read_only=draft),
+            client_request_id=command.client_request_id,
         )
 
     async def _decide(self, participant: Participant, command: ProposalDecide) -> None:

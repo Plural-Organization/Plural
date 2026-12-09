@@ -18,6 +18,11 @@ PLAN_MODE: Final = (
     "plan mode is on, so nothing may change yet. Keep researching with read-only tools, then "
     "reply with a concrete plan and wait for the host to approve it"
 )
+READ_ONLY: Final = (
+    "this run only reads: a colleague's question is being checked for an answer, so nothing may "
+    "change and nothing may be sent anywhere. Study with read-only tools, then reply with the "
+    "answer"
+)
 GUEST_BUDGET: Final = "the token budget for a run started by a guest is used up"
 UNLOCKED: Final[dict[PermissionMode, frozenset[ToolRisk]]] = {
     PermissionMode.ACCEPT_EDITS: frozenset({ToolRisk.WRITE}),
@@ -54,6 +59,9 @@ class Policy(Model):
 
 
 def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance) -> Decision:
+    # Before any rule, mode or approval: a run that may only read has no tool that changes or sends.
+    if provenance.read_only and invocation.risk is not ToolRisk.READ:
+        return Decision(action=PolicyAction.DENY, reason=READ_ONLY)
     base = policy.rules.resolve(invocation.name, invocation.subject)
     if base is PolicyAction.DENY:
         return Decision(action=PolicyAction.DENY, reason="denied by policy rule")

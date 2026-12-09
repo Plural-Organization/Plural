@@ -3636,12 +3636,17 @@
         },
         "origin": {
           "$ref": "#/$defs/Origin"
+        },
+        "read_only": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
         "initiator_id",
         "initiator_role",
-        "origin"
+        "origin",
+        "read_only"
       ],
       "type": "object"
     },

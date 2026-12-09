@@ -1,7 +1,9 @@
+from enum import StrEnum
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
+from plural.protocol.hub import InboxAttachment
 from plural.protocol.models import (
     BOARD_POINTS_LIMIT,
     BOARD_TEXT_CHARS,
@@ -519,11 +521,18 @@ class PeerAsk(Model):
     from_repo: str | None = Field(default=None, max_length=80)
 
 
+class InboxStartMode(StrEnum):
+    WORK = "work"
+    # The addressee's own agent only reads and writes a reply for the person to edit and send.
+    DRAFT = "draft"
+
+
 class InboxStart(Model):
     """The host puts a colleague's inbox item to work in this room (ADR 0026).
 
     The prompt runs as a guest's: under the room's policy, with the host's approvals, and never with
-    the host's own authority. `item_id` makes a second start of the same item a conflict.
+    the host's own authority. `item_id` makes a second start of the same item a conflict, except
+    for a draft, which may be asked again. A draft runs read-only and only in a room with no run.
     """
 
     type: Literal["inbox.start"] = "inbox.start"
@@ -533,6 +542,11 @@ class InboxStart(Model):
     text: str = Field(min_length=1, max_length=8000)
     # After the current run unless the host says otherwise.
     delivery: Delivery = Delivery.FOLLOW_UP
+    # What the sender attached, shown to the agent inside the same untrusted wrapper as the text.
+    attachments: tuple[InboxAttachment, ...] = Field(default=(), max_length=8)
+    mode: InboxStartMode = InboxStartMode.WORK
+    # Names the prompt in the log, so a client finds the answer to this one.
+    client_request_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class PeerDecide(Model):
