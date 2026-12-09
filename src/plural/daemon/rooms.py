@@ -14,6 +14,7 @@ from uuid import uuid4
 import structlog
 
 from plural.host.control import AgentConfig
+from plural.protocol.hub import RoomVisibility
 
 log = structlog.get_logger(__name__)
 
@@ -120,6 +121,7 @@ class Room:
     # What the person should know about the folder a room was taken over into, if anything.
     notes: tuple[str, ...] = ()
     watcher: asyncio.Task[None] | None = field(default=None, repr=False)
+    organization: str | None = None
 
     def public(self) -> dict[str, object]:
         return {
@@ -130,6 +132,7 @@ class Room:
             "title": self.title,
             "agent": self.agent,
             **({"notes": list(self.notes)} if self.notes else {}),
+            **({"organization": self.organization} if self.organization else {}),
         }
 
 
@@ -223,17 +226,30 @@ class Rooms:
         takeover: str | None = None,
         local: bool = False,
         channel: str | None = None,
+        audience: RoomVisibility | None = None,
+        organization: str | None = None,
     ) -> Room:
         """A new room in `folder`, or with `resume` the saved session of that id, continued, or
         with `takeover` a room whose host was offered to this person, taken over (ADR 0019).
         With `local` the room stays on this computer: no relay, and a link only it reaches.
-        `channel` shares the room on the hub; without it the room is private."""
+        `channel` shares the room on the hub, with `audience` there; without it the room is private,
+        and `organization` says which one it is listed under on this computer."""
         if len(self._rooms) + self._starting >= self._limit:
             raise RoomError("too_many_rooms", f"at most {self._limit} rooms at once")
         self._starting += 1
         try:
             return await self._launch(
-                folder, title, name, agent, relay, resume, takeover, local, channel
+                folder,
+                title,
+                name,
+                agent,
+                relay,
+                resume,
+                takeover,
+                local,
+                channel,
+                audience,
+                organization,
             )
         finally:
             self._starting -= 1
@@ -249,6 +265,8 @@ class Rooms:
         takeover: str | None = None,
         local: bool = False,
         channel: str | None = None,
+        audience: RoomVisibility | None = None,
+        organization: str | None = None,
     ) -> Room:
         arguments = ["--json", "--workspace", str(folder)]
         if local:
@@ -266,6 +284,10 @@ class Rooms:
             arguments += ["--relay", relay]
         if channel and not local:
             arguments += ["--channel", channel]
+            if audience:
+                arguments += ["--audience", audience]
+        if organization:
+            arguments += ["--organization", organization]
         try:
             process = await self._spawn(arguments)
         except OSError as error:
@@ -289,6 +311,7 @@ class Rooms:
             process=process,
             control=HostControl(process),
             notes=_notes(ready),
+            organization=organization,
         )
         if agent is not None:
             try:

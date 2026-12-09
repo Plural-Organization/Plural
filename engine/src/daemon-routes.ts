@@ -105,6 +105,9 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/hub/orgs/{id}/connector-consents"),
   route("PUT", "/v1/hub/connector-consents/{id}"),
   route("DELETE", "/v1/hub/connector-consents/{id}"),
+  // Plural in the chat (ADR 0032).
+  route("GET", "/v1/hub/orgs/{id}/assistant"),
+  route("PATCH", "/v1/hub/orgs/{id}/assistant"),
   // Team skills (ADR 0031).
   route("GET", "/v1/hub/orgs/{id}/skills"),
   route("POST", "/v1/hub/orgs/{id}/skills"),
@@ -134,6 +137,8 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/sessions"),
   route("DELETE", "/v1/sessions/{id}"),
   route("POST", "/v1/sessions/{id}/resume", 3 * MINUTES),
+  route("GET", "/v1/imports", 60 * SECONDS),
+  route("POST", "/v1/imports/{id}/open", 3 * MINUTES),
   route("GET", "/v1/agent", 60 * SECONDS),
   route("PUT", "/v1/agent"),
   route("PUT", "/v1/agent/key"),

@@ -26,6 +26,18 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 
 const ControlledOpenContext = createContext<boolean | undefined>(undefined);
 
+/**
+ * A dialog shown as a page of a larger window instead of over it: "open" lets the next dialog
+ * down the tree render in place; "inside" is that dialog's own parts. A dialog it opens in turn
+ * is an ordinary one again.
+ */
+const InlineContext = createContext<"open" | "inside" | null>(null);
+
+/** Renders the dialog below it in place, as a section of the window around it. */
+function InlineDialogs({ children }: { children: ReactNode }) {
+  return <InlineContext value="open">{children}</InlineContext>;
+}
+
 function RetainedWhileClosed({ open, children }: { open: boolean; children: ReactNode }) {
   const controlledOpen = use(ControlledOpenContext);
   const isOpen = open && controlledOpen !== false;
@@ -45,10 +57,15 @@ function renderRetainedPopup(props: ComponentProps<"div">, state: { open: boolea
 }
 
 function Dialog<Payload>(props: DialogPrimitive.Root.Props<Payload>) {
+  if (use(InlineContext) === "open") {
+    return <InlineContext value="inside">{props.children as ReactNode}</InlineContext>;
+  }
   return (
-    <ControlledOpenContext value={props.open}>
-      <DialogPrimitive.Root {...props} />
-    </ControlledOpenContext>
+    <InlineContext value={null}>
+      <ControlledOpenContext value={props.open}>
+        <DialogPrimitive.Root {...props} />
+      </ControlledOpenContext>
+    </InlineContext>
   );
 }
 
@@ -128,6 +145,7 @@ function DialogPopup({
   mediaControlsPlacement?: "inside" | "outside";
 }) {
   const gt = useGT();
+  const inline = use(InlineContext) === "inside";
   const { popupRef, initialFocus } = useDialogActionInitialFocus();
   const popup = useRender({
     ref: popupRef,
@@ -160,6 +178,14 @@ function DialogPopup({
   });
   // macOS has no CSS window-controls overlay, so use the platform titlebar height.
   const nativeTitlebarHeight = useNativeTitlebarHeight();
+  if (inline) {
+    return (
+      // The window around it closes it: a section's own close button is not shown.
+      <div data-slot="dialog-popup" className="flex min-h-0 w-full max-w-2xl flex-1 flex-col text-foreground [&_[data-dialog-close]]:hidden">
+        {children as ReactNode}
+      </div>
+    );
+  }
   return (
     <DialogPortal>
       {/* Media opens from inside other overlays (a composer chip, a popover), so it sits above them. */}
@@ -214,6 +240,9 @@ function DialogFooter({
 }: React.ComponentProps<"div"> & {
   variant?: "default" | "bare";
 }) {
+  if (use(InlineContext) === "inside") {
+    return <div className={cn("flex justify-end gap-2 px-6 py-4 has-[>[data-dialog-close]:only-child]:hidden", className)} data-slot="dialog-footer" {...props} />;
+  }
   return (
     <div
       className={cn(
@@ -229,6 +258,9 @@ function DialogFooter({
 }
 
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
+  if (use(InlineContext) === "inside") {
+    return <h2 className={cn("wrap-anywhere font-semibold text-xl leading-snug", className as string)}>{props.children as ReactNode}</h2>;
+  }
   return (
     <DialogPrimitive.Title
       className={cn("wrap-anywhere font-semibold text-xl leading-snug", className)}
@@ -239,6 +271,9 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 }
 
 function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props) {
+  if (use(InlineContext) === "inside") {
+    return <p className={cn("text-muted-foreground text-sm", className as string)}>{props.children as ReactNode}</p>;
+  }
   return (
     <DialogPrimitive.Description
       className={cn("text-muted-foreground text-sm", className)}
@@ -269,6 +304,7 @@ function DialogPanel({
 
 export {
   ControlledOpenContext,
+  InlineDialogs,
   renderRetainedPopup,
   Dialog,
   DialogTrigger,

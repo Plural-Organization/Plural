@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, SavedSession, StartedRoom } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
 
 /** The first host that takes a `channel`: an older daemon ignores the field and starts an ordinary private room. */
 export const SHARING_HOST = "0.4.0";
@@ -46,9 +46,9 @@ export function createDaemon(transport: DaemonTransport) {
   async function status(): Promise<DaemonStatus | null> {
     try {
       const reply = await transport.send({ method: "GET", path: "/v1/status" });
-      const body = reply.body as { daemon?: boolean; version?: string; linked?: boolean } | undefined;
+      const body = reply.body as { daemon?: boolean; version?: string; linked?: boolean; audience?: boolean } | undefined;
       if (reply.status !== 200 || body?.daemon !== true) return null;
-      return { version: body.version ?? "", linked: body.linked === true };
+      return { version: body.version ?? "", linked: body.linked === true, ...(body.audience === true ? { audience: true } : {}) };
     } catch {
       return null;
     }
@@ -85,7 +85,9 @@ export function createDaemon(transport: DaemonTransport) {
 
     async startRoom(folder: string, title: string, options: RoomOptions = {}): Promise<StartedRoom> {
       if (options.channel !== undefined) await requireSharing();
-      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }) };
+      // An older daemon would drop the field and show the room to everyone: refused before it starts.
+      if (options.audience !== undefined && options.audience !== "open" && (await status())?.audience !== true) throw new DaemonError(426, "host_too_old", "Plural on this computer is too old to limit who sees a room.");
+      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
@@ -104,6 +106,12 @@ export function createDaemon(transport: DaemonTransport) {
       if (channel !== undefined) await requireSharing();
       return call<StartedRoom>("POST", `${session(id)}/resume`, channel === undefined ? undefined : { visibility: "shared", channel });
     },
+
+    /** Claude Code's and Codex's sessions on this computer, newest first (the app's socket only); null from an older daemon. */
+    imports: () => orNull<{ sessions: ForeignSession[] }>("GET", "/v1/imports").then((found) => found?.sessions ?? null),
+
+    /** Continues one of them as a Plural session in the folder it worked in. */
+    openImport: (id: string) => call<StartedRoom>("POST", `/v1/imports/${encodeURIComponent(id)}/open`),
 
     /** Removes a saved session and its history (the app's socket only). */
     deleteSession: (id: string) => call<void>("DELETE", session(id)),

@@ -282,6 +282,8 @@ class HubPresence:
                     {
                         **{key: value for key, value in card.items() if value is not None},
                         "host_machine": self._client.machine,
+                        # Said with the first publication, so a restricted room is never open.
+                        "visibility": self._settings.audience,
                     }
                 )
                 await self._client.request("PUT", self._path, publication)

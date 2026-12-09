@@ -7,8 +7,10 @@ import { useCallback, useState, type ReactNode } from "react";
 import type { HubChannel, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { orderRooms } from "~/lib/roomOrder";
 import type { WayIn } from "~/state/hub";
 import { Avatar } from "../chat/Timeline";
+import { shell } from "~/platform";
 import type { HubAsk } from "../HubDialogs";
 import { Button } from "../ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -68,7 +70,7 @@ export function ago(at: string): string {
 function Group({ id, label, count, folded, onToggle, action, children }: { id: string; label: string; count: number; folded: boolean; onToggle: () => void; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="group/group">
-      <div className="flex h-6 items-center ps-2 pe-1">
+      <div className="flex h-6 items-center ps-2 pe-1 phone:h-9">
         <button type="button" id={id} aria-expanded={!folded} onClick={onToggle} title={folded ? t("Show {group}", { group: label }) : t("Hide {group}", { group: label })} className="flex min-w-0 flex-1 items-center gap-1 text-start text-2xs font-medium text-sidebar-muted-foreground/80 outline-none hover:text-sidebar-foreground focus-visible:text-sidebar-foreground">
           <span className="truncate">{label}</span>
           {folded ? <span className="tabular-nums opacity-70">{count}</span> : null}
@@ -157,13 +159,16 @@ export interface ChannelBlockProps {
   onVisibility: (room: SharedRoom, visibility: RoomVisibility) => void;
   onLeave: (room: string) => void;
   onRemoveRoom: (channel: string, room: string) => void;
+  onNew: (channel: string) => void;
+  /** Shows a session this computer already has in the channel. */
   onShare: (channel: string) => void;
   onAsk: (ask: HubAsk) => void;
   onContext: (channel: string | null) => void;
 }
 
-export function ChannelBlock({ channel, topics, rooms, me, manages, active, chatAt, unread, joined, folded, onFold, ownerName, wayIn, onChannel, onTopic, onOpen, entries, onAskIn, onPeople, onVisibility, onLeave, onRemoveRoom, onShare, onAsk, onContext }: ChannelBlockProps) {
+export function ChannelBlock({ channel, topics, rooms, me, manages, active, chatAt, unread, joined, folded, onFold, ownerName, wayIn, onChannel, onTopic, onOpen, entries, onAskIn, onPeople, onVisibility, onLeave, onRemoveRoom, onNew, onShare, onAsk, onContext }: ChannelBlockProps) {
   const open = !folded(`ch:${channel.id}`);
+  const [offlineShown, setOfflineShown] = useState(false);
   const live = topics.filter((topic) => topic.archived_at == null);
   const shownTopics = live.slice(0, TOPICS_SHOWN);
   const busy = rooms?.filter((room) => room.status === "running" || room.status === "waiting").length ?? 0;
@@ -173,15 +178,135 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
   // The channel's row also stands for unread discussions that have no row of their own now.
   const listed = open && !folded(`t:${channel.id}`) ? shownTopics : [];
   const jumpHere = unread[channel.id] || live.some((topic) => unread[`t:${topic.id}`] && !listed.includes(topic));
+  const asksInto = (room: SharedRoom) => (room.entry === "owner" ? entries.filter((entry) => entry.room_id === room.id && entry.account_id !== me).length : 0);
+  const away = (room: SharedRoom) => wayIn(room).kind === "away" || room.status === "offline";
+  const ordered = orderRooms(rooms ?? [], { needsMe: (room) => asksInto(room) > 0 || (room.owner_account_id === me && room.status === "waiting"), away, keep: active });
+  const row = (room: SharedRoom) => {
+    const way = wayIn(room);
+    const mine = room.owner_account_id === me;
+    const name = mine ? t("You") : ownerName(room.owner_account_id);
+    const gone = away(room);
+    const outside = room.entry === "none" || room.entry === "asked";
+    const waiting = asksInto(room);
+    // A second line only when there is something to say: what holds the person out, what the agent
+    // does, or whose session it is when it is not theirs.
+    const note =
+      room.entry === "asked" ? t("Request sent, waiting for {owner}", { owner: name })
+      : room.entry === "none" ? t("Private · ask to join")
+      : room.activity && !gone ? room.activity
+      : mine ? (room.status === "waiting" && !gone ? t("Waits for your answer") : null)
+      : [name, room.repo].filter(Boolean).join(" · ");
+    return (
+      <div key={room.id} className="group/row relative">
+        <RoomPreview room={room} ownerName={name} repo={room.repo ?? null} way={way} onOpen={() => onOpen(channel.id, room)} onAskIn={() => onAskIn(room)}>
+          <button
+            type="button"
+            data-nav
+            data-active={active === room.id || undefined}
+            disabled={outside ? room.entry === "asked" : way.kind === "away"}
+            onClick={() => (outside ? onAskIn(room) : onOpen(channel.id, room))}
+            className={cn("flex w-full min-w-0 gap-2 phone:min-h-11 phone:py-2.5 phone:text-base pointer-coarse:pe-10 rounded-md py-1 ps-2 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover disabled:cursor-default disabled:text-sidebar-muted-foreground disabled:hover:bg-transparent data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground", note === null ? "min-h-8 items-center" : "items-start")}
+          >
+            <span className={cn("relative shrink-0", note !== null && "mt-0.5")}>
+              <Avatar name={name || room.owner_account_id} className={cn("block size-5", gone && "opacity-50 grayscale")} />
+              <span className={cn("absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-sidebar", gone ? "bg-muted-foreground/40" : DOT[room.status])} title={t(room.status)} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5">
+                <span className="min-w-0 flex-1 truncate">{room.title ?? t("New session")}</span>
+                {room.visibility === "private" ? <LockIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Private")} /> : room.visibility === "hidden" ? <EyeOffIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Hidden")} /> : null}
+                {waiting > 0 ? (
+                  <span className="shrink-0 rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground tabular-nums" title={t("{count} asking to join", { count: String(waiting) })}>
+                    {waiting}
+                  </span>
+                ) : null}
+                {room.people > 1 && !gone ? (
+                  <span className="flex shrink-0 items-center gap-0.5 text-2xs tabular-nums text-sidebar-muted-foreground" title={t("{count} in the room", { count: String(room.people) })}>
+                    <UsersIcon className="size-3" />
+                    {room.people}
+                  </span>
+                ) : null}
+              </span>
+              {note === null ? null : (
+                <span className={cn("block truncate text-2xs", room.status === "running" && !gone ? "text-success" : room.status === "waiting" && !gone ? "text-warning" : "text-sidebar-muted-foreground")}>{note}</span>
+              )}
+            </span>
+          </button>
+        </RoomPreview>
+        {joined.has(room.id) ? (
+          <Menu>
+            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end" className="min-w-48">
+              <MenuItem variant="destructive" onClick={() => onLeave(room.id)}>
+                <DoorOpenIcon /> {t("Leave and forget")}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : room.owner_account_id === me || manages ? (
+          <Menu>
+            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end" className="min-w-64">
+              {room.entry === "owner" ? (
+                <>
+                  <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "room", room, may: true } })}>
+                    <BookMarkedIcon /> {t("Skills")}
+                  </MenuItem>
+                  {room.visibility !== "open" ? (
+                    <MenuItem onClick={() => onPeople(room)}>
+                      <UsersIcon /> {t("Who may join")}
+                      {waiting > 0 ? <span className="ms-auto rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground">{waiting}</span> : null}
+                    </MenuItem>
+                  ) : null}
+                  <MenuSeparator />
+                  <MenuGroup>
+                  <MenuGroupLabel>{t("Who sees it")}</MenuGroupLabel>
+                  {(["open", "private", "hidden"] as const).map((level) => (
+                    <MenuItem key={level} onClick={() => level !== room.visibility && onVisibility(room, level)}>
+                      {level === "open" ? <LockOpenIcon /> : level === "private" ? <LockIcon /> : <EyeOffIcon />}
+                      <span className="flex flex-col">
+                        <span>{level === "open" ? t("Everyone in the channel") : level === "private" ? t("Listed, join on request") : t("Hidden")}</span>
+                        <span className="text-2xs text-muted-foreground">{level === "open" ? t("Anyone here can open it") : level === "private" ? t("Others see it and ask to join") : t("Only people you add know it exists")}</span>
+                      </span>
+                      {room.visibility === level ? <CheckIcon className="ms-auto" /> : null}
+                    </MenuItem>
+                  ))}
+                  </MenuGroup>
+                  <MenuSeparator />
+                </>
+              ) : null}
+              <MenuItem variant="destructive" onClick={() => onRemoveRoom(room.channel_id, room.id)}>
+                <XIcon /> {t("Remove from channel")}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : null}
+      </div>
+    );
+  };
+  const sessions = (
+    <>
+      {ordered.shown.map(row)}
+      {offlineShown ? ordered.offline.map(row) : null}
+      {ordered.offline.length > 0 ? (
+        <button type="button" aria-expanded={offlineShown} onClick={() => setOfflineShown((shown) => !shown)} className="h-7 rounded-md ps-2 text-start text-xs text-sidebar-muted-foreground hover:text-sidebar-foreground phone:h-11">
+          {offlineShown ? t("Hide offline") : t("{count} more offline", { count: String(ordered.offline.length) })}
+        </button>
+      ) : null}
+    </>
+  );
   return (
     <div className="mb-1.5">
-      <div id={`channel-${channel.id}`} tabIndex={-1} data-active={(chatAt?.channel === channel.id && chatAt.topic === null) || undefined} className="group/channel relative flex h-8 items-center gap-1 rounded-lg ps-1 pe-1 text-sm text-sidebar-muted-foreground outline-none hover:bg-foreground/5 hover:text-sidebar-foreground focus:bg-foreground/10 focus:text-sidebar-foreground data-active:bg-foreground/10 data-active:text-sidebar-foreground">
+      <div id={`channel-${channel.id}`} tabIndex={-1} data-active={(chatAt?.channel === channel.id && chatAt.topic === null) || undefined} className="group/channel relative flex h-8 items-center gap-1 phone:h-12 phone:text-base rounded-lg ps-1 pe-1 text-sm text-sidebar-muted-foreground outline-none hover:bg-foreground/5 hover:text-sidebar-foreground focus:bg-foreground/10 focus:text-sidebar-foreground data-active:bg-foreground/10 data-active:text-sidebar-foreground">
         {unread[channel.id] ? <span aria-hidden className="absolute -start-2 top-1/2 h-2 w-1 -translate-y-1/2 rounded-e-full bg-foreground" /> : null}
-        <button type="button" aria-expanded={open} aria-label={open ? t("Fold #{channel}", { channel: channel.name }) : t("Unfold #{channel}", { channel: channel.name })} title={open ? t("Fold #{channel}", { channel: channel.name }) : t("Unfold #{channel}", { channel: channel.name })} onClick={() => onFold(`ch:${channel.id}`)} className="group/fold relative flex size-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" aria-expanded={open} aria-label={open ? t("Fold #{channel}", { channel: channel.name }) : t("Unfold #{channel}", { channel: channel.name })} title={open ? t("Fold #{channel}", { channel: channel.name }) : t("Unfold #{channel}", { channel: channel.name })} onClick={() => onFold(`ch:${channel.id}`)} className="group/fold relative flex size-6 phone:size-9 shrink-0 items-center justify-center rounded-md outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring">
           <HashIcon className="size-4 transition-opacity group-hover/channel:opacity-0 group-focus-visible/fold:opacity-0" />
           <ChevronRightIcon className={cn("absolute size-3.5 opacity-0 transition-[transform,opacity] group-hover/channel:opacity-100 group-focus-visible/fold:opacity-100 motion-reduce:transition-none", open && "rotate-90")} />
         </button>
-        <button type="button" data-nav data-unread={jumpHere || undefined} onClick={() => onChannel(channel.id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none focus-visible:underline" title={channel.description ?? channel.name}>
+        <button type="button" data-nav data-unread={jumpHere || undefined} onClick={() => onChannel(channel.id)} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch text-left outline-none focus-visible:underline" title={channel.description ?? channel.name}>
           <span className={cn("min-w-0 flex-1 truncate font-semibold", channelUnread && "text-sidebar-foreground")}>{channel.name}</span>
           {asking > 0 && !open ? (
             <span className="shrink-0 rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground tabular-nums" title={t("{count} asking to join", { count: String(asking) })}>
@@ -196,16 +321,23 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
             </span>
           ) : null}
         </button>
-        <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100" title={t("Share a new room here")} aria-label={t("Share a new room here")} onClick={() => onShare(channel.id)}>
-          <PlusIcon />
-        </Button>
+        {shell().can.host ? (
+          <Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" title={t("New session here")} aria-label={t("New session here")} onClick={() => onNew(channel.id)}>
+            <PlusIcon />
+          </Button>
+        ) : null}
         <Menu>
-          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100" />} aria-label={t("Channel actions")}>
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover/channel:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Channel actions")}>
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end" className="min-w-48">
+            {shell().can.host ? (
+              <MenuItem onClick={() => onShare(channel.id)}>
+                <SquareTerminalIcon /> {t("Share an existing session…")}
+              </MenuItem>
+            ) : null}
             <MenuItem onClick={() => onContext(channel.id)}>
-              <BookOpenIcon /> {t("Channel context")}
+              <BookOpenIcon /> {t("Channel pages")}
             </MenuItem>
             <MenuItem onClick={() => onAsk({ kind: "channel-connectors", channel, may: manages || channel.created_by === me })}>
               <PlugIcon /> {t("Connectors")}
@@ -239,7 +371,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                   data-unread={unread[`t:${topic.id}`] || undefined}
                   data-active={chatAt?.topic === topic.id || undefined}
                   onClick={() => onTopic(channel.id, topic.id)}
-                  className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md ps-2 pe-2 text-left text-sm text-sidebar-foreground/75 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
+                  className="flex h-7 w-full min-w-0 items-center gap-2 phone:h-11 phone:text-base rounded-md ps-2 pe-2 text-left text-sm text-sidebar-foreground/75 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
                 >
                   <MessagesSquareIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
                   <span className={cn("min-w-0 flex-1 truncate", unread[`t:${topic.id}`] && "font-semibold text-sidebar-foreground")}>{topic.title}</span>
@@ -254,111 +386,14 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
             </Group>
           ) : null}
           {(rooms?.length ?? 0) > 0 ? (
-          <Group
-            id={`rooms-${channel.id}`}
-            label={t("Sessions")}
-            count={rooms?.length ?? 0}
-            folded={folded(`r:${channel.id}`)}
-            onToggle={() => onFold(`r:${channel.id}`)}
-          >
-            {rooms?.map((room) => {
-              const way = wayIn(room);
-              const name = room.owner_account_id === me ? t("You") : ownerName(room.owner_account_id);
-              const away = way.kind === "away" || room.status === "offline";
-              const outside = room.entry === "none" || room.entry === "asked";
-              const waiting = room.entry === "owner" ? entries.filter((entry) => entry.room_id === room.id && entry.account_id !== me).length : 0;
-              return (
-                <div key={room.id} className="group/row relative">
-                  <RoomPreview room={room} ownerName={name} repo={room.repo ?? null} way={way} onOpen={() => onOpen(channel.id, room)} onAskIn={() => onAskIn(room)}>
-                    <button
-                      type="button"
-                      data-nav
-                      data-active={active === room.id || undefined}
-                      disabled={outside ? room.entry === "asked" : way.kind === "away"}
-                      onClick={() => (outside ? onAskIn(room) : onOpen(channel.id, room))}
-                      className="flex w-full min-w-0 items-start gap-2 rounded-md py-1 ps-2 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover disabled:cursor-default disabled:text-sidebar-muted-foreground disabled:hover:bg-transparent data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground"
-                    >
-                      <span className="relative mt-0.5 shrink-0">
-                        <Avatar name={name || room.owner_account_id} className={cn("block size-5", away && "opacity-50 grayscale")} />
-                        <span className={cn("absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-sidebar", away ? "bg-muted-foreground/40" : DOT[room.status])} title={t(room.status)} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5">
-                          <span className="min-w-0 flex-1 truncate">{room.title ?? t("New session")}</span>
-                          {room.visibility === "private" ? <LockIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Private")} /> : room.visibility === "hidden" ? <EyeOffIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Hidden")} /> : null}
-                          {waiting > 0 ? (
-                            <span className="shrink-0 rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground tabular-nums" title={t("{count} asking to join", { count: String(waiting) })}>
-                              {waiting}
-                            </span>
-                          ) : null}
-                          {room.people > 1 && !away ? (
-                            <span className="flex shrink-0 items-center gap-0.5 text-2xs tabular-nums text-sidebar-muted-foreground" title={t("{count} in the room", { count: String(room.people) })}>
-                              <UsersIcon className="size-3" />
-                              {room.people}
-                            </span>
-                          ) : null}
-                        </span>
-                        <span className={cn("block truncate text-2xs", room.status === "running" && !away ? "text-success" : room.status === "waiting" && !away ? "text-warning" : "text-sidebar-muted-foreground")}>
-                          {room.entry === "asked" ? t("Request sent, waiting for {owner}", { owner: name }) : room.entry === "none" ? t("Private · ask to join") : room.activity && !away ? room.activity : [name, room.repo].filter(Boolean).join(" · ")}
-                        </span>
-                      </span>
-                    </button>
-                  </RoomPreview>
-                  {joined.has(room.id) ? (
-                    <Menu>
-                      <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label={t("Room actions")}>
-                        <EllipsisIcon />
-                      </MenuTrigger>
-                      <MenuPopup align="end" className="min-w-48">
-                        <MenuItem variant="destructive" onClick={() => onLeave(room.id)}>
-                          <DoorOpenIcon /> {t("Leave and forget")}
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                  ) : room.owner_account_id === me || manages ? (
-                    <Menu>
-                      <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label={t("Room actions")}>
-                        <EllipsisIcon />
-                      </MenuTrigger>
-                      <MenuPopup align="end" className="min-w-64">
-                        {room.entry === "owner" ? (
-                          <>
-                            <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "room", room, may: true } })}>
-                              <BookMarkedIcon /> {t("Skills")}
-                            </MenuItem>
-                            {room.visibility !== "open" ? (
-                              <MenuItem onClick={() => onPeople(room)}>
-                                <UsersIcon /> {t("Who may join")}
-                                {waiting > 0 ? <span className="ms-auto rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground">{waiting}</span> : null}
-                              </MenuItem>
-                            ) : null}
-                            <MenuSeparator />
-                            <MenuGroup>
-                            <MenuGroupLabel>{t("Who sees it")}</MenuGroupLabel>
-                            {(["open", "private", "hidden"] as const).map((level) => (
-                              <MenuItem key={level} onClick={() => level !== room.visibility && onVisibility(room, level)}>
-                                {level === "open" ? <LockOpenIcon /> : level === "private" ? <LockIcon /> : <EyeOffIcon />}
-                                <span className="flex flex-col">
-                                  <span>{level === "open" ? t("Everyone in the channel") : level === "private" ? t("Listed, join on request") : t("Hidden")}</span>
-                                  <span className="text-2xs text-muted-foreground">{level === "open" ? t("Anyone here can open it") : level === "private" ? t("Others see it and ask to join") : t("Only people you add know it exists")}</span>
-                                </span>
-                                {room.visibility === level ? <CheckIcon className="ms-auto" /> : null}
-                              </MenuItem>
-                            ))}
-                            </MenuGroup>
-                            <MenuSeparator />
-                          </>
-                        ) : null}
-                        <MenuItem variant="destructive" onClick={() => onRemoveRoom(room.channel_id, room.id)}>
-                          <XIcon /> {t("Remove from channel")}
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                  ) : null}
-                </div>
-              );
-            })}
-          </Group>
+            // Labelled only where there is something to tell the sessions from.
+            live.length > 0 ? (
+              <Group id={`rooms-${channel.id}`} label={t("Sessions")} count={rooms?.length ?? 0} folded={folded(`r:${channel.id}`)} onToggle={() => onFold(`r:${channel.id}`)}>
+                {sessions}
+              </Group>
+            ) : (
+              <div className="flex flex-col gap-px pb-1">{sessions}</div>
+            )
           ) : null}
         </div>
       ) : null}

@@ -7,6 +7,11 @@
 
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "GroundKind".
+ */
+export type GroundKind = "message" | "context" | "connector" | "room" | "person";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "JsonValue".
  */
 export type JsonValue = unknown;
@@ -64,6 +69,11 @@ export type InboxVerb = "seen" | "snooze" | "accept" | "answer" | "decline" | "p
 export type InviteRole = "admin" | "member";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "AssistantProvider".
+ */
+export type AssistantProvider = "anthropic" | "openai";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgPlan".
  */
 export type OrgPlan = "team_free" | "team_pro" | "enterprise";
@@ -92,6 +102,11 @@ export type Presence = "online" | "idle" | "dnd" | "invisible" | "offline";
  * via the `definition` "RoomEntry".
  */
 export type RoomEntry = "owner" | "allowed" | "asked" | "none";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionStatus".
+ */
+export type RoomQuestionStatus = "pending" | "answered" | "declined" | "expired";
 
 /**
  * Schema root that keeps every Hub type reachable by the TS generator.
@@ -125,6 +140,7 @@ export interface HubSchema {
   conversation: Conversation;
   conversation_create: ConversationCreate;
   conversation_page: ConversationPage;
+  ground: Ground;
   hub_event_page: HubEventPage;
   hub_skill: HubSkill;
   hub_skill_create: HubSkillCreate;
@@ -145,6 +161,8 @@ export interface HubSchema {
   message_create: MessageCreate;
   message_edit: MessageEdit;
   message_page: MessagePage;
+  org_assistant: OrgAssistant;
+  org_assistant_update: OrgAssistantUpdate;
   org_profile_update: OrgProfileUpdate;
   organization: Organization;
   organization_create: OrganizationCreate;
@@ -163,6 +181,9 @@ export interface HubSchema {
   room_entry_request_page: RoomEntryRequestPage;
   room_pass: RoomPass;
   room_pass_request: RoomPassRequest;
+  room_question: RoomQuestion;
+  room_question_answer: RoomQuestionAnswer;
+  room_question_page: RoomQuestionPage;
   room_skills: RoomSkills;
   shared_room: SharedRoom;
   shared_room_page: SharedRoomPage;
@@ -311,6 +332,10 @@ export interface ChatMessage {
   created_at: string;
   deleted_at: string | null;
   edited_at: string | null;
+  /**
+   * @maxItems 30
+   */
+  grounds: Ground[];
   id: string;
   /**
    * @maxItems 50
@@ -499,6 +524,18 @@ export interface ChatMessage {
   topic_id: string | null;
 }
 /**
+ * What one of Plural's answers rests on: a message of the chat, a context page, a connector
+ * call, or a room or person it asked.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "Ground".
+ */
+export interface Ground {
+  id: string | null;
+  kind: GroundKind;
+  label: string;
+}
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "Reaction".
  */
@@ -573,7 +610,7 @@ export interface ConnectorCallRecord {
   ok: boolean;
   on_behalf: string | null;
   organization_id: string;
-  room_id: string;
+  room_id: string | null;
   tool: string;
 }
 /**
@@ -1676,6 +1713,31 @@ export interface MessagePage {
   items: ChatMessage[];
 }
 /**
+ * How Plural answers when someone mentions it in the organization's chats. The key is
+ * written, never read back.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgAssistant".
+ */
+export interface OrgAssistant {
+  enabled: boolean;
+  has_key: boolean;
+  model: string | null;
+  organization_id: string;
+  provider: AssistantProvider | null;
+  updated_at: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgAssistantUpdate".
+ */
+export interface OrgAssistantUpdate {
+  api_key?: string | null;
+  enabled?: boolean | null;
+  model?: string | null;
+  provider?: AssistantProvider | null;
+}
+/**
  * How a person shows in one organization. Only the fields sent change; all but `name`
  * clear with null, and then the profile's own shows.
  *
@@ -1874,6 +1936,47 @@ export interface RoomPass {
  */
 export interface RoomPassRequest {
   key: string;
+}
+/**
+ * Plural asks a room's agent for someone in the chat (plan stage 4.2). The room's host takes
+ * it and lets its agent answer; in a room that is not open, only once its owner says yes.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestion".
+ */
+export interface RoomQuestion {
+  answer: string | null;
+  answered_at: string | null;
+  asked_by: string;
+  asked_by_name: string;
+  channel_id: string;
+  created_at: string;
+  id: string;
+  open: boolean;
+  organization_id: string;
+  room_id: string;
+  status: "pending" | "answered" | "declined" | "expired";
+  text: string;
+}
+/**
+ * The room's host gives its agent's answer, or says the owner did not let it in.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionAnswer".
+ */
+export interface RoomQuestionAnswer {
+  declined?: boolean;
+  text?: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "RoomQuestionPage".
+ */
+export interface RoomQuestionPage {
+  /**
+   * @maxItems 50
+   */
+  items: RoomQuestion[];
 }
 /**
  * What a room's agent gets: the organization's, the channel's and the room's own skills, a

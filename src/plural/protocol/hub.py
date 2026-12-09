@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
@@ -694,6 +694,28 @@ class AttachmentData(Model):
     data: str
 
 
+# Plural itself, as the author of its answers and as a name people mention (ADR 0032). Not a
+# member of any organization: the app shows it with Plural's mark.
+PLURAL_ACCOUNT: Final = "a_plural"
+
+
+class GroundKind(StrEnum):
+    MESSAGE = "message"
+    CONTEXT = "context"
+    CONNECTOR = "connector"
+    ROOM = "room"
+    PERSON = "person"
+
+
+class Ground(Model):
+    """What one of Plural's answers rests on: a message of the chat, a context page, a connector
+    call, or a room or person it asked."""
+
+    kind: GroundKind
+    id: ResourceId | None = None
+    label: str = Field(max_length=200)
+
+
 class ChatMessage(Model):
     """One message in a channel's chat, or in one of its topics (`topic_id`)."""
 
@@ -709,6 +731,8 @@ class ChatMessage(Model):
     attachments: tuple[Attachment, ...] = Field(default=(), max_length=10)
     # The topic started from this message, shown under it in the channel.
     thread_id: ResourceId | None = None
+    # On Plural's answers: what it rests on.
+    grounds: tuple[Ground, ...] = Field(default=(), max_length=30)
     created_at: AwareDatetime
     edited_at: AwareDatetime | None = None
     deleted_at: AwareDatetime | None = None
@@ -979,6 +1003,73 @@ class RoomSkills(Model):
     off: tuple[HubSkill, ...] = Field(default=(), max_length=500)
 
 
+# -- Plural in the chat (ADR 0032) -------------------------------------------------------------
+
+
+class AssistantProvider(StrEnum):
+    ANTHROPIC = "anthropic"
+    OPENAI = "openai"
+
+
+class OrgAssistant(Model):
+    """How Plural answers when someone mentions it in the organization's chats. The key is
+    written, never read back."""
+
+    organization_id: ResourceId
+    enabled: bool = True
+    provider: AssistantProvider | None = None
+    model: str | None = Field(default=None, max_length=120)
+    has_key: bool = False
+    updated_at: AwareDatetime | None = None
+
+
+class OrgAssistantUpdate(HubWrite):
+    enabled: bool | None = None
+    provider: AssistantProvider | None = None
+    model: str | None = Field(default=None, max_length=120)
+    # An empty string removes the key.
+    api_key: str | None = Field(default=None, max_length=400)
+
+
+class RoomQuestionStatus(StrEnum):
+    PENDING = "pending"
+    ANSWERED = "answered"
+    DECLINED = "declined"
+    # No one answered in time; Plural went on without it.
+    EXPIRED = "expired"
+
+
+class RoomQuestion(Model):
+    """Plural asks a room's agent for someone in the chat (plan stage 4.2). The room's host takes
+    it and lets its agent answer; in a room that is not open, only once its owner says yes."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    channel_id: ResourceId
+    room_id: ResourceId
+    # Who mentioned Plural, and their name as the room shows it.
+    asked_by: ResourceId
+    asked_by_name: DisplayName
+    text: str = Field(min_length=1, max_length=4000)
+    # The room is open in its channel: its host may let it in without asking the owner.
+    open: bool
+    status: RoomQuestionStatus = RoomQuestionStatus.PENDING
+    answer: str | None = Field(default=None, max_length=8000)
+    created_at: AwareDatetime
+    answered_at: AwareDatetime | None = None
+
+
+class RoomQuestionPage(Model):
+    items: tuple[RoomQuestion, ...] = Field(max_length=50)
+
+
+class RoomQuestionAnswer(HubWrite):
+    """The room's host gives its agent's answer, or says the owner did not let it in."""
+
+    text: str = Field(default="", max_length=8000)
+    declined: bool = False
+
+
 # -- Connectors (ADR 0030) ---------------------------------------------------------------------
 
 # The name a connector's tools carry for the agent: `github__get_issue`.
@@ -1070,8 +1161,9 @@ class ConnectorCallRecord(Model):
     connector: ConnectorName
     tool: str
     channel_id: ResourceId
-    room_id: ResourceId
-    # The room's owner, whose computer asked.
+    # None when Plural called it to answer in the chat (ADR 0032).
+    room_id: ResourceId | None = None
+    # The room's owner, whose computer asked; for Plural in the chat, who mentioned it.
     account_id: ResourceId
     on_behalf: ResourceId | None = None
     ok: bool
@@ -1248,6 +1340,12 @@ class HubEventPage(Model):
 class HubContract(BaseModel):
     """Schema root that keeps every Hub type reachable by the TS generator."""
 
+    ground: Ground
+    room_question: RoomQuestion
+    room_question_page: RoomQuestionPage
+    room_question_answer: RoomQuestionAnswer
+    org_assistant: OrgAssistant
+    org_assistant_update: OrgAssistantUpdate
     organization: Organization
     organization_create: OrganizationCreate
     organization_page: OrganizationPage

@@ -163,3 +163,20 @@ def test_a_personal_connector_answers_its_owner_only_and_after_a_yes() -> None:
     assert code(call(hub, path, slack["id"], "slack_read", on_behalf="a_mem")) == "declined"
     hub.send("a_own", "DELETE", f"/v1/orgs/{org}/members/a_mem")
     assert tools(hub, path, "a_mem").json()["items"] == []
+
+
+def test_a_connector_must_be_at_a_public_address() -> None:
+    hub, org, _, _ = team()
+    for url in (
+        "http://127.0.0.1:8899/mcp",
+        "http://localhost/mcp",
+        "http://169.254.169.254/latest",
+        "http://10.0.0.5/mcp",
+        "http://[::ffff:127.0.0.1]/mcp",
+        "https://db.internal/mcp",
+    ):
+        body = {"name": "x", "title": "X", "url": url, "personal": True}
+        assert code(hub.send("a_mem", "POST", f"/v1/orgs/{org}/connectors", body)) == (
+            "private_address"
+        ), url
+    assert add(hub, "a_mem", org, "tracker", personal=True).status_code == 201

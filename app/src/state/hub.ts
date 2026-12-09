@@ -79,6 +79,15 @@ export function useInbox(who: string | null): Polled<Inbox> {
   }, true);
 }
 
+/** Whether @Plural answers in this organization's chat: turned on, with a model key. */
+export function usePluralOn(organization: string | null): boolean {
+  const polled = usePolled(organization, async () => {
+    const found = await hub().orgAssistant(organization!);
+    return found.enabled !== false && found.has_key;
+  });
+  return polled.data === true;
+}
+
 export interface Organized {
   channels: HubChannel[];
   members: OrgMember[];

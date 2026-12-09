@@ -23,6 +23,7 @@ from plural.host.config import (
     HostSettings,
 )
 from plural.protocol.envelope import PROTOCOL_VERSION
+from plural.protocol.hub import RoomVisibility
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 from plural.relay.limits import RelayLimits
 from plural.storage.session_lock import SessionBusy
@@ -148,6 +149,14 @@ def host(
             help="Share this room in a channel of your organization. Without it it is private.",
         ),
     ] = None,
+    audience: Annotated[
+        RoomVisibility | None,
+        typer.Option(help="With --channel: open to all there, private (ask to join) or hidden."),
+    ] = None,
+    organization: Annotated[
+        str | None,
+        typer.Option(help="The organization a private room is listed under on this computer."),
+    ] = None,
     takeover: Annotated[
         str | None,
         typer.Option(
@@ -181,6 +190,10 @@ def host(
     options = {key: value for key, value in given.items() if value is not None}
     # Always given, None too: sharing a room is never picked up from the environment.
     options["channel"] = channel
+    options["audience"] = audience
+    options["organization"] = organization
+    if audience is not None and channel is None:
+        raise typer.BadParameter("--audience is for a room shared with --channel")
     if local and channel is not None:
         raise typer.BadParameter("a room that stays on this computer cannot be shared")
     if room is not None and workspace is None and "PLURAL_WORKSPACE" not in os.environ:

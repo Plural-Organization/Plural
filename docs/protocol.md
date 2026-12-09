@@ -14,7 +14,7 @@ JSON over WebSocket. Every frame is an `Envelope` (`src/plural/protocol/envelope
 The Hub contract is HTTPS JSON under `/v1`; organization events will use resumable SSE at
 `/v1/events` (ADR 0024). Implemented so far:
 
-- `GET|POST /v1/orgs` — list or create organizations;
+- `GET|POST /v1/orgs` — list or create organizations; a new one starts with a `#general` channel, which counts toward the plan's channel limit;
 - `PATCH /v1/orgs/{organization}` — rename or set the logo (owner). Only the fields sent change and
   `logo: null` removes it. A logo is a `data:` URL of a PNG, JPEG or WebP, base64, at most 48,000
   characters, returned in the organization record;

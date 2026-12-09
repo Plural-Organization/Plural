@@ -125,7 +125,7 @@ function SubAgent({ agent, isHost, send }: { agent: AgentView; isHost: boolean; 
       </div>
       {isHost && agent.scope !== null ? (
         <Menu>
-          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover:opacity-100 data-popup-open:opacity-100" />} aria-label={`More for ${agent.name}`}>
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="opacity-0 group-hover:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={`More for ${agent.name}`}>
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end">

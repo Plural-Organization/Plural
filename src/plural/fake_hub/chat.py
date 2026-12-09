@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 from plural.protocol.hub import (
     ATTACHMENT_MAX_BYTES,
+    PLURAL_ACCOUNT,
     Attachment,
     AttachmentData,
     AttachmentUpload,
@@ -32,6 +33,7 @@ from plural.protocol.hub import (
     ConversationCreate,
     ConversationEvent,
     ConversationPage,
+    Ground,
     HubEvent,
     HubEventPage,
     InboxEvent,
@@ -275,7 +277,13 @@ class Chat:
         return tuple(dict.fromkeys(a for a in accounts if (organization_id, a) in self.hub.members))
 
     def _post(
-        self, channel: Channel, topic: Topic | None, account: str, asked: MessageCreate
+        self,
+        channel: Channel,
+        topic: Topic | None,
+        account: str,
+        asked: MessageCreate,
+        *,
+        grounds: tuple[Ground, ...] = (),
     ) -> ChatMessage:
         thread = self.threads.setdefault((channel.id, topic.id if topic else None), [])
         if asked.reply_to is not None and asked.reply_to not in thread:
@@ -297,11 +305,16 @@ class Chat:
             author_account_id=account,
             body=asked.body,
             reply_to=asked.reply_to,
-            mentions=tuple(
-                a
-                for a in self._mentions(channel.organization_id, asked.mentions)
-                if (audience := self._audience(channel.id)) is None or a in audience
+            mentions=(
+                *(
+                    a
+                    for a in self._mentions(channel.organization_id, asked.mentions)
+                    if (audience := self._audience(channel.id)) is None or a in audience
+                ),
+                # Plural answers wherever it is mentioned (ADR 0032).
+                *((PLURAL_ACCOUNT,) if PLURAL_ACCOUNT in asked.mentions else ()),
             ),
+            grounds=grounds,
             created_at=self._now(),
         )
         self.messages[message.id] = message
@@ -321,6 +334,11 @@ class Chat:
             )
             self.topics[topic.id] = topic
             self._say(channel, TopicEvent(topic=topic))
+        if account != PLURAL_ACCOUNT:
+            if PLURAL_ACCOUNT in message.mentions:
+                self.hub.assistant.mentioned(channel, topic, message)
+            else:
+                self.hub.assistant.replied(message)
         return message
 
     def _page(self, request: Request, ids: list[str]) -> MessagePage:

@@ -3,10 +3,11 @@
 import { Popover } from "@base-ui/react/popover";
 import { PencilIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import type { OrgMember, Presence, Profile } from "@plural/client";
+import { PLURAL_ACCOUNT, type OrgMember, type Presence, type Profile } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { orbFor } from "../chat/Timeline";
+import { LogoMark } from "../LogoMark";
 import { Button } from "../ui/button";
 import { HoloCard } from "./holo/HoloCard";
 
@@ -28,6 +29,7 @@ export const PRESENCE_LABEL: Record<Presence, string> = {
 
 /** The name a person goes by here: their nickname in the organization, else their profile's. */
 export function nameOf(account: string, members: readonly OrgMember[], profiles: Record<string, Profile>): string {
+  if (account === PLURAL_ACCOUNT) return "Plural";
   return members.find((member) => member.account_id === account)?.name || profiles[account]?.display_name || account;
 }
 
@@ -49,6 +51,13 @@ export function PresenceDot({ presence, size = 10, className }: { presence: Pres
 export function PersonAvatar({ profile, account, name, size = 32, presence, ring, className }: { profile: Profile | undefined; account: string; /** The name it stands for here, a nickname if there is one. */ name?: string; size?: number; presence?: Presence | null; /** A ring round it in this colour, as on a card. */ ring?: string; className?: string }) {
   const initial = [...(name || profile?.display_name || account).trim()][0]?.toUpperCase() ?? "?";
   const dot = Math.max(8, Math.round(size * 0.32));
+  if (account === PLURAL_ACCOUNT) {
+    return (
+      <span role="img" aria-label="Plural" className={cn("inline-flex shrink-0 items-center justify-center rounded-[28%] bg-foreground text-background", className)} style={{ width: size, height: size }}>
+        <LogoMark className="w-[62%]" />
+      </span>
+    );
+  }
   return (
     <span className={cn("relative inline-flex shrink-0", className)} style={{ width: size, height: size, ...(ring ? { boxShadow: `0 0 0 ${Math.round(size / 14)}px ${ring}`, ["--ring-bg" as string]: ring } : {}) }}>
       {profile?.avatar ? (
@@ -143,6 +152,8 @@ export function ProfileCard({ profile, member, account, mine, onEdit, large = fa
 
 /** Wraps something clickable so that it opens the person's card beside it. */
 export function PersonPopover({ trigger, side = "right", ...card }: { trigger: ReactElement; side?: "right" | "left" | "top" | "bottom" } & Parameters<typeof ProfileCard>[0]) {
+  // Plural has no card of a person.
+  if (card.account === PLURAL_ACCOUNT) return trigger;
   return (
     <Popover.Root>
       <Popover.Trigger render={trigger} />

@@ -82,6 +82,8 @@ from plural.host.inbox import (
     HandoverLapsed,
     HostDisplaced,
     HubAnswered,
+    HubQuestion,
+    HubQuestionGone,
     HubSweep,
     Inbox,
     InboxMessage,
@@ -119,6 +121,7 @@ from plural.host.plugins import (
 from plural.host.policy_gate import HostPolicyGate
 from plural.host.preview import PreviewProxy
 from plural.host.publisher import Publisher
+from plural.host.room_questions import PLURAL_PEER, RoomQuestions
 from plural.host.transport.base import Connection
 from plural.protocol.codec import ProtocolError, decode_command
 from plural.protocol.commands import (
@@ -280,6 +283,7 @@ from plural.protocol.events import (
     TraceFound,
     UsageRecorded,
 )
+from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     BOARD_DECIMALS,
     Actor,
@@ -464,6 +468,9 @@ class SessionActor:
         self._tasks: dict[str, DelegationNeeded] = {}
         # Asks from the organization's other rooms: the run answering each, and its last words.
         self._peer_runs: dict[str, PeerRequestView] = {}
+        # Where Plural's questions from the team's chat are answered (ADR 0032).
+        self._hub_answers: RoomQuestions | None = None
+        self._hub_asked: dict[str, RoomQuestion] = {}
         self._peer_text: dict[str, str] = {}
         self._people: InboxPeople | None = None
         self._briefing_at: dict[str, datetime] = {}
@@ -804,6 +811,10 @@ class SessionActor:
                     for secret in self._mcp.secrets():
                         self._redactor.add(secret)
                 await self._sync_mcp()
+            case HubQuestion(question=question):
+                await self._hub_question(question)
+            case HubQuestionGone(question_id=question_id):
+                await self._hub_question_gone(question_id)
             case SkillsUpdated(connection=connection, error=error):
                 await self._sync_skills()
                 if error is not None and connection is not None:
@@ -1209,6 +1220,8 @@ class SessionActor:
                 )
                 if allow:
                     await self._run_peer(waiting)
+                elif self._hub_asked.pop(request_id, None) and self._hub_answers is not None:
+                    await self._hub_answers.answer(request_id, "", declined=True)
             case InboxStart():
                 await self._inbox_start(command)
             case BriefingRequest():
@@ -2404,6 +2417,11 @@ class SessionActor:
         await self._close_people("the run ended", DelegationOutcome.CANCELLED)
         asked = self._peer_runs.pop(run_id, None)
         answer = self._peer_text.pop(run_id, "")
+        if asked is not None and self._hub_asked.pop(asked.id, None) is not None:
+            if self._hub_answers is not None:
+                said = answer or f"the session could not answer: {error or reason}"
+                await self._hub_answers.answer(asked.id, said)
+            asked = None
         if asked is not None:
             failed = reason is not RunEndReason.STOP or not answer
             await self._emit(
@@ -2551,7 +2569,79 @@ class SessionActor:
             )
             await self._run_peer(request)
 
+    def answer_hub_through(self, questions: RoomQuestions) -> None:
+        self._hub_answers = questions
+
+    async def _hub_question_gone(self, question_id: str) -> None:
+        """Plural stopped waiting for a question no one let in yet: take the ask down."""
+        if self._hub_asked.pop(question_id, None) is None:
+            return
+        if question_id in self._state.peer_requests:
+            await self._emit(
+                PeerResolved(request_id=question_id, participant_id=PLURAL_PEER, granted=False)
+            )
+
+    async def _hub_question(self, question: RoomQuestion) -> None:
+        """Plural asks for someone in the chat. It goes the way another session's ask goes: the
+        host lets it in, unless the room is open and takes the team's asks."""
+        if self._hub_answers is None:
+            return
+        if self._state.briefing_sharing is BriefingSharing.OFF:
+            await self._hub_answers.answer(question.id, "", declined=True)
+            return
+        if question.id in self._state.peer_requests or question.id in self._hub_asked:
+            return
+        self._hub_asked[question.id] = question
+        request = PeerRequestView(
+            id=question.id,
+            participant_id=PLURAL_PEER,
+            name=f"Plural · {question.asked_by_name}",
+            text=question.text,
+            asked_at=self._clock.now(),
+        )
+        await self._emit(PeerAsked(request=request))
+        # Let in without asking only an open room that takes the team's asks; the prompt then runs
+        # as a guest's, so what it writes or runs still waits for the owner. Danger mode lifts
+        # that, so there the owner always decides.
+        if (
+            question.open
+            and self._state.briefing_sharing is BriefingSharing.ORGANIZATION
+            and self._state.permission_mode is not PermissionMode.DANGER
+        ):
+            await self._emit(
+                PeerResolved(request_id=request.id, participant_id=PLURAL_PEER, granted=True)
+            )
+            await self._run_peer(request)
+
     async def _run_peer(self, request: PeerRequestView) -> None:
+        question = self._hub_asked.get(request.id)
+        if question is not None:
+            # Whoever asked Plural is a guest here, whether or not they are in the room: their
+            # words never run with the host's trust, and connectors answer as them.
+            asker = Participant(
+                id=hub_participant_id(question.asked_by), name=request.name, role=Role.VIEWER
+            )
+            if asker.id not in self._state.participants:
+                # Known to the room by name, so its prompt and approvals say who it came from;
+                # never connected, so never a seat.
+                await self._emit(ParticipantJoined(participant=asker))
+            await self._accept(
+                asker,
+                text=(
+                    f"{request.name.removeprefix('Plural · ')} asked Plural in the team's chat, "
+                    "and Plural asks you. Answer from this session and repository; only your "
+                    "last message goes back to the chat, so make it complete and short.\n\n"
+                    + request.text
+                ),
+                delivery=Delivery.FOLLOW_UP,
+                attachments=(),
+                provenance=direct(asker.id, asker.role),
+                via="session",
+                display=f"{request.name}: {request.text}",
+            )
+            if self._state.run is not None:
+                self._peer_runs[self._state.run.id] = request
+            return
         asker = self._state.participants.get(request.participant_id)
         if asker is None:
             return

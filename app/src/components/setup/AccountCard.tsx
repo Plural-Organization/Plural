@@ -125,7 +125,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
       >
         <GoogleMark /> Continue with Google
       </Button>
-      <p className="text-center text-2xs text-muted-foreground">Your Plural account links this computer, so your team and relay know it is you.</p>
+      {shell().can.host ? <p className="text-center text-2xs text-muted-foreground">Your Plural account links this computer, so your team and relay know it is you.</p> : null}
       {error !== null ? <p className="rounded-lg bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive-foreground">{error}</p> : null}
     </div>
   );

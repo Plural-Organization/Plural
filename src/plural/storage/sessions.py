@@ -16,6 +16,8 @@ TITLE_CHARS: Final = 80
 UNTITLED: Final = "(no prompt yet)"
 # The hub channel a host remembers sharing a session in; empty or absent: the session is private.
 HUB_CHANNEL: Final = "hub_channel"
+# The organization a private session was started in, kept on this computer: the hub never hears it.
+ORGANIZATION: Final = "organization"
 
 
 class SessionInfo(BaseModel):
@@ -35,6 +37,7 @@ class SessionInfo(BaseModel):
     forked_before: str | None = None
     # Shown in a hub channel, as far as its host knows.
     shared: bool = False
+    organization: str | None = None
 
 
 def sessions_dir(data_dir: Path) -> Path:
@@ -92,6 +95,7 @@ def read_session(path: Path) -> SessionInfo | None:
             forked_from=meta.get("forked_from") or None,
             forked_before=meta.get("forked_before") or None,
             shared=bool(meta.get(HUB_CHANNEL)),
+            organization=meta.get(ORGANIZATION) or None,
         )
     except (sqlite3.Error, ValueError):
         return None

@@ -3,9 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="frame-src 'self' http: https:; object-src 'none'" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#08090a" />
+    <meta name="apple-mobile-web-app-title" content="Plural" />
     <title>Plural</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <!-- Under assets/: the site in front of this page passes on only the page and that folder. -->
+    <link rel="manifest" href="./assets/app.webmanifest" />
+    <link rel="apple-touch-icon" href="./assets/icon-180.png" />
   </head>
   <body>
     <div id="root"></div>

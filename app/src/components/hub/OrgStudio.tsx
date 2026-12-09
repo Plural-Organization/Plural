@@ -86,7 +86,7 @@ function SidebarPreview({ look, channels }: { look: Look; channels: string[] }) 
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-export function OrgStudio({ organization, owner, members, channels, onSaved, onDeleted, onClose }: {
+export function OrgStudio({ organization, owner, members, channels, onSaved, onDeleted, onClose, embedded = false }: {
   organization: Organization;
   owner: boolean;
   members: OrgMember[];
@@ -94,6 +94,8 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
   onSaved: () => void;
   onDeleted: () => void;
   onClose: () => void;
+  /** A section of the organization's settings window, not a window of its own. */
+  embedded?: boolean;
 }) {
   const [draft, setDraft] = useState<Look>(() => lookOf(organization));
   const [busy, setBusy] = useState(false);
@@ -118,6 +120,7 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
     else onClose();
   };
   useEffect(() => {
+    if (embedded) return;
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") leave();
     };
@@ -132,7 +135,7 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
     try {
       await hub().updateOrganization(organization.id, change);
       onSaved();
-      onClose();
+      if (!embedded) onClose();
     } catch (error) {
       setProblem(reason(error));
     } finally {
@@ -141,12 +144,11 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
   };
   const failed = (error: unknown) => setProblem(t(reason(error)));
 
-  return (
-    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Organization settings")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl">
-        <aside className="flex w-[24rem] shrink-0 flex-col border-e">
+  const body = (
+      <>
+        <aside className={cn("flex shrink-0 flex-col border-e phone:w-full phone:border-e-0", embedded ? "w-[22rem]" : "w-[24rem]")}>
           <div className="border-b px-5 pt-5 pb-4">
-            <h2 className="text-lg font-semibold">{t("Organization settings")}</h2>
+            <h2 className="text-lg font-semibold">{embedded ? t("Profile") : t("Organization settings")}</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">{t("Everyone in {organization} sees these.", { organization: organization.name })}</p>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto pb-24">
@@ -189,7 +191,7 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
             </Section>
             {owner ? (
               <Section title={t("Danger zone")}>
-                <p className="-mt-1 text-xs text-muted-foreground">{t("Deleting the organization takes its channels, chat, topics, context and invites with it.")}</p>
+                <p className="-mt-1 text-xs text-muted-foreground">{t("Deleting the organization takes its channels, chat, topics, pages and invites with it.")}</p>
                 <Button type="button" size="sm" variant="destructive-outline" className="self-start" onClick={() => setRemoving(true)}>
                   <Trash2Icon /> {t("Delete organization")}
                 </Button>
@@ -198,7 +200,7 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
           </div>
         </aside>
 
-        <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-6 overflow-hidden p-6">
+        <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-6 overflow-hidden p-6 phone:hidden">
           <OrgBanner look={draft} className="absolute inset-0 scale-125 opacity-45 blur-3xl saturate-150" />
           <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-background/20 to-background/75" />
           <p className="relative text-xs font-medium text-muted-foreground">{t("How members see it")}</p>
@@ -208,9 +210,11 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
           </div>
         </div>
 
-        <Button type="button" size="icon" variant="ghost" className="absolute end-3 top-3" aria-label={t("Close")} onClick={leave}>
-          <XIcon />
-        </Button>
+        {embedded ? null : (
+          <Button type="button" size="icon" variant="ghost" className="absolute end-3 top-3" aria-label={t("Close")} onClick={leave}>
+            <XIcon />
+          </Button>
+        )}
 
         <div aria-live="polite" className={cn("pointer-events-none absolute inset-x-0 bottom-5 flex justify-center px-4 transition-all duration-300", dirty || problem ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0")}>
           <div key={nudge} className={cn("pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl border bg-popover px-4 py-2.5 shadow-xl", nudge > 0 && "animate-[shake_0.35s_ease-in-out] border-destructive/60")}>
@@ -224,12 +228,14 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
             </Button>
           </div>
         </div>
-      </div>
+      </>
+  );
+  const confirm = (
       <ConfirmDelete
         open={removing}
         layer="z-[130]"
         title={t("Delete {organization}?", { organization: organization.name })}
-        description={t("Its channels, chat, topics, context, invites and shared rooms are deleted for everyone in it. Sessions stay on the computers that run them. This cannot be undone.")}
+        description={t("Its channels, chat, topics, pages, invites and shared sessions are deleted for everyone in it. The sessions themselves stay on the computers that run them. This cannot be undone.")}
         action={t("Delete organization")}
         typed={organization.name}
         onConfirm={async () => {
@@ -238,6 +244,21 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
         }}
         onClose={() => setRemoving(false)}
       />
+  );
+  if (embedded) {
+    return (
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        {body}
+        {confirm}
+      </div>
+    );
+  }
+  return (
+    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8 phone:p-0" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
+      <div role="dialog" aria-modal="true" aria-label={t("Organization settings")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0">
+        {body}
+      </div>
+      {confirm}
     </div>
   );
 }

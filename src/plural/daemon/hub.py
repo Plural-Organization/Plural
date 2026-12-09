@@ -82,6 +82,9 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "orgs/{id}/connector-consents"),
     ("PUT", "connector-consents/{id}"),
     ("DELETE", "connector-consents/{id}"),
+    # Plural in the chat (ADR 0032).
+    ("GET", "orgs/{id}/assistant"),
+    ("PATCH", "orgs/{id}/assistant"),
     # Skills on the hub (ADR 0031).
     ("GET", "orgs/{id}/skills"),
     ("POST", "orgs/{id}/skills"),

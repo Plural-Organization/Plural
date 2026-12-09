@@ -76,6 +76,12 @@ local to its owner, and no hub room record or card is published. Inviting somebo
 grants access to that live room; it does not turn the room into organization data. Publishing it as
 shared is an explicit operation that creates the hub record and shows exactly what will be sent.
 
+A private room started from an organization records that organization's id in its own session on the
+owner's computer, so the app can list it there. The id is a local label: it is never published, grants
+nothing and gives the agent no organization context. Another computer or a phone does not see the room.
+A room shared with a limit (listed or hidden, ADR 0028) states it in its first publication, so it is
+never open in between.
+
 Thus `Organization -> Channel -> Room` means `Organization -> Channel -> shared room record`, not
 that every room a person runs belongs to an organization.
 

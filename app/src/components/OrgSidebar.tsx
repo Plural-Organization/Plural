@@ -1,11 +1,12 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, PanelLeftCloseIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
+import { BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, LockIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
 import type { ChosenPresence, Conversation, OrganizationView, Profile, RoomVisibility, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import type { Organized, Polled, WayIn } from "~/state/hub";
 import type { HubAsk } from "./HubDialogs";
+import { ThreadRow, type Thread } from "./AppSidebar";
 import { ResizeHandle } from "./ResizeHandle";
 import { SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
 import { Button } from "./ui/button";
@@ -20,6 +21,7 @@ import { OrgBanner } from "./hub/OrgBanner";
 import { hub } from "~/state/hub";
 import { useChat, type OrgChat } from "~/state/chat";
 import { useState } from "react";
+import { shell } from "~/platform";
 
 /** Who this person is here, how they show, and the way to their profile and the settings. */
 /** You in the organization: your status and the way to your profile and the settings, at the foot of the left column. */
@@ -66,13 +68,17 @@ export function OrgSidebar({
   joined,
   width,
   onWidth,
-  onCollapse,
   wayIn,
   onOpen,
   onLeave,
   onRemoveRoom,
   onNewChannel,
   onInvite,
+  own,
+  onNewSession,
+  onOpenOwn,
+  onStop,
+  onDelete,
   onShare,
   onAsk,
   onJoinLink,
@@ -94,7 +100,6 @@ export function OrgSidebar({
   joined: ReadonlySet<string>;
   width: number;
   onWidth: (width: number) => void;
-  onCollapse: () => void;
   wayIn: (room: SharedRoom) => WayIn;
   onOpen: (channel: string, room: SharedRoom) => void;
   onLeave: (room: string) => void;
@@ -102,6 +107,13 @@ export function OrgSidebar({
   onRemoveRoom: (channel: string, room: string) => void;
   onNewChannel: () => void;
   onInvite: () => void;
+  /** This person's private sessions of this organization, which only this computer knows. */
+  own: (Thread & { folder: string })[];
+  /** A new session, in `channel` when asked from one. */
+  onNewSession: (channel: string | null) => void;
+  onOpenOwn: (folder: string, room: string) => void;
+  onStop: (room: string) => void;
+  onDelete: (room: string) => void;
   onShare: (channel: string) => void;
   onAsk: (ask: HubAsk) => void;
   onJoinLink: () => void;
@@ -143,7 +155,7 @@ export function OrgSidebar({
       }, (error: unknown) => setDoorProblem(reason(error)));
   };
   return (
-    <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
+    <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground phone:w-full!" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
       <div className="drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 overflow-hidden rounded-tl-[inherit] border-b border-sidebar-border px-3">
         {/* The organization's banner, faint behind its name, so each one reads as its own place. Rounded
@@ -152,28 +164,21 @@ export function OrgSidebar({
         <div aria-hidden className="pointer-events-none absolute inset-0 bg-gradient-to-r from-sidebar/30 via-sidebar/60 to-sidebar" />
         <div className="relative min-w-0 flex-1">
           <Menu>
-            <MenuTrigger className="no-drag flex max-w-full items-center gap-1 rounded-md text-sm font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <MenuTrigger className="no-drag flex max-w-full items-center gap-1 rounded-md text-sm phone:min-h-11 phone:text-base font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <span className="truncate">{view.organization.name}</span>
               <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
             </MenuTrigger>
             <MenuPopup align="start" className="min-w-48">
-              <MenuItem onClick={() => onAsk({ kind: "members" })}>
+              <MenuItem onClick={() => onAsk({ kind: "settings", section: "people" })}>
                 <UsersIcon /> {t("Members")}
               </MenuItem>
               <MenuItem onClick={() => onContext(null)}>
-                <BookOpenIcon /> {t("Organization context")}
+                <BookOpenIcon /> {t("Organization pages")}
               </MenuItem>
-              <MenuItem onClick={() => onAsk({ kind: "connectors" })}>
-                <PlugIcon /> {t("Connectors")}
+              <MenuSeparator />
+              <MenuItem onClick={() => onAsk({ kind: "settings", section: manages ? "plural" : "people" })}>
+                <Settings2Icon /> {t("Organization settings")}
               </MenuItem>
-              <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "organization", organization: view.organization.id, may: manages } })}>
-                <BookMarkedIcon /> {t("Skills")}
-              </MenuItem>
-              {view.me.role === "owner" ? (
-                <MenuItem onClick={() => onAsk({ kind: "edit-organization" })}>
-                  <PencilIcon /> {t("Organization settings")}
-                </MenuItem>
-              ) : null}
             </MenuPopup>
           </Menu>
         </div>
@@ -183,14 +188,11 @@ export function OrgSidebar({
               <UserPlusIcon />
             </Button>
           ) : null}
-          <Button size="icon-sm" variant="ghost" title="Hide the sidebar (⌘B)" onClick={onCollapse}>
-            <PanelLeftCloseIcon />
-          </Button>
         </div>
       </div>
 
       <div className="px-2 py-2">
-        <SidebarActions onJoin={onJoinLink} mission={mission} inbox={inbox} />
+        <SidebarActions onNew={shell().can.host ? () => onNewSession(null) : undefined} onJoin={onJoinLink} mission={mission} inbox={inbox} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
@@ -238,6 +240,7 @@ export function OrgSidebar({
             onOpen={onOpen}
             onLeave={onLeave}
             onRemoveRoom={onRemoveRoom}
+            onNew={onNewSession}
             onShare={onShare}
             onAsk={onAsk}
             onContext={onContext}
@@ -247,6 +250,18 @@ export function OrgSidebar({
             onVisibility={setVisibility}
           />
         ))}
+        {own.length > 0 ? (
+          <section aria-labelledby="own-sessions" className="mb-1.5 border-t border-sidebar-border pt-3">
+            <p id="own-sessions" className="flex items-center gap-1.5 px-2.5 pb-1 text-xs font-medium text-sidebar-muted-foreground" title={t("Stays on this computer; the organization never sees it")}>
+              <LockIcon className="size-3" /> {t("Only me")}
+            </p>
+            <div className="flex flex-col gap-px">
+              {own.map((thread) => (
+                <ThreadRow key={thread.room} thread={thread} depth={0} active={active === thread.room} branches={0} open={false} onToggle={() => undefined} onOpen={() => onOpenOwn(thread.folder, thread.room)} onStop={() => onStop(thread.room)} onDelete={() => onDelete(thread.room)} />
+              ))}
+            </div>
+          </section>
+        ) : null}
         <DirectList
           conversations={conversations}
           me={view.me.account_id}

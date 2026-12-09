@@ -2,7 +2,9 @@
 // after saying what that shows (ADR 0025).
 import { ChevronDownIcon, CopyIcon } from "lucide-react";
 import { ChannelConnectorsDialog, ConnectorsDialog } from "./hub/HubConnectors";
+import { OrgSettings, type SettingsSection } from "./hub/OrgSettings";
 import { type SkillsAt, HubSkillsDialog } from "./hub/HubSkillsDialog";
+import { AssistantDialog } from "./hub/AssistantDialog";
 import { useRef, useState, type ReactNode } from "react";
 import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
@@ -28,7 +30,9 @@ export type HubAsk =
   | { kind: "archive-channel"; channel: string; name: string }
   | { kind: "connectors" }
   | { kind: "channel-connectors"; channel: HubChannel; may: boolean }
-  | { kind: "skills"; at: SkillsAt };
+  | { kind: "skills"; at: SkillsAt }
+  | { kind: "assistant"; organization: string; may: boolean }
+  | { kind: "settings"; section: SettingsSection };
 
 /** A session this computer keeps that could be shared. */
 export interface Shareable {
@@ -190,7 +194,7 @@ function Share({ organizationName, allowed, sessions, onShare, onClose }: {
   const labelled = (item: Shareable) => `${item.title} · ${folderName(item.folder)}`;
   return (
     <Ask
-      title={t("Share a room in this channel")}
+      title={t("Share a session in this channel")}
       blocked={!allowed}
       description={!allowed ? t("You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.", { organization: organizationName }) : t("Everyone in {organization}, new members too, will be able to read the whole room, past included: the conversation, diffs and command output, attachments, the board and team chat except private messages. They come in as viewers; writing needs your yes. The agent and your files stay on this computer.", { organization: organizationName })}
       submit={session === null ? t("Choose a folder and share") : t("Share this session")}
@@ -228,7 +232,7 @@ function Share({ organizationName, allowed, sessions, onShare, onClose }: {
   );
 }
 
-export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk, onOrganization, onChanged, onLeft, onShare }: {
+export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk, onOrganization, onChanged, onLeft, onShare, onPages }: {
   ask: HubAsk | null;
   /** What to call this person in an organization they join. */
   name: string;
@@ -248,18 +252,48 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
   onLeft: () => void;
   /** Shares `session` in `channel`, or a new room in a folder asked for; false when none was chosen. */
   onShare: (channel: string, session: Shareable | null) => Promise<boolean>;
+  /** Opens the organization's pages. */
+  onPages: () => void;
 }) {
   if (ask === null) return null;
   const close = () => onAsk(null);
+  // The organization's own settings are sections of one window.
+  const section: SettingsSection | null =
+    ask.kind === "settings" ? ask.section
+    : ask.kind === "members" ? "people"
+    : ask.kind === "connectors" ? "connectors"
+    : ask.kind === "assistant" ? "plural"
+    : ask.kind === "edit-organization" ? "profile"
+    : ask.kind === "skills" && ask.at.level === "organization" ? "skills"
+    : null;
+  if (section !== null) {
+    return view === null ? null : (
+      <OrgSettings
+        view={view}
+        members={members}
+        channels={channels}
+        section={section}
+        onSection={(next) => onAsk({ kind: "settings", section: next })}
+        onPages={() => { close(); onPages(); }}
+        onInvite={() => onAsk({ kind: "invite", organization: view.organization.id })}
+        onChanged={onChanged}
+        onLeft={() => { close(); onLeft(); }}
+        onClose={close}
+      />
+    );
+  }
   if (ask.kind === "invite") {
     return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} onClose={close} />;
   }
   if (ask.kind === "members") {
-    return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;
+    return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onInvite={() => onAsk({ kind: "invite", organization: view.organization.id })} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;
   }
   if (ask.kind === "edit-organization") {
     if (view === null) return null;
     return <OrgStudio key="edit-organization" organization={view.organization} owner={view.me.role === "owner"} members={members} channels={channels} onSaved={onChanged} onDeleted={() => { close(); onLeft(); }} onClose={close} />;
+  }
+  if (ask.kind === "assistant") {
+    return <AssistantDialog organization={ask.organization} may={ask.may} onClose={close} />;
   }
   if (ask.kind === "skills") {
     return <HubSkillsDialog at={ask.at} onClose={close} />;
@@ -294,7 +328,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
       <Ask
         key="archive-channel"
         title={t("Archive #{name}?", { name: ask.name })}
-        description={t("The channel and the rooms shared in it leave everyone's list, and it cannot be brought back. The sessions stay on their hosts' computers.")}
+        description={t("The channel and the sessions shared in it leave everyone's list, and it cannot be brought back. The sessions stay on their hosts' computers.")}
         submit={t("Archive channel")}
         danger
         onClose={close}
@@ -311,7 +345,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
       <Ask
         key="channel"
         title={t("New channel")}
-        description={t("A channel is where a team shares rooms. Everyone in the organization sees it.")}
+        description={t("A channel is where a team shares sessions. Everyone in the organization sees it.")}
         fields={[{ key: "name", label: t("Name") }]}
         submit={t("Create")}
         onClose={close}
@@ -326,6 +360,8 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
   if (ask.kind === "share") {
     return <Share key="share" organizationName={ask.organizationName} allowed={view === null || canShare(view.me)} sessions={sessions} onShare={(session) => onShare(ask.channel, session)} onClose={close} />;
   }
+  // Settings opened above, or not at all with no organization on screen.
+  if (ask.kind === "settings") return null;
   const switcher = (
     <button type="button" className="self-start text-xs text-muted-foreground underline hover:text-foreground" onClick={() => onAsk({ kind: "add", join: !ask.join })}>
       {ask.join ? t("Create a new organization instead") : t("I have an invite code")}
@@ -350,7 +386,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     <Ask
       key="create"
       title={t("New organization")}
-      description={t("A space for your team: channels, and the rooms people share in them.")}
+      description={t("A space for your team: channels, and the sessions people share in them.")}
       fields={[{ key: "name", label: t("Name") }]}
       submit={t("Create")}
       extra={switcher}

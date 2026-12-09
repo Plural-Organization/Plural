@@ -4,7 +4,7 @@ import { usePreferences } from "~/state/preferences";
 import { Spinner } from "./ui/spinner";
 import { Skeleton } from "./ui/skeleton";
 import { t } from "~/i18n";
-import { ChevronRightIcon, DoorOpenIcon, EllipsisIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PanelLeftCloseIcon, PlusIcon, SquarePenIcon, GitBranchIcon } from "lucide-react";
+import { ChevronRightIcon, DoorOpenIcon, EllipsisIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PlusIcon, SquarePenIcon, GitBranchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { shell, ago, folderName } from "~/platform";
@@ -14,6 +14,7 @@ import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Avatar } from "./chat/Timeline";
+import { ProviderLogo } from "./ProviderLogo";
 
 export interface Thread {
   room: string;
@@ -24,7 +25,11 @@ export interface Thread {
   people: number;
   /** The session it was branched from, when that one is in the same project. */
   parent: string | null;
+  /** Another agent's session in this folder, not yet continued in Plural: opening it brings it in. */
+  source?: "claude-code" | "codex";
 }
+
+const SOURCE = { "claude-code": { logo: "claude_code", name: "Claude Code" }, codex: { logo: "codex_cli", name: "Codex" } } as const;
 
 export interface Project {
   folder: string;
@@ -36,7 +41,6 @@ interface AppSidebarProps {
   active: string | null;
   width: number;
   onWidth: (width: number) => void;
-  onCollapse: () => void;
   onOpenFolder: () => void;
   onNewSession: (folder: string) => void;
   onOpen: (folder: string, room: string) => void;
@@ -56,7 +60,7 @@ interface AppSidebarProps {
 }
 
 
-export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, inbox, loading = false, pending = null }: AppSidebarProps) {
+export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, inbox, loading = false, pending = null }: AppSidebarProps) {
   const prefs = usePreferences();
   const SHOWN = prefs.perProject;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -72,31 +76,32 @@ export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpe
   };
 
   return (
-    <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width }}>
+    <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground phone:w-full!" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
       <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center gap-2 border-b border-sidebar-border px-3">
         <LogoMark className="size-4 text-foreground" />
         <span className="text-sm font-semibold tracking-tight">Plural</span>
         <div className="no-drag ms-auto flex items-center">
-          <Button size="icon-sm" variant="ghost" title="Open a project folder" onClick={onOpenFolder}>
-            <FolderPlusIcon />
-          </Button>
-          <Button size="icon-sm" variant="ghost" title="Hide the sidebar (⌘B)" onClick={onCollapse}>
-            <PanelLeftCloseIcon />
-          </Button>
+          {shell().can.host ? (
+            <Button size="icon-sm" variant="ghost" title="Open a project folder" onClick={onOpenFolder}>
+              <FolderPlusIcon />
+            </Button>
+          ) : null}
         </div>
       </div>
 
       <div className="px-2 py-2">
-        <button
-          type="button"
-          onClick={() => (projects[0] ? onNewSession(projects[0].folder) : onOpenFolder())}
-          className={NAV_ROW}
-        >
-          <SquarePenIcon className="size-5" />
-          <span className={NAV_LABEL}>{t("New session")}</span>
-          <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground">⌘N</kbd>
-        </button>
+        {shell().can.host ? (
+          <button
+            type="button"
+            onClick={() => (projects[0] ? onNewSession(projects[0].folder) : onOpenFolder())}
+            className={NAV_ROW}
+          >
+            <SquarePenIcon className="size-5" />
+            <span className={NAV_LABEL}>{t("New session")}</span>
+            <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">⌘N</kbd>
+          </button>
+        ) : null}
         <SidebarActions onJoin={onJoin} mission={mission} inbox={inbox} />
       </div>
 
@@ -113,14 +118,14 @@ export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpe
                     data-active={active === item.room || undefined}
                     onClick={() => onOpenJoined(item.room)}
                     title={item.host ? `Hosted by ${item.host}` : item.room}
-                    className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
+                    className="flex h-10 w-full min-w-0 items-center gap-2.5 phone:h-13 phone:text-base pointer-coarse:pe-10 rounded-lg px-2 text-left text-sm text-sidebar-muted-foreground hover:bg-foreground/5 hover:text-sidebar-foreground data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
                   >
                     <Avatar name={item.host ?? item.room} className="size-7" />
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>
                     <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums group-hover/row:opacity-0">{ago(new Date(item.seenAt).toISOString())}</span>
                   </button>
                   <Menu>
-                    <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label="Joined session actions">
+                    <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label="Joined session actions">
                       <EllipsisIcon />
                     </MenuTrigger>
                     <MenuPopup align="end" className="min-w-48">
@@ -134,8 +139,10 @@ export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpe
             </div>
           </>
         ) : null}
-        <p className="px-(--sidebar-row-content-inset) pt-2 pb-1 text-xs font-medium text-sidebar-muted-foreground">{t("Projects")}</p>
-        {projects.length === 0 ? (
+        {shell().can.host ? <p className="px-(--sidebar-row-content-inset) pt-2 pb-1 text-xs font-medium text-sidebar-muted-foreground">{t("Projects")}</p> : null}
+        {!shell().can.host ? (
+          joined.length === 0 ? <p className="px-(--sidebar-row-content-inset) py-3 text-sm leading-relaxed text-pretty text-sidebar-muted-foreground">{t("Sessions run on a computer. Open one from your organization's channels, or join with a link.")}</p> : null
+        ) : projects.length === 0 ? (
           <button type="button" onClick={onOpenFolder} className="mx-1 mt-1 flex w-[calc(100%-0.5rem)] flex-col items-start gap-1 rounded-xl border border-dashed p-3 text-left text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover">
             <FolderPlusIcon className="size-4" />
             {t("Open a project folder to start a session there.")}
@@ -157,7 +164,7 @@ export function AppSidebar({ projects, active, width, onWidth, onCollapse, onOpe
                   <FolderIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
                   <span className="min-w-0 truncate font-medium">{folderName(project.folder)}</span>
                 </button>
-                <Button size="icon-xs" variant="ghost" className="me-1 opacity-0 group-hover/project:opacity-100" title="New session here" onClick={() => onNewSession(project.folder)}>
+                <Button size="icon-xs" variant="ghost" className="me-1 opacity-0 group-hover/project:opacity-100 pointer-coarse:opacity-100" title="New session here" onClick={() => onNewSession(project.folder)}>
                   <PlusIcon />
                 </Button>
               </div>
@@ -259,7 +266,7 @@ function holds(node: ThreadNode, room: string | null): boolean {
   return room !== null && node.children.some((child) => child.thread.room === room || holds(child, room));
 }
 
-function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, onStop, onDelete }: { thread: Thread; depth: number; active: boolean; branches: number; open: boolean; onToggle: () => void; onOpen: () => void; onStop: () => void; onDelete: () => void }) {
+export function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, onStop, onDelete }: { thread: Thread; depth: number; active: boolean; branches: number; open: boolean; onToggle: () => void; onOpen: () => void; onStop: () => void; onDelete: () => void }) {
   // Branches step in under their session; the glyph says what they are.
   const inset = `${2.25 + Math.max(0, depth - 1) * 0.875}rem`;
   return (
@@ -270,10 +277,13 @@ function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, on
         data-active={active || undefined}
         onClick={onOpen}
         style={{ paddingInlineStart: depth > 0 ? inset : undefined }}
-        className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg ps-9 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-foreground/5 data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
+        className="flex h-8 w-full min-w-0 items-center gap-2 phone:h-11 phone:text-base pointer-coarse:pe-10 rounded-lg ps-9 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-foreground/5 data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
       >
         {depth > 0 ? <GitBranchIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color) opacity-70" aria-label={t("Branch")} /> : null}
-        <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+        {thread.source !== undefined ? <ProviderLogo id={SOURCE[thread.source].logo} label={SOURCE[thread.source].name} size={14} /> : null}
+        <span className={cn("min-w-0 flex-1 truncate", thread.source !== undefined && "text-sidebar-foreground/65")} title={thread.source !== undefined ? t("From {agent}: opens in Plural with its history", { agent: SOURCE[thread.source].name }) : undefined}>
+          {thread.title}
+        </span>
         {branches > 0 && !open ? (
           <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-sidebar-muted-foreground tabular-nums" title={branches === 1 ? t("1 branch") : t("{count} branches", { count: branches })}>
             <GitBranchIcon className="size-3" />
@@ -300,9 +310,9 @@ function ThreadRow({ thread, depth, active, branches, open, onToggle, onOpen, on
           <ChevronRightIcon className={cn("size-3 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]", open && "rotate-90")} />
         </button>
       ) : null}
-      {thread.running || shell().kind === "desktop" ? (
+      {thread.source === undefined && (thread.running || shell().kind === "desktop") ? (
         <Menu>
-          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100" />} aria-label="Session actions">
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label="Session actions">
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end" className="min-w-52">
