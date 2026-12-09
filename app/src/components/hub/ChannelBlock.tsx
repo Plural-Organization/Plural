@@ -233,23 +233,13 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
             </span>
           </button>
         </RoomPreview>
-        {joined.has(room.id) ? (
+        {/* A room someone joined from here is still theirs to manage: leaving it only drops it on this computer. */}
+        {joined.has(room.id) || room.owner_account_id === me || manages ? (
           <Menu>
             <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
               <EllipsisIcon />
             </MenuTrigger>
-            <MenuPopup align="end" className="min-w-48">
-              <MenuItem variant="destructive" onClick={() => onLeave(room.id)}>
-                <DoorOpenIcon /> {t("Leave and forget")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        ) : room.owner_account_id === me || manages ? (
-          <Menu>
-            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
-              <EllipsisIcon />
-            </MenuTrigger>
-            <MenuPopup align="end" className="min-w-64">
+            <MenuPopup align="end" className={room.owner_account_id === me || manages ? "min-w-64" : "min-w-48"}>
               {room.entry === "owner" ? (
                 <>
                   <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "room", room, may: true } })}>
@@ -278,9 +268,16 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                   <MenuSeparator />
                 </>
               ) : null}
+              {joined.has(room.id) ? (
+                <MenuItem variant="destructive" onClick={() => onLeave(room.id)}>
+                  <DoorOpenIcon /> {t("Leave and forget")}
+                </MenuItem>
+              ) : null}
+              {room.owner_account_id === me || manages ? (
               <MenuItem variant="destructive" onClick={() => onRemoveRoom(room.channel_id, room.id)}>
                 <XIcon /> {t("Remove from channel")}
               </MenuItem>
+              ) : null}
             </MenuPopup>
           </Menu>
         ) : null}

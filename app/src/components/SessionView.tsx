@@ -970,9 +970,12 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       {typers.length > 0 ? (
         // Takes no room of its own, so the feed does not jump each time someone starts or stops.
         <div className="pointer-events-none relative h-0 shrink-0" aria-live="polite">
-          <p className="absolute start-(--workspace-gutter) bottom-1 z-10 rounded-md bg-background/80 px-1.5 text-2xs text-muted-foreground backdrop-blur-sm">
-            {typers.length > 2 ? t("{count} people are typing…", { count: String(typers.length) }) : typers.length === 1 ? t("{names} is typing…", { names: typers[0]! }) : t("{names} are typing…", { names: typers.join(` ${t("and")} `) })}
-          </p>
+          {/* In the chat's own column, just above the box, where the eye already is. */}
+          <div className="absolute inset-x-0 bottom-1 z-10 mx-auto w-full max-w-(--chat-content-max-width) px-(--workspace-gutter)">
+            <p className="ms-2 w-fit rounded-md bg-background/80 px-1.5 text-xs text-muted-foreground backdrop-blur-sm">
+              {typers.length > 2 ? t("{count} people are typing…", { count: String(typers.length) }) : typers.length === 1 ? t("{names} is typing…", { names: typers[0]! }) : t("{names} are typing…", { names: typers.join(` ${t("and")} `) })}
+            </p>
+          </div>
         </div>
       ) : null}
       <QuoteButton enabled={active && me != null && me.role !== "viewer"} onQuote={(text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 }))} />
