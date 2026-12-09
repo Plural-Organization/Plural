@@ -1229,6 +1229,8 @@ export const zh: Record<string, string> = {
   "Mention @Plural in a channel, a topic or a direct chat, and it answers there from the chat, the team's pages and the channel's connectors.": "在频道、话题或私聊中提及 @Plural，它会根据聊天、团队页面和频道连接器在原处回答。",
   "Required, e.g. {model}": "必填，例如 {model}",
   "{model} unless you name one": "未指定时使用 {model}",
+  "Quoted": "引用",
+  "Remove the quote": "移除引用",
   "Owners and admins set up Plural.": "Plural 由所有者和管理员设置。",
   "Plural in the chat": "聊天中的 Plural",
   "Remove the key": "删除密钥",
