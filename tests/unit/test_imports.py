@@ -133,3 +133,15 @@ def test_a_session_in_a_throwaway_folder_is_not_offered(tmp_path: Path) -> None:
         {"type": "user", "cwd": "/private/tmp", "message": {"content": "what is the codeword?"}},
     )
     assert find(tmp_path) == []
+
+
+def test_a_session_in_the_home_folder_itself_is_not_offered(tmp_path: Path) -> None:
+    lines(
+        tmp_path / ".claude/projects/-home/chat.jsonl",
+        {"type": "user", "cwd": str(tmp_path), "message": {"content": "free up disk space"}},
+    )
+    lines(
+        tmp_path / ".claude/projects/-home-app/run.jsonl",
+        {"type": "user", "cwd": str(tmp_path / "app"), "message": {"content": "fix the build"}},
+    )
+    assert [item.workspace for item in find(tmp_path)] == [str(tmp_path / "app")]

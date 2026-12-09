@@ -1,5 +1,5 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, LockIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, UserPlusIcon, UsersIcon } from "lucide-react";
+import { BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, LockIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, UserPlusIcon } from "lucide-react";
 import type { ChosenPresence, Conversation, OrganizationView, Profile, RoomVisibility, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -167,14 +167,11 @@ export function OrgSidebar({
               <ChevronDownIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
             </MenuTrigger>
             <MenuPopup align="start" className="min-w-48">
-              <MenuItem onClick={() => onAsk({ kind: "settings", section: "people" })}>
-                <UsersIcon /> {t("Members")}
-              </MenuItem>
               <MenuItem onClick={() => onContext(null)}>
                 <BookOpenIcon /> {t("Organization pages")}
               </MenuItem>
               <MenuSeparator />
-              <MenuItem onClick={() => onAsk({ kind: "settings", section: manages ? "plural" : "people" })}>
+              <MenuItem onClick={() => onAsk({ kind: "settings", section: "people" })}>
                 <Settings2Icon /> {t("Organization settings")}
               </MenuItem>
             </MenuPopup>
