@@ -175,7 +175,7 @@ export function browserShell(): Shell {
   return {
     ...bridge,
     kind: "browser",
-    can: { host: HOSTS, git: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "" },
+    can: { host: HOSTS, git: false, reveal: false, computers: ACCOUNTS_URL !== "", device: ACCOUNTS_URL !== "", remote: REMOTE, hub: ACCOUNTS_URL !== "", imports: false },
     hubTransport: () => fetchHubTransport({ base: ACCOUNTS_URL }),
     machines: async (): Promise<Machine[]> => ((await accounts.me())?.machines ?? []).filter((machine) => !machine.revoked),
     revokeMachine: (id) => accounts.revokeMachine(id),

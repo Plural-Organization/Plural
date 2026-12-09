@@ -185,6 +185,8 @@ export interface Capabilities {
   remote: boolean;
   /** Organizations, channels and shared rooms (ADR 0021): the desktop app always, a browser build made for a Plural with accounts. */
   hub: boolean;
+  /** Continue this computer's Claude Code and Codex sessions, which its daemon lists only to the apps on it, never to a page. */
+  imports: boolean;
 }
 
 /** The shell around the page: the desktop app's main process, or the browser (ADR 0022). */
@@ -213,7 +215,7 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, computers: false, device: false, remote: false, hub: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account?.linked === true, email: account?.email ?? null };
         }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }

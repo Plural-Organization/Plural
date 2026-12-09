@@ -210,9 +210,11 @@ export function App() {
   const refresh = useCallback(async () => {
     const [list, running] = await Promise.all([listSessions().catch(() => [] as SavedSession[]), listHosted().catch(() => [] as Hosted[])]);
     setSessions(list);
-    void listForeign()
-      .then((rows) => setForeign(rows.filter((row) => row.room === null)))
-      .catch(() => setForeign([]));
+    if (shell().can.imports) {
+      void listForeign()
+        .then((rows) => setForeign(rows.filter((row) => row.room === null)))
+        .catch(() => setForeign([]));
+    }
     setHosted(running);
     setListed(true);
   }, []);
