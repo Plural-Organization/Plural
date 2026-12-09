@@ -133,7 +133,9 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
     setBusy(true);
     setProblem(null);
     try {
-      await hub().updateOrganization(organization.id, change);
+      // The hub keeps a picture as a link of its own, not the `data:` URL sent: start over from what it kept.
+      const kept = await hub().updateOrganization(organization.id, change);
+      setDraft(lookOf(kept.organization));
       onSaved();
       if (!embedded) onClose();
     } catch (error) {
