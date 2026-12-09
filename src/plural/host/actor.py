@@ -199,6 +199,7 @@ from plural.protocol.commands import (
     SkillsRemove,
     SkillsSearch,
     TraceGet,
+    TrustedSet,
     TypingSet,
 )
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo
@@ -281,6 +282,7 @@ from plural.protocol.events import (
     ToolsLoaded,
     ToolStarted,
     TraceFound,
+    TrustedChanged,
     UsageRecorded,
 )
 from plural.protocol.hub import RoomQuestion
@@ -629,6 +631,11 @@ class SessionActor:
             if changed is not None:
                 await self._emit(changed, actor_id=self._host.id)
         await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
+        # Like danger mode, trust never survives a restart.
+        for person in self._state.trusted:
+            await self._emit(
+                TrustedChanged(participant_id=person, enabled=False), actor_id=self._host.id
+            )
         if self._imported is not None:
             with suppress(Conflict):
                 await self._import_briefing(self._host, self._imported)
@@ -989,6 +996,8 @@ class SessionActor:
                 await self._set_prompt_mode(command.mode, actor_id=participant.id)
             case ApproverSet():
                 await self._set_approver(command, actor_id=participant.id)
+            case TrustedSet():
+                await self._set_trusted(command, actor_id=participant.id)
             case HostHandoverOffer() | HostHandoverAnswer() | HostHandoverCancel():
                 await self._handover_step(participant, command)
             case HostHandoverFetch() | HostHandoverReady():
@@ -1785,6 +1794,20 @@ class SessionActor:
         if (person.id in self._state.approvers) is not command.enabled:
             await self._emit(
                 ApproverChanged(participant_id=person.id, enabled=command.enabled),
+                actor_id=actor_id,
+            )
+
+    async def _set_trusted(self, command: TrustedSet, *, actor_id: str) -> None:
+        person = self._state.participants.get(command.participant_id)
+        if person is None:
+            raise NotFound(f"participant {command.participant_id}")
+        if command.enabled and person.role is not Role.PARTICIPANT:
+            raise Invalid("only a participant who can write can be trusted")
+        if command.enabled and not person.connected:
+            raise Invalid("only someone in the room can be trusted")
+        if (person.id in self._state.trusted) is not command.enabled:
+            await self._emit(
+                TrustedChanged(participant_id=person.id, enabled=command.enabled),
                 actor_id=actor_id,
             )
 
@@ -2940,13 +2963,24 @@ class SessionActor:
             self._ledger.observe(event)
         if self._run_changes is not None:
             self._run_changes.observe(event)
-        if isinstance(event, PolicyRuleAdded | PolicyRuleRemoved | PermissionModeChanged):
+        if isinstance(
+            event,
+            PolicyRuleAdded
+            | PolicyRuleRemoved
+            | PermissionModeChanged
+            | TrustedChanged
+            | ParticipantLeft
+            | ParticipantRoleChanged
+            | ParticipantRevoked
+            | HostHandedOver,
+        ):
             self._sync_policy()
         self._publisher.publish(record)
 
     def _sync_policy(self) -> None:
         self._gate.use_session_rules(policies.to_rules(self._state.policy))
         self._gate.use_mode(self._state.permission_mode)
+        self._gate.use_trusted(frozenset(self._state.trusted))
 
 
 class _PluginSessions:

@@ -76,6 +76,7 @@ from plural.protocol.commands import (
     SkillsRemove,
     SkillsSearch,
     TraceGet,
+    TrustedSet,
     TypingSet,
 )
 from plural.protocol.models import Model, Role
@@ -96,6 +97,8 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         # The host and an approver it named; core/approvals.py checks the rest.
         ApprovalRespond: CONTRIBUTORS,
         ApproverSet: HOST_ONLY,
+        # Like danger mode, for one person: the host alone decides it (core/policy/engine.py).
+        TrustedSet: HOST_ONLY,
         # The host offers its seat; only the one offered answers, which core/handover.py checks.
         HostHandoverOffer: HOST_ONLY,
         HostHandoverAnswer: CONTRIBUTORS,

@@ -168,6 +168,8 @@ class Provenance(Model):
     # A run that may only read: nothing it does may change or send anything, whatever the room's
     # mode and rules say. It stays on for everything that joins the run (ADR 0026).
     read_only: bool = False
+    # Another guest's prompt joined the run: no one guest's trust covers it any more.
+    mixed: bool = False
 
 
 class Usage(Model):
@@ -683,6 +685,9 @@ class SessionState(Model):
     prompt_mode: PromptMode = PromptMode.OPEN
     # Participants the host let answer a tool call, besides the host: once or reject, never a rule.
     approvers: tuple[str, ...] = ()
+    # Participants the host trusts like danger mode: their own runs write and run unasked. Only
+    # for this start of the session, and never for a colleague's inbox item or a mixed run.
+    trusted: tuple[str, ...] = ()
     # An offer of the host's seat to a participant; None when nobody is taking it over.
     handover: HandoverView | None = None
     # How many times the host's seat has changed hands. What the first host wrote is, to the next

@@ -206,6 +206,7 @@ export interface EventsSchema {
     | ParticipantRevoked
     | PromptModeChanged
     | ApproverChanged
+    | TrustedChanged
     | HostHandoverOffered
     | HostHandoverAccepted
     | HostHandoverEnded
@@ -384,6 +385,15 @@ export interface ApproverChanged {
   enabled: boolean;
   participant_id: string;
   type: "approver.changed";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "TrustedChanged".
+ */
+export interface TrustedChanged {
+  enabled: boolean;
+  participant_id: string;
+  type: "trusted.changed";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1022,6 +1032,7 @@ export interface PromptAccepted {
 export interface Provenance {
   initiator_id: string;
   initiator_role: Role;
+  mixed: boolean;
   origin: Origin;
   read_only: boolean;
 }
@@ -1714,6 +1725,7 @@ export interface SessionState {
   skills: SkillView[];
   summary: string | null;
   transcript: TranscriptEntry[];
+  trusted: string[];
   usage: UsageLine[];
 }
 /**
@@ -1836,6 +1848,7 @@ export interface EventRecord {
     | ParticipantRevoked
     | PromptModeChanged
     | ApproverChanged
+    | TrustedChanged
     | HostHandoverOffered
     | HostHandoverAccepted
     | HostHandoverEnded

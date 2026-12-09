@@ -14,6 +14,7 @@ export function emptyState(): SessionState {
     last_seq: 0,
     prompt_mode: "open",
     approvers: [],
+    trusted: [],
     handover: null,
     handovers: 0,
     guest_agent: "host",
@@ -85,13 +86,14 @@ function apply(state: SessionState, record: EventRecord): SessionState {
     case "participant.left": {
       const left = patchParticipant(state, event.participant_id, { connected: false });
       // Someone who left cannot run a task, so they stop lending their agent.
-      return { ...left, helpers: without(left.helpers, event.participant_id), peer_requests: withoutAsker(left.peer_requests, event.participant_id), briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
+      return { ...left, helpers: without(left.helpers, event.participant_id), trusted: (left.trusted ?? []).filter((id) => id !== event.participant_id), peer_requests: withoutAsker(left.peer_requests, event.participant_id), briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
     }
     case "participant.role_changed": {
       const patched = patchParticipant(state, event.participant_id, { role: event.role });
       return {
         ...patched,
         approvers: event.role === "participant" ? patched.approvers : patched.approvers.filter((id) => id !== event.participant_id),
+        trusted: event.role === "participant" ? patched.trusted : (patched.trusted ?? []).filter((id) => id !== event.participant_id),
         access_requests: without(patched.access_requests, event.participant_id),
       };
     }
@@ -100,6 +102,7 @@ function apply(state: SessionState, record: EventRecord): SessionState {
         ...state,
         participants: without(state.participants, event.participant_id),
         approvers: state.approvers.filter((id) => id !== event.participant_id),
+        trusted: (state.trusted ?? []).filter((id) => id !== event.participant_id),
         access_requests: without(state.access_requests, event.participant_id),
         briefing_requests: withoutAsker(state.briefing_requests, event.participant_id),
       };
@@ -167,6 +170,10 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       return { ...state, handover: null };
     case "host.handed_over":
       return handedOver(state, event);
+    case "trusted.changed": {
+      const others = (state.trusted ?? []).filter((id) => id !== event.participant_id);
+      return { ...state, trusted: event.enabled ? [...others, event.participant_id] : others };
+    }
     case "approver.changed": {
       const others = state.approvers.filter((id) => id !== event.participant_id);
       return { ...state, approvers: event.enabled ? [...others, event.participant_id] : others };
@@ -342,6 +349,7 @@ function handedOver(state: SessionState, event: Extract<EventRecord["event"], { 
     handovers: state.handovers + 1,
     // Mirrors the host: a new host names its own approvers and decides who may walk in.
     approvers: [],
+    trusted: [],
     admission: "approve",
     access_requests: without(state.access_requests, took),
     briefing_requests: Object.fromEntries(

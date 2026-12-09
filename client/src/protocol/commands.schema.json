@@ -2200,6 +2200,27 @@
       },
       "type": "object"
     },
+    "TrustedSet": {
+      "description": "The host trusts a participant: what their own prompts start runs as in danger mode.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "trusted.set",
+          "default": "trusted.set",
+          "type": "string"
+        }
+      },
+      "required": [
+        "participant_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
     "TypingSet": {
       "properties": {
         "type": {
@@ -2292,7 +2313,8 @@
           "skills.install": "#/$defs/SkillsInstall",
           "skills.remove": "#/$defs/SkillsRemove",
           "skills.search": "#/$defs/SkillsSearch",
-          "trace.get": "#/$defs/TraceGet"
+          "trace.get": "#/$defs/TraceGet",
+          "trusted.set": "#/$defs/TrustedSet"
         },
         "propertyName": "type"
       },
@@ -2368,6 +2390,9 @@
         },
         {
           "$ref": "#/$defs/ApproverSet"
+        },
+        {
+          "$ref": "#/$defs/TrustedSet"
         },
         {
           "$ref": "#/$defs/HostHandoverOffer"

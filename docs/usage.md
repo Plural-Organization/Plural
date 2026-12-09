@@ -277,6 +277,10 @@ Deny rules hold in every mode, and a run that contains a participant's prompt st
 
 Hosts who tire of answering for every command a guest's prompt starts can turn on the **danger zone** with `/danger on` (`/danger off` turns it off). From then on the edits and commands a guest or a person with write access asks the agent for run on your computer without asking you, and everyone in the room sees a red *Danger zone* mark. A command can do anything your account can, so you answer for everything that runs while it is on. It does **not** open what lies outside the project: a folder outside the session, or a file the built-in protections cover, still asks you or is refused, deny rules still hold, and plan mode still refuses changes. It is never one key away (`shift+tab` skips it, and there is no command-line flag for it) and it switches off when the room restarts.
 
+#### Trusting one person
+
+To skip the Allow button for one colleague and not for everyone, open their menu in the people panel and pick **Trust: run their prompts without asking**. What their own prompts start then edits and runs on your computer as in the danger zone, while everyone else still asks. Everyone sees a *trusted* mark by their name. It does not cover a colleague's inbox item or a run someone else's prompt joined, and the same limits as the danger zone hold. Trust ends when they leave or lose write access, and when the room restarts; pick **Ask me again for their runs** to end it sooner.
+
 ## Folders outside the session
 
 The agent's file tools (`read`, `ls`, `glob`, `grep`, `write`, `edit`, `multi_edit`) work inside the folder the session was started in. A path outside it is refused, unless the host opens that folder first.

@@ -2,7 +2,7 @@
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
 import { shell } from "~/platform";
-import { canBeApprover, canHandOver, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
+import { canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
   ArrowLeftRightIcon,
@@ -21,6 +21,7 @@ import {
   ScrollTextIcon,
   SearchIcon,
   ShieldCheckIcon,
+  ZapIcon,
   SparklesIcon,
   Trash2Icon,
   UsersIcon,
@@ -168,6 +169,7 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
       <Heading title={t("{count} in this session", { count: people.length })} />
       {people.map((person) => {
         const approver = state.approvers.includes(person.id);
+        const trusted = isTrusted(state, person.id);
         return (
           <Row
             key={person.id}
@@ -176,6 +178,11 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
               <>
                 {label(state, person)}
                 {person.id === projection.meId ? <span className="text-muted-foreground"> {t("(you)")}</span> : null}
+                {trusted ? (
+                  <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-destructive/10 px-1.5 py-px align-middle text-[10px] font-medium text-destructive-foreground" title={t("Trusted: what their prompts start writes and runs without asking the host")}>
+                    <ZapIcon className="size-2.5" /> {t("trusted")}
+                  </span>
+                ) : null}
               </>
             }
             detail={[t(person.role), projection.typing.has(person.id) && person.id !== projection.meId ? t("typing…") : null, approver && person.role === "participant" ? t("approves for the host") : null, person.connected ? null : t("offline"), state.helpers?.[person.id] ? t("lends their {agent}", { agent: state.helpers[person.id]!.agent }) : null].filter(Boolean).join(" · ")}
@@ -194,6 +201,18 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
                     {canBeApprover(person) ? (
                       <MenuItem onClick={() => send({ type: "approver.set", participant_id: person.id, enabled: !approver })}>
                         <ShieldCheckIcon /> {approver ? t("Stop approving for me") : t("Let them approve for me")}
+                      </MenuItem>
+                    ) : null}
+                    {canBeTrusted(person) || trusted ? (
+                      <MenuItem
+                        variant={trusted ? undefined : "destructive"}
+                        onClick={() => {
+                          if (trusted || window.confirm(t("Trust {name}? What their prompts start will edit files and run commands on your computer without asking you, until they leave or the session restarts. Folders outside the project and protected files still ask.", { name: person.name }))) {
+                            send({ type: "trusted.set", participant_id: person.id, enabled: !trusted });
+                          }
+                        }}
+                      >
+                        <ZapIcon /> {trusted ? t("Ask me again for their runs") : t("Trust: run their prompts without asking")}
                       </MenuItem>
                     ) : null}
                     <MenuItem onClick={() => send({ type: "participant.set_role", participant_id: person.id, role: person.role === "viewer" ? "participant" : "viewer" })}>

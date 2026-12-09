@@ -9,6 +9,7 @@ from plural.protocol.models import (
     PermissionMode,
     PolicyAction,
     Provenance,
+    Role,
     ToolRisk,
     Usage,
 )
@@ -50,12 +51,32 @@ class Policy(Model):
     default: PolicyAction = PolicyAction.ASK
     mode: PermissionMode = PermissionMode.DEFAULT
     guest_run_tokens: int | None = None
+    # Participants the host trusts: their own runs go as in danger mode.
+    trusted: frozenset[str] = frozenset()
 
     def with_session(self, session: RuleSet) -> Self:
         return self.model_copy(update={"session": session})
 
     def with_mode(self, mode: PermissionMode) -> Self:
         return self.model_copy(update={"mode": mode})
+
+    def with_trusted(self, trusted: frozenset[str]) -> Self:
+        return self.model_copy(update={"trusted": trusted})
+
+
+def effective_mode(policy: Policy, provenance: Provenance) -> PermissionMode:
+    """The room's mode, or danger mode for a run that only a trusted participant started. Plan mode
+    holds for everyone; a colleague's inbox item and a run another guest joined are never
+    trusted."""
+    if (
+        policy.mode is not PermissionMode.PLAN
+        and provenance.initiator_id in policy.trusted
+        and provenance.initiator_role is Role.PARTICIPANT
+        and provenance.origin is not Origin.INBOX
+        and not provenance.mixed
+    ):
+        return PermissionMode.DANGER
+    return policy.mode
 
 
 def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance) -> Decision:
@@ -70,15 +91,20 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
     reason = "session rule" if session else "policy rule" if base else "default"
     if policy.mode is PermissionMode.PLAN and _changes_things(invocation, action):
         return Decision(action=PolicyAction.DENY, reason=PLAN_MODE)
-    unlocked = invocation.risk in UNLOCKED.get(policy.mode, frozenset())
+    mode = effective_mode(policy, provenance)
+    unlocked = invocation.risk in UNLOCKED.get(mode, frozenset())
     if action is PolicyAction.ASK and unlocked:
-        action, reason = PolicyAction.ALLOW, f"{policy.mode} mode"
+        action, reason = (
+            (PolicyAction.ALLOW, "trusted participant")
+            if mode is not policy.mode
+            else (PolicyAction.ALLOW, f"{mode} mode")
+        )
     if action is PolicyAction.ALLOW:
         if (
             invocation.risk in policy.guest_taint
             and is_guest_originated(provenance)
             # Danger mode lets a guest's turn go unasked, never a colleague's inbox item (ADR 0026).
-            and (policy.mode is not PermissionMode.DANGER or provenance.origin is Origin.INBOX)
+            and (mode is not PermissionMode.DANGER or provenance.origin is Origin.INBOX)
         ):
             action, reason = PolicyAction.ASK, "guest-originated turn"
         elif (
