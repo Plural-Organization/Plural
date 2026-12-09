@@ -34,6 +34,7 @@ from plural.protocol.hub import (
     ConversationPage,
     HubEvent,
     HubEventPage,
+    InboxEvent,
     MemberEvent,
     MessageCreate,
     MessageEdit,
@@ -96,6 +97,8 @@ def _subject(event: HubEvent) -> tuple[str, str] | None:
             return event.kind, event.request.id
         case ConnectorConsentEvent():
             return event.kind, event.consent.id
+        case InboxEvent():
+            return event.kind, event.item.id
         case RemovedEvent():
             return event.kind, event.id
         case TypingEvent():

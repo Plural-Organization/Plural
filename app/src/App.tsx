@@ -13,7 +13,10 @@ import { SidebarFooter } from "./components/SidebarFooter";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity } from "./components/TitleActivity";
-import { hub, useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { hub, useInbox, useOrganization, useOrganizations, wayIn } from "./state/hub";
+import { unseenCount } from "./state/inbox";
+import { useInboxAlerts } from "./state/useInboxAlerts";
+import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
 import { ChannelChat } from "./components/hub/ChannelChat";
@@ -31,7 +34,7 @@ import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import type { ChatMessage, SharedRoom, StartedRoom } from "@plural/client";
+import { parseLink, type ChatMessage, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -61,6 +64,7 @@ const Settings = lazy(() => import("./components/setup/Settings").then((module) 
 // Panels that open on demand. ContextPanel alone carries the whole page editor.
 const MissionControl = lazy(() => import("./components/MissionControl").then((module) => ({ default: module.MissionControl })));
 const HubDialogs = lazy(() => import("./components/HubDialogs").then((module) => ({ default: module.HubDialogs })));
+const InboxDialog = lazy(() => import("./components/hub/InboxDialog").then((module) => ({ default: module.InboxDialog })));
 const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
 const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
@@ -314,6 +318,17 @@ export function App() {
     }
   };
 
+  // A private session for a colleague's item, in a folder the person chose. It never ends another to make room.
+  const startForInbox = async (folder: string) => {
+    if (toMakeRoom(hosted, null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
+    const entry = await startRoom(folder, null);
+    rememberFolder(folder);
+    setFolders(savedFolders());
+    setHosted(await listHosted());
+    void refresh();
+    return { room: entry.room, link: parseLink(entry.hostLink), title: folderName(entry.folder) };
+  };
+
   const pickFolder = async (): Promise<string | null> => {
     const picked = await shell().pickFolder();
     if (picked === null) return null;
@@ -354,6 +369,16 @@ export function App() {
   const chatProfiles = useChat(chat, (state) => state.profiles);
   const chatConversations = useChat(chat, (state) => state.conversations);
   const contextAt = useChat(chat, (state) => state.contextAt);
+  // The inbox spans organizations; the open one's events say at once that something came (ADR 0026).
+  const inbox = useInbox(who);
+  const inboxAt = useChat(chat, (state) => state.inboxAt);
+  useEffect(() => {
+    if (inboxAt) inbox.refresh();
+  }, [inboxAt]);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  useInboxAlerts(inbox.data, () => setInboxOpen(true));
+  useRuleRunner(inbox.data, () => setInboxOpen(true));
+  const inboxEntry = inbox.data === null ? undefined : { waiting: unseenCount(inbox.data.items, Date.now()), onOpen: () => setInboxOpen(true) };
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
     if (chat === null || channelIds === "") return;
@@ -645,6 +670,7 @@ export function App() {
                     onAsk={setAsking}
                     onJoinLink={() => setJoining(true)}
                     mission={missionToggle}
+                    inbox={inboxEntry}
                     chatAt={chatAt}
                     chat={chat}
                     conversations={chatConversations}
@@ -679,6 +705,7 @@ export function App() {
                   pending={starting !== null && starting.room === null ? starting.folder : null}
                   active={active}
                   mission={missionToggle}
+                  inbox={inboxEntry}
                   // Rooms opened from a channel are listed there, while the channels can be shown.
                   joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
                   onJoin={() => setJoining(true)}
@@ -856,6 +883,26 @@ export function App() {
           ) : null}
         </main>
       </div>
+      {inboxOpen && inbox.data !== null ? (
+        <Suspense fallback={null}>
+          <InboxDialog
+            inbox={inbox.data}
+            sessions={cards.filter((card) => card.isHost && card.status !== "offline" && card.status !== "connecting")}
+            fresh={{
+              folders: folders.slice(0, 8),
+              start: startForInbox,
+              pick: pickFolder,
+              open: (room) => {
+                setInboxOpen(false);
+                setMission(false);
+                setActive(room);
+              },
+            }}
+            onChanged={inbox.refresh}
+            onClose={() => setInboxOpen(false)}
+          />
+        </Suspense>
+      ) : null}
       {contextFromDirect !== null ? (
         <ContextTarget
           channels={organization.data?.channels ?? []}

@@ -1,6 +1,8 @@
-import { assertNever, cacheHitLabel, contextText, findPerson, isSkillCommand, label, localCommand, lastReply, mentionable, parseChat, parsePreviewInput, participantName, parseSlash, PREVIEW_TITLE_CHARS, routeOf, ruleLine, SlashError, type ProposalView } from "@plural/client";
+import { assertNever, cacheHitLabel, contextText, findPerson, isSendCommand, isSkillCommand, label, localCommand, lastReply, mentionable, parseChat, parseSend, parsePreviewInput, participantName, parseSlash, PREVIEW_TITLE_CHARS, routeOf, ruleLine, SlashError, type ProposalView } from "@plural/client";
 import { t } from "~/i18n";
 import { copyText } from "../lib/clipboard";
+import { hub } from "../state/hub";
+import { sendToColleague } from "../state/inboxSend";
 import { commandName, helpText, isHostOnly, pluginHints } from "../lib/commands";
 import type { Session } from "./useSession";
 
@@ -19,11 +21,36 @@ export interface SubmitResult {
   withFiles: boolean;
 }
 
+const inboxToldFor = new WeakSet<object>();
+
 export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }: Submit) {
   const { projection, feed, send, notify } = session;
   const state = projection.state;
   const isHost = projection.me?.role === "host";
   const plugins = pluginHints(state.commands);
+
+  /** `/ask @name text` and its kin: into the colleague's inbox on the hub, where they choose what to do with it (ADR 0026). */
+  const sendToInbox = (name: string, argument: string) => {
+    const parsed = isSendCommand(name) ? parseSend(name, argument) : null;
+    if (parsed === null) {
+      notify("warn", `usage: /${name} @name <text>`);
+      return;
+    }
+    // Said once per session: the text is kept on the hub until the colleague has dealt with it.
+    // Keyed by `send`: it lives as long as the session, the `session` object only as long as a render.
+    if (!inboxToldFor.has(send)) {
+      inboxToldFor.add(send);
+      notify("dim", t("What you send to a colleague is kept on the hub until they have dealt with it."));
+    }
+    void sendToColleague(hub(), parsed, null, crypto.randomUUID()).then((sent) => {
+      if (sent.ok) notify("accent", t("Sent to {name}'s inbox", { name: sent.to }));
+      else if (sent.problem === "none") notify("warn", t("Nobody in your organizations is called {name}", { name: parsed.target }));
+      else if (sent.problem === "ambiguous") notify("warn", t("More than one person is called {name}: use their account id", { name: parsed.target }));
+      else if (sent.problem === "self") notify("warn", t("That is you"));
+      else if (sent.problem === "no_organization") notify("warn", t("You are not in an organization yet"));
+      else notify("warn", t("Not sent: {reason}", { reason: sent.detail ?? "" }));
+    });
+  };
 
   const local = (text: string): boolean => {
     const [, ...rest] = text.slice(1).split(/\s+/);
@@ -171,8 +198,10 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
         return true;
       }
       case "ask":
-        // In the terminal /ask puts a question to a teammate's session; the web client has no such command yet.
-        notify("warn", "/ask is not in the web client. To ask the host for the right to write, use /access");
+      case "task":
+      case "review":
+      case "tell":
+        sendToInbox(found.name, rest.join(" "));
         return true;
       case "leave":
         onLeave();

@@ -25,7 +25,7 @@ async function conversation(): Promise<Setup> {
   fake.emit({ type: "session.welcome", room: "r_1", token: "t", participant: HOST, base_policy: [], agent: "anthropic · claude-opus-5-5" });
   fake.emit({ type: "participant.joined", participant: HOST });
   fake.emit({ type: "participant.joined", participant: ALIA });
-  const provenance = { initiator_id: "p_alia", initiator_role: "participant", origin: "direct" } as never;
+  const provenance = { initiator_id: "p_alia", initiator_role: "participant", origin: "direct", read_only: false } as never;
   fake.emit({ type: "prompt.accepted", prompt_id: "pm1", author_id: "p_alia", text: "fix the login bug", delivery: "now", provenance, attachments: [], via: null, display: null, client_request_id: null });
   fake.emit({ type: "message.started", run_id: "r", message_id: "m1" });
   fake.emit({ type: "message.ended", run_id: "r", message_id: "m1", text: "I will look at the retry logic", thinking: "" });

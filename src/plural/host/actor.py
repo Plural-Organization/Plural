@@ -46,7 +46,7 @@ from plural.core.errors import (
     Unauthorized,
 )
 from plural.core.ports import Clock, EventStore, IdGenerator
-from plural.core.provenance import direct, from_proposal, merge
+from plural.core.provenance import direct, from_inbox, from_proposal, merge
 from plural.core.roles import authorize
 from plural.core.state import reduce
 from plural.host import history
@@ -104,6 +104,7 @@ from plural.host.inbox import (
     SkillsUpdated,
     TypingExpired,
 )
+from plural.host.inbox_text import item_text
 from plural.host.invites import InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.people_desk import InboxPeople, lent_run
@@ -159,6 +160,8 @@ from plural.protocol.commands import (
     HostHandoverOffer,
     HostHandoverReady,
     ImportLink,
+    InboxStart,
+    InboxStartMode,
     InviteCreate,
     JoinDecide,
     LinkRevoke,
@@ -500,6 +503,8 @@ class SessionActor:
         self._initial_chat = chat_mode
         # Room chat posted for the agent since its last run: who wrote it, and what.
         self._unheard: list[tuple[Participant, str]] = []
+        # Inbox items already put to work here; the hub's `accepted` is what lasts.
+        self._inbox_started: set[str] = set()
         self._initial_admission = admission
         self._skills = skills
         self._mcp = mcp
@@ -1204,6 +1209,8 @@ class SessionActor:
                 )
                 if allow:
                     await self._run_peer(waiting)
+            case InboxStart():
+                await self._inbox_start(command)
             case BriefingRequest():
                 asked = briefings.request(
                     self._state,
@@ -2091,6 +2098,35 @@ class SessionActor:
             ok=False,
         )
         await self._emit(replied, actor_id=request.invoker_id)
+
+    async def _inbox_start(self, command: InboxStart) -> None:
+        """A colleague's item the host chose to start. It is a guest's prompt, never the host's:
+        the sender is its initiator, so no rule that allows a tool by itself applies to the run.
+
+        A draft only reads, and so it is never mixed into a run that is going: it would make that
+        run read-only too. It may be asked again, and does not use up the item's real start."""
+        draft = command.mode is InboxStartMode.DRAFT
+        if draft:
+            if self._state.run is not None:
+                raise Conflict("a draft needs a session that is not running")
+        elif command.item_id in self._inbox_started:
+            raise Conflict("that inbox item was already started here")
+        else:
+            self._inbox_started.add(command.item_id)
+        sender = Participant(
+            id=f"p_inbox_{command.from_account}", name=command.from_name, role=Role.VIEWER
+        )
+        # Never connected, but known: the transcript, the queue and a resumed session name them.
+        if sender.id not in self._state.participants:
+            await self._emit(ParticipantJoined(participant=sender), actor_id=sender.id)
+        await self._accept(
+            sender,
+            text=item_text(command.text, command.attachments),
+            delivery=command.delivery,
+            attachments=(),
+            provenance=from_inbox(sender.id, sender.role, read_only=draft),
+            client_request_id=command.client_request_id,
+        )
 
     async def _decide(self, participant: Participant, command: ProposalDecide) -> None:
         proposal = self._state.proposals.get(command.proposal_id)

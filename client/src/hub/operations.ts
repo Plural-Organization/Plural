@@ -23,6 +23,11 @@ import type {
   MessagePage,
   Profile,
   Topic,
+  InboxItem,
+  InboxItemCreate,
+  InboxKind,
+  InboxState,
+  InboxVerb,
   InviteRole,
   InviteSummary,
   OrganizationInvite,
@@ -74,7 +79,7 @@ async function all<T>(transport: HubTransport, path: string): Promise<T[]> {
   do {
     const page = await answer<{ items: T[]; next_cursor?: string | null }>(transport, {
       method: "GET",
-      path: cursor ? `${path}?cursor=${part(cursor)}` : path,
+      path: cursor ? `${path}${path.includes("?") ? "&" : "?"}cursor=${part(cursor)}` : path,
     });
     items.push(...page.items);
     cursor = page.next_cursor;
@@ -210,6 +215,26 @@ export interface MemberChange {
   /** `owner` transfers ownership: the current owner becomes an admin. */
   role?: OrgRole;
   billingRole?: BillingRole;
+}
+
+/** What a person sends to a colleague in the same organization (ADR 0026). */
+export interface NewInboxItem {
+  organization: string;
+  toAccount: string;
+  kind: InboxKind;
+  text: string;
+  toRoom?: string | null;
+  /** The sender's own room, when the item is about it. */
+  fromRoom?: string | null;
+  attachments?: NonNullable<InboxItemCreate["attachments"]>;
+}
+
+/** What the addressee does with an item. Each verb takes only its own field. */
+export interface InboxChoice {
+  verb: InboxVerb;
+  text?: string;
+  snoozeUntil?: string;
+  passToAccount?: string;
 }
 
 export interface RoomPublication {
@@ -564,6 +589,44 @@ export function createHub(transport: HubTransport) {
       return answer(transport, {
         method: "DELETE",
         path: `/v1/channels/${part(channel)}/rooms/${part(room)}`,
+      });
+    },
+
+    /** The caller's inbox, every page; `state` narrows it. A snoozed item that is due reads as new. */
+    inbox(state?: InboxState): Promise<InboxItem[]> {
+      return all(transport, state === undefined ? "/v1/inbox" : `/v1/inbox?state=${part(state)}`);
+    },
+
+    /** Sends to a colleague. The sender is whoever signed the request, never a field here. */
+    sendToInbox(item: NewInboxItem, idempotencyKey: string): Promise<InboxItem> {
+      return answer(transport, {
+        method: "POST",
+        path: "/v1/inbox/items",
+        body: {
+          organization_id: item.organization,
+          to_account: item.toAccount,
+          kind: item.kind,
+          text: item.text,
+          ...(item.toRoom === undefined ? {} : { to_room: item.toRoom }),
+          ...(item.fromRoom === undefined ? {} : { from_room: item.fromRoom }),
+          ...(item.attachments === undefined ? {} : { attachments: item.attachments }),
+        },
+        idempotencyKey,
+      });
+    },
+
+    /** Acts on an item: the addressee accepts, answers and so on; the sender withdraws. */
+    actOnInboxItem(item: string, choice: InboxChoice, idempotencyKey: string): Promise<InboxItem> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/inbox/items/${part(item)}/actions`,
+        body: {
+          verb: choice.verb,
+          ...(choice.text === undefined ? {} : { text: choice.text }),
+          ...(choice.snoozeUntil === undefined ? {} : { snooze_until: choice.snoozeUntil }),
+          ...(choice.passToAccount === undefined ? {} : { pass_to_account: choice.passToAccount }),
+        },
+        idempotencyKey,
       });
     },
 

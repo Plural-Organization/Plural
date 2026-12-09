@@ -27,6 +27,8 @@ export interface ChatSnapshot {
   unread: Record<string, true>;
   /** Counts the context changes seen in the stream, so an open context page asks again. */
   contextAt: number;
+  /** Counts inbox events, so the inbox is asked again at once. */
+  inboxAt: number;
   /** Asks into private rooms not answered yet: into this person's rooms, and their own. */
   entries: RoomEntryRequest[];
   /** Rooms asking to use this person's own connectors, not yet answered (ADR 0030). */
@@ -37,7 +39,7 @@ export interface ChatSnapshot {
   error: Error | null;
 }
 
-const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, entries: [], consents: [], conversations: [], live: false, error: null };
+const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, inboxAt: 0, entries: [], consents: [], conversations: [], live: false, error: null };
 const TYPING_MS = 8_000;
 const TYPING_EVERY_MS = 4_000;
 const RETRY_MS = 3_000;
@@ -141,7 +143,7 @@ export class OrgChat {
   }
 
   private apply(page: HubEventPage): void {
-    let { threads, topics, typing, profiles, me, unread, contextAt, entries, conversations, consents } = this.state;
+    let { threads, topics, typing, profiles, me, unread, contextAt, inboxAt, entries, conversations, consents } = this.state;
     let roster = false;
     for (const event of page.items) {
       if (event.kind === "message") {
@@ -169,6 +171,8 @@ export class OrgChat {
         if (event.profile.account_id === me?.account_id) me = { ...event.profile, presence: me.presence };
       } else if (event.kind === "context") {
         contextAt += 1;
+      } else if (event.kind === "inbox") {
+        inboxAt += 1;
       } else if (event.kind === "connector_consent") {
         const rest = consents.filter((item) => item.id !== event.consent.id);
         consents = event.consent.status === "pending" ? [...rest, event.consent] : rest;
@@ -192,7 +196,7 @@ export class OrgChat {
         roster = true;
       }
     }
-    this.set({ threads, topics, typing, profiles, me, unread, contextAt, entries, conversations, consents });
+    this.set({ threads, topics, typing, profiles, me, unread, contextAt, inboxAt, entries, conversations, consents });
     if (roster) this.onRoster();
   }
 

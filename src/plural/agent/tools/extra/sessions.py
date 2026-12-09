@@ -1,7 +1,8 @@
 """`ask_session`: the agent asks another session of the organization (ADR 0032). Aigerim's
 session works on the frontend repo, Tamirlan's on the backend; one agent asks the other what only
-it knows (its repo, its history), or hands it work there, and gets its answer back. The other
-session's host lets the ask in, and its own rules apply to anything its agent does."""
+it knows (its repo, its history), or hands it work there, and gets its answer back. The ask lands
+in the owner's inbox (ADR 0026), who decides what to do with it, and its own rules apply to
+anything their agent does."""
 
 import asyncio
 from collections.abc import Callable, Mapping
@@ -34,6 +35,9 @@ class OrgSession:
     title: str | None
     agent: str | None
     status: str
+    # Where an ask goes when the hub has an inbox: the owner's account, in this organization.
+    owner_account: str = ""
+    organization: str = ""
 
     @property
     def label(self) -> str:
@@ -93,8 +97,9 @@ class AskSessionTool:
                 "Ask another session of your organization: a colleague's agent working in its own "
                 "repository, with its own history. Use it for what only that side knows or can "
                 "change, such as the backend's API contract when you work on the frontend, or a "
-                "change you need made in their repo. Their host lets the ask in, and their rules "
-                "apply to what their agent does; you get its last message back. "
+                "change you need made in their repo. It lands in their inbox: they choose when and "
+                "how to answer, so the answer can take a while, and their rules apply to what "
+                "their agent does. You get what they answer. "
                 f"Sessions now: {listed or 'none of your organization is running one'}."
             ),
             parameters=parameters,

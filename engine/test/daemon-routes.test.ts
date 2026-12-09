@@ -223,6 +223,9 @@ describe("the shared client and the list agree", () => {
     () => hub.deleteContext("ctx_1"),
     () => hub.contextHistory("ctx_1"),
     () => hub.searchContext("org_1", "auth tokens", "ch_1"),
+    () => hub.inbox(),
+    () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-10"),
+    () => hub.actOnInboxItem("itm_1", { verb: "accept" }, "idempotency-11"),
   ];
   // The same operations again, on the other route they reach: a channel's context besides the organization's.
   const otherRoutes: (() => Promise<unknown>)[] = [

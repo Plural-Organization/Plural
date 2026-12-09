@@ -1,0 +1,309 @@
+// What colleagues sent, and what to do with each (ADR 0026). Nothing runs until the person picks a session.
+import { useEffect, useState } from "react";
+import type { HubInboxItem, InboxChoice, JoinLink, OrgMember } from "@plural/client";
+import { t } from "~/i18n";
+import { reason } from "~/platform";
+import { hub, type Inbox } from "~/state/hub";
+import { startCommand, startItem, waitingItems } from "~/state/inbox";
+import { dropDraft, keepDraft, useDraft } from "~/state/inboxDrafts";
+import { draftIn, sendOnce } from "~/state/inboxRun";
+import { setRule, useInboxRules } from "~/state/inboxRules";
+import { linkOf, sendTo, type Card } from "~/state/mission";
+import { Button } from "../ui/button";
+import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { Textarea } from "../ui/textarea";
+import { PersonAvatar } from "./people";
+
+const KIND = { message: "Message", ask: "Question", task: "Task", review: "Review" } as const;
+const once = () => crypto.randomUUID();
+
+function tomorrowMorning(): Date {
+  const at = new Date();
+  at.setDate(at.getDate() + 1);
+  at.setHours(9, 0, 0, 0);
+  return at;
+}
+
+/** What the card may do beyond the sessions already open: begin one in a folder, with the person's say. */
+export interface NewSession {
+  folders: string[];
+  /** Starts a private session in the folder; it never ends another one to make room. */
+  start: (folder: string) => Promise<{ room: string; link: JoinLink; title: string }>;
+  pick: () => Promise<string | null>;
+  open: (room: string) => void;
+}
+
+export function InboxDialog({ inbox, sessions, fresh, onChanged, onClose }: { inbox: Inbox; sessions: Card[]; fresh: NewSession; onChanged: () => void; onClose: () => void }) {
+  const items = waitingItems(inbox.items, Date.now());
+  const unseen = items.filter((item) => item.state === "new").map((item) => item.id).join(",");
+  // Looking at the inbox is seeing what is in it; it starts nothing.
+  useEffect(() => {
+    if (unseen === "") return;
+    void Promise.allSettled(unseen.split(",").map((id) => hub().actOnInboxItem(id, { verb: "seen" }, once()))).then(onChanged);
+  }, [unseen]);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogPopup className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{t("Inbox")}</DialogTitle>
+          <DialogDescription>{t("What colleagues sent you. Their work runs only when you start it, and every change still asks you.")}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-3">
+          {items.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t("Nothing waiting for you")}</p> : null}
+          {items.map((item) => (
+            <InboxCard key={item.id} item={item} members={inbox.members[item.organization_id] ?? []} sessions={sessions} fresh={fresh} onChanged={onChanged} />
+          ))}
+          <Rules inbox={inbox} />
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** The rules for senders, each one to take away. They apply to questions only, and only to what comes after. */
+function Rules({ inbox }: { inbox: Inbox }) {
+  const rules = useInboxRules();
+  if (rules.length === 0) return null;
+  const nameOf = (account: string) =>
+    Object.values(inbox.members).flat().find((member) => member.account_id === account)?.name ?? account;
+  return (
+    <section className="border-t pt-3">
+      <h3 className="text-xs font-medium text-muted-foreground">{t("Your rules for questions")}</h3>
+      <ul className="mt-1 flex flex-col gap-1">
+        {rules.map((rule) => (
+          <li key={rule.account} className="flex items-center justify-between gap-2 text-sm">
+            <span className="min-w-0 truncate">
+              {nameOf(rule.account)} · {rule.does === "queue" ? t("goes to my session's queue") : t("my agent reads and drafts a reply")}
+            </span>
+            <Button size="xs" variant="ghost" onClick={() => setRule(rule.account, null)}>{t("Remove")}</Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+type Writing = "answer" | "decline" | "done";
+const WRITE_LABEL = { answer: "Your answer", decline: "Why not (optional)", done: "What came of it (optional)" } as const;
+
+function folderLabel(folder: string): string {
+  return folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
+}
+
+/** The folders a session may begin in, and the way to pick another. */
+function FolderItems({ fresh, onFolder }: { fresh: NewSession; onFolder: (folder: string) => void }) {
+  return (
+    <>
+      {fresh.folders.map((folder) => (
+        <MenuItem key={folder} onClick={() => onFolder(folder)}>{folderLabel(folder)}</MenuItem>
+      ))}
+      <MenuItem
+        onClick={() =>
+          void fresh.pick().then((folder) => {
+            if (folder !== null) onFolder(folder);
+          })
+        }
+      >
+        {t("Choose a folder…")}
+      </MenuItem>
+    </>
+  );
+}
+
+function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInboxItem; members: OrgMember[]; sessions: Card[]; fresh: NewSession; onChanged: () => void }) {
+  const [writing, setWriting] = useState<Writing | null>(null);
+  const [text, setText] = useState("");
+  const [drafting, setDrafting] = useState<AbortController | null>(null);
+  const draft = useDraft(item.id);
+  const rule = useInboxRules().find((found) => found.account === item.from_account);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [started, setStarted] = useState<string | null>(null);
+  const from = members.find((member) => member.account_id === item.from_account)?.name ?? item.from_account;
+  const others = members.filter((member) => member.account_id !== item.to_account && member.account_id !== item.from_account);
+  const work = item.kind !== "message";
+
+  const run = async (does: () => Promise<unknown>) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await does();
+      setWriting(null);
+      setText("");
+    } catch (error) {
+      setProblem(reason(error));
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  };
+  const act = (choice: InboxChoice) =>
+    run(async () => {
+      await hub().actOnInboxItem(item.id, choice, once());
+      // What was drafted is for the answer it was drafted for, and for no other.
+      if (choice.verb !== "seen") dropDraft(item.id);
+    });
+  const start = (session: Card, delivery: "follow_up" | "steer") =>
+    run(async () => {
+      await startItem(item, from, delivery, () => hub().actOnInboxItem(item.id, { verb: "accept" }, once()), (command) => sendTo(session.room, command));
+      setStarted(session.title);
+    });
+
+  const startNew = (folder: string) =>
+    run(async () => {
+      const made = await fresh.start(folder);
+      await startItem(item, from, "follow_up", () => hub().actOnInboxItem(item.id, { verb: "accept" }, once()), (command) => sendOnce(made.link, "inbox", command));
+      setStarted(made.title);
+      fresh.open(made.room);
+    });
+  // The person's own agent reads in a session that is not running, and writes the reply; sending it is theirs to do.
+  const draftWith = async (find: () => Promise<JoinLink>) => {
+    const stop = new AbortController();
+    setDrafting(stop);
+    setProblem(null);
+    try {
+      const reply = await draftIn(await find(), "inbox", startCommand(item, from, "follow_up", "draft"), stop.signal);
+      keepDraft(item.id, reply);
+      setText(reply);
+      setWriting("answer");
+    } catch (error) {
+      setProblem(reason(error));
+    } finally {
+      setDrafting(null);
+    }
+  };
+  const draftInOpen = (session: Card) =>
+    draftWith(async () => {
+      const link = linkOf(session.room);
+      if (link === null) throw new Error(t("That session cannot be reached now."));
+      return link;
+    });
+  const draftInNew = (folder: string) => draftWith(async () => (await fresh.start(folder)).link);
+  const idle = sessions.filter((session) => session.status === "idle" && linkOf(session.room) !== null);
+  const sessionLabel = (session: Card) => `${session.title} · ${session.place}`;
+
+  return (
+    <article className="rounded-xl border bg-card p-3">
+      <header className="flex items-center gap-2 text-xs text-muted-foreground">
+        <PersonAvatar profile={undefined} account={item.from_account} name={from} size={20} />
+        <span className="font-medium text-foreground">{from}</span>
+        <span>{t(KIND[item.kind])}</span>
+        <time className="ms-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+      </header>
+      <p className="mt-2 max-h-48 overflow-y-auto text-sm break-words whitespace-pre-wrap">{item.text}</p>
+      {item.attachments?.map((attachment, index) => (
+        <blockquote key={index} className="mt-2 max-h-24 overflow-y-auto border-s-2 ps-2 text-xs break-words whitespace-pre-wrap text-muted-foreground">
+          {attachment.type === "branch" ? `${attachment.repo} · ${attachment.branch}` : attachment.type === "room" ? t("A shared session of theirs") : attachment.text}
+        </blockquote>
+      ))}
+      {item.state === "accepted" ? <p className="mt-2 text-xs text-muted-foreground">{started ? t("Started in {title}", { title: started }) : t("In work")}</p> : null}
+      {drafting !== null ? (
+        <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+          {t("Your agent is reading, and changes nothing. A draft reply will appear here.")}
+          <Button size="xs" variant="ghost" onClick={() => drafting.abort()}>{t("Stop")}</Button>
+        </p>
+      ) : null}
+      {draft !== null && writing === null ? (
+        <div className="mt-2 rounded-lg border border-dashed p-2">
+          <p className="text-2xs text-muted-foreground">{t("Draft reply from your agent. Nothing is sent until you send it.")}</p>
+          <p className="mt-1 max-h-32 overflow-y-auto text-sm break-words whitespace-pre-wrap">{draft}</p>
+          <Button size="sm" className="mt-2" disabled={busy} onClick={() => { setText(draft); setWriting("answer"); }}>{t("Edit and send")}</Button>
+        </div>
+      ) : null}
+      {problem !== null ? <p role="alert" className="mt-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{problem}</p> : null}
+      {writing !== null ? (
+        <div className="mt-2 flex flex-col gap-2">
+          <Textarea autoFocus value={text} maxLength={8000} aria-label={t(WRITE_LABEL[writing])} placeholder={t(WRITE_LABEL[writing])} onChange={(event) => setText(event.target.value)} />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setWriting(null)}>{t("Cancel")}</Button>
+            <Button size="sm" disabled={busy || (writing === "answer" && text.trim() === "")} onClick={() => void act({ verb: writing, ...(text.trim() === "" ? {} : { text: text.trim() }) })}>{t("Send")}</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {work ? (
+            <Menu>
+              <MenuTrigger render={<Button size="sm" disabled={busy} />}>{t("Start in a session")}</MenuTrigger>
+              <MenuPopup align="start" className="min-w-64">
+                {sessions.length === 0 ? <MenuItem disabled>{t("No session of yours is open")}</MenuItem> : null}
+                {sessions.flatMap((session) =>
+                  session.status === "idle"
+                    ? [<MenuItem key={session.room} onClick={() => void start(session, "follow_up")}>{`${session.title} · ${session.place}`}</MenuItem>]
+                    : [
+                        <MenuItem key={session.room} onClick={() => void start(session, "follow_up")}>{t("{title}: after the current run", { title: session.title })}</MenuItem>,
+                        <MenuItem key={`${session.room}:now`} onClick={() => void start(session, "steer")}>{t("{title}: now", { title: session.title })}</MenuItem>,
+                      ],
+                )}
+                <MenuSeparator />
+                <MenuGroup>
+                  <MenuGroupLabel>{t("In a new session")}</MenuGroupLabel>
+                  <FolderItems fresh={fresh} onFolder={(folder) => void startNew(folder)} />
+                </MenuGroup>
+              </MenuPopup>
+            </Menu>
+          ) : (
+            <Button size="sm" disabled={busy} onClick={() => void act({ verb: "done" })}>{t("Got it")}</Button>
+          )}
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("answer")}>{t("Answer")}</Button>
+          {work ? (
+            <Menu>
+              <MenuTrigger render={<Button size="sm" variant="outline" disabled={busy || drafting !== null} />}>{t("Check and answer")}</MenuTrigger>
+              <MenuPopup align="start" className="min-w-64">
+                <MenuGroup>
+                  <MenuGroupLabel>{t("Your agent only reads, then drafts a reply")}</MenuGroupLabel>
+                  {idle.length === 0 ? <MenuItem disabled>{t("No idle session of yours is open")}</MenuItem> : null}
+                  {idle.map((session) => (
+                    <MenuItem key={session.room} onClick={() => void draftInOpen(session)}>{sessionLabel(session)}</MenuItem>
+                  ))}
+                </MenuGroup>
+                <MenuSeparator />
+                <MenuGroup>
+                  <MenuGroupLabel>{t("In a new session")}</MenuGroupLabel>
+                  <FolderItems fresh={fresh} onFolder={(folder) => void draftInNew(folder)} />
+                </MenuGroup>
+              </MenuPopup>
+            </Menu>
+          ) : null}
+          {item.state === "accepted" ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("done")}>{t("Done")}</Button>
+          ) : (
+            <>
+              <Menu>
+                <MenuTrigger render={<Button size="sm" variant="ghost" disabled={busy} />}>{t("Later")}</MenuTrigger>
+                <MenuPopup align="start">
+                  <MenuItem onClick={() => void act({ verb: "snooze", snoozeUntil: new Date(Date.now() + 3 * 3_600_000).toISOString() })}>{t("In 3 hours")}</MenuItem>
+                  <MenuItem onClick={() => void act({ verb: "snooze", snoozeUntil: tomorrowMorning().toISOString() })}>{t("Tomorrow morning")}</MenuItem>
+                </MenuPopup>
+              </Menu>
+              {work && others.length > 0 ? (
+                <Menu>
+                  <MenuTrigger render={<Button size="sm" variant="ghost" disabled={busy} />}>{t("Pass on")}</MenuTrigger>
+                  <MenuPopup align="start" className="max-h-64">
+                    {others.map((member) => (
+                      <MenuItem key={member.account_id} onClick={() => void act({ verb: "pass_on", passToAccount: member.account_id })}>{member.name}</MenuItem>
+                    ))}
+                  </MenuPopup>
+                </Menu>
+              ) : null}
+              {work ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => setWriting("decline")}>{t("Decline")}</Button> : null}
+              {item.kind === "ask" ? (
+                <Menu>
+                  <MenuTrigger render={<Button size="sm" variant="ghost" disabled={busy} />}>{rule === undefined ? t("Rule…") : t("Rule: on")}</MenuTrigger>
+                  <MenuPopup align="start" className="min-w-72">
+                    <MenuGroup>
+                      <MenuGroupLabel>{t("For {name}'s next questions", { name: from })}</MenuGroupLabel>
+                      <MenuItem onClick={() => setRule(item.from_account, "queue")}>{`${rule?.does === "queue" ? "✓ " : ""}${t("Put them in my session's queue")}`}</MenuItem>
+                      <MenuItem onClick={() => setRule(item.from_account, "draft")}>{`${rule?.does === "draft" ? "✓ " : ""}${t("Have my agent read and draft a reply")}`}</MenuItem>
+                      {rule !== undefined ? <MenuItem onClick={() => setRule(item.from_account, null)}>{t("No rule")}</MenuItem> : null}
+                    </MenuGroup>
+                  </MenuPopup>
+                </Menu>
+              ) : null}
+            </>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}

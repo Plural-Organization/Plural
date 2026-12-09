@@ -32,7 +32,7 @@ function approval(warnings: string[]): ApprovalView {
   return {
     id: "a_1",
     call: { id: "t1", name: "edit", risk: "write", subject: "src/auth.py", args: {} },
-    provenance: { initiator_id: "p_host", initiator_role: "host", origin: "direct" },
+    provenance: { initiator_id: "p_host", initiator_role: "host", origin: "direct", read_only: false },
     timeout_at: new Date(Date.now() + 120_000).toISOString(),
     suggested_patterns: [],
     folder: null,

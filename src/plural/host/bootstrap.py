@@ -24,6 +24,7 @@ from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
+from plural.agent.tools.extra.colleagues import AskColleagueTool
 from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
     ContextReadTool,
@@ -44,6 +45,7 @@ from plural.host.attachments import AttachmentVault
 from plural.host.board_desk import InboxDesk, InboxPreview
 from plural.host.briefing import BriefingService
 from plural.host.chat_import import ChatDesk
+from plural.host.colleagues import HubColleagues
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
 from plural.host.connectors import RoomConnectors
 from plural.host.extras import extra_for
@@ -376,6 +378,11 @@ async def _assemble(
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
     hub_client = HubClient(AccountStore(state_dir))
+    # A colleague's inbox, found among the account's organizations; a private room is not named.
+    tools.register(
+        AskColleagueTool(HubColleagues(hub_client), room if shared else None),
+        exposure=Exposure.DEFERRED,
+    )
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
     org_context = OrgContext(hub_client, room=room) if shared else None
 

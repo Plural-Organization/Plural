@@ -77,6 +77,11 @@ export type CursorSurface = "board" | "preview";
 export type Delivery = "now" | "steer" | "follow_up";
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "InboxStartMode".
+ */
+export type InboxStartMode = "work" | "draft";
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "SkillScope".
  */
 export type SkillScope = "project" | "global";
@@ -139,6 +144,7 @@ export interface CommandsSchema {
     | DelegationFinish
     | PeerAsk
     | PeerDecide
+    | InboxStart
     | TypingSet
     | SelectionSet
     | CursorSet
@@ -697,6 +703,120 @@ export interface PeerDecide {
   allow: boolean;
   request_id: string;
   type?: "peer.decide";
+}
+/**
+ * The host puts a colleague's inbox item to work in this room (ADR 0026).
+ *
+ * The prompt runs as a guest's: under the room's policy, with the host's approvals, and never with
+ * the host's own authority. `item_id` makes a second start of the same item a conflict, except
+ * for a draft, which may be asked again. A draft runs read-only and only in a room with no run.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "InboxStart".
+ */
+export interface InboxStart {
+  /**
+   * @maxItems 8
+   */
+  attachments?:
+    | []
+    | [RoomRef | BranchRef | CardRef | QuoteRef]
+    | [RoomRef | BranchRef | CardRef | QuoteRef, RoomRef | BranchRef | CardRef | QuoteRef]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ]
+    | [
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef,
+        RoomRef | BranchRef | CardRef | QuoteRef
+      ];
+  client_request_id?: string | null;
+  delivery?: "now" | "steer" | "follow_up";
+  from_account: string;
+  from_name: string;
+  item_id: string;
+  mode?: "work" | "draft";
+  text: string;
+  type?: "inbox.start";
+}
+/**
+ * A shared room of the sender. A private room cannot be named, only quoted.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "RoomRef".
+ */
+export interface RoomRef {
+  channel_id: string;
+  room_id: string;
+  type?: "room";
+}
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "BranchRef".
+ */
+export interface BranchRef {
+  branch: string;
+  repo: string;
+  type?: "branch";
+}
+/**
+ * The card of a shared room as it was when the item was sent (ADR 0021).
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "CardRef".
+ */
+export interface CardRef {
+  room_id: string;
+  text: string;
+  type?: "card";
+}
+/**
+ * A piece the sender picked by hand. The host redacts secrets before it is sent.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "QuoteRef".
+ */
+export interface QuoteRef {
+  source?: string | null;
+  text: string;
+  type?: "quote";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

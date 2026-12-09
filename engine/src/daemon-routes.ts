@@ -53,6 +53,10 @@ export const ROUTES: readonly Route[] = [
   route("POST", "/v1/hub/orgs/{id}/invites"),
   route("DELETE", "/v1/hub/orgs/{id}/invites/{id2}"),
   route("POST", "/v1/hub/invites/{id}/accept"),
+  // The inbox between colleagues (ADR 0026).
+  paged("/v1/hub/inbox"),
+  route("POST", "/v1/hub/inbox/items"),
+  route("POST", "/v1/hub/inbox/items/{id}/actions"),
   paged("/v1/hub/channels/{id}/rooms"),
   route("PATCH", "/v1/hub/channels/{id}/rooms/{id2}"),
   route("DELETE", "/v1/hub/channels/{id}/rooms/{id2}"),

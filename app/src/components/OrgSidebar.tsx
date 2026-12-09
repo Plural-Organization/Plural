@@ -7,7 +7,7 @@ import { reason } from "~/platform";
 import type { Organized, Polled, WayIn } from "~/state/hub";
 import type { HubAsk } from "./HubDialogs";
 import { ResizeHandle } from "./ResizeHandle";
-import { SidebarActions, type Mission } from "./SidebarActions";
+import { SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
 import { Button } from "./ui/button";
 import { PersonAvatar, PRESENCE_DOT, PRESENCE_LABEL } from "./hub/people";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
@@ -77,6 +77,7 @@ export function OrgSidebar({
   onAsk,
   onJoinLink,
   mission,
+  inbox,
   chatAt,
   chat,
   conversations,
@@ -105,6 +106,7 @@ export function OrgSidebar({
   onAsk: (ask: HubAsk) => void;
   onJoinLink: () => void;
   mission: Mission;
+  inbox?: InboxEntry;
   /** The chat on screen, if any. */
   chatAt: { channel: string; topic: string | null } | null;
   /** The organization's chat: its topics, what is unread, the asks and consents waiting. */
@@ -188,7 +190,7 @@ export function OrgSidebar({
       </div>
 
       <div className="px-2 py-2">
-        <SidebarActions onJoin={onJoinLink} mission={mission} />
+        <SidebarActions onJoin={onJoinLink} mission={mission} inbox={inbox} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">

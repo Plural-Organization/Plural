@@ -15,6 +15,7 @@ from starlette.routing import Route
 from plural.fake_hub.chat import Chat
 from plural.fake_hub.connectors import Connectors
 from plural.fake_hub.context import Context
+from plural.fake_hub.inbox import FakeInbox
 from plural.fake_hub.skills import Skills
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
@@ -124,6 +125,7 @@ class FakeHub:
         self.context = Context(self)
         self.connectors = Connectors(self)
         self.skills = Skills(self)
+        self.inbox = FakeInbox(self)
 
     @staticmethod
     def _id(prefix: str) -> str:
@@ -468,6 +470,7 @@ class FakeHub:
         self._revoke_invites(organization_id, target.account_id, None)
         del self.members[(organization_id, target.account_id)]
         self.connectors.forget_member(organization_id, target.account_id)
+        self.inbox.forget_member(organization_id, target.account_id)
         return Response(status_code=204)
 
     async def list_channels(self, request: Request) -> Response:
@@ -1008,6 +1011,7 @@ class FakeHub:
             *self.context.routes(),
             *self.connectors.routes(),
             *self.skills.routes(),
+            *self.inbox.routes(),
         ]
 
 
