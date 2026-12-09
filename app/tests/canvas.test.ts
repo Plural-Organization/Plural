@@ -16,7 +16,7 @@ test("a code block that is still streaming is live", () => {
 });
 
 test("a long reply with headings is one document named by its first heading", () => {
-  const text = `# Release plan\n\n${"Some words. ".repeat(120)}\n\n## Risks\n\n\`\`\`ts\n${code(20)}\n\`\`\``;
+  const text = `# Release plan\n\n${"Some words. ".repeat(340)}\n\n## Risks\n\n\`\`\`ts\n${code(20)}\n\`\`\``;
   const docs = canvasDocs([reply(text)]);
   expect(docs).toHaveLength(1);
   expect(docs[0]).toMatchObject({ id: "m1", title: "Release plan", kind: "text" });
@@ -45,12 +45,13 @@ test("a comment in a code block is not taken for the title", () => {
   expect(docTitle("```sh\n# install\n```\n## Setup\ntext")).toBe("Setup");
 });
 
-test("a titled essay of a few paragraphs is a document, a long plain answer is not", () => {
+test("an answer stays in the chat, even a titled one with a list; only a long one in sections is a document", () => {
   const paragraph = "Такие слова помогают справиться со смущением и снижают важность разговора. ".repeat(3);
-  const essay = `**Почему мы говорим так**\n\n${paragraph}\n\n${paragraph}\n\n${paragraph}\n\n${paragraph}`;
-  const [doc] = canvasDocs([reply(essay)]);
-  expect(doc).toMatchObject({ id: "m1", kind: "text", title: "Почему мы говорим так" });
-  expect(canvasDocs([reply(`${paragraph}\n\n${paragraph}\n\n${paragraph}\n\n${paragraph}`)])).toEqual([]);
+  const answer = `**Репы (pull):**\n\n${paragraph}\n\n- one\n- two\n\n${paragraph}\n\n**С чего начать:**\n\n1. ${paragraph}\n2. ${paragraph}`;
+  expect(canvasDocs([reply(answer)])).toEqual([]);
+  expect(canvasDocs([reply(`## One\n\n${paragraph}\n\n## Two\n\n${paragraph}`)])).toEqual([]);
+  const long = `## One\n\n${paragraph.repeat(9)}\n\n## Two\n\n${paragraph.repeat(9)}`;
+  expect(canvasDocs([reply(long)])).toMatchObject([{ id: "m1", kind: "text", title: "One" }]);
 });
 
 test("a finished edit opens as a diff that waits for a click", () => {

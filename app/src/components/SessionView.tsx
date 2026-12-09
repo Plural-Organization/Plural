@@ -667,7 +667,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                   <MenuPopup align="start">
                     <MenuRadioGroup value={state.permission_mode} onValueChange={(value) => send({ type: "session.set_permission_mode", mode: value as typeof state.permission_mode })}>
                       {PERMISSION_MODES.map((mode) => (
-                        <MenuRadioItem key={mode} value={mode}>
+                        <MenuRadioItem key={mode} value={mode} closeOnClick>
                           {sentenceCase(t(PERMISSION_LABELS[mode]))}
                         </MenuRadioItem>
                       ))}

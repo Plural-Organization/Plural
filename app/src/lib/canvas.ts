@@ -4,10 +4,9 @@ import { blocks } from "./markdown";
 import { normalize, siteEntries, siteFiles, type Site } from "./site";
 
 // A code block this long opens in the canvas instead of the feed, and so does a reply that reads as a
-// document: a titled piece of a few paragraphs, like an essay, or a long one with sections.
+// document: long and in sections. An answer, even a titled one of a few paragraphs, stays in the chat.
 export const CODE_LINES = 12;
-export const TITLED_CHARS = 700;
-export const DOCUMENT_CHARS = 1200;
+export const DOCUMENT_CHARS = 4000;
 
 const BOLD_LINE = /^\*\*([^*\n]+)\*\*$/;
 
@@ -65,11 +64,7 @@ export function writtenFile(item: ToolItem): { path: string; content: string } |
 }
 
 export function isDocument(text: string): boolean {
-  const parsed = blocks(text);
-  if (text.length >= TITLED_CHARS && leadingTitle(text) !== null && parsed.filter((block) => block.kind === "paragraph").length >= 3) {
-    return true;
-  }
-  return text.length >= DOCUMENT_CHARS && parsed.filter((block) => block.kind === "heading").length >= 2;
+  return text.length >= DOCUMENT_CHARS && blocks(text).filter((block) => block.kind === "heading").length >= 2;
 }
 
 export function lineCount(text: string): number {

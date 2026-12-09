@@ -39,8 +39,8 @@ export function ChatModeBadge({ state, isHost, send }: { state: SessionState; is
         <MenuGroup>
           <MenuGroupLabel>{t("Who the agent answers here")}</MenuGroupLabel>
           <MenuRadioGroup value={state.chat_mode} onValueChange={(value) => send({ type: "session.set_chat_mode", mode: value as "mention" | "all" })}>
-            <MenuRadioItem value="all">{t("Every message")}</MenuRadioItem>
-            <MenuRadioItem value="mention">{t("Only messages with {tag}", { tag })}</MenuRadioItem>
+            <MenuRadioItem value="all" closeOnClick>{t("Every message")}</MenuRadioItem>
+            <MenuRadioItem value="mention" closeOnClick>{t("Only messages with {tag}", { tag })}</MenuRadioItem>
           </MenuRadioGroup>
         </MenuGroup>
       </MenuPopup>
