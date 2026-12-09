@@ -81,9 +81,10 @@ function Grounds({ items }: { items: readonly Ground[] }) {
   );
 }
 
-function Body({ text, people }: { text: string; people: ChatPeople }) {
-  // Old answers keep their @Plural marked, whether or not it answers now.
-  const names = new Map([PLURAL, ...people.members].map((member) => [member.name.toLowerCase(), member.account_id]));
+function Body({ text, people, mentions }: { text: string; people: ChatPeople; mentions: readonly string[] }) {
+  // @Plural is marked where the message reached it, whether or not it answers now; typed while it was off, it is text.
+  const marked = mentions.includes(PLURAL_ACCOUNT) ? [PLURAL, ...people.members] : people.members;
+  const names = new Map(marked.map((member) => [member.name.toLowerCase(), member.account_id]));
   const parts = text.split(/(@[^\s@,.!?:;]+)/g);
   return (
     <>
@@ -226,7 +227,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
             <>
               {message.body ? (
                 <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
-                  <Body text={message.body} people={people} />
+                  <Body text={message.body} people={people} mentions={message.mentions ?? []} />
                   {message.edited_at ? <span className="ms-1 text-2xs text-muted-foreground" title={when(message.edited_at)}>({t("edited")})</span> : null}
                 </p>
               ) : null}
