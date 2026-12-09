@@ -120,6 +120,19 @@ async def test_a_room_shown_in_no_channel_has_nobody_to_ask() -> None:
     assert await sessions.refresh() == ()
 
 
+async def test_ones_own_session_is_asked_directly_not_through_the_inbox() -> None:
+    # The hub keeps nobody's inbox for themselves: an ask to oneself would be refused.
+    hub = Hub(relays=(RELAY,))
+    join(hub, hub.org, "a_dev", "a_mem")
+    publish(hub, "a_dev", hub.channel, "r_mine", repo="backend")
+    publish(hub, "a_mem", hub.channel, "r_theirs", repo="frontend")
+    sessions = OrgSessions(
+        Direct(hub, "a_dev"), room="r_here", repo=lambda: None, channel=lambda: hub.channel
+    )
+    owners = {s.room: s.owner_account for s in await sessions.refresh()}
+    assert owners == {"r_mine": "", "r_theirs": "a_mem"}
+
+
 def asked_room(hub: Hub) -> tuple[OrgSessions, Any]:
     join(hub, hub.org, "a_dev", "a_mem")
     publish(hub, "a_dev", hub.channel, "r_back", repo="backend")
