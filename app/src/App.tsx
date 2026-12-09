@@ -184,6 +184,7 @@ export function App() {
   const [mission, setMission] = useState(false);
   const [quick, setQuick] = useState(false);
   const openJoined = (room: string) => {
+    setProblem(null);
     setSettings(null);
     setMission(false);
     setChatAt(null);

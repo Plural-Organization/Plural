@@ -160,6 +160,7 @@ export class SessionStore {
     parked.delete(this.link.room);
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
     const channel = joined().find((item) => item.room === this.link.room)?.channel;
+    this.viaChannel = channel !== undefined;
     const client = new SessionClient(link, { name: this.name, client: clientInfo(), ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
     this.client = client;
     if (before) this.replied = before.replied;
@@ -410,13 +411,14 @@ export class SessionStore {
   }
 
   private fatal = false;
+  private viaChannel = false;
 
   private fail(error: unknown): void {
     this.fatal = true;
     if (error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
       forgetRoom(this.link.room);
     }
-    this.onFatal(error instanceof CommandRejected ? describe(error, false) : messageOf(error));
+    this.onFatal(error instanceof CommandRejected ? describe(error, this.viaChannel) : messageOf(error));
   }
 }
 
