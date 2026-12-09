@@ -1345,6 +1345,7 @@ export interface InboxItem {
   id: string;
   kind: InboxKind;
   organization_id: string;
+  reply_to: string | null;
   result: string | null;
   snoozed_until: string | null;
   state: InboxState;

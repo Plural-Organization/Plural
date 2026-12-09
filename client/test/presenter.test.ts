@@ -20,7 +20,7 @@ test("a rule is shown with its action padded", () => {
 test("the run status follows what the run is waiting for", () => {
   const projection = new Projection();
   expect(status(projection)).toBe("");
-  const provenance = { initiator_id: "p_host", initiator_role: "host", origin: "direct" } as const;
+  const provenance = { initiator_id: "p_host", initiator_role: "host", origin: "direct", read_only: false } as const;
   projection.state = { ...projection.state, run: { id: "r", prompt_id: "pm", provenance } };
   expect(status(projection)).toBe("… waiting for the model");
   projection.reasoning = 40;

@@ -6,6 +6,8 @@ Only a room shown in a channel has an organization to ask. The host asks the hub
 account, so the agent finds only the rooms its owner could open."""
 
 import asyncio
+import json
+import secrets
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -22,6 +24,12 @@ from plural.protocol.commands import ClientInfo, HubProof, PeerAsk
 from plural.protocol.events import PeerAnswered, PeerResolved, ToolStarted
 from plural.protocol.hub import (
     ChannelPage,
+    InboxAction,
+    InboxItem,
+    InboxItemCreate,
+    InboxKind,
+    InboxPage,
+    InboxVerb,
     OrganizationPage,
     OrgMemberPage,
     RoomEntry,
@@ -34,6 +42,10 @@ log = structlog.get_logger(__name__)
 
 REFRESH_S: Final = 30.0
 ANSWER_WAIT_S: Final = 30 * 60
+# A person answers an inbox ask when they get to it: asked again after a growing wait, up to this.
+INBOX_FIRST_POLL_S: Final = 3.0
+INBOX_MAX_POLL_S: Final = 30.0
+INBOX_WAIT_S: Final = 4 * 3600
 CLIENT: Final = ClientInfo(kind="session", version="1")
 # What can be asked: a room someone runs now and this account may come into.
 ASKABLE: Final = {RoomStatus.IDLE, RoomStatus.RUNNING, RoomStatus.WAITING}
@@ -81,6 +93,8 @@ class OrgSessions:
         self._rooms: dict[str, tuple[str, OrgSession]] = {}
         self._at = float("-inf")
         self._refreshing: asyncio.Task[object] | None = None
+        # Whether the hub has an inbox: learnt once, by the first ask.
+        self._inbox: bool | None = None
 
     def follow(self, channel: Callable[[], str | None]) -> None:
         """Where the room is shown, once the host knows; None when the hub stops showing it."""
@@ -145,6 +159,8 @@ class OrgSessions:
                     title=room.title,
                     agent=None,
                     status=room.status.value,
+                    owner_account=room.owner_account_id,
+                    organization=organization,
                 )
                 found[room.id] = (item.id, session)
         return found
@@ -166,6 +182,10 @@ class OrgSessions:
         shown = self._rooms.get(session.room)
         if shown is None:
             raise NoAnswer(f"{session.label} is not running any more")
+        if self._inbox is not False and session.owner_account and session.organization:
+            answer = await self._ask_through_inbox(session, text, emit, cancel)
+            if answer is not None:
+                return answer
         try:
             given = await self._client.room_pass(shown[0], session.room)
         except HubRefused as refused:
@@ -178,6 +198,95 @@ class OrgSessions:
 
         client = SessionClient(JoinLink.parse(given.url), name="session", client=CLIENT, hub=prove)
         return await converse(client, session, text, self._repo(), emit, cancel)
+
+    async def _ask_through_inbox(
+        self, session: OrgSession, text: str, emit: Callable[[str], None], cancel: asyncio.Event
+    ) -> str | None:
+        """Puts the ask in the owner's inbox and waits for what they answer (ADR 0026): nothing
+        runs on their side until they say so. None when the hub has no inbox, and the ask goes to
+        the room itself as before."""
+        room = self._room if self._room.startswith("r_") else None
+        made = InboxItemCreate(
+            organization_id=session.organization,
+            to_account=session.owner_account,
+            to_room=session.room,
+            from_room=room,
+            kind=InboxKind.ASK,
+            text=text,
+        )
+        try:
+            reply = await self._client.forward(
+                "POST",
+                "/v1/inbox/items",
+                made.model_dump_json(exclude_unset=True).encode(),
+                idempotency_key=secrets.token_urlsafe(16),
+            )
+        except HubRefused as refused:
+            if refused.status in (404, 405) and refused.code != "not_found":
+                self._inbox = False
+                return None
+            raise NoAnswer(f"the hub did not take the ask: {refused}") from None
+        except HubUnreachable:
+            raise NoAnswer("the hub did not answer, so the ask was not sent") from None
+        self._inbox = True
+        asked = InboxItem.model_validate_json(reply)
+        emit(f"in {session.owner}'s inbox; waiting for them to answer\n")
+        try:
+            return await self._wait_for_reply(asked, session, cancel)
+        except asyncio.CancelledError:
+            await self._withdraw(asked)
+            raise
+
+    async def _wait_for_reply(
+        self, asked: InboxItem, session: OrgSession, cancel: asyncio.Event
+    ) -> str:
+        loop = asyncio.get_running_loop()
+        end = loop.time() + INBOX_WAIT_S
+        pause = INBOX_FIRST_POLL_S
+        while True:
+            if cancel.is_set():
+                await self._withdraw(asked)
+                raise NoAnswer("the run was stopped")
+            for item in await self._mine():
+                if item.reply_to == asked.id:
+                    return item.text
+            if loop.time() + pause > end:
+                raise NoAnswer(
+                    f"{session.owner} has not answered yet. The ask stays in their inbox, and "
+                    "their answer will come to yours; do not wait for it in this run"
+                )
+            with suppress(TimeoutError):
+                await asyncio.wait_for(cancel.wait(), pause)
+            pause = min(pause * 2, INBOX_MAX_POLL_S)
+
+    async def _mine(self) -> list[InboxItem]:
+        # shortcut: reads the whole inbox each time, since the hub cannot ask for the reply to one
+        # item; add that filter on the hub when inboxes grow long.
+        items: list[InboxItem] = []
+        cursor: str | None = None
+        while True:
+            query = f"cursor={cursor}" if cursor else ""
+            try:
+                reply = await self._client.forward("GET", "/v1/inbox", query=query)
+            except (HubUnreachable, HubRefused) as error:
+                log.warning("org_sessions.inbox_read_failed", error=str(error))
+                return items
+            page = InboxPage.model_validate(json.loads(reply))
+            items += page.items
+            cursor = page.next_cursor
+            if not cursor:
+                return items
+
+    async def _withdraw(self, asked: InboxItem) -> None:
+        action = InboxAction(verb=InboxVerb.WITHDRAW)
+        # Already answered, or the hub is away: the ask then stays where it is.
+        with suppress(HubUnreachable, HubRefused):
+            await self._client.forward(
+                "POST",
+                f"/v1/inbox/items/{asked.id}/actions",
+                action.model_dump_json(exclude_unset=True).encode(),
+                idempotency_key=secrets.token_urlsafe(16),
+            )
 
 
 async def converse(

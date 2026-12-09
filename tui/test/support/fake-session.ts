@@ -65,4 +65,4 @@ export class FakeSession implements Session {
 export const HOST = { id: "p_host", name: "vlad", role: "host", connected: true } as const;
 export const ALIA = { id: "p_alia", name: "Alia", role: "participant", connected: true } as const;
 export const CALL = { id: "t1", name: "bash", risk: "exec", subject: "rm a.txt", args: {} } as const;
-export const GUEST = { initiator_id: "p_alia", initiator_role: "participant", origin: "direct" } as const;
+export const GUEST = { initiator_id: "p_alia", initiator_role: "participant", origin: "direct", read_only: false } as const;

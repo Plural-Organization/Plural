@@ -2274,6 +2274,20 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "reply_to": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "result": {
           "anyOf": [
             {
@@ -2345,6 +2359,7 @@
         "state",
         "snoozed_until",
         "result",
+        "reply_to",
         "created_at",
         "updated_at"
       ],

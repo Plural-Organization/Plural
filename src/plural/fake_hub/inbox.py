@@ -173,6 +173,7 @@ class FakeInbox:
             to_account=item.from_account,
             kind=InboxKind.MESSAGE,
             text=text,
+            reply_to=item.id,
             # The sender's inbox does not hold what they sent, so the reply carries it.
             attachments=(QuoteRef(text=item.text[:4000], source=item.kind.value),),
         )

@@ -488,6 +488,8 @@ class InboxItem(Model):
     snoozed_until: AwareDatetime | None = None
     # What the addressee answered, or the reason they declined.
     result: InboxText | None = None
+    # The item this one answers: set on what the hub tells a sender back, to find the reply.
+    reply_to: ResourceId | None = None
     created_at: AwareDatetime
     updated_at: AwareDatetime
 

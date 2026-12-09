@@ -28,8 +28,8 @@ Four things a v1 team gives a room have to keep working, or be dropped on purpos
 
 - v1 teams are removed from the relay, the host, the CLI, the clients and the app.
 - `ask_session` lists the shared rooms of the host's organizations from the hub and joins one
-  with a room pass, as the app does. A room shown in no channel has no `ask_session`. Moving
-  `peer.ask` into the inbox (ADR 0021, ADR 0026) is separate work.
+  with a room pass, as the app does. A room shown in no channel has no `ask_session`. The ask goes
+  to the owner's inbox, and waits for what they answer (ADR 0026), when the hub has one.
 - Conflict warnings are dropped. They come back when a room's heartbeat to the hub carries the
   files it changed lately; that is a change to the hub contract and to the hub.
 - `BriefingSharing.TEAM` keeps its value `"team"` on the wire and in saved rooms. It now means the

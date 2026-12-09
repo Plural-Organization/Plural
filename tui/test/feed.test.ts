@@ -5,7 +5,7 @@ import { absorb, emptyFeed, lastReply, type Feed } from "../src/feed";
 const HOST = { id: "p_host", name: "vlad", role: "host", connected: true } as const;
 const ALIA = { id: "p_alia", name: "Alia", role: "participant", connected: true } as const;
 const CALL = { id: "t1", name: "bash", risk: "exec", subject: "ls -la", args: {} } as const;
-const DIRECT = { initiator_id: "p_alia", initiator_role: "participant", origin: "direct" } as const;
+const DIRECT = { initiator_id: "p_alia", initiator_role: "participant", origin: "direct", read_only: false } as const;
 const USAGE = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 };
 
 function replay(...events: Event[]): { feed: Feed; projection: Projection } {

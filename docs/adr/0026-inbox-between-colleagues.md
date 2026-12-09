@@ -85,16 +85,26 @@ who made them: answering must never use up the answerer's own room to write to t
 |---|---|
 | Now | the text goes to the room the addressee picks, as a prompt; if a run is going, ask whether to interrupt or wait |
 | After the current run | the prompt is appended to `SessionState.queue` of that room |
-| In a new room | a new room in the channel, seeded with the sender's attachments as pulled context |
+| In a new room | a new session on this computer, in a folder the person picks, that starts the item; what the sender attached is in the prompt, under the same label as the text (see below) |
 | Later | `snoozed` until a time |
 | Answer | the addressee writes the reply themselves |
-| Check and answer | the addressee's own agent studies the question read-only and drafts a reply; the person edits and sends |
+| Check and answer | the addressee's own agent studies the question read-only, in a session that is not running, and drafts a reply; the person edits and sends |
 | Decline or pass on | refuse with a reason, or send a copy to a third member, who sees the original sender |
 
 Defaults: a free room gets "Now", a running one "After the current run", no room "In a new room". Nothing
-happens before the person chooses, unless they set a rule for a sender ("from this person straight to the
-queue", "answer read-only `ask` with my agent"). Rules are kept on the addressee's host, not on the hub,
-and a rule never applies to `task` or `review`.
+happens before the person chooses, unless they set a rule for a sender. A rule is one of two things:
+"queue the question in my session" or "have my agent read it and draft a reply". Rules are kept in the
+desktop app on the addressee's computer, not on the hub, so they act only while the app is open there; a
+rule never applies to `task`, `review` or `message`, only to an `ask` that came after the rule was made, and
+it sends nothing: a drafted reply waits for the person, who is told it is ready. A rule uses the session the
+sender named when this computer hosts it, else the one worked in last, and never starts or ends a session;
+with no session to use the item stays as it is. A queue rule takes the item on the hub first (the claim), so
+a second computer with the same rule does nothing; a draft makes no claim, so two computers may both draft
+and the last one kept wins.
+
+A new session for an item is private to its owner, whoever sent it, and never ends another session to make
+room: when the computer hosts as many as it can, the person is told to end one. It is a decision of the
+person each time, never of a rule.
 
 ### What a colleague's task may do
 
@@ -104,10 +114,13 @@ This is the part that must not be weakened.
   policy and approvals (ADR 0004, `core/provenance.py`). Rules that auto-allow writes or commands do
   not apply to a run it starts or joins, and neither does danger mode. The item gets its own provenance source, `inbox`, so the log and the UI
   say where the prompt came from and who sent it.
-- The agent starts on an item only after the person acts on it (or a rule they set for `message` and
-  `ask`). Opening a card, or the hub delivering it, never starts a run.
-- "Check and answer" runs with the read-only tool set of plan mode. The draft is shown; sending it is
-  the person's action, not the agent's.
+- The agent starts on an item only after the person acts on it (or a rule they set for an `ask`, which only queues it or drafts a reply). Opening a card, or the hub delivering it, never starts a run.
+- "Check and answer" runs with `Provenance.read_only`, not plan mode: every tool that is not read-only
+  is denied before any rule or mode, with no question to anyone, including `ask_colleague`,
+  `ask_session` and MCP tools; the flag stays on for whatever joins the run. Plan mode would let a
+  rule-allowed command through, and the guest taint would turn the rest into an approval nobody is there
+  to answer. The host refuses a draft while the room has a run, so it never makes a person's own run
+  read-only. The draft is shown; sending it is the person's action, not the agent's.
 - The text of an item and its attachments are untrusted input to the addressee's agent, like a pulled
   briefing: they arrive wrapped and labelled, with the warning of `agent/prompts/briefing_note.md`.
 - The result goes back as an item of kind `message` to the sender, and as the result of the tool when
@@ -123,10 +136,18 @@ admins cannot read other people's items, and the hub writes no item text to logs
 
 ### Moving off `peer.ask`
 
-v1 teams are gone (ADR 0032), and `ask_session` now asks the other rooms of the organization with
-`peer.ask`. The agent keeps it for a question a running room can answer; `ask_colleague` is for a person.
-Folding `peer.ask` into the inbox, and removing the command and the tool, comes after the inbox works on the
-real hub. `PeerAsked` stays in the log schema so old sessions read.
+v1 teams are gone (ADR 0032), and `ask_session` asked the other rooms of the organization with
+`peer.ask`, which the room's host let in and the room's agent answered at once. `ask_session` now puts an
+`ask` in the inbox of the room's owner, addressed to that room (`to_room`), and waits for their answer: the
+hub tells the sender what the addressee answers or declines as an item with `reply_to` set to the ask, and the
+tool finds it by that. Nothing runs on the other side until the person chooses, which is the point and the
+cost: a shared room no longer answers by itself, and the answer takes as long as the person does (a run
+waits up to four hours, then ends with a note that the answer will come to the sender's inbox). A stopped run
+withdraws its ask. A hub that has no inbox answers the inbox routes with 404 or 405; the ask then goes to the
+room with `peer.ask` as before, so a newer host works with an older hub. The `peer.ask` command, its
+handler and `PeerAsked` stay for that fallback and for hosts that are older than this one; they are removed
+once no hub is without an inbox. A decline reaches the asker as the text of the reply, which it cannot tell
+from an answer (shortcut: add a `state` to the reply if agents need to).
 Teammate delegation (`teammate`) keeps its own flow in v2.0; a `task` item is the way to ask a person.
 
 ## Consequences
@@ -141,8 +162,8 @@ Teammate delegation (`teammate`) keeps its own flow in v2.0; a `task` item is th
 ## Open questions
 
 - Whether an item that carries the sender's room context marks the receiving conversation as shared
-  the way `add_notes` does today. It is the same question as pull (handoff, C4) and needs the owner's
-  decision before the "In a new room" action ships.
+  the way `add_notes` does today. Decided for now: it does not. What came with the item is text in the
+  prompt, a new session is private, and sharing one is the person's own act as for any session.
 - Whether the hub pushes (mobile and desktop notifications) in the first version, or the app only
   shows a counter.
 - Whether a `review` item needs a typed verdict (`approve`, `changes`, `comment`) or free text.
@@ -156,4 +177,5 @@ Teammate delegation (`teammate`) keeps its own flow in v2.0; a `task` item is th
    gets no auto-approval for writes or commands is required.
 4. The `/ask` family of commands and `ask_colleague`.
 5. App: the right panel and the card.
-6. The backend in `accounts`; then removal of `peer.ask`.
+6. The backend in `accounts`; then moving `ask_session` into the inbox (done, with the fallback above)
+   and, once every hub has an inbox, removal of `peer.ask`.
