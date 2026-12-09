@@ -170,6 +170,15 @@ class Context:
                 403, "forbidden", "only owners and admins write the organization's context"
             )
         channel_id = channel.id if channel else None
+        # An agent's suggestion for a channel goes straight in when an admin lets its owner's
+        # agents write there; the organization's context always waits for a person.
+        straight_in = (
+            asked.proposed
+            and channel is not None
+            and asked.source is not None
+            and asked.source.by == "agent"
+            and member.agent_writes_context
+        )
         if asked.parent_id is not None:
             self._parent(organization_id, channel_id, asked.parent_id)
         now = self.hub.clock()
@@ -185,7 +194,9 @@ class Context:
             title=asked.title,
             body=asked.body,
             pinned=asked.pinned,
-            status=ContextStatus.PROPOSED if asked.proposed else ContextStatus.ACTIVE,
+            status=ContextStatus.PROPOSED
+            if asked.proposed and not straight_in
+            else ContextStatus.ACTIVE,
             source=asked.source,
             created_by=account,
             created_at=now,

@@ -217,6 +217,8 @@ export interface MemberChange {
   /** `owner` transfers ownership: the current owner becomes an admin. */
   role?: OrgRole;
   billingRole?: BillingRole;
+  /** Their agents write the channels' context without review (ADR 0027); owner or admin. */
+  agentWritesContext?: boolean;
 }
 
 /** What a person sends to a colleague in the same organization (ADR 0026). */
@@ -287,6 +289,7 @@ export function createHub(transport: HubTransport) {
         body: {
           ...(change.role === undefined ? {} : { role: change.role }),
           ...(change.billingRole === undefined ? {} : { billing_role: change.billingRole }),
+          ...(change.agentWritesContext === undefined ? {} : { agent_writes_context: change.agentWritesContext }),
         },
       });
     },

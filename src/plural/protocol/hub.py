@@ -121,6 +121,9 @@ class OrgMember(Model):
     pronouns: str | None = Field(default=None, max_length=40)
     about: str | None = Field(default=None, max_length=190)
     avatar: AvatarImage | None = None
+    # An owner or admin lets this person's agents write the channels' context without a person
+    # taking each page in. The organization's own context still waits as proposed (ADR 0027).
+    agent_writes_context: bool = False
 
 
 class OrganizationView(Model):
@@ -162,11 +165,12 @@ class MemberUpdate(HubWrite):
 
     role: OrgRole | None = None
     billing_role: BillingRole | None = None
+    agent_writes_context: bool | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "MemberUpdate":
-        if self.role is None and self.billing_role is None:
-            raise ValueError("name a role or a billing role")
+        if self.role is None and self.billing_role is None and self.agent_writes_context is None:
+            raise ValueError("name a role, a billing role or agent_writes_context")
         return self
 
 

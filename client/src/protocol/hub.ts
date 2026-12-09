@@ -1236,6 +1236,7 @@ export interface MemberEvent {
 export interface OrgMember {
   about: string | null;
   account_id: string;
+  agent_writes_context: boolean;
   avatar: string | null;
   billing_role: BillingRole;
   invite_id: string | null;
@@ -1660,6 +1661,7 @@ export interface OrgMemberPage {
  * via the `definition` "MemberUpdate".
  */
 export interface MemberUpdate {
+  agent_writes_context?: boolean | null;
   billing_role?: BillingRole | null;
   role?: OrgRole | null;
 }

@@ -461,6 +461,8 @@ class FakeHub:
             else:
                 update["seat_status"] = SeatStatus.NONE
             update["billing_role"] = asked.billing_role
+        if asked.agent_writes_context is not None:
+            update["agent_writes_context"] = asked.agent_writes_context
         if asked.role is not None and asked.role != target.role:
             update["role"] = asked.role
             if asked.role == OrgRole.OWNER:

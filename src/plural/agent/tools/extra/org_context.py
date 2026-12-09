@@ -138,7 +138,8 @@ class ContextProposeTool(TypedTool[ProposeArgs]):
         description=(
             "Suggest a new page for the organization's context: a decision the people here made, "
             "a fact or a rule worth keeping for the next agent. It waits in Proposed until a "
-            "person takes it in or declines it, and records this room as where it came from."
+            "person takes it in or declines it, and records this room as where it came from. "
+            "Where an admin lets your owner's agents write a channel's context, it goes in at once."
         ),
         risk=ToolRisk.READ,
         args_model=ProposeArgs,
@@ -164,6 +165,13 @@ class ContextProposeTool(TypedTool[ProposeArgs]):
         except OrgContextUnavailable as error:
             raise ToolError(str(error)) from None
         where = "organization's" if entry.channel_id is None else "channel's"
+        if entry.status == "active":
+            # An admin lets this agent's owner write the channel's context without review.
+            return ToolResult(
+                f"{heading(entry)}\nWritten to the {where} context: your owner's agents may write "
+                "there without review, so every agent of the channel reads it from now on. Say so "
+                "in your answer."
+            )
         return ToolResult(
             f"{heading(entry)}\nSuggested for the {where} context. It waits in Proposed until a "
             "person takes it in."

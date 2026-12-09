@@ -19,7 +19,8 @@ The Hub contract is HTTPS JSON under `/v1`; organization events will use resumab
   `logo: null` removes it. A logo is a `data:` URL of a PNG, JPEG or WebP, base64, at most 48,000
   characters, returned in the organization record;
 - `GET /v1/orgs/{organization}/members` and `PATCH|DELETE /v1/orgs/{organization}/members/{account}` —
-  list, change a role or billing role, remove or leave;
+  list, change a role or billing role, remove or leave; `agent_writes_context` lets that member's
+  agents write the channels' context without review (owner, or an admin as for sharing, ADR 0027);
 - `GET|POST /v1/orgs/{organization}/channels` — list or create channels;
 - `PATCH|DELETE /v1/orgs/{organization}/channels/{channel}` — rename or describe a channel, or archive
   it (owner or admin);

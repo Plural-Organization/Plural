@@ -202,3 +202,32 @@ def test_a_room_reads_its_channel_pinned_brief_and_searches_from_the_channel() -
     assert read.json()["body"] == "We build Plural."
     assert hub.send("a_stranger", "GET", f"/v1/context/{top['id']}").status_code == 404
     assert hub.send("a_stranger", "GET", f"{chan_path}/brief").status_code == 404
+
+
+def test_an_admin_lets_a_members_agents_write_the_channel_context_at_once() -> None:
+    hub, org, channel = org_with_two()
+    agent = {"by": "agent", "room_id": "room_1"}
+    in_channel = f"/v1/channels/{channel}/context"
+    in_org = f"/v1/orgs/{org}/context"
+
+    waits = page(hub, "a_bob", in_channel, "Deploy", "Fridays", proposed=True, source=agent)
+    assert waits.json()["status"] == "proposed"
+
+    # Only owners and admins let someone's agents in, and the member cannot do it for themselves.
+    let = {"agent_writes_context": True}
+    assert hub.send("a_bob", "PATCH", f"/v1/orgs/{org}/members/a_bob", let).status_code == 403
+    allowed = hub.send("a_own", "PATCH", f"/v1/orgs/{org}/members/a_bob", let)
+    assert allowed.json()["agent_writes_context"] is True
+
+    straight = page(hub, "a_bob", in_channel, "Deploy", "Fridays", proposed=True, source=agent)
+    assert straight.json()["status"] == "active"
+    # A person's own suggestion, and anything for the organization, still waits.
+    person = page(hub, "a_bob", in_channel, "Idea", "Maybe", proposed=True)
+    assert person.json()["status"] == "proposed"
+    org_page = page(hub, "a_bob", in_org, "Ours", "All", proposed=True, source=agent)
+    assert org_page.json()["status"] == "proposed"
+
+    off = {"agent_writes_context": False}
+    hub.send("a_own", "PATCH", f"/v1/orgs/{org}/members/a_bob", off)
+    again = page(hub, "a_bob", in_channel, "Deploy", "Fridays", proposed=True, source=agent)
+    assert again.json()["status"] == "proposed"
