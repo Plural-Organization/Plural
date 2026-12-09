@@ -43,3 +43,16 @@ def test_only_a_page_from_a_named_origin_is_signed_in() -> None:
     for headers in ({}, {"origin": "http://evil.example"}):
         assert client.get("/v1/orgs", headers=headers).status_code == 401
         assert client.post("/tickets", headers=headers).status_code == 404
+
+
+def test_each_origin_may_be_its_own_person() -> None:
+    other = "http://localhost:5834"
+    client = TestClient(for_browser(create_app(), (PAGE, other), "a_dev", {other: "a_mem"}))
+    assert client.get("/me", headers={"origin": PAGE}).json()["id"] == "a_dev"
+    assert client.get("/me", headers={"origin": other}).json()["id"] == "a_mem"
+    key = client.get(KEY_PATH).json()["key"]
+    ticket = client.post("/tickets", headers={"origin": other}).json()["ticket"]
+    claims = EntitlementVerifier.from_b64(key).ticket(
+        ticket, now=datetime.now(UTC), audience="daemon"
+    )
+    assert claims.account == "a_mem"
