@@ -118,6 +118,15 @@ def _one_line(text: str, limit: int = TITLE_CHARS) -> str:
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
+# Plural runs Claude Code and Codex as its model too (agent/providers/cli): those runs are its own
+# sessions' turns, already in Plural, and not something a person did in that agent.
+_PLURAL_RUN = ("The available Plural tools", "You are the model behind Plural")
+
+
+def _by_plural(text: str) -> bool:
+    return any(mark in text[:2000] for mark in _PLURAL_RUN)
+
+
 def _claude_head(path: Path) -> Foreign | None:
     workspace: str | None = None
     title: str | None = None
@@ -132,7 +141,7 @@ def _claude_head(path: Path) -> Foreign | None:
             workspace = workspace or _text(line.get("cwd"))
             if first is None:
                 first = _claude_prompt(line)
-    if first is None:
+    if first is None or _by_plural(first):
         return None
     return Foreign(
         id=f"claude-code:{path.stem}",
@@ -153,12 +162,14 @@ def _codex_head(path: Path) -> Foreign | None:
         if payload is None:
             continue
         if line.get("type") == "session_meta":
+            if _by_plural(json.dumps(payload, ensure_ascii=False)):
+                return None
             workspace = _text(payload.get("cwd"))
             session = _text(payload.get("id")) or session
         elif (said := _codex_said(payload)) is not None and said.role == "user":
             first = said.text
             break
-    if first is None:
+    if first is None or _by_plural(first):
         return None
     return Foreign(
         id=f"codex:{session}",
@@ -168,6 +179,14 @@ def _codex_head(path: Path) -> Foreign | None:
         title=_one_line(first),
         updated_at=_when(path),
     )
+
+
+# Scripts and test runs start agents in throwaway folders: nothing there to continue.
+_THROWAWAY = ("/tmp/", "/private/tmp/")
+
+
+def _worth_listing(item: Foreign) -> bool:
+    return item.workspace is not None and not (item.workspace + "/").startswith(_THROWAWAY)
 
 
 def find(home: Path) -> list[Foreign]:
@@ -183,7 +202,8 @@ def find(home: Path) -> list[Foreign]:
         for path in _newest(codex.glob("*/*/*/*.jsonl")):
             if (head := _codex_head(path)) is not None:
                 found.append(head)
-    return sorted(found, key=lambda item: item.updated_at, reverse=True)
+    kept = [item for item in found if _worth_listing(item)]
+    return sorted(kept, key=lambda item: item.updated_at, reverse=True)
 
 
 # -- reading one --------------------------------------------------------------------------------

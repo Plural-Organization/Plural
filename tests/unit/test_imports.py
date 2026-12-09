@@ -111,3 +111,25 @@ async def test_a_session_is_continued_as_a_plural_session(tmp_path: Path) -> Non
     assert info is not None
     assert (info.title, info.workspace, info.prompts) == ("add a dark theme", str(workspace), 1)
     assert imported(data) == {"codex:c1": "r_imported"}
+
+
+def test_plurals_own_runs_of_claude_code_are_not_offered(tmp_path: Path) -> None:
+    workspace = tmp_path / "app"
+    workspace.mkdir()
+    lines(
+        tmp_path / ".claude/projects/-work-app/run.jsonl",
+        {
+            "type": "user",
+            "cwd": str(workspace),
+            "message": {"content": "Continue this conversation. The available Plural tools and…"},
+        },
+    )
+    assert find(tmp_path) == []
+
+
+def test_a_session_in_a_throwaway_folder_is_not_offered(tmp_path: Path) -> None:
+    lines(
+        tmp_path / ".claude/projects/-tmp/run.jsonl",
+        {"type": "user", "cwd": "/private/tmp", "message": {"content": "what is the codeword?"}},
+    )
+    assert find(tmp_path) == []

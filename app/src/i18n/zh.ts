@@ -1456,4 +1456,6 @@ export const zh: Record<string, string> = {
   "Show the sidebar": "显示侧边栏",
   "Continue from Claude Code or Codex": "从 Claude Code 或 Codex 继续",
   "Show fewer": "收起",
+  "A teammate's session": "队友的会话",
+  "From {agent}: opens in Plural with its history": "来自 {agent}：在 Plural 中连同历史打开",
 };

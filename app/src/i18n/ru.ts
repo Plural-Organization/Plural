@@ -1456,4 +1456,6 @@ export const ru: Record<string, string> = {
   "Show the sidebar": "Показать боковую панель",
   "Continue from Claude Code or Codex": "Продолжить из Claude Code или Codex",
   "Show fewer": "Показать меньше",
+  "A teammate's session": "Сессия коллеги",
+  "From {agent}: opens in Plural with its history": "Из {agent}: откроется в Plural со всей историей",
 };

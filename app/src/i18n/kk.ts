@@ -1456,4 +1456,6 @@ export const kk: Record<string, string> = {
   "Show the sidebar": "Бүйір панелін көрсету",
   "Continue from Claude Code or Codex": "Claude Code немесе Codex-тен жалғастыру",
   "Show fewer": "Азырақ көрсету",
+  "A teammate's session": "Әріптестің сессиясы",
+  "From {agent}: opens in Plural with its history": "{agent}-тен: Plural-да бүкіл тарихымен ашылады",
 };

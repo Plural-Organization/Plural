@@ -292,9 +292,16 @@ export function App() {
         list.unshift({ room: entry.room, title: "New session", updatedAt: new Date().toISOString(), running: true, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null });
       }
     }
+    // Claude Code's and Codex's sessions in a folder already open here sit under it, after Plural's own.
+    for (const item of foreign) {
+      const path = item.project.path === undefined ? null : canonicalFolder(item.project.path);
+      const found = path === null ? undefined : byFolder.get(path);
+      if (found === undefined) continue;
+      found.threads.push({ room: item.id, title: item.title, updatedAt: item.updated_at, running: false, starting: starting?.room === item.id, people: 0, parent: null, source: item.source });
+    }
     const latest = (item: Project) => item.threads.reduce((max, thread) => (thread.updatedAt > max ? thread.updatedAt : max), "");
     return [...byFolder.values()].sort((a, b) => latest(b).localeCompare(latest(a)));
-  }, [folders, sessions, hosted, starting, joinedList, parents, branchNotes]);
+  }, [folders, sessions, foreign, hosted, starting, joinedList, parents, branchNotes]);
 
   // The app is for working together, so its sessions go through the relay.
   // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there;
@@ -939,14 +946,14 @@ export function App() {
               account={setup.account}
               recent={sessions
                 .filter((entry) => entry.workspace !== null && entry.prompts > 0)
-                .slice(0, 3)
+                .slice(0, 15)
                 .map((entry) => ({ room: entry.room, folder: entry.workspace!, title: entry.title, updatedAt: entry.updated_at }))}
               engineMissing={engineMissing}
               foreign={engineMissing ? [] : foreign}
               onForeign={(item) => {
                 if (item.project.path !== undefined) void start(item.project.path, item.id);
               }}
-              rooms={savedRooms().filter((saved) => !joinedList.some((item) => item.room === saved.room))}
+              rooms={savedRooms().filter((saved) => !joinedList.some((item) => item.room === saved.room) && !sessions.some((item) => item.room === saved.room))}
               onReopen={(saved) => {
                 addJoined(linkOf(saved), saved.name);
                 openJoined(saved.room);
@@ -1236,49 +1243,35 @@ function Welcome({
               </>
             )}
           </div>
-          {rooms.length > 0 ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <p className="text-xs font-medium text-foreground/70">{t("Sessions you were in")}</p>
-              {rooms.slice(0, 3).map((saved) => (
-                <button
-                  key={saved.room}
-                  type="button"
-                  onClick={() => onReopen(saved)}
-                  className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Avatar name={saved.room} className="size-7" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-mono text-sm">{saved.room}</span>
-                    <span className="block truncate text-2xs text-foreground/60">{t("as {name} on {where}", { name: saved.name, where: hostOf(saved.url) })}</span>
-                  </span>
-                  <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {recent.length > 0 ? (
-            <div className="flex min-w-0 flex-col gap-1">
-              <p className="text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
-              {recent.map((item) => (
-                <button
-                  key={item.room}
-                  type="button"
-                  onClick={() => onOpen(item.folder, item.room)}
-                  className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Avatar name={item.room} className="size-7" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{item.title}</span>
-                    <span className="block truncate text-2xs text-foreground/60">
-                      {folderName(item.folder)} · {agoPhrase(item.updatedAt)}
-                    </span>
-                  </span>
-                  <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {foreign.length > 0 ? <ForeignList items={foreign} onOpen={onForeign} /> : null}
+          <ContinueList
+            items={[
+              ...recent.map((item) => ({
+                key: `own:${item.room}`,
+                icon: <Avatar name={item.room} className="size-7" />,
+                title: item.title,
+                note: folderName(item.folder),
+                at: item.updatedAt,
+                open: () => onOpen(item.folder, item.room),
+              })),
+              ...foreign.map((item) => ({
+                key: `agent:${item.id}`,
+                icon: <ProviderLogo id={AGENT[item.source].logo} label={AGENT[item.source].name} size={28} />,
+                title: item.title,
+                note: `${AGENT[item.source].name} · ${item.folder}`,
+                at: item.updated_at,
+                open: () => onForeign(item),
+              })),
+              // A session of one's own that was also joined by link is listed once, as one's own.
+              ...rooms.filter((saved) => !recent.some((item) => item.room === saved.room)).map((saved) => ({
+                key: `joined:${saved.room}`,
+                icon: <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/8 text-foreground/70"><LinkIcon className="size-3.5" /></span>,
+                title: t("A teammate's session"),
+                note: t("as {name} on {where}", { name: saved.name, where: hostOf(saved.url) }),
+                at: new Date(saved.savedAt).toISOString(),
+                open: () => onReopen(saved),
+              })),
+            ].sort((x, y) => y.at.localeCompare(x.at))}
+          />
         </section>
         {engineMissing && team === null ? null : (
         <aside className="flex min-w-0 flex-col gap-2 self-center">
@@ -1317,33 +1310,46 @@ const AGENT: Record<ForeignSession["source"], { logo: string; name: string }> = 
   codex: { logo: "codex_cli", name: "Codex" },
 };
 
-/** Sessions Claude Code and Codex ran on this computer: one click continues one here, history and all. */
-function ForeignList({ items, onOpen }: { items: ForeignSession[]; onOpen: (item: ForeignSession) => void }) {
+interface ContinueItem {
+  key: string;
+  icon: React.ReactNode;
+  title: string;
+  note: string;
+  at: string;
+  open: () => void;
+}
+
+/**
+ * Everything one can pick up again, newest first, in one list: Plural's own sessions, Claude Code's and
+ * Codex's (a click brings one in with its history), and teammates' sessions this app was in.
+ */
+function ContinueList({ items }: { items: ContinueItem[] }) {
   const [all, setAll] = useState(false);
-  const shown = all ? items.slice(0, 20) : items.slice(0, 3);
+  if (items.length === 0) return null;
+  const shown = items.slice(0, all ? 15 : 5);
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <p className="text-xs font-medium text-foreground/70">{t("Continue from Claude Code or Codex")}</p>
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="px-2 text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
       {shown.map((item) => (
         <button
-          key={item.id}
+          key={item.key}
           type="button"
-          onClick={() => onOpen(item)}
-          className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={item.open}
+          className="no-drag group flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ProviderLogo id={AGENT[item.source].logo} label={AGENT[item.source].name} size={28} />
+          {item.icon}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm">{item.title}</span>
             <span className="block truncate text-2xs text-foreground/60">
-              {AGENT[item.source].name} · {item.folder} · {agoPhrase(item.updated_at)}
+              {item.note} · {agoPhrase(item.at)}
             </span>
           </span>
           <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
         </button>
       ))}
-      {items.length > 3 ? (
-        <button type="button" onClick={() => setAll(!all)} className="self-start rounded-md px-2 py-1 text-2xs text-foreground/60 transition hover:text-foreground">
-          {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 20) - 3 })}
+      {items.length > 5 ? (
+        <button type="button" onClick={() => setAll(!all)} className="no-drag self-start rounded-md px-2 py-1 text-2xs text-foreground/60 transition hover:text-foreground">
+          {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 15) - 5 })}
         </button>
       ) : null}
     </div>

@@ -14,6 +14,7 @@ import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Avatar } from "./chat/Timeline";
+import { ProviderLogo } from "./ProviderLogo";
 
 export interface Thread {
   room: string;
@@ -24,7 +25,11 @@ export interface Thread {
   people: number;
   /** The session it was branched from, when that one is in the same project. */
   parent: string | null;
+  /** Another agent's session in this folder, not yet continued in Plural: opening it brings it in. */
+  source?: "claude-code" | "codex";
 }
+
+const SOURCE = { "claude-code": { logo: "claude_code", name: "Claude Code" }, codex: { logo: "codex_cli", name: "Codex" } } as const;
 
 export interface Project {
   folder: string;
@@ -274,7 +279,10 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
         className="flex h-8 w-full min-w-0 items-center gap-2 phone:h-11 phone:text-base pointer-coarse:pe-10 rounded-lg ps-9 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-foreground/5 data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
       >
         {depth > 0 ? <GitBranchIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color) opacity-70" aria-label={t("Branch")} /> : null}
-        <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+        {thread.source !== undefined ? <ProviderLogo id={SOURCE[thread.source].logo} label={SOURCE[thread.source].name} size={14} className="-ms-5 me-0.5" /> : null}
+        <span className={cn("min-w-0 flex-1 truncate", thread.source !== undefined && "text-sidebar-foreground/65")} title={thread.source !== undefined ? t("From {agent}: opens in Plural with its history", { agent: SOURCE[thread.source].name }) : undefined}>
+          {thread.title}
+        </span>
         {branches > 0 && !open ? (
           <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-sidebar-muted-foreground tabular-nums" title={branches === 1 ? t("1 branch") : t("{count} branches", { count: branches })}>
             <GitBranchIcon className="size-3" />
@@ -301,7 +309,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
           <ChevronRightIcon className={cn("size-3 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]", open && "rotate-90")} />
         </button>
       ) : null}
-      {thread.running || shell().kind === "desktop" ? (
+      {thread.source === undefined && (thread.running || shell().kind === "desktop") ? (
         <Menu>
           <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label="Session actions">
             <EllipsisIcon />
