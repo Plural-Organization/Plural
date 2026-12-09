@@ -1,5 +1,6 @@
-// Organizations, channels and shared rooms, as the hub tells them (ADR 0021, 0025). The page keeps no
-// copy of its own: it asks, and asks again while it is looked at.
+// Organizations, channels and shared rooms, as the hub tells them (ADR 0021, 0025). The page asks, and
+// asks again while it is looked at; the last answers are kept for the page's life, so going back to
+// something shows it at once while it is asked again. Nothing is written to disk.
 import { useCallback, useEffect, useState } from "react";
 import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgMember, type SharedRoom } from "@plural/client";
 import { shell, type Hosted, type SavedSession } from "~/platform";
@@ -19,8 +20,12 @@ export interface Polled<T> {
   refresh: () => void;
 }
 
-/** `load` once, then again every little while the page is looked at (`unseen`: also while it is not); `key` null asks nothing. */
-function usePolled<T>(key: string | null, load: () => Promise<T>, unseen = false): Polled<T> {
+// The last answer for each thing asked, by `name:key`.
+const answers = new Map<string, unknown>();
+
+/** `load` once, then again every little while the page is looked at (`unseen`: also while it is not); `key` null asks nothing.
+ * Until the first answer for `key`, the last one this page had for it shows. */
+function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, unseen = false): Polled<T> {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: Error | null }>({ key, data: null, error: null });
   const [asked, setAsked] = useState(0);
   const refresh = useCallback(() => setAsked((count) => count + 1), []);
@@ -36,6 +41,7 @@ function usePolled<T>(key: string | null, load: () => Promise<T>, unseen = false
         asking = false;
         try {
           const data = await load();
+          answers.set(`${name}:${key}`, data);
           if (alive) setState({ key, data, error: null });
         } catch (error) {
           const status = (error as { status?: number }).status;
@@ -53,12 +59,20 @@ function usePolled<T>(key: string | null, load: () => Promise<T>, unseen = false
     // `load` is made anew on every render; `key` says when it asks for something else.
   }, [key, asked]);
   const current = state.key === key;
-  return { data: current ? state.data : null, error: current ? state.error : null, refresh };
+  const kept = key === null ? null : ((answers.get(`${name}:${key}`) as T | undefined) ?? null);
+  return { data: current && state.data !== null ? state.data : kept, error: current ? state.error : null, refresh };
 }
 
 /** The organizations of this account. `who` changes with the sign-in; null while there is none. */
 export function useOrganizations(who: string | null): Polled<OrganizationView[]> {
-  return usePolled(who, () => hub().organizations());
+  return usePolled("organizations", who, async () => {
+    const found = await hub().organizations();
+    // Each organization is read once in the background, so switching to it shows it at once.
+    for (const { organization } of found) {
+      if (!answers.has(`organization:${organization.id}`)) void loadOrganization(organization.id).then((data) => answers.set(`organization:${organization.id}`, data), () => undefined);
+    }
+    return found;
+  });
 }
 
 export interface Inbox {
@@ -69,7 +83,7 @@ export interface Inbox {
 
 /** What colleagues sent this account, in every organization. A hub without an inbox leaves `data` null. */
 export function useInbox(who: string | null): Polled<Inbox> {
-  return usePolled(who, async () => {
+  return usePolled("inbox", who, async () => {
     const found = hub();
     const items = await found.inbox();
     const organizations = [...new Set(items.map((item) => item.organization_id))];
@@ -81,7 +95,7 @@ export function useInbox(who: string | null): Polled<Inbox> {
 
 /** Whether @Plural answers in this organization's chat: turned on, with a model key. */
 export function usePluralOn(organization: string | null): boolean {
-  const polled = usePolled(organization, async () => {
+  const polled = usePolled("plural", organization, async () => {
     const found = await hub().orgAssistant(organization!);
     return found.enabled !== false && found.has_key;
   });
@@ -95,14 +109,16 @@ export interface Organized {
   rooms: Record<string, SharedRoom[]>;
 }
 
+async function loadOrganization(id: string): Promise<Organized> {
+  const found = hub();
+  const [channels, members] = await Promise.all([found.channels(id), found.members(id)]);
+  const open = channels.filter((channel) => channel.archived_at === null);
+  const rooms = await Promise.all(open.map((channel) => found.rooms(channel.id)));
+  return { channels: open, members, rooms: Object.fromEntries(open.map((channel, index) => [channel.id, rooms[index]!.filter((room) => room.status !== "archived")])) };
+}
+
 export function useOrganization(id: string | null): Polled<Organized> {
-  return usePolled(id, async () => {
-    const found = hub();
-    const [channels, members] = await Promise.all([found.channels(id!), found.members(id!)]);
-    const open = channels.filter((channel) => channel.archived_at === null);
-    const rooms = await Promise.all(open.map((channel) => found.rooms(channel.id)));
-    return { channels: open, members, rooms: Object.fromEntries(open.map((channel, index) => [channel.id, rooms[index]!.filter((room) => room.status !== "archived")])) };
-  });
+  return usePolled("organization", id, () => loadOrganization(id!));
 }
 
 export type MemberAction = "share" | "unshare" | "admin" | "member" | "owner" | "remove" | "leave";
