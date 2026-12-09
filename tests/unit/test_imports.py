@@ -4,10 +4,20 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
+from plural.storage import imports
 from plural.storage.imports import conversation, find, imported, write_session
 from plural.storage.sessions import read_session, session_path
 
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def tmp_is_not_throwaway(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    # On Linux pytest's tmp_path is under /tmp, which the finder skips as a throwaway folder.
+    if request.node.name != "test_a_session_in_a_throwaway_folder_is_not_offered":
+        monkeypatch.setattr(imports, "_THROWAWAY", ())
 
 
 def lines(path: Path, *items: object) -> None:
