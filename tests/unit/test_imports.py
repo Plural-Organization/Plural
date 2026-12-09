@@ -4,10 +4,22 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
+from plural.storage import imports
 from plural.storage.imports import conversation, find, imported, write_session
 from plural.storage.sessions import read_session, session_path
 
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
+
+
+THROWAWAY = imports._THROWAWAY  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.fixture(autouse=True)
+def _pytest_folders_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pytest keeps its folders under /tmp (on a Mac, /private/tmp), which the listing passes over.
+    monkeypatch.setattr(imports, "_THROWAWAY", ("/throwaway/",))
 
 
 def lines(path: Path, *items: object) -> None:
@@ -128,8 +140,9 @@ def test_plurals_own_runs_of_claude_code_are_not_offered(tmp_path: Path) -> None
 
 
 def test_a_session_in_a_throwaway_folder_is_not_offered(tmp_path: Path) -> None:
+    assert {"/tmp/", "/private/tmp/"} <= set(THROWAWAY)
     lines(
-        tmp_path / ".claude/projects/-tmp/run.jsonl",
-        {"type": "user", "cwd": "/private/tmp", "message": {"content": "what is the codeword?"}},
+        tmp_path / ".claude/projects/-throwaway/run.jsonl",
+        {"type": "user", "cwd": "/throwaway", "message": {"content": "what is the codeword?"}},
     )
     assert find(tmp_path) == []
