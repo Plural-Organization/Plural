@@ -39,7 +39,7 @@ describe("the inbox", () => {
     const accept = async () => void done.push("accept");
     const send = async (command: Command) => void done.push(command);
     await startItem(item("itm_1", "seen"), "Aigerim", "follow_up", accept, send);
-    expect(done).toEqual(["accept", { type: "inbox.start", item_id: "itm_1", from_account: "a_col", from_name: "Aigerim", text: "check the notes", delivery: "follow_up" }]);
+    expect(done).toEqual(["accept", { type: "inbox.start", item_id: "itm_1", from_account: "a_col", from_name: "Aigerim", text: "check the notes", delivery: "follow_up", attachments: [], mode: "work" }]);
     done.length = 0;
     await startItem(item("itm_1", "accepted"), "Aigerim", "steer", accept, send);
     expect(done).toHaveLength(1);

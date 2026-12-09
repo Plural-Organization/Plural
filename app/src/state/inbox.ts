@@ -1,5 +1,6 @@
 // The person's inbox across organizations (ADR 0026): what is still waiting, and putting an item to work.
 import type { Command, HubInboxItem } from "@plural/client";
+type InboxStart = Extract<Command, { type: "inbox.start" }>;
 
 const OPEN: ReadonlySet<string> = new Set(["new", "seen", "accepted"]);
 
@@ -23,12 +24,26 @@ export function arrivals(before: ReadonlySet<string> | null, items: readonly Hub
   return { fresh: before === null ? [] : found.filter((item) => !before.has(item.id)), ids: new Set(found.map((item) => item.id)) };
 }
 
+/** The command that puts an item to work in a room, as work or as a read-only draft of a reply. */
+export function startCommand(item: HubInboxItem, from: string, delivery: "follow_up" | "steer", mode: "work" | "draft" = "work"): InboxStart {
+  return {
+    type: "inbox.start",
+    item_id: item.id,
+    from_account: item.from_account,
+    from_name: from.slice(0, 80),
+    text: item.text,
+    delivery,
+    attachments: item.attachments ?? [],
+    mode,
+    ...(mode === "draft" ? { client_request_id: `draft-${item.id}-${Date.now().toString(36)}` } : {}),
+  };
+}
+
 /**
  * Accepts on the hub first, which refuses a withdrawn item, then hands the prompt to the room. An item
  * already accepted is only handed over again, so a start the room refused can be tried once more.
  */
 export async function startItem(item: HubInboxItem, from: string, delivery: "follow_up" | "steer", accept: () => Promise<unknown>, send: (command: Command) => Promise<void>): Promise<void> {
   if (item.state !== "accepted") await accept();
-  // shortcut: attachments stay on the card, no sender makes any for a startable item yet; add them to the prompt when one does.
-  await send({ type: "inbox.start", item_id: item.id, from_account: item.from_account, from_name: from.slice(0, 80), text: item.text, delivery });
+  await send(startCommand(item, from, delivery));
 }

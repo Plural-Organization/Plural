@@ -16,6 +16,7 @@ import { TitleActivity } from "./components/TitleActivity";
 import { hub, useInbox, useOrganization, useOrganizations, wayIn } from "./state/hub";
 import { unseenCount } from "./state/inbox";
 import { useInboxAlerts } from "./state/useInboxAlerts";
+import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
 import { ChannelChat } from "./components/hub/ChannelChat";
@@ -33,7 +34,7 @@ import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import type { ChatMessage, SharedRoom, StartedRoom } from "@plural/client";
+import { parseLink, type ChatMessage, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -317,6 +318,17 @@ export function App() {
     }
   };
 
+  // A private session for a colleague's item, in a folder the person chose. It never ends another to make room.
+  const startForInbox = async (folder: string) => {
+    if (toMakeRoom(hosted, null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
+    const entry = await startRoom(folder, null);
+    rememberFolder(folder);
+    setFolders(savedFolders());
+    setHosted(await listHosted());
+    void refresh();
+    return { room: entry.room, link: parseLink(entry.hostLink), title: folderName(entry.folder) };
+  };
+
   const pickFolder = async (): Promise<string | null> => {
     const picked = await shell().pickFolder();
     if (picked === null) return null;
@@ -365,6 +377,7 @@ export function App() {
   }, [inboxAt]);
   const [inboxOpen, setInboxOpen] = useState(false);
   useInboxAlerts(inbox.data, () => setInboxOpen(true));
+  useRuleRunner(inbox.data, () => setInboxOpen(true));
   const inboxEntry = inbox.data === null ? undefined : { waiting: unseenCount(inbox.data.items, Date.now()), onOpen: () => setInboxOpen(true) };
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
@@ -872,7 +885,22 @@ export function App() {
       </div>
       {inboxOpen && inbox.data !== null ? (
         <Suspense fallback={null}>
-          <InboxDialog inbox={inbox.data} sessions={cards.filter((card) => card.isHost && card.status !== "offline" && card.status !== "connecting")} onChanged={inbox.refresh} onClose={() => setInboxOpen(false)} />
+          <InboxDialog
+            inbox={inbox.data}
+            sessions={cards.filter((card) => card.isHost && card.status !== "offline" && card.status !== "connecting")}
+            fresh={{
+              folders: folders.slice(0, 8),
+              start: startForInbox,
+              pick: pickFolder,
+              open: (room) => {
+                setInboxOpen(false);
+                setMission(false);
+                setActive(room);
+              },
+            }}
+            onChanged={inbox.refresh}
+            onClose={() => setInboxOpen(false)}
+          />
         </Suspense>
       ) : null}
       {contextFromDirect !== null ? (
