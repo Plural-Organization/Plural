@@ -15,6 +15,7 @@ import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 import { Avatar } from "./chat/Timeline";
 import { ProviderLogo } from "./ProviderLogo";
+import { foreignAgent } from "~/lib/foreignAgent";
 
 export interface Thread {
   room: string;
@@ -29,7 +30,6 @@ export interface Thread {
   source?: "claude-code" | "codex";
 }
 
-const SOURCE = { "claude-code": { logo: "claude_code", name: "Claude Code" }, codex: { logo: "codex_cli", name: "Codex" } } as const;
 
 export interface Project {
   folder: string;
@@ -280,8 +280,8 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
         className="flex h-8 w-full min-w-0 items-center gap-2 phone:h-11 phone:text-base pointer-coarse:pe-10 rounded-lg ps-9 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-foreground/5 data-active:bg-foreground/10 data-active:font-medium data-active:text-sidebar-foreground"
       >
         {depth > 0 ? <GitBranchIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color) opacity-70" aria-label={t("Branch")} /> : null}
-        {thread.source !== undefined ? <ProviderLogo id={SOURCE[thread.source].logo} label={SOURCE[thread.source].name} size={14} /> : null}
-        <span className={cn("min-w-0 flex-1 truncate", thread.source !== undefined && "text-sidebar-foreground/65")} title={thread.source !== undefined ? t("From {agent}: opens in Plural with its history", { agent: SOURCE[thread.source].name }) : undefined}>
+        {thread.source !== undefined ? <ProviderLogo id={foreignAgent(thread.source).logo} label={foreignAgent(thread.source).name} size={14} /> : null}
+        <span className={cn("min-w-0 flex-1 truncate", thread.source !== undefined && "text-sidebar-foreground/65")} title={thread.source !== undefined ? t("From {agent}: opens in Plural with its history", { agent: foreignAgent(thread.source).name }) : undefined}>
           {thread.title}
         </span>
         {branches > 0 && !open ? (

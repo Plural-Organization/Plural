@@ -59,6 +59,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, Dia
 import { Spinner } from "./components/ui/spinner";
 import { familyOf, forgetBranch, parentOf, useBranchNotes, type Lineage } from "./lib/branches";
 import type { VersionSession } from "./lib/versions";
+import { foreignAgent } from "./lib/foreignAgent";
 import { agoPhrase, shell, folderName, reason, type Hosted, type SavedSession, type TrayAction } from "./platform";
 
 const FOLDERS_KEY = "plural.desktop.folders";
@@ -1308,9 +1309,9 @@ function Welcome({
               })),
               ...foreign.map((item) => ({
                 key: `agent:${item.id}`,
-                icon: <ProviderLogo id={AGENT[item.source].logo} label={AGENT[item.source].name} size={28} />,
+                icon: <ProviderLogo id={foreignAgent(item.source).logo} label={foreignAgent(item.source).name} size={28} />,
                 title: item.title,
-                note: `${AGENT[item.source].name} · ${item.folder}`,
+                note: `${foreignAgent(item.source).name} · ${item.folder}`,
                 at: item.updated_at,
                 open: () => onForeign(item),
               })),
@@ -1358,10 +1359,6 @@ function Welcome({
   );
 }
 
-const AGENT: Record<ForeignSession["source"], { logo: string; name: string }> = {
-  "claude-code": { logo: "claude_code", name: "Claude Code" },
-  codex: { logo: "codex_cli", name: "Codex" },
-};
 
 interface ContinueItem {
   key: string;
