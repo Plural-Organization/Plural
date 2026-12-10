@@ -940,6 +940,29 @@ class ContextSearchPage(Model):
     items: tuple[ContextHit, ...] = Field(max_length=20)
 
 
+class ContextSearchRecord(Model):
+    """One search of the context, for the organization's owners and admins (ADR 0035): who asked,
+    for whom, where, and which pages came back. What was asked is not kept."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    # None for a search of the whole organization.
+    channel_id: ResourceId | None = None
+    account_id: ResourceId
+    # Whose question it answers when Plural searched from the chat (ADR 0033).
+    on_behalf: ResourceId | None = None
+    # Whether the model that reads meaning took part, or the search went by words alone.
+    by_meaning: bool
+    # The pages found, best first.
+    pages: tuple[ResourceId, ...] = Field(max_length=20)
+    at: AwareDatetime
+
+
+class ContextSearchLog(Model):
+    items: tuple[ContextSearchRecord, ...] = Field(max_length=200)
+    next_cursor: Cursor | None = None
+
+
 class ContextBrief(Model):
     """What every room of a channel starts with: the pinned pages of its organization, then of the
     channel, each level in tree order. The channel's pages refine the organization's."""
@@ -1410,6 +1433,8 @@ class HubContract(BaseModel):
     context_entry_page: ContextEntryPage
     context_revision_page: ContextRevisionPage
     context_search_page: ContextSearchPage
+    context_search_record: ContextSearchRecord
+    context_search_log: ContextSearchLog
     context_brief: ContextBrief
     connector: Connector
     connector_create: ConnectorCreate
