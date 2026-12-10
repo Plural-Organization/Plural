@@ -43,7 +43,7 @@ export interface PickedFolder {
 export interface ForeignSession {
   /** "claude-code:<id>" or "codex:<id>". */
   id: string;
-  source: "claude-code" | "codex";
+  source: "claude-code" | "codex" | "pi";
   title: string;
   folder: string;
   project: DaemonProject;

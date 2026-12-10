@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 import { sendPrompt, useMission, type Card } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
 import { Button } from "./ui/button";
+import { DialogSheet } from "./ui/dialog";
 import { Kbd } from "./ui/kbd";
 import { Spinner } from "./ui/spinner";
 import "./mission.css";
@@ -43,21 +44,11 @@ export function QuickPrompt({ open, preferred, onClose, onOpen }: { open: boolea
   const input = useRef<HTMLTextAreaElement>(null);
   const panel = useRef<HTMLDivElement>(null);
 
-  // Focus goes back where it was when the prompt closes.
-  useEffect(() => {
-    if (!open) return;
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return () => {
-      if (before?.isConnected) requestAnimationFrame(() => before.focus({ preventScroll: true }));
-    };
-  }, [open]);
-
   useEffect(() => {
     if (!open) return;
     setProblem(null);
     // Opens on the session in view, or the one used last.
     setPicked((current) => (preferred && cards.some((card) => card.room === preferred) ? preferred : current && cards.some((card) => card.room === current) ? current : (sessions[0]?.room ?? null)));
-    requestAnimationFrame(() => input.current?.focus());
   }, [open]);
 
   useEffect(() => {
@@ -102,42 +93,26 @@ export function QuickPrompt({ open, preferred, onClose, onOpen }: { open: boolea
 
   return createPortal(
     <>
-      {open ? (
-        <div className="overlay fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]">
-          <div className="quick-scrim absolute inset-0 bg-black/45 backdrop-blur-[2px]" onClick={onClose} />
-          <div
-            ref={panel}
-            role="dialog"
-            aria-modal
-            aria-label={t("Quick prompt")}
-            className="quick-panel relative flex max-h-[72vh] w-full max-w-[34rem] flex-col overflow-hidden rounded-2xl bg-popover ring-1 ring-foreground/12 shadow-[inset_0_1px_0_rgb(255_255_255/6%),0_30px_80px_-24px_rgb(0_0_0/70%)]"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                onClose();
-              } else if (event.key === "Tab") {
-                // Tab stays inside the prompt while it is open.
-                const stops = [...(panel.current?.querySelectorAll<HTMLElement>("textarea, button:not(:disabled)") ?? [])];
-                const first = stops[0];
-                const last = stops.at(-1);
-                if (first === undefined || last === undefined) return;
-                if (event.shiftKey && (document.activeElement === first || !panel.current?.contains(document.activeElement))) {
-                  event.preventDefault();
-                  last.focus();
-                } else if (!event.shiftKey && document.activeElement === last) {
-                  event.preventDefault();
-                  first.focus();
-                }
-              } else if (event.key === "ArrowDown" && (event.altKey || text === "" || event.metaKey)) {
-                event.preventDefault();
-                move(1);
-              } else if (event.key === "ArrowUp" && (event.altKey || text === "" || event.metaKey)) {
-                event.preventDefault();
-                move(-1);
-              }
-            }}
-          >
+      {/* A dialog: Tab stays in it, Escape closes it, and focus goes back where it was. */}
+      <DialogSheet
+        open={open}
+        onClose={onClose}
+        label={t("Quick prompt")}
+        panelRef={panel}
+        initialFocus={input}
+        layout="overlay fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]"
+        scrim="quick-scrim fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]"
+        className="quick-panel relative flex max-h-[72vh] w-full max-w-[34rem] flex-col overflow-hidden rounded-2xl bg-popover ring-1 ring-foreground/12 shadow-[inset_0_1px_0_rgb(255_255_255/6%),0_30px_80px_-24px_rgb(0_0_0/70%)]"
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" && (event.altKey || text === "" || event.metaKey)) {
+            event.preventDefault();
+            move(1);
+          } else if (event.key === "ArrowUp" && (event.altKey || text === "" || event.metaKey)) {
+            event.preventDefault();
+            move(-1);
+          }
+        }}
+      >
             <div className="flex items-start gap-2 p-3">
               <textarea
                 ref={input}
@@ -216,9 +191,7 @@ export function QuickPrompt({ open, preferred, onClose, onOpen }: { open: boolea
                 <Kbd>esc</Kbd> {t("Close")}
               </span>
             </div>
-          </div>
-        </div>
-      ) : null}
+      </DialogSheet>
       {sent !== null && !open ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
         <div className="quick-panel pointer-events-auto flex items-center gap-3 rounded-full bg-popover py-1.5 ps-4 pe-1.5 text-xs ring-1 ring-foreground/12 shadow-[0_16px_40px_-16px_rgb(0_0_0/70%)]">

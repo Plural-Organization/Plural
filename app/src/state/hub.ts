@@ -151,8 +151,10 @@ export function wayIn(room: SharedRoom, me: string, hosted: readonly Hosted[], s
   if (running !== undefined) return { kind: "here", folder: running.folder };
   const reachable = room.status !== "offline" && room.status !== "archived";
   const saved = sessions.find((entry) => entry.room === room.id);
-  // One's own room kept on this computer and not served anywhere else is continued here, not visited.
-  if (room.owner_account_id === me && !reachable && saved?.workspace != null) return { kind: "resume", folder: saved.workspace };
+  // One's own room kept on this computer and not running here is continued here, not visited. The
+  // hub's status alone cannot say the host is gone: a host that quit (the app was closed or
+  // replaced) leaves the room "idle" until the hub notices, and joining it then waits for nobody.
+  if (room.owner_account_id === me && saved?.workspace != null) return { kind: "resume", folder: saved.workspace };
   if (reachable && room.url !== null) {
     try {
       const link = parseLink(room.url);

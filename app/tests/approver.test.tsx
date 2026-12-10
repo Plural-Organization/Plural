@@ -6,7 +6,11 @@ import { Requests } from "../src/components/chat/Requests.tsx";
 import { HandoverBanner } from "../src/components/chat/HandoverBanner.tsx";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
-vi.mock("~/i18n", () => ({ t: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "") }));
+vi.mock("~/i18n", () => ({
+  t: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? ""),
+  // English with its marked-up parts in place, as the real one gives for a sentence with a bold name.
+  tx: (text: string, values: Record<string, unknown>) => text.split(/(\{\w+\})/g).map((part) => (/^\{\w+\}$/.test(part) ? values[part.slice(1, -1)] : part)),
+}));
 
 const approval = (id: string, initiator: string, folder = false) => ({
   id,

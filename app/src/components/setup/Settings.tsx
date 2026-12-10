@@ -5,12 +5,12 @@ import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
 import { BotIcon, CableIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
 import { readDefaultBudget, writeDefaultBudget } from "~/lib/pricing";
 import { MyAvatar } from "../MyAvatar";
 import { Kbd } from "../ui/kbd";
+import { DialogSheet } from "../ui/dialog";
 import { cn } from "~/lib/utils";
 import { agent } from "~/state/agent";
 import type { Setup } from "~/state/setup";
@@ -87,14 +87,16 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
   const needle = query.trim().toLowerCase();
   const matches = (item: Entry) => available(item) && (needle === "" || `${item.label} ${t(item.label)} ${item.words}`.toLowerCase().includes(needle));
 
-  // Focus moves into the sheet when it opens and back where it was when it closes.
-  useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    panel.current?.focus({ preventScroll: true });
-    return () => {
-      if (before?.isConnected) before.focus({ preventScroll: true });
-    };
-  }, []);
+  // Focus moves into the sheet and stays there; the dialog puts it back where it was when the sheet closes.
+  // Escape first empties a search being typed, then closes.
+  const escape = () => {
+    const typing = document.activeElement === search.current;
+    if (typing && query !== "") {
+      setQuery("");
+      return false;
+    }
+    return true;
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -102,10 +104,6 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
       const target = event.target instanceof Node ? event.target : null;
       if (target !== null && target !== document.body && !panel.current?.contains(target)) return;
       const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName));
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        if (typing && query !== "") setQuery("");
-        else onClose();
-      }
       if (event.key === "/" && !typing) {
         event.preventDefault();
         search.current?.focus();
@@ -113,19 +111,19 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, query]);
+  }, []);
 
-  return createPortal(
-    <div className="overlay settings-sheet fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 phone:p-0">
-      <div className="settings-scrim absolute inset-0 bg-black/55 backdrop-blur-[3px]" onClick={onClose} />
-      <div
-        ref={panel}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal
-        aria-label={t("Settings")}
-        className="settings-panel @container relative flex h-full max-h-[52rem] w-full max-w-[72rem] overflow-hidden rounded-2xl border bg-background shadow-[0_40px_120px_-30px_rgb(0_0_0/70%)] outline-none phone:max-h-none phone:flex-col phone:rounded-none phone:border-0 phone:pt-[env(safe-area-inset-top)] phone:pb-[env(safe-area-inset-bottom)]"
-      >
+  return (
+    <DialogSheet
+      onClose={onClose}
+      onEscape={escape}
+      label={t("Settings")}
+      panelRef={panel}
+      initialFocus={panel}
+      layout="overlay settings-sheet fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 phone:p-0"
+      scrim="settings-scrim fixed inset-0 z-50 bg-black/55 backdrop-blur-[3px]"
+      className="settings-panel @container relative flex h-full max-h-[52rem] w-full max-w-[72rem] overflow-hidden rounded-2xl border bg-background shadow-[0_40px_120px_-30px_rgb(0_0_0/70%)] phone:max-h-none phone:flex-col phone:rounded-none phone:border-0 phone:pt-[env(safe-area-inset-top)] phone:pb-[env(safe-area-inset-bottom)]"
+    >
         <nav aria-label={t("Settings")} className="flex w-14 shrink-0 flex-col border-e bg-sidebar @3xl:w-56 phone:w-full phone:border-e-0 phone:border-b">
           <div className="p-2 @3xl:p-3 phone:flex phone:h-13 phone:items-center phone:px-4">
             <h2 className="hidden text-base font-semibold phone:block">{t("Settings")}</h2>
@@ -222,9 +220,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
             </div>
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </DialogSheet>
   );
 }
 

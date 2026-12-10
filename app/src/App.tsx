@@ -34,6 +34,7 @@ import { useAppearance } from "./state/appearance";
 import { LogoMark } from "./components/LogoMark";
 import { SessionView } from "./components/SessionView";
 import { StartingView } from "./components/StartingView";
+import { channelCovers, SessionSlot } from "./components/SessionSlot";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
@@ -43,6 +44,8 @@ import { parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
+import { FolderSessions, type FolderPast } from "./components/FolderSessions";
+import { FOREIGN_AGENTS } from "./lib/foreign-agents";
 import { Intro, introSeen } from "./components/Intro";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
@@ -52,7 +55,7 @@ import { TeamStart, teamStartShown } from "./components/hub/TeamStart";
 import { MyAvatar } from "./components/MyAvatar";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, listForeign, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, startRoom, stopRoom, toMakeRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -268,6 +271,8 @@ export function App() {
     [sessions, parents, branchNotes],
   );
 
+  // The agent another agent's session continues on when it is picked up here.
+  const currentAgent = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset)?.label ?? null;
   const projects = useMemo<Project[]>(() => {
     const byFolder = new Map<string, Project>();
     const project = (folder: string) => {
@@ -304,16 +309,28 @@ export function App() {
       const path = item.project.path === undefined ? null : canonicalFolder(item.project.path);
       const found = path === null ? undefined : byFolder.get(path);
       if (found === undefined) continue;
-      found.threads.push({ room: item.id, title: item.title, updatedAt: item.updated_at, running: false, starting: starting?.room === item.id, people: 0, parent: null, source: item.source });
+      found.threads.push({ room: item.id, title: item.title, updatedAt: item.updated_at, running: false, starting: starting?.room === item.id, people: 0, parent: null, source: item.source, continuesWith: currentAgent });
     }
     const latest = (item: Project) => item.threads.reduce((max, thread) => (thread.updatedAt > max ? thread.updatedAt : max), "");
     return [...byFolder.values()].sort((a, b) => latest(b).localeCompare(latest(a)));
-  }, [folders, sessions, foreign, hosted, starting, joinedList, parents, branchNotes]);
+  }, [folders, sessions, foreign, hosted, starting, joinedList, parents, branchNotes, currentAgent]);
 
   // The app is for working together, so its sessions go through the relay.
   // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there;
   // `place` says who sees it, or which organization a private one belongs to.
-  const start = async (folder: string, resume: string | null, quiet = false, channel?: string, place?: Parameters<typeof startRoom>[4]): Promise<string | null> => {
+  // Answers `false` when the person chose to keep their running sessions and nothing started.
+  // One start at a time: a double click on a row, or ⌘N while the question is open, must not start the
+  // same session twice or ask a second question over the first.
+  const startingNow = useRef<{ folder: string; room: string | null } | null>(null);
+  const start = async (folder: string, resume: string | null, quiet = false, channel?: string, place?: Parameters<typeof startRoom>[4]): Promise<string | null | false> => {
+    const busy = startingNow.current;
+    if (busy !== null) {
+      if (busy.room === resume && (resume !== null || busy.folder === folder)) return false;
+      const wait = t("Another session is starting. Try again in a moment.");
+      if (!quiet) setProblem(wait);
+      return wait;
+    }
+    startingNow.current = { folder, room: resume };
     if (!quiet) {
       setSettings(null);
       setMission(false);
@@ -321,10 +338,11 @@ export function App() {
     }
     setStarting({ folder, room: resume });
     try {
-      // The relay lets a computer open five rooms at once: the one looked at longest ago makes room.
-      // A room being continued under another setting no longer takes a place.
-      for (const old of toMakeRoom(hosted.filter((item) => item.room !== resume), resume)) await stopRoom(old);
-      const entry = await startRoom(folder, resume, false, channel, place);
+      // The relay lets a computer open five rooms at once. When they are taken, the person says which
+      // one ends, or keeps them all: someone may be working in it. A room being continued under another
+      // setting no longer takes a place.
+      const entry = await startMakingRoom(hosted.filter((item) => item.room !== resume), resume, askToEnd, () => startRoom(folder, resume, false, channel, place));
+      if (entry === null) return false;
       // A host that could not share says why in its note, which a session with history does not show.
       if (resume !== null && channel !== undefined && entry.note !== null) setProblem(entry.note);
       setHosted(await listHosted());
@@ -335,17 +353,18 @@ export function App() {
       return null;
     } catch (error) {
       if (!quiet) setProblem(reason(error));
-      // A failed start may still have stopped what ran before.
+      // A start the person agreed to make room for may have ended a session before it failed.
       setHosted(await listHosted().catch(() => hosted));
       return reason(error);
     } finally {
+      startingNow.current = null;
       setStarting(null);
     }
   };
 
   // A private session for a colleague's item, in a folder the person chose. It never ends another to make room.
   const startForInbox = async (folder: string) => {
-    if (toMakeRoom(hosted, null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
+    if (roomsToEnd(hosted, null).length > 0) throw new Error(t("This computer hosts as many sessions as it can. End one first."));
     const entry = await startRoom(folder, null);
     rememberFolder(folder);
     setFolders(savedFolders());
@@ -370,9 +389,39 @@ export function App() {
     await start(folder, null);
   };
 
+  // A folder with a past opens on it: Plural's sessions there and every other agent's, to pick one
+  // up. One with none starts a session straight away.
+  // The list shows at once while other agents' sessions are looked for, which can take a while in a big
+  // folder. A listing that fails says so and starts nothing: the person may have meant to pick one up.
+  const [folderPast, setFolderPast] = useState<(FolderPast & { loading: boolean; error: string | null }) | null>(null);
+  const folderAsked = useRef(0);
   const openFolder = async () => {
     const folder = await pickFolder();
-    if (folder !== null) await startPrivate(folder);
+    if (folder === null) return;
+    const path = canonicalFolder(folder);
+    const own = sessions
+      .filter((entry) => entry.workspace !== null && entry.prompts > 0 && canonicalFolder(entry.project?.path ?? entry.workspace) === path)
+      .map((entry) => ({ room: entry.room, title: entry.title, updatedAt: entry.updated_at }));
+    const asked = ++folderAsked.current;
+    setFolderPast({ folder, own, foreign: [], loading: true, error: null });
+    let others: ForeignSession[];
+    try {
+      // One already continued in Plural is among its own sessions.
+      others = (await listForeignIn(folder)).filter((item) => item.room === null);
+    } catch (error) {
+      if (folderAsked.current === asked) setFolderPast((past) => past && { ...past, loading: false, error: reason(error) });
+      return;
+    }
+    // Closed, or another folder opened, while it was looking.
+    if (folderAsked.current !== asked) return;
+    if (own.length === 0 && others.length === 0) {
+      setFolderPast(null);
+      await startPrivate(folder);
+    } else setFolderPast((past) => past && { ...past, foreign: others, loading: false });
+  };
+  const closeFolderPast = () => {
+    folderAsked.current++;
+    setFolderPast(null);
   };
 
   // Organizations (ADR 0021). The rail shows once the hub has answered: signed out, or a Plural
@@ -439,6 +488,17 @@ export function App() {
       // Only remembers the choice.
     }
   };
+  // The person moving to another organization, or to their own sessions, leaves the session on screen
+  // behind: a private one must not stay open under a team's name. "My sessions" always lands on the start screen.
+  const switchOrganization = (id: string | null) => {
+    if (id === null || id !== orgId) {
+      setActive(null);
+      setSettings(null);
+      setMission(false);
+      setProblem(null);
+    }
+    chooseOrganization(id);
+  };
   const openedOrg = useRef(false);
   useEffect(() => {
     const first = organizations.data?.[0];
@@ -450,7 +510,7 @@ export function App() {
     desktop: !browser,
     organizations: [null, ...(organizations.data?.map((item) => item.organization.id) ?? [])],
     selected: view?.organization.id ?? null,
-    onOrganization: chooseOrganization,
+    onOrganization: switchOrganization,
     onReveal: () => {
       if (sidebarHidden) toggleSidebar();
     },
@@ -471,10 +531,13 @@ export function App() {
     if (folder === null) return false;
     setSettings(null);
     setMission(false);
-    // A host takes its channel when it starts: a running session is stopped and continued there.
+    // A host takes its channel when it starts: a running session is stopped and continued there,
+    // never while another start is under way, which would leave it stopped.
+    if (startingNow.current !== null) throw new Error(t("Another session is starting. Try again in a moment."));
     const running = hosted.find((entry) => entry.room === session?.room);
     if (running !== undefined) await stopRoom(running);
     const failed = await start(folder, session?.room ?? null, true, channel);
+    if (failed === false) return false;
     if (failed !== null) throw new Error(failed);
     organization.refresh();
     return true;
@@ -512,6 +575,22 @@ export function App() {
     void refresh();
   };
 
+  // The sessions a start would end, while the person decides; their answer settles the start.
+  const [ending, setEnding] = useState<{ rooms: Hosted[]; answer: (yes: boolean) => void } | null>(null);
+  const asked = useRef<((yes: boolean) => void) | null>(null);
+  const askToEnd = (rooms: Hosted[]) =>
+    new Promise<boolean>((answer) => {
+      // A question still open is answered "keep" first, so the start waiting on it settles.
+      asked.current?.(false);
+      const settle = (yes: boolean) => {
+        if (asked.current !== settle) return;
+        asked.current = null;
+        setEnding(null);
+        answer(yes);
+      };
+      asked.current = settle;
+      setEnding({ rooms, answer: settle });
+    });
   const [deleting, setDeleting] = useState<{ room: string; title: string } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const remove = async (room: string) => {
@@ -570,6 +649,7 @@ export function App() {
     setProblem(null);
     setChatAt(null);
     const failed = await start(folder, null, true, channel ?? undefined, place);
+    if (failed === false) return;
     if (failed !== null) throw new Error(failed);
     // An older host does not keep it under the organization: it is among one's own sessions.
     if (channel === null && !kept) chooseOrganization(null);
@@ -641,6 +721,7 @@ export function App() {
           return [{ room: session.room, title: titleOf(session.room), folder, running: running !== undefined }];
         });
 
+  const channelOpen = chat !== null && view !== null && channelCovers(chatAt, chatChannel !== undefined, settings !== null, mission);
   const current = hosted.find((entry) => entry.room === active) ?? null;
   // A session asked for that is not running yet (new, or a saved one): its view is on screen at once,
   // whatever was open before.
@@ -742,6 +823,20 @@ export function App() {
     <OrgProfiles value={shownProfiles}>
     {intro ? <Intro onDone={endIntro} /> : null}
     <div className="relative flex h-full flex-col bg-sidebar">
+      {/* The sidebar holds dozens of stops; the keyboard gets past it in one. */}
+      <a
+        href="#main"
+        className="sr-only z-[200] rounded-lg bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:outline-2 focus:outline-primary"
+        onClick={(event) => {
+          event.preventDefault();
+          // The open session's box when there is one, else the page itself.
+          const main = document.getElementById("main");
+          const box = [...(main?.querySelectorAll<HTMLElement>("textarea, [contenteditable=true]") ?? [])].find((item) => item.offsetParent !== null && item.closest("[inert]") === null);
+          (box ?? main)?.focus();
+        }}
+      >
+        {t("Skip to main content")}
+      </a>
       <WindowBar
         // The window buttons lie over the page only in the desktop app on a Mac.
         mac={!browser && me?.platform === "darwin"}
@@ -776,7 +871,7 @@ export function App() {
           >
             <div className="flex min-h-0 flex-1">
               {organizations.data !== null ? (
-                <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={chooseOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
+                <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={switchOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
               ) : null}
               {/* The room below is the user card's, which lies over both columns. */}
               <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem] phone:min-w-0 phone:flex-1", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
@@ -869,13 +964,13 @@ export function App() {
             )}
           </div>
         </div>
-        <main className={cn("flex min-w-0 flex-1 flex-col overflow-hidden bg-background surface-grain", phone ? cn("phone-screen absolute inset-0 z-40", !screen && "hidden") : cn("relative border-t", !hidden && "border-s"))}>
+        <main id="main" tabIndex={-1} className={cn("outline-none flex min-w-0 flex-1 flex-col overflow-hidden bg-background surface-grain", phone ? cn("phone-screen absolute inset-0 z-40", !screen && "hidden") : cn("relative border-t", !hidden && "border-s"))}>
           {problem !== null ? (
             <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0 flex-1 whitespace-pre-wrap">{t(problem)}</span>
               <button type="button" className="text-xs underline" onClick={() => setProblem(null)}>
-                Dismiss
+                {t("Dismiss")}
               </button>
             </div>
           ) : null}
@@ -916,7 +1011,7 @@ export function App() {
             const shown = active === room && !mission && !newOne;
             if (guest !== undefined) {
               return (
-                <div key={room} className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+                <SessionSlot key={room} shown={shown} covered={channelOpen}>
                   <ErrorBoundary>
                     <SessionView
                       source={{ kind: "joined", room, link: connectLink(guest) }}
@@ -937,12 +1032,12 @@ export function App() {
                       active={shown}
                     />
                   </ErrorBoundary>
-                </div>
+                </SessionSlot>
               );
             }
             if (entry === undefined) return null;
             return (
-              <div key={room} className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+              <SessionSlot key={room} shown={shown} covered={channelOpen}>
                 <ErrorBoundary>
                   <SessionView
                     source={{ kind: "hosted", hosted: entry }}
@@ -962,12 +1057,16 @@ export function App() {
                     }}
                     family={familyOf(room, lineage, branchNotes)}
                     onOpenSession={(other) => open(sessions.find((item) => item.room === other)?.workspace ?? entry.folder, other)}
-                    onBranched={(made) => start(entry.folder, made, true)}
+                    onBranched={async (made) => {
+                      // Kept the others running: the branch is saved and waits in the list.
+                      const failed = await start(entry.folder, made, true);
+                      return failed === false ? null : failed;
+                    }}
                     versions={versions}
                     active={shown}
                   />
                 </ErrorBoundary>
-              </div>
+              </SessionSlot>
             );
           })}
           {showingJoined || (!newOne && current !== null && mounted.includes(current.room)) ? null : starting !== null && (current === null || newOne) ? (
@@ -1009,7 +1108,7 @@ export function App() {
               }
             />
           )}
-          {chat !== null && view !== null && chatAt !== null && chatChannel !== undefined && settings === null && !mission ? (
+          {channelOpen && chat !== null && view !== null && chatAt !== null && chatChannel !== undefined ? (
             <div className="absolute inset-0 z-20 flex flex-col bg-background">
               <ErrorBoundary>
                 <ChannelChat
@@ -1104,7 +1203,7 @@ export function App() {
         sessions={shareable}
         onAsk={setAsking}
         onOrganization={(id) => {
-          chooseOrganization(id);
+          switchOrganization(id);
           organizations.refresh();
         }}
         onChanged={() => {
@@ -1112,7 +1211,7 @@ export function App() {
           organizations.refresh();
         }}
         onLeft={() => {
-          chooseOrganization(null);
+          switchOrganization(null);
           organizations.refresh();
         }}
         onShare={shareRoom}
@@ -1121,6 +1220,26 @@ export function App() {
         </Suspense>
       ) : null}
       <UsageNotice firstRunOver />
+      {folderPast !== null ? (
+        <FolderSessions
+          past={folderPast}
+          loading={folderPast.loading}
+          error={folderPast.error === null ? null : t(folderPast.error)}
+          agent={agent?.label ?? null}
+          onClose={closeFolderPast}
+          onNew={() => {
+            closeFolderPast();
+            void startPrivate(folderPast.folder);
+          }}
+          onOpen={(id) => {
+            closeFolderPast();
+            if (isForeign(id)) {
+              chooseOrganization(null);
+              void start(folderPast.folder, id);
+            } else void open(folderPast.folder, id);
+          }}
+        />
+      ) : null}
       {creating !== null && view !== null ? (
         <NewSessionDialog
           organization={view.organization.id}
@@ -1156,7 +1275,7 @@ export function App() {
         }}
         onOrganization={(id) => {
           if (sidebarHidden) toggleSidebar();
-          chooseOrganization(id);
+          switchOrganization(id);
         }}
         commands={[
           ...(hosts && view !== null ? [{ label: t("New session"), run: () => newSession(null) }] : []),
@@ -1189,20 +1308,40 @@ export function App() {
           openJoined(read.link.room);
         }}
       />
+      <Dialog open={ending !== null} onOpenChange={(open) => !open && ending?.answer(false)}>
+        <DialogPopup className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("End a session to start this one?")}</DialogTitle>
+            <DialogDescription>
+              {t("This computer hosts as many sessions as it can. Starting this one ends {sessions} for everyone in it.", {
+                sessions: (ending?.rooms ?? []).map((room) => `“${t(titleOf(room.room))}”`).join(", "),
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => ending?.answer(false)}>
+              {t("Keep it running")}
+            </Button>
+            <Button variant="destructive" onClick={() => ending?.answer(true)}>
+              {t("End it and start")}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
       <Dialog open={deleting !== null} onOpenChange={(open) => !open && !deleteBusy && setDeleting(null)}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete this session for everyone?</DialogTitle>
+            <DialogTitle>{t("Delete this session for everyone?")}</DialogTitle>
             <DialogDescription>
-              “{deleting?.title}” ends for everyone in it, and its history is removed from this computer. This cannot be undone.
+              {t("“{title}” ends for everyone in it, and its history is removed from this computer. This cannot be undone.", { title: t(deleting?.title ?? "") })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" disabled={deleteBusy} onClick={() => setDeleting(null)}>
-              Keep it
+              {t("Keep it")}
             </Button>
             <Button variant="destructive" disabled={deleteBusy} onClick={() => deleting && void remove(deleting.room)}>
-              {deleteBusy ? <Spinner size="sm" /> : <Trash2Icon />} Delete for everyone
+              {deleteBusy ? <Spinner size="sm" /> : <Trash2Icon />} {t("Delete for everyone")}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -1310,7 +1449,8 @@ function Welcome({
                 key: `agent:${item.id}`,
                 icon: <ProviderLogo id={AGENT[item.source].logo} label={AGENT[item.source].name} size={28} />,
                 title: item.title,
-                note: `${AGENT[item.source].name} · ${item.folder}`,
+                // Who carries it on here is the agent chosen now, not the one it came from.
+                note: agent === null ? `${AGENT[item.source].name} · ${item.folder}` : `${AGENT[item.source].name} · ${t("continues with {agent}", { agent: agent.label })} · ${item.folder}`,
                 at: item.updated_at,
                 open: () => onForeign(item),
               })),
@@ -1358,10 +1498,7 @@ function Welcome({
   );
 }
 
-const AGENT: Record<ForeignSession["source"], { logo: string; name: string }> = {
-  "claude-code": { logo: "claude_code", name: "Claude Code" },
-  codex: { logo: "codex_cli", name: "Codex" },
-};
+const AGENT = FOREIGN_AGENTS;
 
 interface ContinueItem {
   key: string;
@@ -1379,10 +1516,12 @@ interface ContinueItem {
 function ContinueList({ items }: { items: ContinueItem[] }) {
   const [all, setAll] = useState(false);
   if (items.length === 0) return null;
-  const shown = items.slice(0, all ? 15 : 5);
+  const shown = items.slice(0, all ? 50 : 5);
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <p className="px-2 text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
+      {/* Opened, the list scrolls in the room five rows take: the page around it does not move. */}
+      <div className={cn("flex min-w-0 flex-col gap-0.5", all && "max-h-[14rem] overflow-y-auto overscroll-contain")}>
       {shown.map((item) => (
         <button
           key={item.key}
@@ -1400,9 +1539,10 @@ function ContinueList({ items }: { items: ContinueItem[] }) {
           <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
         </button>
       ))}
+      </div>
       {items.length > 5 ? (
         <button type="button" onClick={() => setAll(!all)} className="no-drag self-start rounded-md px-2 py-1.5 text-xs text-foreground/70 transition hover:bg-foreground/8 hover:text-foreground">
-          {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 15) - 5 })}
+          {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 50) - 5 })}
         </button>
       ) : null}
     </div>

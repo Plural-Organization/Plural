@@ -1,6 +1,8 @@
 // Projects and their sessions, laid out like T3 Code's sidebar (https://github.com/pingdotgg/t3code,
 // MIT License): a folder per project, its sessions under it, the running ones marked.
 import { usePreferences } from "~/state/preferences";
+import type { ForeignSession } from "@plural/client";
+import { FOREIGN_AGENTS } from "~/lib/foreign-agents";
 import { Spinner } from "./ui/spinner";
 import { Skeleton } from "./ui/skeleton";
 import { t } from "~/i18n";
@@ -26,10 +28,12 @@ export interface Thread {
   /** The session it was branched from, when that one is in the same project. */
   parent: string | null;
   /** Another agent's session in this folder, not yet continued in Plural: opening it brings it in. */
-  source?: "claude-code" | "codex";
+  source?: ForeignSession["source"];
+  /** The agent that picks another agent's session up here: the one chosen now. */
+  continuesWith?: string | null;
 }
 
-const SOURCE = { "claude-code": { logo: "claude_code", name: "Claude Code" }, codex: { logo: "codex_cli", name: "Codex" } } as const;
+const SOURCE = FOREIGN_AGENTS;
 
 export interface Project {
   folder: string;
@@ -122,10 +126,10 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onN
                   >
                     <Avatar name={item.host ?? item.room} className="size-7" />
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                    <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums group-hover/row:opacity-0">{ago(new Date(item.seenAt).toISOString())}</span>
+                    <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums group-hover/row:opacity-0 group-focus-within/row:opacity-0">{ago(new Date(item.seenAt).toISOString())}</span>
                   </button>
                   <Menu>
-                    <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label="Joined session actions">
+                    <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Joined session actions")}>
                       <EllipsisIcon />
                     </MenuTrigger>
                     <MenuPopup align="end" className="min-w-48">
@@ -164,7 +168,7 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onN
                   <FolderIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
                   <span className="min-w-0 truncate font-medium">{folderName(project.folder)}</span>
                 </button>
-                <Button size="icon-xs" variant="ghost" className="me-1 opacity-0 group-hover/project:opacity-100 pointer-coarse:opacity-100" title="New session here" onClick={() => onNewSession(project.folder)}>
+                <Button size="icon-xs" variant="ghost" className="me-1 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" title={t("New session here")} aria-label={t("New session here")} onClick={() => onNewSession(project.folder)}>
                   <PlusIcon />
                 </Button>
               </div>
@@ -281,7 +285,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
       >
         {depth > 0 ? <GitBranchIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color) opacity-70" aria-label={t("Branch")} /> : null}
         {thread.source !== undefined ? <ProviderLogo id={SOURCE[thread.source].logo} label={SOURCE[thread.source].name} size={14} /> : null}
-        <span className={cn("min-w-0 flex-1 truncate", thread.source !== undefined && "text-sidebar-foreground/65")} title={thread.source !== undefined ? t("From {agent}: opens in Plural with its history", { agent: SOURCE[thread.source].name }) : undefined}>
+        <span className={cn("min-w-0 flex-1 truncate", thread.source !== undefined && "text-sidebar-foreground/65")} title={thread.source !== undefined ? [t("From {agent}: opens in Plural with its history", { agent: SOURCE[thread.source].name }), thread.continuesWith ? t("Continues with {agent}", { agent: thread.continuesWith }) : null].filter(Boolean).join(". ") : undefined}>
           {thread.title}
         </span>
         {branches > 0 && !open ? (
@@ -291,11 +295,11 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
           </span>
         ) : null}
         {thread.starting ? (
-          <span className="size-1.5 shrink-0 animate-status-pulse rounded-full bg-warning" title="Starting" />
+          <span className="size-1.5 shrink-0 animate-status-pulse rounded-full bg-warning" title={t("Starting")} />
         ) : thread.running ? (
-          <span className="size-1.5 shrink-0 rounded-full bg-success" title="Hosted now" />
+          <span className="size-1.5 shrink-0 rounded-full bg-success" title={t("Hosted now")} />
         ) : null}
-        <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums group-hover/row:opacity-0">{ago(thread.updatedAt)}</span>
+        <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums group-hover/row:opacity-0 group-focus-within/row:opacity-0">{ago(thread.updatedAt)}</span>
       </button>
       {branches > 0 ? (
         <button
@@ -312,7 +316,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
       ) : null}
       {thread.source === undefined && (thread.running || shell().kind === "desktop") ? (
         <Menu>
-          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label="Session actions">
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Session actions")}>
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup align="end" className="min-w-52">

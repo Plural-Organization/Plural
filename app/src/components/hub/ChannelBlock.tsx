@@ -236,7 +236,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
         {/* A room someone joined from here is still theirs to manage: leaving it only drops it on this computer. */}
         {joined.has(room.id) || room.owner_account_id === me || manages ? (
           <Menu>
-            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
+            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
               <EllipsisIcon />
             </MenuTrigger>
             <MenuPopup align="end" className={room.owner_account_id === me || manages ? "min-w-64" : "min-w-48"}>
