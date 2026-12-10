@@ -42,6 +42,7 @@ from plural.agent.providers.base import (
     ToolSchema,
     UsageReport,
     is_retryable_status,
+    retry_after_s,
 )
 from plural.protocol.models import Usage
 
@@ -157,7 +158,12 @@ class AnthropicProvider:
                     "Anthropic may restrict third-party OAuth usage."
                 ) from error
             if _busy(error):
-                raise ProviderBusy(_describe(error)) from error
+                wait = (
+                    retry_after_s(error.response.headers)
+                    if isinstance(error, anthropic.APIStatusError)
+                    else None
+                )
+                raise ProviderBusy(_describe(error), retry_after_s=wait) from error
             raise ProviderError(_describe(error)) from error
         for event in _finish(message):
             yield event
