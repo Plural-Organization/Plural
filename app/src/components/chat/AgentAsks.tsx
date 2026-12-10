@@ -55,94 +55,111 @@ export function QuestionBanner({ question, state, meId, send }: { question: Ques
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const mine = picked[step] ?? [];
   return (
     <ComposerBanner.Attachment>
-      <ComposerBanner.Root density="spacious" className={cn(ACCENT, "ask-banner")}>
-      <div ref={root} className="flex flex-col gap-3">
-        <div className="flex items-center gap-2 text-sm">
-          <CircleHelpIcon className="size-4 shrink-0 text-primary" />
-          <span className="min-w-0 flex-1 truncate">
-            {t("The agent asks {who}", { who: forMe ? t("you") : participantName(state, question.asked_of) })}
-          </span>
-          {items.length > 1 ? (
-            <div className="flex items-center gap-1" role="tablist" aria-label="Questions">
-              {items.map((entry, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  role="tab"
-                  aria-selected={index === step}
-                  onClick={() => setStep(index)}
-                  className={cn("inline-flex h-6 items-center gap-1 rounded-full px-2 text-2xs transition", index === step ? "bg-foreground text-background" : "bg-foreground/[0.07] text-muted-foreground hover:text-foreground")}
-                >
-                  {answers[index] ? <CheckIcon className="size-3" /> : null}
-                  {entry.header || `Q${index + 1}`}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
-        <div key={step} className="ask-step flex flex-col gap-2">
-          <p className="text-[15px] leading-snug font-medium text-foreground">
-            {item.header && items.length === 1 ? <span className="me-2 rounded-full bg-foreground/[0.07] px-2 py-0.5 align-middle text-2xs font-normal text-muted-foreground">{item.header}</span> : null}
-            {item.question}
-          </p>
-          <div className="grid grid-cols-1 gap-1.5 @md:grid-cols-2" role={item.multi_select ? "group" : "radiogroup"}>
-            {item.options.map((option, index) => {
-              const on = (picked[step] ?? []).includes(option.label);
-              return (
-                <button
-                  key={option.label}
-                  type="button"
-                  role={item.multi_select ? "checkbox" : "radio"}
-                  aria-checked={on}
-                  onClick={() => choose(option.label)}
-                  className={cn(
-                    "group flex min-w-0 items-start gap-2.5 rounded-xl px-3 py-2 text-left ring-1 transition-[background-color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98]",
-                    on ? "bg-primary/14 ring-primary/70" : "bg-background/70 ring-foreground/10 hover:ring-foreground/25",
-                  )}
-                >
-                  <Kbd className={cn("mt-0.5 shrink-0", on && "bg-primary text-primary-foreground")}>{index + 1}</Kbd>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{option.label}</span>
-                    {option.description ? <span className="line-clamp-2 text-2xs text-muted-foreground">{option.description}</span> : null}
-                  </span>
-                </button>
-              );
-            })}
+      <ComposerBanner.Root density="spacious" className="ask-banner">
+        <div ref={root} className="flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <CircleHelpIcon className="size-3.5 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate">{t("The agent asks {who}", { who: forMe ? t("you") : participantName(state, question.asked_of) })}</span>
+            {items.length > 1 ? (
+              <div className="flex shrink-0 items-center gap-0.5" role="tablist" aria-label={t("Questions")}>
+                {items.map((entry, index) => (
+                  <button
+                    key={index}
+                    type="button"
+                    role="tab"
+                    aria-selected={index === step}
+                    onClick={() => setStep(index)}
+                    className={cn("inline-flex h-6 max-w-32 items-center gap-1 rounded-md px-2 transition-colors", index === step ? "bg-foreground/[0.08] text-foreground" : "hover:text-foreground")}
+                  >
+                    {answers[index] ? <CheckIcon className="size-3 shrink-0 text-primary" /> : null}
+                    <span className="truncate">{entry.header || `${index + 1}`}</span>
+                  </button>
+                ))}
+              </div>
+            ) : item.header ? (
+              <span className="shrink-0">{item.header}</span>
+            ) : null}
           </div>
-          <input
-            value={typed[step] ?? ""}
-            onChange={(event) => setTyped((current) => current.map((text, at) => (at === step ? event.target.value : text)))}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                if (last) submit();
-                else setStep(step + 1);
-              }
-            }}
-            placeholder={t("Or write your own answer")}
-            aria-label={`Your own answer to: ${item.question}`}
-            className="h-8 rounded-lg bg-background/70 px-3 text-sm ring-1 ring-foreground/10 outline-none placeholder:text-placeholder focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        </div>
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-2xs text-muted-foreground">{item.multi_select ? t("Pick any that fit · the agent waits") : t("Pick one · the agent waits")}</span>
-          <Button size="xs" variant="ghost-muted" className="ms-auto" onClick={() => send(answerQuestion(question.id, null))}>
-            {t("Skip")}
-          </Button>
-          {!last ? (
-            <Button size="xs" variant="outline" onClick={() => setStep(step + 1)}>
-              {t("Next")}
-            </Button>
-          ) : null}
-          <Button size="xs" disabled={!done} onClick={submit}>
-            {items.length > 1 ? t("Send {count} answers", { count: items.length }) : t("Send answer")}
-          </Button>
+          <div key={step} className="ask-step flex min-h-0 flex-col gap-2.5">
+            <p id={`${question.id}-${step}`} className="text-sm leading-relaxed font-medium text-pretty text-foreground">
+              {item.question}
+            </p>
+            {/* A long list scrolls here, so the card never covers the conversation. */}
+            <div
+              className="-mx-1.5 flex max-h-[min(18rem,32dvh)] flex-col gap-px overflow-y-auto overscroll-contain"
+              role={item.multi_select ? "group" : "radiogroup"}
+              aria-labelledby={`${question.id}-${step}`}
+            >
+              {item.options.map((option, index) => {
+                const on = mine.includes(option.label);
+                return (
+                  <button
+                    key={option.label}
+                    type="button"
+                    role={item.multi_select ? "checkbox" : "radio"}
+                    aria-checked={on}
+                    onClick={() => choose(option.label)}
+                    className={cn(
+                      "flex w-full min-w-0 items-start gap-3 rounded-lg px-1.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                      on ? "bg-primary/[0.09]" : "hover:bg-foreground/[0.04]",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "mt-0.5 flex size-4 shrink-0 items-center justify-center border transition-colors",
+                        item.multi_select ? "rounded-[5px]" : "rounded-full",
+                        on ? "border-primary bg-primary text-primary-foreground" : "border-foreground/30",
+                      )}
+                    >
+                      {on ? item.multi_select ? <CheckIcon className="size-3" /> : <span className="size-1.5 rounded-full bg-primary-foreground" /> : null}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="text-sm leading-snug break-words text-foreground">{option.label}</span>
+                      {option.description ? <span className="text-xs leading-relaxed break-words text-muted-foreground">{option.description}</span> : null}
+                    </span>
+                    {index < 9 ? <Kbd className="shrink-0">{index + 1}</Kbd> : null}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              value={typed[step] ?? ""}
+              onChange={(event) => setTyped((current) => current.map((text, at) => (at === step ? event.target.value : text)))}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  if (last) submit();
+                  else setStep(step + 1);
+                }
+              }}
+              placeholder={t("Or write your own answer")}
+              aria-label={`${t("Or write your own answer")}: ${item.question}`}
+              className="h-8 rounded-lg border border-foreground/10 bg-transparent px-2.5 text-sm outline-none placeholder:text-placeholder focus-visible:border-ring"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">{item.multi_select ? t("Pick any that fit · the agent waits") : t("Pick one · the agent waits")}</span>
+            <div className="ms-auto flex items-center gap-1.5">
+              <Button size="xs" variant="ghost-muted" onClick={() => send(answerQuestion(question.id, null))}>
+                {t("Skip")}
+              </Button>
+              {!last ? (
+                <Button size="xs" variant="outline" onClick={() => setStep(step + 1)}>
+                  {t("Next")}
+                </Button>
+              ) : null}
+              <Button size="xs" disabled={!done} onClick={submit}>
+                {items.length > 1 ? t("Send {count} answers", { count: items.length }) : t("Send answer")}
+              </Button>
+            </div>
+          </div>
         </div>
-      </div>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );

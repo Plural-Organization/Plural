@@ -5,6 +5,7 @@ import { t } from "~/i18n";
 import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
 import { DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
@@ -17,19 +18,25 @@ function timeLeft(timeoutAt: string, now: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function Card({ icon, title, detail, actions, children }: { icon: ReactNode; title: ReactNode; detail?: ReactNode; actions: ReactNode; children?: ReactNode }) {
+/** One thing that waits for an answer: what is asked, why, what it touches, then the answers at
+ * the end of the card with the one that goes ahead last. */
+function Card({ icon, tone = "neutral", title, detail, actions, children }: { icon: ReactNode; tone?: "neutral" | "warning"; title: ReactNode; detail?: ReactNode; actions: ReactNode; children?: ReactNode }) {
   return (
     <ComposerBanner.Attachment>
-      <ComposerBanner.Root density="comfortable" variant="warning">
-        <ComposerBanner.Row layout="approval">
-          <ComposerBanner.Icon>{icon}</ComposerBanner.Icon>
-          <div className="col-start-2 flex min-w-0 flex-col gap-1.5 py-0.5 text-sm">
-            <div className="min-w-0 text-foreground">{title}</div>
-            {detail ? <div className="text-xs text-muted-foreground">{detail}</div> : null}
-            {children}
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">{actions}</div>
+      <ComposerBanner.Root density="spacious" className="ask-banner">
+        <div className="flex min-w-0 flex-col gap-2.5">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <span aria-hidden className={cn("mt-px flex size-5 shrink-0 items-center justify-center [&>svg]:size-4", tone === "warning" ? "text-warning" : "text-muted-foreground")}>
+              {icon}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="text-sm leading-snug text-pretty text-foreground">{title}</div>
+              {detail ? <div className="text-xs leading-relaxed text-muted-foreground">{detail}</div> : null}
+            </div>
           </div>
-        </ComposerBanner.Row>
+          {children ? <div className="flex min-w-0 flex-col gap-2 ps-7.5">{children}</div> : null}
+          <div className="flex flex-wrap items-center justify-end gap-1.5">{actions}</div>
+        </div>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );
@@ -41,34 +48,40 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
   const who = participantName(state, approval.provenance.initiator_id);
   const guest = approval.provenance.initiator_role !== "host";
   const labels = folder ? FOLDER_LABEL : CALL_LABEL;
-  const actions = approvalChoices(approval, approver).map((choice) => {
-    const primary = folder ? choice.decision === "reject" : choice.decision === "once";
-    const danger = choice.decision === "block" || choice.decision === "write";
-    return (
-      <Button
-        key={choice.decision}
-        size="xs"
-        variant={primary ? "default" : danger ? "destructive-outline" : "outline"}
-        onClick={() => send({ type: "approval.respond", approval_id: approval.id, decision: choice.decision })}
-        title={`Key: ${choice.key}`}
-      >
-        {labels[choice.decision] ?? choice.decision}
-      </Button>
-    );
-  });
+  // Going ahead is the last button, so it is never the first one Tab reaches; a lasting "no" sits
+  // apart at the start.
+  const choices = approvalChoices(approval, approver);
+  const ahead = folder ? "read" : "once";
+  const lasting = choices.filter((choice) => choice.decision === "block");
+  const rest = choices.filter((choice) => choice.decision !== "block" && choice.decision !== ahead);
+  const button = (choice: (typeof choices)[number]) => (
+    <Button
+      key={choice.decision}
+      size="xs"
+      variant={choice.decision === ahead ? "default" : choice.decision === "block" ? "ghost-destructive" : choice.decision === "write" ? "destructive-outline" : "outline"}
+      onClick={() => send({ type: "approval.respond", approval_id: approval.id, decision: choice.decision })}
+      title={t("Key: {key}", { key: choice.key })}
+    >
+      {t(labels[choice.decision] ?? choice.decision)}
+    </Button>
+  );
+  const actions = (
+    <>
+      {lasting.length > 0 ? <div className="me-auto flex">{lasting.map(button)}</div> : null}
+      {rest.map(button)}
+      {choices.filter((choice) => choice.decision === ahead).map(button)}
+    </>
+  );
   if (folder) {
     return (
       <Card
         icon={<FolderOpenIcon />}
-        title={
-          <>
-            {who} asks the agent to <b>{folder.write ? "change" : "read"}</b> files outside the session
-          </>
-        }
-        detail={`for ${call.name} ${call.subject} · ${timeLeft(approval.timeout_at, now)}`}
+        tone="warning"
+        title={folder.write ? t("{who} asks the agent to change files outside the session", { who }) : t("{who} asks the agent to read files outside the session", { who })}
+        detail={`${call.name} ${call.subject} · ${t("{time} left", { time: timeLeft(approval.timeout_at, now) })}`}
         actions={actions}
       >
-        <pre className="max-h-24 overflow-auto rounded-lg bg-code px-2 py-1 font-mono text-xs">{folder.folder}</pre>
+        <pre className="max-h-24 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">{folder.folder}</pre>
         {folder.broad ? <p className="text-xs text-destructive-foreground">{t("This is your whole disk or home folder, not a project.")}</p> : null}
       </Card>
     );
@@ -76,15 +89,16 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
   return (
     <Card
       icon={<ShieldAlertIcon />}
+      tone="warning"
       title={
         <>
-          The agent wants to run <b>{call.name}</b>
+          {t("The agent wants to run")} <b className="font-medium">{call.name}</b>
         </>
       }
-      detail={`${guest ? `${who}'s prompt started this run` : `${call.risk} actions ask the host`}${approver ? ` · ${t("you approve for the host")}` : ""} · ${timeLeft(approval.timeout_at, now)}`}
+      detail={[guest ? t("{who}'s prompt started this run", { who }) : t("{risk} actions ask the host", { risk: call.risk }), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
       actions={actions}
     >
-      <pre className="max-h-40 overflow-auto rounded-lg bg-code px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{call.subject || JSON.stringify(call.args, null, 2)}</pre>
+      <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{call.subject || JSON.stringify(call.args, null, 2)}</pre>
       {approval.warnings.map((warning) => (
         <p key={warning} className="text-xs text-destructive-foreground">
           {warning}
