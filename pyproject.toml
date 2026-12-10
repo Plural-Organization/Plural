@@ -22,6 +22,7 @@ dependencies = [
   "cryptography>=44",
   "mcp>=1.20",
   "pydantic>=2.11",
+  "pydantic-ai-harness[codemode]>=0.63.0",
   "pydantic-settings>=2.8",
   "rich>=13.9",
   "starlette>=0.46",
@@ -36,7 +37,7 @@ dependencies = [
 [project.optional-dependencies]
 anthropic = ["anthropic>=2.3.0", "pydantic-ai-slim[anthropic]>=2.63.0"]
 openai = ["openai>=3.37.0", "pydantic-ai-slim[openai]>=2.63.0"]
-# Kept so `plural-agent[codemode]` installs still resolve; code mode is in the base install now.
+# Code mode is always on now; the extra stays so older install commands that name it still work.
 codemode = []
 
 [project.urls]
@@ -52,7 +53,6 @@ dev = [
   "anthropic>=2.3.0",
   "openai>=3.37.0",
   "pydantic-ai-slim[anthropic,openai]>=2.63.0",
-  "pydantic-ai-harness[codemode]>=0.63.0",
   "coverage>=7.6",
   "hypothesis>=6.125",
   "import-linter>=2.2",

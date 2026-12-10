@@ -20,12 +20,21 @@ export interface Mentionable {
 
 export const AGENT_MENTION: Mentionable = { id: "agent", label: AGENT_HANDLE, role: "participant", connected: true, agent: true };
 
-const ROOM_NOTE = `everyone sees it, the agent reads it but answers only @${AGENT_HANDLE}`;
-const AGENT_TAG = new RegExp(`(^|[\\s(])@${AGENT_HANDLE}(?=$|[\\s,:;.!?)])`, "i");
+/** Other names people call the agent by: @plural, @плюр and the like count as @plrl. */
+export const AGENT_ALIASES = [AGENT_HANDLE, "plural", "plura", "plur", "плрл", "плюрал", "плюра", "плюр", "плурал", "плур"] as const;
 
-/** Whether the text tags the agent with @plrl where a word begins. */
+const ROOM_NOTE = `everyone sees it, the agent reads it but answers only @${AGENT_HANDLE}`;
+const NAMES = AGENT_ALIASES.join("|");
+const AFTER_NAME = "(?=$|[\\s,:;.!?)])";
+// Tagged with @ where a word begins, anywhere in the text.
+const AGENT_TAG = new RegExp(`(^|[\\s(])@(?:${NAMES})${AFTER_NAME}`, "i");
+// Called by name as the first word, without the @: "плюр, глянь".
+const AGENT_CALL = new RegExp(`^\\s*(?:${NAMES})${AFTER_NAME}`, "i");
+
+/** Whether the text tags the agent: @plrl or another of its names where a word begins, or one of
+ * its names as the first word. */
 export function mentionsAgent(text: string): boolean {
-  return AGENT_TAG.test(text);
+  return AGENT_TAG.test(text) || AGENT_CALL.test(text);
 }
 
 /** The text as a prompt the agent answers in either mode: tagged @plrl in mention mode. */

@@ -38,6 +38,8 @@ class SessionInfo(BaseModel):
     # Shown in a hub channel, as far as its host knows.
     shared: bool = False
     organization: str | None = None
+    # What the session takes on disk: its database and the write-ahead log beside it.
+    bytes: int = 0
 
 
 def sessions_dir(data_dir: Path) -> Path:
@@ -65,6 +67,14 @@ def _one_line(text: str) -> str:
 def _scalar(db: sqlite3.Connection, query: str, *arguments: object) -> object:
     row = db.execute(query, arguments).fetchone()
     return row[0] if row else None
+
+
+def _disk_size(path: Path) -> int:
+    total = 0
+    for suffix in ("", "-wal"):
+        with suppress(OSError):
+            total += path.with_name(path.name + suffix).stat().st_size
+    return total
 
 
 def read_session(path: Path) -> SessionInfo | None:
@@ -104,6 +114,7 @@ def read_session(path: Path) -> SessionInfo | None:
             forked_before=meta.get("forked_before") or None,
             shared=bool(meta.get(HUB_CHANNEL)),
             organization=meta.get(ORGANIZATION) or None,
+            bytes=_disk_size(path),
         )
     except (sqlite3.Error, ValueError):
         return None

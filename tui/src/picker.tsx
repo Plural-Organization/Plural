@@ -3,7 +3,8 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { createRoot } from "@opentui/react";
 import { useReducer, useRef } from "react";
 import type { JoinedRoom } from "./joined";
-import { ago, inFolder, type SessionInfo } from "@plural/engine/sessions";
+import { homedir } from "node:os";
+import { ago, inFolder, size, type SessionInfo } from "@plural/engine/sessions";
 import { truncate } from "./lib/wrap";
 import { theme } from "@plural/engine/theme";
 
@@ -21,7 +22,7 @@ interface Row {
 }
 
 const TONES: Record<Tone, () => string> = {
-  hosted: () => theme.dim,
+  hosted: () => theme.muted,
   joined: () => theme.info,
 };
 
@@ -32,7 +33,7 @@ export function rowsFor(sessions: SessionInfo[], joined: JoinedRoom[], folder: s
     title: info.title,
     badge: "○ hosted",
     tone: "hosted",
-    detail: `${ago(info.updated_at, now)} · ${info.prompts} prompts${info.people > 1 ? ` · ${info.people} people` : ""}${info.workspace ? ` · ${info.workspace}` : ""}`,
+    detail: `${ago(info.updated_at, now)} · ${info.prompts} ${info.prompts === 1 ? "prompt" : "prompts"}${info.bytes !== undefined ? ` · ${size(info.bytes)}` : ""}${info.people > 1 ? ` · ${info.people} people` : ""}${info.workspace ? ` · ${tilde(info.workspace)}` : ""}`,
     search: `${info.title} ${info.room} ${info.workspace ?? ""}`.toLowerCase(),
   }));
   const guest: Row[] = joined.map((room) => ({
@@ -44,6 +45,11 @@ export function rowsFor(sessions: SessionInfo[], joined: JoinedRoom[], folder: s
     search: `${room.room} joined ${room.url}`.toLowerCase(),
   }));
   return [...rows, ...guest];
+}
+
+function tilde(path: string): string {
+  const home = homedir();
+  return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
 interface PickerProps {
@@ -92,7 +98,8 @@ export function Picker({ sessions, joined, folder, onChoose }: PickerProps) {
   const rows = visible();
   const { everywhere, query, index } = local.current;
   const chosen = Math.min(index, Math.max(0, rows.length - 1));
-  const room = Math.max(3, height - 7);
+  // A row takes three lines: the title, the detail and the gap under it.
+  const room = Math.max(1, Math.floor((height - 6) / 3));
   const first = Math.max(0, Math.min(chosen - Math.floor(room / 2), rows.length - room));
   const window = rows.slice(first, first + room);
 
@@ -109,20 +116,29 @@ export function Picker({ sessions, joined, folder, onChoose }: PickerProps) {
         {window.map((row, position) => {
           const on = first + position === chosen;
           return (
-            <box key={`${row.pick.kind}-${row.title}-${first + position}`} flexDirection="column" marginBottom={1}>
+            <box
+              key={`${row.pick.kind}-${row.title}-${first + position}`}
+              flexDirection="column"
+              flexShrink={0}
+              marginBottom={1}
+              paddingX={1}
+              border={["left"]}
+              borderStyle="heavy"
+              borderColor={on ? theme.accent : theme.bg}
+              backgroundColor={on ? theme.bubble : undefined}
+            >
               <box flexDirection="row" justifyContent="space-between">
-                <text fg={on ? theme.accent : theme.text}>
-                  {on ? "› " : "  "}
-                  <b>{truncate(row.title, Math.max(8, width - 10 - row.badge.length))}</b>
+                <text fg={theme.text}>
+                  <b>{truncate(row.title, Math.max(8, width - 12 - row.badge.length))}</b>
                 </text>
                 <text fg={TONES[row.tone]()}>{row.badge}</text>
               </box>
-              <text fg={theme.dim}>{`    ${truncate(row.detail, width - 8)}`}</text>
+              <text fg={on ? theme.text : theme.muted}>{truncate(row.detail, width - 10)}</text>
             </box>
           );
         })}
       </box>
-      <text fg={theme.dim}>↑↓ choose · enter resume · tab {everywhere ? "this folder" : "all folders"} · type to filter · esc cancel</text>
+      <text fg={theme.muted}>↑↓ choose · enter resume · tab {everywhere ? "this folder" : "all folders"} · type to filter · esc cancel</text>
     </box>
   );
 }

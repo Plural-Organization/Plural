@@ -689,7 +689,7 @@ class SessionState(Model):
     # one, what a guest wrote (ADR 0019), so a session that has been handed over asks more.
     handovers: int = 0
     guest_agent: GuestAgent = GuestAgent.HOST
-    # A session from before mention mode keeps answering every message; a new one starts in it.
+    # The agent answers every message unless the host turns on mention mode.
     chat_mode: ChatMode = ChatMode.ALL
     permission_mode: PermissionMode = PermissionMode.DEFAULT
     admission: AdmissionMode = AdmissionMode.APPROVE

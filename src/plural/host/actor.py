@@ -620,10 +620,9 @@ class SessionActor:
         if self._initial_mode is not None:
             await self._set_prompt_mode(self._initial_mode, actor_id=self._host.id)
         if self._initial_chat is not None or not records:
-            # A new session starts in mention mode; one resumed keeps the mode it had.
-            await self._set_chat_mode(
-                self._initial_chat or ChatMode.MENTION, actor_id=self._host.id
-            )
+            # A new session answers every message; the host turns on mention mode when the room
+            # wants to chat among itself. One resumed keeps the mode it had.
+            await self._set_chat_mode(self._initial_chat or ChatMode.ALL, actor_id=self._host.id)
         if self._initial_admission is not None:
             changed = joins.set_admission(self._state, self._initial_admission)
             if changed is not None:

@@ -290,15 +290,10 @@ The agent's file tools (`read`, `ls`, `glob`, `grep`, `write`, `edit`, `multi_ed
 
 ## Code mode
 
-Code mode is on by default. To give the agent the plain file tools instead:
 
-```bash
-PLURAL_CODE_MODE=0 plural
-```
+Code mode is always on and cannot be turned off. The agent gets one tool, `run_code`, in place of `read`, `grep`, `glob`, `ls`, `edit` and `write`. It writes a short Python snippet that calls those tools as functions, so it can read several files, loop and filter in one step instead of one tool call each. Every call the snippet makes is still checked like a call of its own: the folder boundary, the permission rules and the host's approval all apply, and the room sees each one. `bash` stays a tool of its own and can also be called from the snippet.
 
-With code mode the agent gets one tool, `run_code`, in place of `read`, `grep`, `glob`, `ls`, `edit` and `write`. It writes a short Python snippet that calls those tools as functions, so it can read several files, loop and filter in one step instead of one tool call each. Every call the snippet makes is still checked like a call of its own: the folder boundary, the permission rules and the host's approval all apply, and the room sees each one. `bash` stays a tool of its own and can also be called from the snippet.
-
-The snippet runs in [Monty](https://github.com/pydantic/monty), a small Python interpreter in its own process with no files, network or environment of its own: all it can do is compute and call Plural's tools. It comes with the standard install; an older install without the sandbox keeps the plain file tools and logs `code_mode.unavailable` (reinstall with `uv tool install --force plural-agent`).
+The snippet runs in [Monty](https://github.com/pydantic/monty), a small Python interpreter in its own process with no files, network or environment of its own: all it can do is compute and call Plural's tools. The sandbox ships with the host; nothing extra needs installing.
 
 ## Run the host in a container
 

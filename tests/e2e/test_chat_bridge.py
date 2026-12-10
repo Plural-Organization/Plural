@@ -218,7 +218,9 @@ async def test_talk_not_meant_for_the_bot_reaches_the_agent_with_the_next_questi
 ) -> None:
     provider = FakeProvider([reply("deploy is on Friday")])
     async with (
-        running_session(tmp_path, relayed=False, provider=provider) as session,
+        running_session(
+            tmp_path, relayed=False, provider=provider, overrides={"chat_mode": "mention"}
+        ) as session,
         bridged(session, tmp_path) as (chat, _),
     ):
         await chat.inbox.put(Said(GROUP, GUEST, "we moved the deploy to Friday", addressed=False))

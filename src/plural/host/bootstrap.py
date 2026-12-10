@@ -181,9 +181,9 @@ class Host:
             self.lock.release()
 
 
-async def _code_mode(tools: ToolRegistry) -> Closable | None:
-    """Fold the file tools into `run_code`. Without the sandbox (an install that predates it),
-    the agent keeps the plain file tools rather than the host failing to start."""
+async def _code_mode(tools: ToolRegistry) -> Closable:
+    """Fold the file tools into `run_code`. Code mode is always on: the agent has no other way
+    to read and change files."""
     # The sandbox may be missing, or half there (a bundle without its compiled parts): both
     # show as an ImportError, at import or when the toolset starts.
     try:
@@ -192,10 +192,9 @@ async def _code_mode(tools: ToolRegistry) -> Closable | None:
         code_mode = CodeMode(tools)
         await code_mode.start()
     except ImportError as error:
-        log.warning(
-            "code_mode.unavailable", error=str(error), hint="uv tool install --force plural-agent"
-        )
-        return None
+        raise ConfigError(
+            "the code mode sandbox is missing from this install: run plural update"
+        ) from error
     tools.fold(FOLDED)
     tools.add_source(code_mode)
     return code_mode
@@ -448,7 +447,7 @@ async def _assemble(
     if org_sessions is not None:
         tools.register(AskSessionTool(org_sessions))
     tools.register(ToolSearchTool(tools))
-    code_mode = await _code_mode(tools) if settings.code_mode else None
+    code_mode = await _code_mode(tools)
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
     loop = AgentLoop(
         provider=agent,
