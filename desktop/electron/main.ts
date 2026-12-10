@@ -155,6 +155,11 @@ function createWindow(): BrowserWindow {
     },
   });
   window.once("ready-to-show", () => window.show());
+  // Full screen hides the window buttons, so the page takes back the room it leaves for them.
+  const fullScreen = () => window.webContents.send("plural:menu", "full-screen", window.isFullScreen());
+  window.on("enter-full-screen", fullScreen);
+  window.on("leave-full-screen", fullScreen);
+  window.webContents.on("did-finish-load", fullScreen);
   window.on("closed", () => {
     if (main === window) main = null;
     // The page that watched approvals is gone; the tray must not offer stale ones.
