@@ -4,20 +4,36 @@ import { CODE_LINES, lineCount } from "~/lib/canvas";
 import { blocks } from "~/lib/markdown";
 import { cn } from "~/lib/utils";
 import { DocCard, OpenDoc } from "./DocCard";
+import { FileLink, OpenFile, fileRef } from "./FileLink";
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))|(@[\w.-]+)/g;
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w]))|(\[[^\]\n]+\]\([^)\s]+\))|(@[\w.-]+)/g;
 
-function inline(text: string, depth = 0): ReactNode[] {
+function decoded(text: string): string {
+  try {
+    return decodeURI(text);
+  } catch {
+    return text;
+  }
+}
+
+function inlineNodes(text: string, depth = 0, files = false): ReactNode[] {
   const nodes: ReactNode[] = [];
   let last = 0;
   let key = 0;
   // Bold and italic text can hold code, links and mentions of their own: read them once more.
-  const inner = (body: string) => (depth < 2 ? inline(body, depth + 1) : body);
+  const inner = (body: string) => (depth < 2 ? inlineNodes(body, depth + 1, files) : body);
   for (const match of text.matchAll(INLINE)) {
     const at = match.index ?? 0;
     if (at > last) nodes.push(text.slice(last, at));
     const token = match[0];
-    if (match[1]) {
+    const ref = files && match[1] ? fileRef(token.slice(1, -1)) : null;
+    if (ref !== null) {
+      nodes.push(
+        <FileLink key={key++} path={ref.path} line={ref.line} code>
+          {token.slice(1, -1)}
+        </FileLink>,
+      );
+    } else if (match[1]) {
       nodes.push(
         <code key={key++} className="rounded-[0.3em] bg-foreground/[0.07] px-[0.35em] py-[0.1em] font-mono text-[0.86em] text-foreground/90 [box-decoration-break:clone]">
           {token.slice(1, -1)}
@@ -29,6 +45,21 @@ function inline(text: string, depth = 0): ReactNode[] {
       nodes.push(<em key={key++}>{inner(token.slice(1, -1))}</em>);
     } else if (match[4]) {
       const split = token.indexOf("](");
+      const target = token.slice(split + 2, -1);
+      if (!/^https?:\/\//.test(target)) {
+        const local = files ? fileRef(decoded(target.replace(/^file:\/\//, "").replace(/#L(\d+)$/, ":$1"))) : null;
+        nodes.push(
+          local === null ? (
+            <span key={key++}>{inner(token.slice(1, split))}</span>
+          ) : (
+            <FileLink key={key++} path={local.path} line={local.line}>
+              {token.slice(1, split)}
+            </FileLink>
+          ),
+        );
+        last = at + token.length;
+        continue;
+      }
       nodes.push(
         <a key={key++} href={token.slice(split + 2, -1)} target="_blank" rel="noopener noreferrer" className="text-primary underline decoration-primary/35 underline-offset-2 transition-colors hover:decoration-primary">
           {token.slice(1, split)}
@@ -47,9 +78,11 @@ function inline(text: string, depth = 0): ReactNode[] {
  * With `docId`, a long code block stands as a card that opens it in the canvas. */
 export const Markdown = memo(function Markdown({ text, streaming = false, className, docId }: { text: string; streaming?: boolean; className?: string; docId?: string }) {
   const openDoc = use(OpenDoc);
+  const files = use(OpenFile) !== null;
+  const inline = (text: string) => inlineNodes(text, 0, files);
   let code = -1;
   return (
-    <div className={cn("chat-markdown min-w-0 space-y-3 text-sm leading-relaxed text-foreground/92 wrap-break-word", className)}>
+    <div className={cn("chat-markdown min-w-0 space-y-3.5 text-sm leading-relaxed text-foreground/92 wrap-break-word", className)}>
       {blocks(text).map((block, index) => {
         switch (block.kind) {
           case "code": {
@@ -71,9 +104,9 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
             );
           }
           case "heading": {
-            const size = ["text-base tracking-tight", "text-[15px] tracking-tight", "text-sm", "text-sm text-foreground/80"][block.level - 1] ?? "text-sm";
+            const size = ["pt-3 text-xl tracking-tight", "pt-3 text-lg tracking-tight", "pt-2 text-[15px]", "pt-1 text-sm text-foreground/85"][block.level - 1] ?? "text-sm";
             return (
-              <p key={index} role="heading" aria-level={block.level} className={cn("pt-1.5 leading-snug font-semibold text-foreground text-pretty first:pt-0", size)}>
+              <p key={index} role="heading" aria-level={block.level} className={cn("leading-snug font-semibold text-foreground text-pretty first:pt-0", size)}>
                 {inline(block.text)}
               </p>
             );
@@ -90,12 +123,12 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
           }
           case "table":
             return (
-              <div key={index} className="min-w-0 overflow-x-auto rounded-lg ring-1 ring-foreground/8 ring-inset">
+              <div key={index} className="min-w-0 overflow-x-auto">
                 <table className="w-full border-collapse text-[13px]">
                   <thead>
                     <tr>
                       {block.headers.map((cell, column) => (
-                        <th key={column} className="border-b border-foreground/10 bg-foreground/[0.04] px-3 py-1.5 text-left font-semibold">
+                        <th key={column} className="border-b border-foreground/12 py-2 pe-4 text-left font-medium text-muted-foreground last:pe-0">
                           {inline(cell)}
                         </th>
                       ))}
@@ -103,9 +136,9 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
                   </thead>
                   <tbody>
                     {block.rows.map((row, position) => (
-                      <tr key={position} className="border-t border-foreground/6">
+                      <tr key={position} className="border-b border-foreground/6 last:border-b-0">
                         {row.map((cell, column) => (
-                          <td key={column} className="px-3 py-1.5 align-top">
+                          <td key={column} className="py-2 pe-4 align-top last:pe-0">
                             {inline(cell)}
                           </td>
                         ))}

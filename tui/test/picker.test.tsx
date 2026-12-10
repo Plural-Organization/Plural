@@ -44,6 +44,24 @@ test("rows say how long ago, how many prompts and people and which folder", () =
   expect(rows[3]?.detail).toContain("as alia");
 });
 
+test("a row says how much the session takes on disk when the host tells", () => {
+  const heavy = { ...info("r_01D", "big one", "/work/app", "2026-10-28T12:00:00Z", 1), bytes: 3_456_789 };
+  expect(rowsFor([heavy], [], null, NOW)[0]?.detail).toBe("1h ago · 1 prompt · 3.3 MB · /work/app");
+});
+
+test("a long list shows only the rows that fit and never draws one over another", async () => {
+  const many = Array.from({ length: 20 }, (_, n) => info(`r_01M${n}`, `session number ${n}`, "/work/app", "2026-10-28T12:00:00Z"));
+  const { setup } = await mount(many, []);
+  const lines = setup.captureCharFrame().split("\n");
+  const titles = lines.filter((line) => line.includes("session number"));
+  expect(titles.length).toBeGreaterThan(2);
+  expect(titles.length).toBeLessThan(20);
+  for (const line of titles) {
+    expect(line).not.toContain("ago");
+  }
+  expect(lines.filter((line) => line.includes("ago")).length).toBe(titles.length);
+});
+
 test("every row says whether this computer hosts the session or joined it", async () => {
   const rows = rowsFor(SESSIONS, JOINED, null, NOW);
   expect(rows.map((row) => row.badge)).toEqual(["○ hosted", "○ hosted", "○ hosted", "↗ joined"]);

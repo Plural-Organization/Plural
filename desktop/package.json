@@ -1,7 +1,7 @@
 {
   "name": "@plural/desktop",
   "productName": "Plural",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "private": true,
   "description": "Plural Code: the desktop app for Plural's shared coding-agent sessions",
   "type": "module",

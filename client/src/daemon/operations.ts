@@ -107,14 +107,17 @@ export function createDaemon(transport: DaemonTransport) {
       return call<StartedRoom>("POST", `${session(id)}/resume`, channel === undefined ? undefined : { visibility: "shared", channel });
     },
 
-    /** Claude Code's and Codex's sessions on this computer, newest first (the app's socket only); null from an older daemon. */
-    imports: () => orNull<{ sessions: ForeignSession[] }>("GET", "/v1/imports").then((found) => found?.sessions ?? null),
+    /** Other agents' sessions on this computer, newest first, or all of those in one folder (the app's socket only); null from an older daemon. */
+    imports: (folder?: string) =>
+      orNull<{ sessions: ForeignSession[] }>("GET", folder === undefined ? "/v1/imports" : `/v1/imports?folder=${encodeURIComponent(folder)}`).then((found) => found?.sessions ?? null),
 
     /** Continues one of them as a Plural session in the folder it worked in. */
     openImport: (id: string) => call<StartedRoom>("POST", `/v1/imports/${encodeURIComponent(id)}/open`),
 
     /** Removes a saved session and its history (the app's socket only). */
     deleteSession: (id: string) => call<void>("DELETE", session(id)),
+    /** A text file of the folder a session works in. */
+    sessionFile: (id: string, path: string) => call<{ path: string; text: string; truncated: boolean }>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
 
     /** What this computer starts rooms with when a client says nothing. */
     async settings(): Promise<{ relay: string }> {

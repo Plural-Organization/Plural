@@ -1,7 +1,8 @@
 // One document of the session beside the chat: a reply that reads as a document, a long piece of code, a file
 // the agent wrote or changed, or the site built from its files. Everyone's feed makes the same list.
 import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { cn } from "~/lib/utils";
 import { t } from "~/i18n";
 import { fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
 import { shell } from "~/platform";
@@ -25,9 +26,12 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    body.current?.scrollTo({ top: 0 });
+    const element = body.current;
+    const named = doc.line === undefined ? null : element?.querySelector(`[data-line="${doc.line}"]`);
+    if (named) named.scrollIntoView({ block: "center" });
+    else element?.scrollTo({ top: 0 });
     setCopied(false);
-  }, [doc.id]);
+  }, [doc.id, doc.line]);
 
   // Follow the end while the agent is still writing.
   useEffect(() => {
@@ -95,9 +99,7 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
             ) : doc.kind === "text" ? (
               <Markdown text={doc.text} streaming={doc.live} className="mx-auto max-w-3xl px-5 py-4" />
             ) : (
-              <pre className="px-4 py-3 font-mono text-xs leading-relaxed text-foreground/90">
-                <code>{doc.text}</code>
-              </pre>
+              <CodeLines text={doc.text} line={doc.line} />
             )}
           </div>
         </div>
@@ -105,3 +107,20 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
     </>
   );
 }
+
+/** Code with its line numbers, the line a reply named marked. */
+const CodeLines = memo(function CodeLines({ text, line }: { text: string; line: number | undefined }) {
+  const lines = text.split("\n");
+  return (
+    <table className="my-3 border-collapse font-mono text-xs leading-relaxed">
+      <tbody>
+        {lines.map((content, index) => (
+          <tr key={index} data-line={index + 1} className={cn(line === index + 1 && "bg-primary/12")}>
+            <td className="w-0 ps-4 pe-4 text-right align-top text-muted-foreground/55 tabular-nums select-none">{index + 1}</td>
+            <td className="pe-4 whitespace-pre text-foreground/90">{content || " "}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+});

@@ -271,7 +271,7 @@ The host decides how much the agent may do without asking. `shift+tab` cycles th
 | auto mode | Edits and runs commands without asking, as long as the run is yours |
 | danger zone | Edits and runs commands without asking, also when a guest started the run |
 
-Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: `a` in auto mode, `e` accepting edits, `y` asking before changes, or `n` to keep planning. A restarted host always comes back in the default mode.
+Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: `a` in auto mode, `e` accepting edits, `y` asking before changes, or `n` to keep planning. A host that continues its own session comes back in the mode it had, the danger zone included; one handed the room by another host starts in the default mode.
 
 ### The danger zone
 
@@ -290,15 +290,10 @@ The agent's file tools (`read`, `ls`, `glob`, `grep`, `write`, `edit`, `multi_ed
 
 ## Code mode
 
-Code mode is on by default. To give the agent the plain file tools instead:
 
-```bash
-PLURAL_CODE_MODE=0 plural
-```
+Code mode is always on and cannot be turned off. The agent gets one tool, `run_code`, in place of `read`, `grep`, `glob`, `ls`, `edit` and `write`. It writes a short Python snippet that calls those tools as functions, so it can read several files, loop and filter in one step instead of one tool call each. Every call the snippet makes is still checked like a call of its own: the folder boundary, the permission rules and the host's approval all apply, and the room sees each one. `bash` stays a tool of its own and can also be called from the snippet.
 
-With code mode the agent gets one tool, `run_code`, in place of `read`, `grep`, `glob`, `ls`, `edit` and `write`. It writes a short Python snippet that calls those tools as functions, so it can read several files, loop and filter in one step instead of one tool call each. Every call the snippet makes is still checked like a call of its own: the folder boundary, the permission rules and the host's approval all apply, and the room sees each one. `bash` stays a tool of its own and can also be called from the snippet.
-
-The snippet runs in [Monty](https://github.com/pydantic/monty), a small Python interpreter in its own process with no files, network or environment of its own: all it can do is compute and call Plural's tools. It comes with the standard install; an older install without the sandbox keeps the plain file tools and logs `code_mode.unavailable` (reinstall with `uv tool install --force plural-agent`).
+The snippet runs in [Monty](https://github.com/pydantic/monty), a small Python interpreter in its own process with no files, network or environment of its own: all it can do is compute and call Plural's tools. The sandbox ships with the host; nothing extra needs installing.
 
 ## Run the host in a container
 
@@ -331,6 +326,7 @@ The host reads skills from `.agents/skills`, `.claude/skills` and `.plural/skill
 | `/skills add <owner/repo@skill>` | Install into the project's `.agents/skills` (host) |
 | `/skills add <owner/repo@skill> --global` | Install into `~/.agents/skills` for every session (host) |
 | `/skills rm <name>` | Remove a skill Plural installed (host) |
+| `/skills on <name>` / `/skills off <name>` | Turn a skill installed with `--global` on for every session on this computer, so the agent follows it from the first message, or off again (host). Its text goes into every prompt |
 | `/skill:<name> [request]` | Run a skill by hand: the agent gets its instructions and your request |
 
 `/skill:grill-me my plan` works for anyone who can prompt, as in pi: the room sees `my plan` marked `via /skill:grill-me`, and the agent gets the skill's instructions followed by the request. Every installed skill also costs a line of the agent's prompt on every request. A skill you only ever run by hand can stay out of it: add `disable-model-invocation: true` to its frontmatter, and the agent no longer sees it, while `/skill:<name>` still runs it. `/skills` marks such skills.

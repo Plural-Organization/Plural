@@ -710,6 +710,12 @@ body {
   * {
     @apply border-border outline-ring/50;
   }
+  /* One focus ring the keyboard can see on any surface: 2px in the full ring colour. A control
+     that draws its own (outline-none with a ring) keeps it, since utilities come after this layer. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
   *,
   ::before,
   ::after {
@@ -1533,6 +1539,22 @@ body:has(.usage-notice) .onboarding-body {
 }
 @media (prefers-reduced-motion: reduce) {
   .phone-screen {
+    animation: none;
+  }
+}
+
+/* A problem shown over the app comes in from above. */
+@utility toast-in {
+  animation: toast-in 180ms ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-in {
     animation: none;
   }
 }

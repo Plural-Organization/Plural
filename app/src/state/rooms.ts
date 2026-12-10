@@ -94,8 +94,15 @@ export async function listForeign(): Promise<ForeignSession[]> {
   return rows;
 }
 
+/** Every other agent's session that worked in one folder this app knows, however old. */
+export async function listForeignIn(folder: string): Promise<ForeignSession[]> {
+  const id = ids.get(folder);
+  if (id === undefined || id === "") return [];
+  return (await daemon().imports(id)) ?? [];
+}
+
 /** Another agent's session, not a Plural one: its id names the agent ("codex:…"), a room's starts "r_". */
-export const isForeign = (id: string): boolean => /^(claude-code|codex):/.test(id);
+export const isForeign = (id: string): boolean => /^(claude-code|codex|pi):/.test(id);
 
 /** Throws when this computer's host cannot share a room in a channel, before anything is stopped or chosen. */
 export const requireSharing = (): Promise<void> => daemon().requireSharing();
@@ -132,6 +139,44 @@ export function toMakeRoom(hosted: readonly Hosted[], keep: string | null, limit
   const surplus = hosted.length - limit + 1;
   if (surplus <= 0) return [];
   return [...mine].sort((a, b) => (used.get(a.room) ?? 0) - (used.get(b.room) ?? 0)).slice(0, surplus);
+}
+
+/** The daemon's own limit for one computer, a terminal's rooms included. */
+export const DAEMON_ROOMS = 5;
+
+/**
+ * The sessions to end so one more room fits. A terminal's room already holds the place kept for it:
+ * then only the daemon's own limit counts.
+ */
+export function roomsToEnd(hosted: readonly Hosted[], keep: string | null): Hosted[] {
+  const terminals = hosted.filter((room) => room.external).length;
+  return toMakeRoom(hosted, keep, Math.min(MAX_HOSTED + terminals, DAEMON_ROOMS));
+}
+
+// A session that ended while the person was deciding is already out of the way; one that would not
+// stop is left running rather than cost the room they asked for.
+async function endRooms(rooms: readonly Hosted[]): Promise<void> {
+  for (const old of rooms) await stopRoom(old).catch((error: unknown) => console.warn("session not ended", old.room, error));
+}
+
+/**
+ * Starts a room, ending another only when the person says so: a session someone may be working in is
+ * never stopped behind their back. `ask` names the sessions that would end and answers yes or no; a no
+ * starts nothing and returns null. While the computer still has a place, the new room starts first, so a
+ * start that fails ends nothing.
+ */
+export async function startMakingRoom(hosted: readonly Hosted[], keep: string | null, ask: (ending: Hosted[]) => Promise<boolean>, begin: () => Promise<Hosted>): Promise<Hosted | null> {
+  const ending = roomsToEnd(hosted, keep);
+  if (ending.length === 0) return begin();
+  if (!(await ask(ending))) return null;
+  if (hosted.length < DAEMON_ROOMS) {
+    const entry = await begin();
+    await endRooms(ending);
+    return entry;
+  }
+  // Full even with the terminal's place taken: the person agreed to end these first.
+  await endRooms(ending);
+  return begin();
 }
 
 export function deleteSession(room: string): Promise<void> {

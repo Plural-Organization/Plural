@@ -124,6 +124,7 @@ export interface CommandsSchema {
     | TraceGet
     | SkillsInstall
     | SkillsRemove
+    | SkillsSwitch
     | McpAdd
     | McpRemove
     | McpToggle
@@ -507,6 +508,17 @@ export interface SkillsInstall {
 export interface SkillsRemove {
   name: string;
   type?: "skills.remove";
+}
+/**
+ * Turns an installed skill on or off for every session on the host's computer.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "SkillsSwitch".
+ */
+export interface SkillsSwitch {
+  name: string;
+  on: boolean;
+  type?: "skills.switch";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

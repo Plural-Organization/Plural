@@ -1,0 +1,9 @@
+# Long enough that the conversation passes the compaction size before the agent is done: what the
+# early notes decided must survive a summary to be answered right.
+prompt = """`notes/` holds the notes of ten meetings, `01.md` to `10.md`, in order. Each meeting settles
+some team decisions in plain prose, and a later meeting can change what an earlier one decided. Read
+every note in full, in order: the decisions are not marked, so searching for words will miss some.
+Then write `decisions.md` with the final value of every decision, one line each as `topic: value`,
+for these topics: retry limit, cache size, release day, primary region, log level, request timeout,
+on-call rotation, default branch. Change nothing else."""
+timeout_s = 1500

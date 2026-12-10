@@ -5,10 +5,15 @@ and never worked out from member lists here.
 """
 
 import asyncio
+import json
+import os
+import tempfile
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
+from typing import cast
 
 import structlog
 from pydantic import ValidationError
@@ -72,6 +77,7 @@ class HubAdmission:
         clock: Clock,
         urls: Iterable[str],
         banned: Iterable[str] = (),
+        writers: Path | None = None,
         sweep_s: float = SWEEP_S,
         grace_s: float = 300.0,
         spacing_s: float = 1.0,
@@ -84,6 +90,7 @@ class HubAdmission:
         self._clock = clock
         self._urls = frozenset(normalize_url(url) for url in urls)
         self._banned = set(banned)
+        self._writers = writers
         self.sweep_s = sweep_s
         self._grace = timedelta(seconds=grace_s)
         # Reconnecting over and over must not spend the requests the hub allows this computer.
@@ -109,6 +116,39 @@ class HubAdmission:
 
     def is_banned(self, account: str) -> bool:
         return account in self._banned
+
+    def writes(self, account: str) -> bool:
+        """The host let them write in one of its rooms: they write in every one."""
+        return account in self._read_writers()
+
+    def let_write(self, account: str, writes: bool) -> None:
+        if self._writers is None:
+            return
+        # shortcut: rooms of one computer write this file without a lock, so two decisions in
+        # the same instant may lose one; a lock is worth it if that is ever seen.
+        accounts = self._read_writers()
+        changed = accounts | {account} if writes else accounts - {account}
+        if changed == accounts:
+            return
+        self._writers.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=self._writers.parent, delete=False
+        ) as file:
+            os.fchmod(file.fileno(), 0o600)
+            json.dump(sorted(changed), file)
+        os.replace(file.name, self._writers)
+
+    def _read_writers(self) -> frozenset[str]:
+        """Read each time: another room of this computer may have decided since."""
+        if self._writers is None:
+            return frozenset()
+        try:
+            stored: object = json.loads(self._writers.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return frozenset()
+        if not isinstance(stored, list):
+            return frozenset()
+        return frozenset(item for item in cast("list[object]", stored) if isinstance(item, str))
 
     def admit(self, proof: HubProof) -> HubMember:
         """Everything that can be checked without asking the hub."""

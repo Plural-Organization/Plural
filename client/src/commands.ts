@@ -30,7 +30,7 @@ const MODE_USAGE = "usage: /mode open|review";
 const REPLIES_USAGE = "usage: /replies mention|all";
 const DANGER_USAGE = "usage: /danger on|off";
 
-const SKILLS_USAGE = "usage: /skills | /skills search <query> | /skills add <owner/repo@skill> [--global] | /skills rm <name>";
+const SKILLS_USAGE = "usage: /skills | /skills search <query> | /skills add <owner/repo@skill> [--global] | /skills rm <name> | /skills on|off <name>";
 
 const PLUGINS_USAGE = "usage: /plugins | /plugins new <name> | /plugins rm <name> | /plugins reload";
 
@@ -65,7 +65,7 @@ const SPECS = [
   { name: "replies", usage: "/replies mention|all", description: "the agent answers only @plrl, or every message", hostOnly: true, kind: "parsed", parse: replies },
   { name: "danger", usage: "/danger on|off", description: "danger zone: guests' edits and commands run without asking you", hostOnly: true, kind: "parsed", parse: danger },
   { name: "policy", usage: "/policy [allow|ask|deny <tool> <pattern> | rm <id>]", description: "show or edit permission rules", hostOnly: true, kind: "parsed", parse: policy },
-  { name: "skills", usage: "/skills [search <q> | add <owner/repo@skill> [--global] | rm <name>]", description: "list, find and install skills", kind: "parsed", parse: skills },
+  { name: "skills", usage: "/skills [search <q> | add <owner/repo@skill> [--global] | rm <name> | on|off <name>]", description: "list, find, install and turn on skills", kind: "parsed", parse: skills },
   { name: "mcp", usage: "/mcp [add <name> <command|url> [--global] | on|off|restart|rm <name> | import]", description: "connect MCP servers and their tools", kind: "parsed", parse: mcp },
   { name: "agents", usage: "/agents [rm <name>]", description: "sub-agents the agent can hand work to; create your own", kind: "parsed", parse: agents, unlisted: ["web"] },
   { name: "usage", usage: "/usage", description: "tokens spent per model and agent in this session", kind: "parsed", parse: () => ({ type: "show.usage" }) },
@@ -283,6 +283,10 @@ function skills(argument: string): Slash {
     }
     case "rm":
       return { type: "skills.remove", name: rest };
+    // On: in every session on the host's computer, the way a Claude Code plugin is on.
+    case "on":
+    case "off":
+      return { type: "skills.switch", name: rest, on: verb === "on" };
     default:
       throw new SlashError(SKILLS_USAGE);
   }

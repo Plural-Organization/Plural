@@ -1,6 +1,7 @@
 // An edge to drag a panel wider or narrower: invisible until the pointer finds it, then a thin bar,
 // as in Plural's web client. The width is remembered per panel.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 
 export function useStoredWidth(key: string, initial: number, min: number, max: number): [number, (width: number) => void] {
@@ -55,6 +56,8 @@ export function ResizeHandle({ side, width, onWidth, className }: { side: "left"
   return (
     <div
       role="separator"
+      // Named for a screen reader; the arrow keys move it.
+      aria-label={side === "left" ? t("Resize the sidebar") : t("Resize the side panel")}
       aria-orientation="vertical"
       aria-valuenow={width}
       tabIndex={0}

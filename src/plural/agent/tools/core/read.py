@@ -9,7 +9,7 @@ from plural.agent.tools.base import (
     ToolSpec,
     TypedTool,
 )
-from plural.agent.tools.truncation import MAX_LINES, OUTPUT_PREFIX, truncate_head
+from plural.agent.tools.truncation import MAX_LINES, OUTPUT_PREFIX, READ_MAX_BYTES, fit
 from plural.protocol.models import ToolRisk
 
 
@@ -49,9 +49,16 @@ class ReadTool(TypedTool[ReadArgs]):
 
 
 def _numbered(lines: list[str], args: ReadArgs) -> ToolResult:
-    window = lines[args.offset : args.offset + args.limit]
-    numbered = "\n".join(f"{args.offset + i + 1:>6}  {line}" for i, line in enumerate(window))
-    shown = truncate_head(numbered)
+    numbered = [
+        f"{args.offset + i + 1:>6}  {line}"
+        for i, line in enumerate(lines[args.offset : args.offset + args.limit])
+    ]
+    # Cut whole lines, so the note below says where the next read starts.
+    window = fit(numbered, READ_MAX_BYTES)
+    if not window and numbered:
+        # One line longer than all of it (minified code): its start.
+        window = [numbered[0].encode()[:READ_MAX_BYTES].decode(errors="ignore")]
+    shown = "\n".join(window)
     end = args.offset + len(window)
     if end < len(lines):
         # A model that is not told the file goes on takes what it saw for all of it.

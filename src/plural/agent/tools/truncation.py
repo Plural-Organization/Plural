@@ -2,6 +2,11 @@ from collections import OrderedDict
 from typing import Final
 
 MAX_BYTES: Final = 50_000
+# A file is read whole up to about 25k tokens, as Claude Code's Read does: each extra part is a
+# step that re-reads the whole conversation, which costs more than the part itself.
+READ_MAX_BYTES: Final = 100_000
+# What run_code returns holds a whole read and what the code says around it.
+CODE_MAX_BYTES: Final = READ_MAX_BYTES + 4_000
 MAX_LINES: Final = 2000
 OUTPUT_PREFIX: Final = "output:"
 OUTPUTS_KEPT: Final = 20
@@ -30,7 +35,7 @@ class FullOutputs:
 
 def truncate_head(text: str, *, max_lines: int = MAX_LINES, max_bytes: int = MAX_BYTES) -> str:
     lines = text.splitlines()
-    kept = _fit(lines[:max_lines], max_bytes)
+    kept = fit(lines[:max_lines], max_bytes)
     dropped = len(lines) - len(kept)
     return "\n".join(kept) + (f"\n[truncated {dropped} lines]" if dropped else "")
 
@@ -43,7 +48,7 @@ def truncate_tail(
     full: FullOutputs | None = None,
 ) -> str:
     lines = text.splitlines()
-    kept = list(reversed(_fit(list(reversed(lines[-max_lines:])), max_bytes)))
+    kept = list(reversed(fit(list(reversed(lines[-max_lines:])), max_bytes)))
     dropped = len(lines) - len(kept)
     if not dropped:
         return "\n".join(kept)
@@ -55,7 +60,7 @@ def truncate_tail(
     return f"[truncated {dropped} lines{where}]\n" + "\n".join(kept)
 
 
-def _fit(lines: list[str], max_bytes: int) -> list[str]:
+def fit(lines: list[str], max_bytes: int) -> list[str]:
     kept: list[str] = []
     size = 0
     for line in lines:

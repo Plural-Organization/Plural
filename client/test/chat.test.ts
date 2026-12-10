@@ -174,6 +174,31 @@ describe("mention mode", () => {
     expect(parseChat("@plrlbot hi", chatty(), "p_me")?.command.to).toBeNull();
   });
 
+  test("the agent answers to its other names, tagged anywhere or bare at the start", () => {
+    for (const text of [
+      "@plural fix the tests",
+      "look, @plur?",
+      "@Плюрал глянь",
+      "@плюр что тут",
+      "плюра тлдр идея норм?",
+      "Плюрал, глянь тесты",
+      "plrl: why?",
+      "plural what is this",
+      "плрл чекни",
+    ]) {
+      expect(mentionsAgent(text)).toBe(true);
+      expect(parseChat(text, chatty(), "p_me")).toBeNull();
+      expect(routeOf(text, chatty(), "p_me").kind).toBe("agent");
+      expect(forAgent(text, chatty())).toBe(text);
+    }
+  });
+
+  test("a name of the agent in the middle of a sentence or inside a word is not a tag", () => {
+    for (const text of ["the plural form", "плюрализм мнений", "pluralism", "@pluralbot hi", "plurals are hard", "скажи плюру"]) {
+      expect(mentionsAgent(text)).toBe(false);
+    }
+  });
+
   test("@name at the start is still private, and /team still writes to the room", () => {
     expect(parseChat("@alia psst", chatty(), "p_me")?.command.to).toBe("p_alia");
     expect(routeOf("/team hi", chatty(), "p_me").note).toContain("the agent reads it");

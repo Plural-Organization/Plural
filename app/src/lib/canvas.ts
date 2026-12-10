@@ -32,6 +32,8 @@ export interface CanvasDoc {
   auto: boolean;
   // Set for a file the agent wrote or edited; the download keeps its name.
   path?: string;
+  // For a file opened from a reply: the line it named, shown in view.
+  line?: number;
 }
 
 type ToolItem = Extract<FeedItem, { kind: "tool" }>;

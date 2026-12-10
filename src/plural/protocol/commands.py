@@ -274,6 +274,14 @@ class SkillsRemove(Model):
     name: str = Field(min_length=1, max_length=64)
 
 
+class SkillsSwitch(Model):
+    """Turns an installed skill on or off for every session on the host's computer."""
+
+    type: Literal["skills.switch"] = "skills.switch"
+    name: str = Field(min_length=1, max_length=64)
+    on: bool
+
+
 class McpAdd(Model):
     type: Literal["mcp.add"] = "mcp.add"
     name: str = Field(min_length=1, max_length=32)
@@ -592,6 +600,7 @@ Command = Annotated[
     | TraceGet
     | SkillsInstall
     | SkillsRemove
+    | SkillsSwitch
     | McpAdd
     | McpRemove
     | McpToggle

@@ -54,7 +54,7 @@ export function DirectList({ conversations, me, nameOf, active, unread, folded, 
   return (
     <section aria-labelledby="direct-messages" className="group/dms mt-3 border-t border-sidebar-border pt-3">
       <div className="flex items-center ps-2.5 pe-1 pb-1">
-        <button type="button" id="direct-messages" aria-expanded={!folded} onClick={onFold} className="flex min-w-0 flex-1 items-center gap-1 text-start text-xs font-medium text-sidebar-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:text-sidebar-foreground">
+        <button type="button" id="direct-messages" aria-expanded={!folded} onClick={onFold} className="flex min-w-0 flex-1 items-center gap-1 rounded-sm text-start text-xs font-medium text-sidebar-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring">
           {t("Direct messages")}
           <ChevronRightIcon className={cn("size-3 opacity-0 transition-[transform,opacity] group-hover/dms:opacity-100 motion-reduce:transition-none", !folded && "rotate-90", folded && "opacity-100")} />
         </button>

@@ -181,9 +181,9 @@ class Host:
             self.lock.release()
 
 
-async def _code_mode(tools: ToolRegistry) -> Closable | None:
-    """Fold the file tools into `run_code`. Without the sandbox (an install that predates it),
-    the agent keeps the plain file tools rather than the host failing to start."""
+async def _code_mode(tools: ToolRegistry) -> Closable:
+    """Fold the file tools into `run_code`. Code mode is always on: the agent has no other way
+    to read and change files."""
     # The sandbox may be missing, or half there (a bundle without its compiled parts): both
     # show as an ImportError, at import or when the toolset starts.
     try:
@@ -192,10 +192,9 @@ async def _code_mode(tools: ToolRegistry) -> Closable | None:
         code_mode = CodeMode(tools)
         await code_mode.start()
     except ImportError as error:
-        log.warning(
-            "code_mode.unavailable", error=str(error), hint="uv tool install --force plural-agent"
-        )
-        return None
+        raise ConfigError(
+            "the code mode sandbox is missing from this install: run plural update"
+        ) from error
     tools.fold(FOLDED)
     tools.add_source(code_mode)
     return code_mode
@@ -331,6 +330,7 @@ async def _assemble(
         project=workspace.root,
         home=Path.home(),
         hub=state_dir / "team-skills" / room if shared else None,
+        switches=state_dir / "skills_on.json",
     )
     tools = builtin_tools()
     agent = provider or build_provider(settings, api_key)
@@ -448,7 +448,7 @@ async def _assemble(
     if org_sessions is not None:
         tools.register(AskSessionTool(org_sessions))
     tools.register(ToolSearchTool(tools))
-    code_mode = await _code_mode(tools) if settings.code_mode else None
+    code_mode = await _code_mode(tools)
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
     loop = AgentLoop(
         provider=agent,
@@ -476,6 +476,7 @@ async def _assemble(
             context_window=settings.context_window,
             compact_reserve=settings.compact_reserve,
             keep_recent=settings.compact_keep,
+            compact_at=settings.compact_at,
         ),
     )
     delegate.attach(lambda: loop)
@@ -584,6 +585,7 @@ async def _assemble(
         max_pending_joins=settings.max_pending_joins,
         max_participants=settings.max_participants,
         hub=hub,
+        idle_compact_at=settings.idle_compact_at,
         briefing=briefing,
         ledger=ledger,
         imported=imported,
@@ -698,6 +700,8 @@ async def _hub_admission(
         clock=clock,
         urls=(settings.room_url(room),),
         banned=await _meta_names(store, "hub_banned"),
+        # Who the host let write, kept for all of this computer's rooms.
+        writers=settings.state_dir / "hub_writers.json",
     )
 
 

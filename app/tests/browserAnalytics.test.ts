@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { BrowserAnalytics, browserAnalyticsAllowed, browserEntry } from "../src/shell/browserAnalytics.ts";
+import { BrowserAnalytics, browserAnalyticsAllowed, browserEntry, campaignOf } from "../src/shell/browserAnalytics.ts";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -35,6 +35,17 @@ test("the address is reduced to a fixed entry kind", () => {
   expect(browserEntry({ href: "https://plrl.host/?join=secret", search: "?join=secret" })).toBe("room_link");
   expect(browserEntry({ href: "https://plrl.host/?team=secret", search: "?team=secret" })).toBe("team_invite");
   expect(browserEntry({ href: "https://plrl.host/?device=secret", search: "?device=secret" })).toBe("device_link");
+});
+
+test("the landing link's utm tags are kept, anything else is left out", async () => {
+  expect(campaignOf({ search: "?utm_source=x&utm_medium=social&utm_campaign=launch-week&join=secret" })).toEqual({ utm_source: "x", utm_medium: "social", utm_campaign: "launch-week" });
+  expect(campaignOf({ search: "?utm_source=a%20b&utm_campaign=" + "x".repeat(65) })).toEqual({});
+  const { tracker, fetcher } = analytics({ search: "?utm_source=hn&join=secret" });
+  tracker.setConsent(true);
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  const body = JSON.parse(String((fetcher.mock.calls[0]![1] as RequestInit).body)) as { batch: Array<{ properties: Record<string, unknown> }> };
+  expect(body.batch[0]!.properties).toMatchObject({ entry: "room_link", utm_source: "hn" });
+  expect(JSON.stringify(body)).not.toContain("secret");
 });
 
 test("only the production site without a privacy signal may send", () => {

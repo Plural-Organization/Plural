@@ -470,9 +470,15 @@ class Daemon:
         return JSONResponse(room, 201 if started else 200)
 
     async def list_imports(self, request: Request) -> Response:
-        """Claude Code's and Codex's sessions on this computer, to continue in Plural."""
+        """Other agents' sessions on this computer, to continue in Plural: `?folder=` an id of a
+        folder chosen here, for all of those that worked in it."""
         _require_local(request)
-        found = await self._operations.imports(project=self._project_for(request))
+        folder: Path | None = None
+        if (folder_id := request.query_params.get("folder")) is not None:
+            folder = self._folders.get(folder_id)
+            if folder is None:
+                raise Problem(400, "unknown_folder", "choose the folder again")
+        found = await self._operations.imports(project=self._project_for(request), folder=folder)
         return JSONResponse({"sessions": found})
 
     async def open_import(self, request: Request) -> Response:
@@ -494,6 +500,14 @@ class Daemon:
         _require_local(request)
         await self._operations.delete_session(str(request.path_params["room"]))
         return Response(status_code=204)
+
+    async def session_file(self, request: Request) -> Response:
+        """`?path=` a file of the session's folder, as text, for the app to show."""
+        _require_local(request)
+        found = await self._operations.workspace_file(
+            str(request.path_params["room"]), request.query_params.get("path", "")
+        )
+        return JSONResponse(found)
 
     async def stop_room(self, request: Request) -> Response:
         self.authorize(request)
@@ -624,6 +638,7 @@ def create_app(
             Route("/v1/sessions", _guarded(daemon.list_sessions)),
             Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
+            Route("/v1/sessions/{room}/file", _guarded(daemon.session_file)),
             Route("/v1/imports", _guarded(daemon.list_imports)),
             Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),

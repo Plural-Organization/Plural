@@ -3752,7 +3752,7 @@
           "type": "string"
         },
         "label": {
-          "maxLength": 80,
+          "maxLength": 200,
           "minLength": 1,
           "type": "string"
         }
@@ -4432,6 +4432,10 @@
     },
     "SkillView": {
       "properties": {
+        "always": {
+          "default": false,
+          "type": "boolean"
+        },
         "builtin": {
           "default": false,
           "type": "boolean"
@@ -4455,7 +4459,8 @@
         "description",
         "scope",
         "builtin",
-        "hidden"
+        "hidden",
+        "always"
       ],
       "type": "object"
     },

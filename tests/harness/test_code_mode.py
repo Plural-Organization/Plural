@@ -8,6 +8,7 @@ from tests.loop_support import StubGate, collect, turn
 from plural.agent.context.context import ContextBuilder
 from plural.agent.loop.events import ToolEnd, ToolOutput
 from plural.agent.loop.loop import AgentLoop
+from plural.agent.providers.base import Stop, ToolCallReady, ToolCallRequest
 from plural.agent.providers.code_mode import FOLDED, CodeMode
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
@@ -131,7 +132,7 @@ async def test_a_failing_command_returns_its_output_to_the_code(tmp_path: Path) 
     assert end.result.content == "true"
 
 
-def test_a_sandbox_that_is_only_half_there_leaves_the_plain_tools() -> None:
+def test_a_sandbox_that_is_only_half_there_stops_the_host_with_a_fix() -> None:
     # As in a bundle that lost the module the sandbox's compiled part imports by itself. A fresh
     # process, since this one has the sandbox imported already.
     script = """
@@ -139,9 +140,38 @@ import asyncio, sys
 sys.modules["pydantic_monty._binary"] = None
 from plural.agent.tools.registry import builtin_tools
 from plural.host.bootstrap import _code_mode
-tools = builtin_tools()
-assert asyncio.run(_code_mode(tools)) is None
-assert "read" in {schema.name for schema in tools.schemas()}
+from plural.host.providers import ConfigError
+try:
+    asyncio.run(_code_mode(builtin_tools()))
+except ConfigError as error:
+    assert "plural update" in str(error)
+else:
+    raise AssertionError("the host started without its sandbox")
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+READ_A = 'await read(path="a.txt")'
+
+
+async def test_run_code_calls_of_one_step_take_turns_in_the_sandbox(tmp_path: Path) -> None:
+    calls = tuple(
+        ToolCallReady(
+            call=ToolCallRequest(
+                id=f"call_{index}",
+                name="run_code",
+                # Each waits on a call, so the three are in the sandbox at once.
+                args={"code": f'await bash(command="sleep 0.{index + 1}")\n"alpha" in {READ_A}'},
+            )
+        )
+        for index in range(3)
+    )
+    provider = FakeProvider([(*calls, Stop(reason="tool_use")), reply("done")])
+    loop, code_mode = await folded_loop(tmp_path, provider, StubGate())
+    try:
+        events = await collect(loop, turn("go"))
+    finally:
+        await code_mode.close()
+    ends = [event for event in events if isinstance(event, ToolEnd)]
+    assert [end.result.content for end in ends] == ["true"] * 3

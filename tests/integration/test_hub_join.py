@@ -2,6 +2,7 @@
 hub."""
 
 import asyncio
+import json
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -477,3 +478,21 @@ async def test_a_room_on_a_relay_the_hub_does_not_know_is_shown_without_an_addre
     await shared.stop()
     await shared.start(relay_url=RELAY)
     assert shared.hub.rooms()[0]["url"] == URL
+
+
+async def test_who_the_host_lets_write_writes_in_all_its_rooms(shared: Shared) -> None:
+    owner = await shared.owner()
+    await shared.member()
+    writers = shared.tmp_path / "data" / "hub_writers.json"
+    to_writer = ParticipantSetRole(participant_id=MEMBER, role=Role.PARTICIPANT)
+    assert await shared.do(owner, to_writer) is None
+    assert json.loads(writers.read_text()) == ["a_mem"]
+    to_viewer = ParticipantSetRole(participant_id=MEMBER, role=Role.VIEWER)
+    assert await shared.do(owner, to_viewer) is None
+    assert json.loads(writers.read_text()) == []
+
+    # Another room of this computer let them write: here they write from their next arrival.
+    writers.write_text('["a_mem"]')
+    welcome = (await shared.member()).first(SessionWelcome)
+    assert welcome is not None
+    assert welcome.participant.role is Role.PARTICIPANT

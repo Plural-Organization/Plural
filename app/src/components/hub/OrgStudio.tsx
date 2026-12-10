@@ -2,6 +2,7 @@
 // is about, its logo and banner, with a live preview of how members see it; deleting it last.
 import { HashIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { DialogSheet } from "~/components/ui/dialog";
 import type { OrgMember, Organization } from "@plural/client";
 import { t } from "~/i18n";
 import { logoPicture } from "~/lib/picture";
@@ -119,14 +120,6 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
     if (dirty) setNudge((count) => count + 1);
     else onClose();
   };
-  useEffect(() => {
-    if (embedded) return;
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") leave();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  });
 
   const save = async () => {
     if (!dirty || !valid || busy) return;
@@ -256,11 +249,16 @@ export function OrgStudio({ organization, owner, members, channels, onSaved, onD
     );
   }
   return (
-    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8 phone:p-0" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Organization settings")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0">
-        {body}
-      </div>
+    // Escape and a click outside leave as Close does: unsaved changes are pointed out, not dropped.
+    <DialogSheet
+      onClose={leave}
+      label={t("Organization settings")}
+      layout="overlay fixed inset-0 z-[120] flex items-center justify-center p-4 sm:p-8 phone:p-0"
+      scrim="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm"
+      className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0"
+    >
+      {body}
       {confirm}
-    </div>
+    </DialogSheet>
   );
 }

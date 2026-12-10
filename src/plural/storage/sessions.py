@@ -38,6 +38,8 @@ class SessionInfo(BaseModel):
     # Shown in a hub channel, as far as its host knows.
     shared: bool = False
     organization: str | None = None
+    # What the session takes on disk: its database and the write-ahead log beside it.
+    bytes: int = 0
 
 
 def sessions_dir(data_dir: Path) -> Path:
@@ -48,6 +50,10 @@ def session_path(data_dir: Path, room: str) -> Path:
     if ROOM_ID.fullmatch(room) is None:
         raise ValueError(f"{room!r} is not a session id")
     return sessions_dir(data_dir) / f"{room}.db"
+
+
+# The note an imported session's first prompt starts with (storage.imports): not what was asked.
+_CONTINUED: Final = re.compile(r"^\[Continued from [^\]\n]*\]\s*")
 
 
 def _one_line(text: str) -> str:
@@ -61,6 +67,14 @@ def _one_line(text: str) -> str:
 def _scalar(db: sqlite3.Connection, query: str, *arguments: object) -> object:
     row = db.execute(query, arguments).fetchone()
     return row[0] if row else None
+
+
+def _disk_size(path: Path) -> int:
+    total = 0
+    for suffix in ("", "-wal"):
+        with suppress(OSError):
+            total += path.with_name(path.name + suffix).stat().st_size
+    return total
 
 
 def read_session(path: Path) -> SessionInfo | None:
@@ -85,7 +99,8 @@ def read_session(path: Path) -> SessionInfo | None:
             "SELECT COUNT(DISTINCT json_extract(payload, '$.participant.id')) FROM events "
             "WHERE type = 'participant.joined'",
         )
-        title = meta.get("title") or (_one_line(prompt) if isinstance(prompt, str) else "")
+        said = _CONTINUED.sub("", prompt) if isinstance(prompt, str) else ""
+        title = meta.get("title") or _one_line(said)
         return SessionInfo(
             room=path.stem,
             title=title or UNTITLED,
@@ -99,6 +114,7 @@ def read_session(path: Path) -> SessionInfo | None:
             forked_before=meta.get("forked_before") or None,
             shared=bool(meta.get(HUB_CHANNEL)),
             organization=meta.get(ORGANIZATION) or None,
+            bytes=_disk_size(path),
         )
     except (sqlite3.Error, ValueError):
         return None

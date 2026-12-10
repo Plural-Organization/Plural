@@ -32,7 +32,8 @@ import { Activity } from "./Activity";
 import { PromptActions, type BranchAction, type VersionStep } from "./PromptActions";
 import { MessageFiles, shownPictures, type FileRef } from "./MessageFiles";
 import { PromptEditor, type EditDraft } from "./PromptEditor";
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
+import { asPluralTool, changedFiles, importedFrom, isNoise, summary, verb, type Imported } from "./work";
 
 /** The host's branching of the session from a prompt; null for people who cannot branch it. */
 export interface Branching {
@@ -135,9 +136,9 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Avatar name={item.name} />
           <span className="font-medium text-foreground/80">{item.name}</span>
-          {item.role !== "host" ? <span className="text-guest-foreground">guest</span> : null}
-          {item.viaProposal ? <span>· approved by the host</span> : null}
-          {item.viaInbox ? <span>· from the host's inbox</span> : null}
+          {item.role !== "host" ? <span className="text-guest-foreground">{t("guest")}</span> : null}
+          {item.viaProposal ? <span>· {t("approved by the host")}</span> : null}
+          {item.viaInbox ? <span>· {t("from the host's inbox")}</span> : null}
         </div>
       ) : null}
       {shownFiles.length > 0 ? <MessageFiles files={shownFiles} mine={mine} onFetch={fetch} onOpen={extras ? (id) => extras.openPictures(pictures, Math.max(0, pictures.findIndex((file) => file.id === id))) : undefined} /> : null}
@@ -203,11 +204,11 @@ const ChatRow = memo(function ChatRow({ item }: { item: Item<"chat"> }) {
       <Avatar name={item.name} />
       <div className={cn("flex min-w-0 max-w-[75%] flex-col items-start gap-1.5", item.mine && "items-end")}>
         <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground/80">{item.mine ? "You" : item.name}</span>
-          {item.toName ? <span>to {item.toName}</span> : null}
+          <span className="font-medium text-foreground/80">{item.mine ? t("You") : item.name}</span>
+          {item.toName ? <span>{t("to {name}", { name: item.toName })}</span> : null}
           {item.agentSees ? (
-            <span className="inline-flex items-center gap-1 text-muted-foreground" title="The agent reads this before its next run">
-              <MessageSquareIcon className="size-3" /> the agent reads it
+            <span className="inline-flex items-center gap-1 text-muted-foreground" title={t("The agent reads this before its next run")}>
+              <MessageSquareIcon className="size-3" /> {t("the agent reads it")}
             </span>
           ) : null}
         </div>
@@ -245,16 +246,27 @@ function toolIcon(name: string) {
 /** Which tool rows are open and which work groups are unfolded, kept above the groups so a group
  * that splits or regroups while the agent works does not snap its rows shut. */
 interface Disclosure {
-  isOpen: (id: string) => boolean;
-  toggle: (id: string) => void;
+  /** `initial` is how it shows until someone toggles it: a failed step starts open. */
+  isOpen: (id: string, initial?: boolean) => boolean;
+  toggle: (id: string, initial?: boolean) => void;
 }
 
 function useDisclosure(): Disclosure {
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const isOpen = useCallback((id: string) => open[id] === true, [open]);
-  const toggle = useCallback((id: string) => setOpen((current) => ({ ...current, [id]: !current[id] })), []);
+  const isOpen = useCallback((id: string, initial = false) => open[id] ?? initial, [open]);
+  const toggle = useCallback((id: string, initial = false) => setOpen((current) => ({ ...current, [id]: !(current[id] ?? initial) })), []);
   return { isOpen, toggle };
 }
+
+/** A tool row under `rows`. A failed one starts open, so its error shows without a click, unless
+ * `failOpen` is false: a failure the agent went past in an earlier turn waits for the click. */
+function toolRow(item: Item<"tool">, rows: Disclosure, failOpen = true): ReactNode {
+  const initial = failOpen && item.status === "failed";
+  return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id, initial)} onToggle={() => rows.toggle(item.id, initial)} />;
+}
+
+// A failed step shows the end of what it printed, where the error is.
+const TAIL_LINES = 12;
 
 const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"tool">; open: boolean; onToggle: () => void }) {
   const Icon = toolIcon(item.call.name);
@@ -272,6 +284,9 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
   const openDoc = use(OpenDoc);
   const asDoc = openDoc !== null && toolDoc(item) !== null;
   const pages = useMemo(() => (CONTEXT_TOOLS.test(item.call.name) && item.status === "ok" ? reliedOn(item.output) : []), [item.call.name, item.status, item.output]);
+  const [whole, setWhole] = useState(false);
+  const bodyLines = body.replace(/\n+$/, "").split("\n");
+  const tail = failed && !showDiff && !whole && bodyLines.length > TAIL_LINES;
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-center gap-0.5">
@@ -285,15 +300,15 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
           "enabled:hover:bg-foreground/4 enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
           open && "text-foreground",
         )}
-        title={failed ? "This call failed" : undefined}
+        title={failed ? t("This call failed") : undefined}
       >
         <span className={cn("flex size-4 shrink-0 items-center justify-center", failed ? "text-tool-error-icon" : running ? "text-foreground" : "text-muted-foreground")}>
           {running ? <Spinner size="sm" /> : failed ? <XIcon className="size-3.5" /> : <Icon className="size-3.5" />}
         </span>
         <span hidden={said !== ""} className={cn("shrink-0 font-medium", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>
-          {said !== "" ? null : item.call.name === "ask_user" ? (running ? "Asking" : "Asked") : item.call.name === "context_search" ? t("Searched the team's pages") : item.call.name === "context_read" ? t("Read a team page") : item.call.name}
+          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? t("Searched the team's pages") : item.call.name === "context_read" ? t("Read a team page") : verb(item.call.name, running)}
         </span>
-        {said !== "" ? <span className={cn("min-w-0 truncate", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{item.call.subject}</span>}
+        {said !== "" ? <span className={cn("min-w-0 truncate", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={item.call.subject}>{item.call.subject}</span>}
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}
         {canOpen ? (
           <ChevronRightIcon
@@ -326,6 +341,12 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
       {open && canOpen && diffText ? (
         <DiffView text={diffText} fallbackPath={item.call.subject} />
       ) : open && canOpen ? (
+        <>
+        {tail ? (
+          <button type="button" onClick={() => setWhole(true)} className="ms-7 mt-1 text-2xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+            {t("Show all {count} {count:line|lines}", { count: bodyLines.length })}
+          </button>
+        ) : null}
         <pre
           className={cn(
             "ms-7 mt-1 mb-2 max-h-80 overflow-auto rounded-lg bg-code px-3 py-2 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset",
@@ -333,8 +354,9 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
             showDiff ? "whitespace-pre" : "whitespace-pre-wrap wrap-break-word",
           )}
         >
-          {showDiff ? <Diff text={item.diff!} /> : shown}
+          {showDiff ? <Diff text={item.diff!} /> : tail ? bodyLines.slice(-TAIL_LINES).join("\n") : shown}
         </pre>
+        </>
       ) : null}
     </div>
   );
@@ -364,7 +386,7 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
     toggle.current?.focus({ preventScroll: true });
   }, [unfolded]);
 
-  const row = (item: Item<"tool">) => <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={() => rows.toggle(item.id)} />;
+  const row = (item: Item<"tool">) => toolRow(item, rows);
   return (
     <div className="-my-1 flex min-w-0 flex-col">
       {canFold ? (
@@ -383,7 +405,7 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
             <ChevronRightIcon className={cn("size-3.5 transition-[rotate] duration-150 motion-reduce:transition-none", unfolded && "rotate-90")} />
           </span>
           <span className="min-w-0 truncate">{summary}</span>
-          {failed > 0 ? <span className="shrink-0 text-destructive-foreground">· {failed} failed</span> : null}
+          {failed > 0 ? <span className="shrink-0 text-destructive-foreground">· {t("{count} failed", { count: failed })}</span> : null}
         </button>
       ) : null}
       {canFold ? (
@@ -394,7 +416,90 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
       {items.slice(canFold ? foldable : 0).map(row)}
     </div>
   );
-}, (a, b) => a.unfolded === b.unfolded && a.items.length === b.items.length && a.items.every((item, index) => item === b.items[index] && a.rows.isOpen(item.id) === b.rows.isOpen(item.id)));
+}, (a, b) => a.unfolded === b.unfolded && a.items.length === b.items.length && a.items.every((item, index) => item === b.items[index] && a.rows.isOpen(item.id, item.status === "failed") === b.rows.isOpen(item.id, item.status === "failed")));
+
+/** What a finished turn did, in one line that names the files it changed (2 at most) and counts
+ * the rest: "Edited Timeline.tsx, work.ts +1 · read 3 files, ran 2 commands · +14 −3". The line
+ * wraps instead of cutting, so the files stay readable in a narrow window. The agent's words
+ * between its steps fold in with them; a failed step stays out, open on its error. */
+function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem[]; unfolded: boolean; onUnfold: () => void; rows: Disclosure; render: (item: FeedItem) => ReactNode }) {
+  const regionId = useId();
+  const tools = steps.filter((item): item is Item<"tool"> => item.kind === "tool");
+  const work = tools.filter((item) => !breaksWork(item));
+  const helpers = tools.length - work.length;
+  const said = steps.length - tools.length;
+  const failed = work.filter((item) => item.status === "failed");
+  // A failure stays in view only when the agent did not get past it: no later step of the same
+  // tool went through. An empty grep the agent shrugged off folds away with the rest.
+  const standing = failed.filter((item) => !work.slice(work.indexOf(item) + 1).some((later) => later.call.name === item.call.name && later.status === "ok"));
+  // The turn ended on it: its error is what the reader needs, so it shows open.
+  const endedOn = work.at(-1)?.status === "failed" ? work.at(-1) : undefined;
+  const files = changedFiles(work);
+  const rest = summary(work, { besidesEdits: files.length > 0 });
+  const stats = useMemo(() => {
+    let added = 0;
+    let removed = 0;
+    for (const item of work) {
+      const text = item.diff ?? (looksLikeDiff(item.output) ? item.output : null);
+      if (text === null) continue;
+      const parsed = parseDiff(text);
+      added += parsed.added;
+      removed += parsed.removed;
+    }
+    return { added, removed };
+  }, [work]);
+  const parts = [
+    rest,
+    helpers > 0 ? t("{count} {count:sub-agent|sub-agents}", { count: helpers }) : "",
+    work.length === 0 && said > 0 ? t("{count} {count:message|messages} from the agent", { count: said }) : "",
+  ].filter((part) => part !== "");
+  return (
+    <div className="-my-1 flex min-w-0 flex-col">
+      <button
+        type="button"
+        aria-expanded={unfolded}
+        aria-controls={regionId}
+        onClick={onUnfold}
+        className="group/work flex min-h-7 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1 text-left text-[13px] leading-5 text-muted-foreground outline-none transition-colors duration-150 hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex h-5 w-4 shrink-0 items-center justify-center">
+          <ChevronRightIcon className={cn("size-3.5 transition-[rotate] duration-150 motion-reduce:transition-none", unfolded && "rotate-90")} />
+        </span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+          {files.length > 0 ? (
+            <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
+              <span>{t("Edited")}</span>
+              {files.slice(0, 2).map((file, index) => (
+                <span key={file} className="font-mono text-xs break-all text-foreground/85">
+                  {file}
+                  {index === 0 && files.length > 1 ? "," : ""}
+                </span>
+              ))}
+              {files.length > 2 ? <span title={files.slice(2).join(", ")}>+{files.length - 2}</span> : null}
+            </span>
+          ) : null}
+          {parts.map((part, index) => (
+            <span key={index}>
+              {files.length > 0 || index > 0 ? "· " : ""}
+              {files.length > 0 || index > 0 ? part.charAt(0).toLocaleLowerCase() + part.slice(1) : part}
+            </span>
+          ))}
+          {stats.added > 0 || stats.removed > 0 ? <DiffStats added={stats.added} removed={stats.removed} /> : null}
+          {failed.length > 0 ? (
+            <span className="inline-flex items-center gap-0.5 text-destructive-foreground">
+              <XIcon className="size-3" aria-hidden />
+              {t("{count} failed", { count: failed.length })}
+            </span>
+          ) : null}
+        </span>
+      </button>
+      <div id={regionId} hidden={!unfolded} className="ms-3 flex min-w-0 flex-col gap-1 border-s border-foreground/8 ps-2">
+        {unfolded ? steps.map(render) : null}
+      </div>
+      {!unfolded && standing.length > 0 ? <div className="flex min-w-0 flex-col">{standing.map((item) => toolRow(item, rows, item === endedOn))}</div> : null}
+    </div>
+  );
+}
 
 /** A task the agent handed to a teammate's agent, shown as that agent: who it is, what it was
  * asked, its steps while it works on their computer, and its report as its own message. */
@@ -410,7 +515,17 @@ const TeammateRow = memo(function TeammateRow({ item }: { item: Item<"tool"> }) 
   const took = item.live.includes(" took it") || item.live.includes(" let it in");
   const report = footer ? item.output.slice(0, footer.index).trim() : item.output.trim();
   const status =
-    item.status === "running" ? (took ? (session ? "working in their repo" : "working on their computer") : session ? `waiting for ${person} to let it in` : `waiting for ${person} to take it`) : item.status === "failed" ? "did not report back" : "reported back";
+    item.status === "running"
+      ? took
+        ? session
+          ? t("working in their repo")
+          : t("working on their computer")
+        : session
+          ? t("waiting for {name} to let it in", { name: person })
+          : t("waiting for {name} to take it", { name: person })
+      : item.status === "failed"
+        ? t("did not report back")
+        : t("reported back");
   return (
     <div className="teammate-row flex min-w-0 items-start gap-2.5">
       <span className="relative mt-0.5 shrink-0">
@@ -421,7 +536,7 @@ const TeammateRow = memo(function TeammateRow({ item }: { item: Item<"tool"> }) 
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex min-w-0 items-baseline gap-1.5 text-xs">
-          <span className="font-medium text-foreground">{person}'s {agent}</span>
+          <span className="font-medium text-foreground">{t("{name}'s {agent}", { name: person, agent })}</span>
           <span className={cn("truncate text-muted-foreground", item.status === "running" && "activity-dots")}>{status}</span>
         </div>
         <p className="line-clamp-2 border-s-2 border-foreground/10 ps-2.5 text-xs leading-relaxed text-muted-foreground" title={task}>
@@ -530,9 +645,13 @@ const SubAgentRow = memo(function SubAgentRow({ item }: { item: Item<"tool"> }) 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex min-w-0 items-baseline gap-1.5 text-xs">
           <span className="font-mono font-medium text-foreground">{name}</span>
-          <span className="rounded-full bg-foreground/[0.06] px-1.5 text-3xs text-muted-foreground">sub-agent{model ? ` · ${model} model` : ""}</span>
+          <span className="rounded-full bg-foreground/[0.06] px-1.5 text-3xs text-muted-foreground">{model ? t("sub-agent · {model} model", { model }) : t("sub-agent")}</span>
           <span className={cn("truncate text-muted-foreground", item.status === "running" && "activity-dots")}>
-            {item.status === "running" ? "working" : item.status === "failed" ? "did not finish" : `done · ${calls} steps${tokens ? ` · ${tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} tokens` : ""}`}
+            {item.status === "running"
+              ? t("working")
+              : item.status === "failed"
+                ? t("did not finish")
+                : `${t("done · {count} {count:step|steps}", { count: calls })}${tokens ? ` · ${t("{tokens} tokens", { tokens: tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens })}` : ""}`}
           </span>
         </div>
         <p className="line-clamp-2 border-s-2 border-foreground/10 ps-2.5 text-xs leading-relaxed text-muted-foreground" title={task}>
@@ -551,7 +670,7 @@ const SubAgentRow = memo(function SubAgentRow({ item }: { item: Item<"tool"> }) 
           <>
             <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="flex w-fit items-center gap-1 ps-2.5 text-2xs text-muted-foreground transition hover:text-foreground">
               <ChevronRightIcon className={cn("size-3 transition-transform", open && "rotate-90")} />
-              {open ? "Hide its report" : "Its report"}
+              {open ? t("Hide its report") : t("Its report")}
             </button>
             {open ? (
               <div className="min-w-0 rounded-2xl rounded-tl-md bg-card px-3.5 py-2.5 ring-1 ring-foreground/8">
@@ -593,10 +712,33 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     case "notice":
       return extras?.hidden.has(item.id) ? null : <NoticeRow key={item.id} item={item} />;
     case "briefing":
-      return <CardRow key={item.id} anchor={item.id} title={`Briefing from ${item.from}${item.update ? " (update)" : ""}`} text={item.text} />;
+      return <CardRow key={item.id} anchor={item.id} title={item.update ? t("Briefing from {name} (update)", { name: item.from }) : t("Briefing from {name}", { name: item.from })} text={item.text} />;
     case "shown":
       return <CardRow key={item.id} anchor={item.id} title={`/${item.command} · ${item.title}`} text={item.text} />;
   }
+}
+
+/** Where a session brought over from another agent starts: where it came from, how old the copy
+ * is, what of it did not come over, and which agent takes it from here. */
+function ImportedDivider({ from, agent }: { from: Imported; agent: string | null }) {
+  const copied = from.copiedAt === null ? null : new Date(from.copiedAt);
+  const facts = [
+    copied !== null && !Number.isNaN(copied.getTime()) ? t("a copy as of {date}", { date: new Intl.DateTimeFormat(lang(), { dateStyle: "medium", timeStyle: "short" }).format(copied) }) : "",
+    from.leftOut > 0 ? t("{count} earlier {count:exchange|exchanges} left out", { count: from.leftOut }) : "",
+    agent ? t("Continues with {agent}", { agent }) : "",
+  ].filter((fact) => fact !== "");
+  return (
+    <div className="flex items-center gap-3 text-xs text-muted-foreground" role="separator" aria-label={[t("History from {agent}", { agent: from.agent }), ...facts].join(" · ")}>
+      <span className="h-px min-w-4 flex-1 bg-foreground/8" />
+      <span className="flex min-w-0 flex-wrap justify-center gap-x-1.5 text-center">
+        <span className="font-medium text-foreground/80">{t("History from {agent}", { agent: from.agent })}</span>
+        {facts.map((fact) => (
+          <span key={fact}>· {fact}</span>
+        ))}
+      </span>
+      <span className="h-px min-w-4 flex-1 bg-foreground/8" />
+    </div>
+  );
 }
 
 interface TimelineProps {
@@ -605,37 +747,133 @@ interface TimelineProps {
   activity: Current | null;
   branching?: Branching | null;
   extras?: MessageExtras | null;
+  /** The agent the room runs now: an imported session's history says it takes over from here. */
+  agent?: string | null;
   /** A timeline nobody looks at (another session is on screen) is left as it was until it is shown again. */
   paused?: boolean;
 }
 
-export const Timeline = memo(TimelineView, (prev, next) => next.paused === true || (prev.paused !== true && prev.items === next.items && prev.meId === next.meId && prev.activity === next.activity && prev.branching === next.branching && prev.extras === next.extras));
+export const Timeline = memo(TimelineView, (prev, next) => next.paused === true || (prev.paused !== true && prev.items === next.items && prev.meId === next.meId && prev.activity === next.activity && prev.branching === next.branching && prev.extras === next.extras && prev.agent === next.agent));
 
-function TimelineView({ items, meId, activity, branching = null, extras = null }: TimelineProps) {
+/** What the agent did for a prompt: its words and its calls. People's messages and the room's
+ * notices in between are not its work and keep their place. */
+function isAgentWork(item: FeedItem): boolean {
+  // A question to a person and a teammate's agent involve people: they keep their place.
+  if (item.kind === "tool") return item.call.name === "agent" || !breaksWork(item);
+  return item.kind === "assistant" && item.text.trim() !== "";
+}
+
+/** Work that is still going: a turn holding it is never folded, so live steps stay in view even
+ * when a new prompt (a steer, a teammate's) has already come in after it. */
+function isLive(item: FeedItem): boolean {
+  return (item.kind === "tool" && item.status === "running") || (item.kind === "assistant" && item.streaming);
+}
+
+function TimelineView({ items, meId, activity, branching = null, extras = null, agent = null }: TimelineProps) {
   const tools = useDisclosure();
   const groups = useDisclosure();
   // Only a long feed is worth the bookkeeping of skipping rows that are out of view.
   const long = items.length > 40;
-  // Consecutive tool calls read as one block of work, tight together, not one row per turn.
+  const wrap = (key: string, node: ReactNode) => <div key={key} className={long ? "tl-row" : undefined}>{node}</div>;
+  // Inside a folded turn a failure waits for a click: the line above already counts it.
+  const render = (item: FeedItem, failOpen = true) => (item.kind === "tool" && !breaksWork(item) ? toolRow(item, tools, failOpen) : row(item, meId, tools, branching, extras));
+  // A turn shown open: consecutive tool calls read as one block of work, tight together.
+  const openRows = (list: FeedItem[]): ReactNode[] => {
+    const made: ReactNode[] = [];
+    let block: Item<"tool">[] = [];
+    const close = () => {
+      const first = block[0];
+      if (first !== undefined) made.push(wrap(`work:${first.id}`, <WorkGroup items={block} unfolded={groups.isOpen(first.id)} onUnfold={() => groups.toggle(first.id)} rows={tools} />));
+      block = [];
+    };
+    for (const item of list) {
+      if (item.kind === "tool" && !breaksWork(item)) {
+        block.push(item);
+        continue;
+      }
+      close();
+      const node = row(item, meId, tools, branching, extras);
+      if (node !== null) made.push(wrap(`row:${item.id}`, node));
+    }
+    close();
+    return made;
+  };
+  // Every turn but the last folds into one line once the next prompt is sent; the last one, running
+  // or just finished, shows its steps.
+  let lastPrompt = -1;
+  items.forEach((item, index) => {
+    if (item.kind === "user") lastPrompt = index;
+  });
   const rows: ReactNode[] = [];
+  // The turn being folded: its prompt, its work so far, and the place its line goes.
+  let turn: { id: string; work: FeedItem[]; at: number } | null = null;
+  const closeTurn = () => {
+    if (turn === null) return;
+    const { id, work, at } = turn;
+    turn = null;
+    if (work.some(isLive)) {
+      rows[at] = openRows(work);
+      return;
+    }
+    const last = work.at(-1);
+    // The agent's answer at the end of the turn stays in view; everything before it folds.
+    const reply = last?.kind === "assistant" ? last : null;
+    const steps = reply ? work.slice(0, -1) : work;
+    const lone = steps.length === 1 && steps[0]!.kind === "tool" ? steps[0]! : null;
+    if (steps.length === 0) rows[at] = null;
+    else if (lone !== null) rows[at] = wrap(`step:${lone.id}`, render(lone));
+    else rows[at] = wrap(`turn:${id}`, <TurnFold steps={steps} unfolded={groups.isOpen(`turn:${id}`)} onUnfold={() => groups.toggle(`turn:${id}`)} rows={tools} render={(item) => <div key={item.id}>{render(item, false)}</div>} />);
+    if (reply) {
+      const made = row(reply, meId, tools, branching, extras);
+      if (made !== null) rows.push(wrap(`row:${reply.id}`, made));
+    }
+  };
+  // In the open turn, consecutive tool calls read as one block of work, tight together.
   let run: Item<"tool">[] = [];
   const flush = () => {
     const first = run[0];
-    if (first !== undefined) rows.push(<div key={`work:${first.id}`} className={long ? "tl-row" : undefined}><WorkGroup items={run} unfolded={groups.isOpen(first.id)} onUnfold={() => groups.toggle(first.id)} rows={tools} /></div>);
+    if (first !== undefined) rows.push(wrap(`work:${first.id}`, <WorkGroup items={run} unfolded={groups.isOpen(first.id)} onUnfold={() => groups.toggle(first.id)} rows={tools} />));
     run = [];
   };
-  for (const item of items) {
+  items.forEach((original, index) => {
+    let item = original.kind === "tool" ? asPluralTool(original) : original;
+    if (item.kind === "tool" && isNoise(item.call)) return;
+    if (item.kind === "user") {
+      flush();
+      closeTurn();
+      const imported = importedFrom(item.text);
+      if (imported !== null) {
+        rows.push(<ImportedDivider key={`from:${item.id}`} from={imported} agent={agent} />);
+        item = { ...item, text: imported.text, full: item.full ? (importedFrom(item.full)?.text ?? item.full) : null };
+      }
+      const made = row(item, meId, tools, branching, extras);
+      if (made !== null) rows.push(wrap(`row:${item.id}`, made));
+      if (index < lastPrompt) {
+        turn = { id: item.id, work: [], at: rows.length };
+        rows.push(null);
+      }
+      return;
+    }
+    if (turn !== null) {
+      if (isAgentWork(item)) turn.work.push(item);
+      else {
+        const made = row(item, meId, tools, branching, extras);
+        if (made !== null) rows.push(wrap(`row:${item.id}`, made));
+      }
+      return;
+    }
     if (item.kind === "tool" && !breaksWork(item)) {
       run.push(item);
-      continue;
+      return;
     }
     // Empty answers between tool calls do not break the block.
-    if (item.kind === "assistant" && item.text.trim() === "") continue;
+    if (item.kind === "assistant" && item.text.trim() === "") return;
     flush();
     const made = row(item, meId, tools, branching, extras);
-    if (made !== null) rows.push(<div key={`row:${item.id}`} className={long ? "tl-row" : undefined}>{made}</div>);
-  }
+    if (made !== null) rows.push(wrap(`row:${item.id}`, made));
+  });
   flush();
+  closeTurn();
   return (
     <OpenDoc value={extras?.openDoc ?? null}>
       <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-4 px-(--workspace-gutter) pt-5 pb-6">

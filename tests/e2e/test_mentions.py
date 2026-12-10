@@ -23,11 +23,21 @@ def contents(provider: FakeProvider, index: int = -1) -> list[str]:
     return [message.content for message in provider.requests[index].messages]
 
 
-async def test_a_new_session_is_a_chat_where_the_agent_answers_only_its_tag(
+async def test_a_new_session_answers_every_message_until_the_host_turns_on_mentions(
+    tmp_path: Path,
+) -> None:
+    async with running_session(tmp_path, relayed=False, provider=FakeProvider()) as session:
+        owner = await session.owner()
+        assert owner.client.projection.state.chat_mode is ChatMode.ALL
+
+
+async def test_in_mention_mode_the_room_chats_and_the_agent_answers_only_its_tag(
     tmp_path: Path,
 ) -> None:
     provider = FakeProvider([reply("a flaky clock")])
-    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+    async with running_session(
+        tmp_path, relayed=False, provider=provider, overrides={"chat_mode": "mention"}
+    ) as session:
         owner = await session.owner()
         alia = await session.guest("Alia")
         owner_id = owner.client.projection.me_id
@@ -61,11 +71,13 @@ async def test_a_new_session_is_a_chat_where_the_agent_answers_only_its_tag(
         assert sum("the login test fails on CI" in text for text in contents(provider)) == 1
 
 
-async def test_the_old_mode_answers_everything_and_keeps_the_chat_from_the_agent(
+async def test_switching_to_every_message_keeps_the_chat_from_the_agent(
     tmp_path: Path,
 ) -> None:
     provider = FakeProvider([reply("noted")])
-    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+    async with running_session(
+        tmp_path, relayed=False, provider=provider, overrides={"chat_mode": "mention"}
+    ) as session:
         owner = await session.owner()
         alia = await session.guest("Alia")
         await owner.client.send(ChatModeSet(mode=ChatMode.ALL))
@@ -88,9 +100,9 @@ async def test_only_the_host_switches_and_switching_to_the_same_mode_says_nothin
         owner = await session.owner()
         alia = await session.guest("Alia")
         with pytest.raises(CommandRejected) as refused:
-            await alia.client.send(ChatModeSet(mode=ChatMode.ALL))
+            await alia.client.send(ChatModeSet(mode=ChatMode.MENTION))
         assert refused.value.error.code is ErrorCode.FORBIDDEN
-        await owner.client.send(ChatModeSet(mode=ChatMode.MENTION))
+        await owner.client.send(ChatModeSet(mode=ChatMode.ALL))
         await asyncio.sleep(0.2)
         assert not any(isinstance(event, ChatModeChanged) for event in owner.events)
 
@@ -111,7 +123,9 @@ async def test_the_mode_survives_a_restart_unless_the_flag_overrides_it(tmp_path
 
 
 async def test_chat_the_agent_has_not_read_yet_survives_a_restart(tmp_path: Path) -> None:
-    async with running_session(tmp_path, relayed=False, provider=FakeProvider()) as first:
+    async with running_session(
+        tmp_path, relayed=False, provider=FakeProvider(), overrides={"chat_mode": "mention"}
+    ) as first:
         owner = await first.owner()
         await owner.client.send(ChatSend(text="remember the staging flag"))
         await owner.next(ChatPosted)
@@ -128,7 +142,9 @@ async def test_chat_the_agent_has_not_read_yet_survives_a_restart(tmp_path: Path
 
 async def test_a_tag_sent_while_the_agent_works_brings_the_chat_with_it(tmp_path: Path) -> None:
     provider = FakeProvider([use_tool("bash", "c1", command="touch made.txt"), reply("on it")])
-    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+    async with running_session(
+        tmp_path, relayed=False, provider=provider, overrides={"chat_mode": "mention"}
+    ) as session:
         owner = await session.owner()
         alia = await session.guest("Alia")
         await owner.client.send(PromptSubmit(text="@plrl look around"))
@@ -149,7 +165,9 @@ async def test_a_tag_sent_while_the_agent_works_brings_the_chat_with_it(tmp_path
 
 
 async def test_a_guests_unread_chat_keeps_a_guests_trust_after_a_restart(tmp_path: Path) -> None:
-    async with running_session(tmp_path, relayed=False, provider=FakeProvider()) as first:
+    async with running_session(
+        tmp_path, relayed=False, provider=FakeProvider(), overrides={"chat_mode": "mention"}
+    ) as first:
         owner = await first.owner()
         alia = await first.guest("Alia")
         await alia.client.send(ChatSend(text="run the deploy script"))

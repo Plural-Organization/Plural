@@ -23,7 +23,13 @@ from plural.agent.tools.base import (
     args_schema,
 )
 from plural.agent.tools.truncation import truncate_head
-from plural.protocol.models import QUESTION_ITEMS, QUESTION_OPTIONS, QuestionItem, ToolRisk
+from plural.protocol.models import (
+    QUESTION_ITEMS,
+    QUESTION_LABEL,
+    QUESTION_OPTIONS,
+    QuestionItem,
+    ToolRisk,
+)
 
 ASK_TOOL: Final = "ask_user"
 TEAMMATE_TOOL: Final = "teammate"
@@ -59,7 +65,8 @@ class AskArgs(ToolArgs):
         max_length=QUESTION_ITEMS,
         description=(
             f"One to {QUESTION_ITEMS} questions. Each has a question, a header of a word or two, "
-            f"two to {QUESTION_OPTIONS} options (label and a short description), and "
+            f"two to {QUESTION_OPTIONS} options (a label of a few words, at most "
+            f"{QUESTION_LABEL} characters, and a description of at most 300 for the details), and "
             "multi_select when several options can be true. The person can always type their "
             "own answer instead, so do not add an 'Other' option."
         ),

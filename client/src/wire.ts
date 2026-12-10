@@ -78,10 +78,12 @@ export class Wire {
     const reply = new Promise<Envelope>((resolve, reject) => {
       this.pending.set(envelope.id, { resolve, reject });
     });
-    const timer = setTimeout(
-      () => this.settle(envelope.id, new ConnectionClosed("request timed out")),
-      REQUEST_TIMEOUT_MS,
-    );
+    // No answer in time means the link is dead: after a change of network a socket can stay open
+    // without ever closing. Closing it ends the session's loop, which connects again.
+    const timer = setTimeout(() => {
+      this.settle(envelope.id, new ConnectionClosed("request timed out"));
+      this.close();
+    }, REQUEST_TIMEOUT_MS);
     try {
       this.socket.send(JSON.stringify(envelope));
       const ack = await reply;

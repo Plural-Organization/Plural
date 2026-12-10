@@ -268,6 +268,8 @@ class SkillView(Model):
     scope: SkillScope
     builtin: bool = False
     hidden: bool = False
+    # Turned on by the host for every session on its computer: its instructions are in the prompt.
+    always: bool = False
 
 
 class SkillHit(Model):
@@ -610,8 +612,12 @@ QUESTION_ITEMS: Final = 4
 QUESTION_OPTIONS: Final = 4
 
 
+# An answer's label is read in full in every client (the cards wrap it), so a sentence fits.
+QUESTION_LABEL: Final = 200
+
+
 class QuestionOption(Model):
-    label: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1, max_length=QUESTION_LABEL)
     description: str = Field(default="", max_length=300)
 
 
@@ -689,7 +695,7 @@ class SessionState(Model):
     # one, what a guest wrote (ADR 0019), so a session that has been handed over asks more.
     handovers: int = 0
     guest_agent: GuestAgent = GuestAgent.HOST
-    # A session from before mention mode keeps answering every message; a new one starts in it.
+    # The agent answers every message unless the host turns on mention mode.
     chat_mode: ChatMode = ChatMode.ALL
     permission_mode: PermissionMode = PermissionMode.DEFAULT
     admission: AdmissionMode = AdmissionMode.APPROVE

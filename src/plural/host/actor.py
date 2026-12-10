@@ -85,6 +85,7 @@ from plural.host.inbox import (
     HubQuestion,
     HubQuestionGone,
     HubSweep,
+    IdleCompactionDue,
     Inbox,
     InboxMessage,
     Incoming,
@@ -198,6 +199,7 @@ from plural.protocol.commands import (
     SkillsInstall,
     SkillsRemove,
     SkillsSearch,
+    SkillsSwitch,
     TraceGet,
     TypingSet,
 )
@@ -367,6 +369,10 @@ MAX_SHOWN_CHARS = 20_000
 MAX_LINE_CHARS = 80
 LINE_INTERVAL_S = 1.0
 QUESTION_TIMEOUT_S = 300.0
+# A quiet room is summarized at this share of its prompt cache's life, before the cache lapses,
+# and only on a cache of at least half an hour: a five-minute cache lapses in a coffee break.
+IDLE_SHARE_OF_TTL = 0.9
+IDLE_MIN_TTL_S = 1800.0
 
 
 def _check_points(kind: BoardShape, points: tuple[float, ...]) -> None:
@@ -438,6 +444,9 @@ class SessionActor:
         max_pending_joins: int = 5,
         max_participants: int = 20,
         hub: HubAdmission | None = None,
+        # A quiet room whose conversation is at least this big is summarized before its cache
+        # lapses; 0 never does.
+        idle_compact_at: int = 0,
         briefing: BriefingService | None = None,
         ledger: ChangeLedger | None = None,
         imported: BriefingImport | None = None,
@@ -530,6 +539,9 @@ class SessionActor:
         self._preview = PreviewProxy(publisher.room, online=publisher.is_online)
         self._state = SessionState()
         self._streaming: dict[str, str] = {}
+        self._idle_compact_at = idle_compact_at
+        self._idle_timer: asyncio.TimerHandle | None = None
+        self._idle_run: str | None = None
         self._timers: dict[str, asyncio.TimerHandle] = {}
 
     @property
@@ -620,15 +632,17 @@ class SessionActor:
         if self._initial_mode is not None:
             await self._set_prompt_mode(self._initial_mode, actor_id=self._host.id)
         if self._initial_chat is not None or not records:
-            # A new session starts in mention mode; one resumed keeps the mode it had.
-            await self._set_chat_mode(
-                self._initial_chat or ChatMode.MENTION, actor_id=self._host.id
-            )
+            # A new session answers every message; the host turns on mention mode when the room
+            # wants to chat among itself. One resumed keeps the mode it had.
+            await self._set_chat_mode(self._initial_chat or ChatMode.ALL, actor_id=self._host.id)
         if self._initial_admission is not None:
             changed = joins.set_admission(self._state, self._initial_admission)
             if changed is not None:
                 await self._emit(changed, actor_id=self._host.id)
-        await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
+        if self._handed_over is not None:
+            # A host continuing its own session keeps the mode it left, danger included; one handed
+            # the room by another host starts in default, as the mode was that host's choice.
+            await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
         if self._imported is not None:
             with suppress(Conflict):
                 await self._import_briefing(self._host, self._imported)
@@ -658,6 +672,8 @@ class SessionActor:
                 sweeper.cancel()
             for timer in self._disconnecting.values():
                 timer.cancel()
+            if self._idle_timer is not None:
+                self._idle_timer.cancel()
             if self._hub is not None:
                 await self._hub.stop()
 
@@ -857,6 +873,8 @@ class SessionActor:
                 await self._emit(replied, actor_id=invoker_id)
             case PluginLineUpdate(plugin=plugin, text=text):
                 await self._plugin_line(plugin, text)
+            case IdleCompactionDue():
+                await self._compact_while_idle()
             case PluginLineFlush(plugin=plugin):
                 text = self._lines_waiting.pop(plugin, None)
                 if text is not None:
@@ -1036,6 +1054,12 @@ class SessionActor:
             case SkillsRemove():
                 try:
                     await self._library().remove(command.name)
+                except SkillError as error:
+                    raise NotFound(str(error)) from None
+                await self._sync_skills(actor_id=participant.id)
+            case SkillsSwitch(name=name, on=on):
+                try:
+                    await self._library().switch(name, on=on)
                 except SkillError as error:
                     raise NotFound(str(error)) from None
                 await self._sync_skills(actor_id=participant.id)
@@ -1275,7 +1299,9 @@ class SessionActor:
                     self._state, command.participant_id, allow, participant.id
                 ):
                     await self._emit(event, actor_id=participant.id)
-                if not allow:
+                if allow:
+                    self._remember_writer(command.participant_id, writes=True)
+                else:
                     self._access_denied[command.participant_id] = self._clock.now()
             case JoinDecide():
                 await self._decide_join(participant, command)
@@ -1294,6 +1320,9 @@ class SessionActor:
                     ),
                     actor_id=participant.id,
                 )
+                self._remember_writer(
+                    command.participant_id, writes=command.role is Role.PARTICIPANT
+                )
             case ParticipantRevoke():
                 self._require_guest(command.participant_id)
                 await self._emit(
@@ -1301,6 +1330,7 @@ class SessionActor:
                     actor_id=participant.id,
                 )
                 await self._ban(command.participant_id)
+                self._remember_writer(command.participant_id, writes=False)
                 self._publisher.disconnect(command.participant_id, "access revoked")
             case FileAttach():
                 await self._attach(participant, command)
@@ -1348,6 +1378,16 @@ class SessionActor:
         if known is None and self._connected() >= self._max_participants:
             raise Forbidden("the room is full")
         known = known or admission.participant
+        if known.role is Role.VIEWER and self._writes(participant_id):
+            # The host let them write in another of its rooms.
+            if participant_id in self._state.participants:
+                await self._emit(
+                    ParticipantRoleChanged(participant_id=participant_id, role=Role.PARTICIPANT),
+                    actor_id=self._host.id,
+                )
+                known = self._state.participants[participant_id]
+            else:
+                known = known.model_copy(update={"role": Role.PARTICIPANT})
         if self._gateway.remember(admission.token):
             await self._store.set_meta("issued_tokens", json.dumps(self._gateway.issued))
         if not known.connected:
@@ -2442,6 +2482,7 @@ class SessionActor:
         await self._record_usage()
         run = self._state.run
         await self._emit(RunEnded(run_id=run_id, reason=reason, usage=usage, error=error))
+        self._plan_idle_compaction(after=run_id)
         changes, self._run_changes = self._run_changes, None
         if run is not None and self._plugins is not None and changes is not None:
             if run.prompt_id in self._hook_prompts:
@@ -2906,12 +2947,57 @@ class SessionActor:
             self._hub.ban(account)
             await self._store.set_meta("hub_banned", json.dumps(self._hub.banned))
 
+    def _writes(self, participant_id: str) -> bool:
+        account = account_of(participant_id)
+        return account is not None and self._hub is not None and self._hub.writes(account)
+
+    def _remember_writer(self, participant_id: str, *, writes: bool) -> None:
+        """A host's say on who writes holds in all its rooms, for people from the hub."""
+        account = account_of(participant_id)
+        if account is not None and self._hub is not None:
+            self._hub.let_write(account, writes)
+
     def _require_guest(self, participant_id: str) -> None:
         target = self._state.participants.get(participant_id)
         if target is None:
             raise NotFound(f"participant {participant_id}")
         if target.role is Role.HOST:
             raise Conflict("host role cannot be changed")
+
+    def _plan_idle_compaction(self, *, after: str) -> None:
+        """Summarize a big conversation shortly before its prompt cache lapses, as Claude Code
+        does: then the summary reads the conversation from the cache, and whoever comes back
+        starts from the summary instead of writing the whole conversation to the cache again.
+        Only on a cache that lasts long enough that a short pause in the work does not set it off.
+        """
+        if self._idle_timer is not None:
+            self._idle_timer.cancel()
+            self._idle_timer = None
+        idle_run, self._idle_run = self._idle_run, None
+        ttl = self._agent.cache_ttl_s
+        if idle_run == after or not self._idle_compact_at or ttl is None or ttl < IDLE_MIN_TTL_S:
+            return
+        if self._agent.fill().tokens < self._idle_compact_at:
+            return
+        self._idle_timer = asyncio.get_running_loop().call_later(
+            ttl * IDLE_SHARE_OF_TTL, self._inbox.put, IdleCompactionDue()
+        )
+
+    async def _compact_while_idle(self) -> None:
+        self._idle_timer = None
+        if self._state.run is not None or self._agent.active or not self._agent.can_compact:
+            return
+        tokens = self._agent.fill().tokens
+        if tokens < self._idle_compact_at:
+            return
+        run_id = self._ids.new("run_")
+        log.info("context.idle_compaction", tokens=tokens)
+        provenance = direct(self._host.id, Role.HOST)
+        await self._emit(
+            RunStarted(run_id=run_id, prompt_id="", provenance=provenance), actor_id=self._host.id
+        )
+        self._idle_run = run_id
+        self._agent.compact(run_id, reason="idle")
 
     def _cancel_timer(self, approval_id: str) -> None:
         timer = self._timers.pop(approval_id, None)

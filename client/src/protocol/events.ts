@@ -487,6 +487,7 @@ export interface SkillsChanged {
  * via the `definition` "SkillView".
  */
 export interface SkillView {
+  always: boolean;
   builtin: boolean;
   description: string;
   hidden: boolean;

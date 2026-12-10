@@ -55,7 +55,7 @@ function nightfall(): string {
     `<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0726"/><stop offset=".55" stop-color="#3b1d78"/><stop offset="1" stop-color="#7a3fb8"/></linearGradient>
      <radialGradient id="m" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6e8"/><stop offset=".6" stop-color="#ffd9f0"/><stop offset="1" stop-color="#ffd9f0" stop-opacity="0"/></radialGradient>`,
     `<rect width="${W}" height="${H}" fill="url(#s)"/>${stars(7, 260, 560)}
-     <circle cx="1150" cy="300" r="190" fill="url(#m)" opacity=".35"/><circle cx="1150" cy="300" r="92" fill="#fff4ea"/>
+     <circle cx="760" cy="210" r="170" fill="url(#m)" opacity=".35"/><circle cx="760" cy="210" r="80" fill="#fff4ea"/>
      <path d="${ridge(3, 650, 220, 0.5)}" fill="#2a1460"/><path d="${ridge(11, 760, 160, 0.4)}" fill="#1b0d44"/><path d="${ridge(19, 870, 110, 0.3)}" fill="#0f0728"/>`,
   );
 }
