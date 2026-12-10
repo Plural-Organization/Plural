@@ -628,7 +628,10 @@ class SessionActor:
             changed = joins.set_admission(self._state, self._initial_admission)
             if changed is not None:
                 await self._emit(changed, actor_id=self._host.id)
-        await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
+        if self._handed_over is not None:
+            # A host continuing its own session keeps the mode it left, danger included; one handed
+            # the room by another host starts in default, as the mode was that host's choice.
+            await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
         if self._imported is not None:
             with suppress(Conflict):
                 await self._import_briefing(self._host, self._imported)

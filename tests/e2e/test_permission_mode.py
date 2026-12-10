@@ -1,11 +1,21 @@
+import asyncio
 from pathlib import Path
 
+from plural.client.reconnect import JoinLink, SessionClient
 from plural.core.policy.engine import PLAN_MODE
+from plural.host.bootstrap import build_host
+from plural.host.config import HostSettings
 from plural.protocol.commands import PermissionModeSet, PromptSubmit
-from plural.protocol.events import ApprovalRequested, PermissionModeChanged, RunEnded, ToolEnded
+from plural.protocol.events import (
+    ApprovalRequested,
+    PermissionModeChanged,
+    RunEnded,
+    SessionSnapshot,
+    ToolEnded,
+)
 from plural.protocol.models import PermissionMode
 from tests.doubles import FakeProvider, reply, use_tool
-from tests.e2e.support import running_session
+from tests.e2e.support import CLIENT, Watcher, free_port, running_session
 
 
 def touch_provider() -> FakeProvider:
@@ -40,3 +50,46 @@ async def test_plan_mode_refuses_changes_and_tells_the_agent_why(tmp_path: Path)
         assert not (tmp_path / "ws" / "made.txt").exists()
         assert "<plan_mode>" in str(provider.requests[0].messages[-1])
         assert not any(isinstance(e, ApprovalRequested) for e in owner.events)
+
+
+async def test_a_session_continued_by_its_host_keeps_its_mode(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    def settings() -> HostSettings:
+        return HostSettings(
+            workspace=workspace,
+            data_dir=tmp_path / "data",
+            room="r_mode1",
+            port=free_port(),
+            provider="fake",
+            approval_timeout_s=30,
+        )
+
+    first = await build_host(settings(), provider=FakeProvider([]))
+    serving = asyncio.create_task(first.serve())
+    owner = Watcher(SessionClient(JoinLink.parse(first.host_link), name="host", client=CLIENT))
+    await owner.next(SessionSnapshot)
+    await owner.client.send(PermissionModeSet(mode=PermissionMode.AUTO))
+    await owner.next(PermissionModeChanged)
+    await owner.stop()
+    serving.cancel()
+    await asyncio.gather(serving, return_exceptions=True)
+    await first.close()
+
+    second = await build_host(settings(), provider=touch_provider())
+    serving = asyncio.create_task(second.serve())
+    again = Watcher(SessionClient(JoinLink.parse(second.host_link), name="host", client=CLIENT))
+    try:
+        await again.next(SessionSnapshot)
+        assert again.client.projection.state.permission_mode is PermissionMode.AUTO
+        # The gate follows it too: the command runs without asking the host.
+        await again.client.send(PromptSubmit(text="make the file"))
+        assert (await again.next(ToolEnded)).ok
+        await again.next(RunEnded)
+        assert not any(isinstance(e, ApprovalRequested) for e in again.events)
+    finally:
+        await again.stop()
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
+        await second.close()

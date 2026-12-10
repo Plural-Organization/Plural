@@ -1003,6 +1003,63 @@ async def test_the_sessions_a_computer_keeps_are_offered_and_one_is_continued(
         assert len(daemon.host_arguments()) == 1
 
 
+async def test_a_continued_session_comes_back_with_its_own_agent(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=project, title="One")
+    await keep_session(state, "r_kept2", workspace=project, title="Two")
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        nonces = iter(range(100))
+
+        async def call(
+            method: str, path: str, body: dict[str, Any] | None = None
+        ) -> tuple[int, Any]:
+            ticket = daemon.ticket(nonce=f"k{next(nonces)}")
+            status, reply, _ = await daemon.call(method, path, ticket=ticket, body=body)
+            return status, reply
+
+        async def stop(room: str) -> None:
+            assert (await call("DELETE", f"/v1/rooms/{room}"))[0] == 204
+            async with asyncio.timeout(10):
+                while room in [
+                    item["room"] for item in (await call("GET", "/v1/rooms"))[1]["rooms"]
+                ]:
+                    await asyncio.sleep(0.05)
+
+        for room in ("r_kept1", "r_kept2"):
+            assert (await call("POST", f"/v1/sessions/{room}/resume"))[0] == 201
+        one = {"preset": "ollama", "model": "qwen3:4b"}
+        two = {"preset": "ollama", "model": "llama3.2:1b"}
+        assert (await call("PUT", "/v1/rooms/r_kept1/agent", {"agent": one}))[0] == 200
+        assert (await call("PUT", "/v1/rooms/r_kept2/agent", {"agent": two}))[0] == 200
+
+        await stop("r_kept1")
+        status, room = await call("POST", "/v1/sessions/r_kept1/resume")
+        assert (status, room["agent"]) == (201, "Ollama (local) · qwen3:4b")
+        # A new session still starts with the agent picked last, in any room.
+        assert daemon.agent.store.current().model == "llama3.2:1b"
+        saved = json.loads((state / "room_agents.json").read_text())
+        assert saved["r_kept1"] == {
+            "preset": "ollama",
+            "model": "qwen3:4b",
+            "baseUrl": "",
+            "contextWindow": "",
+        }
+
+        # A room whose agent cannot run any more comes back with this computer's agent.
+        await stop("r_kept2")
+        saved["r_kept2"] = {"preset": "anthropic"}
+        (state / "room_agents.json").write_text(json.dumps(saved))
+        status, room = await call("POST", "/v1/sessions/r_kept2/resume")
+        assert (status, room["agent"]) == (201, "Ollama (local) · llama3.2:1b")
+
+        # Deleting a session forgets its agent.
+        await stop("r_kept1")
+        assert (await daemon.local("DELETE", "/v1/sessions/r_kept1"))[0] == 204
+        assert "r_kept1" not in json.loads((state / "room_agents.json").read_text())
+
+
 async def test_a_saved_session_is_shared_by_continuing_it_in_a_channel(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
