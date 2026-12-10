@@ -69,7 +69,12 @@ def _require_private(directory: Path) -> None:
     if info.st_uid != os.getuid():
         raise LocalSocketError(f"{directory} belongs to another user")
     if info.st_mode & 0o077:
-        raise LocalSocketError(f"{directory} is open to other users: run chmod 700 on it")
+        # Plural's own folder, made open by a tool with the usual umask. Closing it is safe:
+        # without it the daemon runs with no socket and every app start adds another daemon.
+        with contextlib.suppress(OSError):
+            directory.chmod(0o700)
+        if directory.stat().st_mode & 0o077:
+            raise LocalSocketError(f"{directory} is open to other users: run chmod 700 on it")
 
 
 def _clear_stale(path: Path) -> None:

@@ -1,5 +1,5 @@
 import { spawn as spawnProcess, type ChildProcess } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, join } from "node:path";
 import { hostAtLeast } from "@plural/client";
@@ -44,6 +44,16 @@ function listening(port: number): Promise<boolean> {
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Why a daemon that runs offers no socket, from what it wrote to the log after `from`. */
+function socketRefusal(path: string, from: number): string | null {
+  try {
+    const written = readFileSync(path).subarray(from).toString("utf8");
+    return /daemon\.no_local_socket\s+error='([^']*)'/.exec(written)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function lastLine(path: string): string {
   try {
     return readFileSync(path, "utf8").trim().split("\n").at(-1) ?? "";
@@ -64,6 +74,7 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
   const log = options.log ?? join(dataDir(), "daemon.log");
   mkdirSync(dirname(log), { recursive: true, mode: 0o700 });
   const output = openSync(log, "a", 0o600);
+  const logStart = statSync(log).size;
   let child: ChildProcess;
   let exited: number | null = null;
   try {
@@ -93,7 +104,17 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
     }
     await pause(100);
   }
-  return "Plural's engine did not start in time.";
+  // One that runs and never answers on the socket would stay behind, and the next start would add
+  // another beside it: it is stopped, with what it started.
+  if (exited === null && child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      child.kill("SIGTERM");
+    }
+  }
+  const refusal = socketRefusal(log, logStart);
+  return refusal === null ? "Plural's engine did not start in time." : `Plural's engine did not start: ${refusal}`;
 }
 
 const starting = new Map<string, Promise<string | null>>();
