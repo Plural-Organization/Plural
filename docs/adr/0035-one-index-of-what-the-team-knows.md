@@ -50,7 +50,7 @@ An embedding model that knows the team's languages runs on the hub's own server,
 1. The agent gives the question and up to two other wordings (`also`, already in `context_search`).
 2. The hub works out the scopes the asker may find (below) and puts them in the query's `WHERE`. Nothing outside them is ranked.
 3. Each wording is searched twice, by words and by meaning, 30 pieces each.
-4. The lists are merged. How is not settled: plain reciprocal rank fusion measured worse than meaning alone (see "Measured").
+4. The pages found by meaning come first, in their order; the pages only words found come after them. The two are not mixed by rank: that measured worse than meaning alone (see "Measured"). When the model does not answer, the search goes by words.
 5. Pieces are folded into their sources: a source ranks by its best piece. The first eight come back, each with its kind, address, author, date and its best one or two pieces.
 
 `context_read` takes a piece's address and returns that section, or the whole page as now.
@@ -93,8 +93,19 @@ Two models, on the benchmark's 15 pages cut into 20 pieces as above, on the CPU 
 
 - Both models find every question in the first five, in all four languages and in Kazakh written in Latin letters. Fifteen pages are a small shelf: a real organization's numbers will be lower, and the benchmark has to grow before they are trusted.
 - **BGE-M3 is taken**: it is first more often across languages, which is the larger gap, answers in a third of the time, and needs less memory. Qwen3 loaded in half precision on this CPU, so its time may be unfair to it.
-- **Plain rank fusion made the search worse than meaning alone.** For a question in another language the search by words returns pages that share only small words with it, and fusion by rank gives those the same weight as a real match. Weighing meaning five times over words still did not reach meaning alone. So step 4 of a search is not settled: words must add a page only when they matched a word that tells pages apart (a name, an identifier, a rare word). The benchmark has no question yet where words beat meaning, such as an identifier among near-identical pages; it gets them before the fusion is chosen.
-- The search by words here was a stand-in that counts every word, small ones included. PostgreSQL's reading drops the small words of Russian and English but keeps them in its as-written reading, so the same care applies there.
+- **Mixing the two searches by rank made the search worse than meaning alone.** For a question in another language the search by words returns pages that share only small words with it, and fusion by rank gives those the same weight as a real match. Weighing meaning five times over words, and letting words count only for words rare in the pages, still put the right page first less often than meaning alone. So meaning goes first and words fill in after it.
+- The benchmark then got four pages that differ in little but a name (`PLRL-142`, `E4102`) and five questions that name one, which is where words were expected to win. BGE-M3 alone put the right page first for all five in the laptop run, and for four of five through the hub.
+- No page is dropped for being far from the question. The closeness of the right piece went as low as 0.31, and off-topic questions ("weather in Paris tomorrow") reached 0.31 to 0.36: there is no line between them yet.
+
+Through the hub itself (accounts, branch `feat/context-index`: PostgreSQL 17 with pgvector, BGE-M3 behind the embedder's port), 19 pages and 52 questions, found in the first five and as the first:
+
+| Kind | By words | By meaning first |
+|---|---|---|
+| Own words | 100% / 90% | 100% / 95% |
+| Other words | 46% / 8% | 100% / 77% |
+| Another language | 16% / 11% | 95% / 89% |
+
+A search through the hub took 142 ms at the median. Kazakh in Cyrillic was found every time; in Latin letters one question of two. The section that answers was named for three questions of five.
 
 ## Consequences
 
