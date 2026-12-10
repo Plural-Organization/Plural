@@ -700,6 +700,8 @@ async def _hub_admission(
         clock=clock,
         urls=(settings.room_url(room),),
         banned=await _meta_names(store, "hub_banned"),
+        # Who the host let write, kept for all of this computer's rooms.
+        writers=settings.state_dir / "hub_writers.json",
     )
 
 

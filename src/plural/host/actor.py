@@ -1299,7 +1299,9 @@ class SessionActor:
                     self._state, command.participant_id, allow, participant.id
                 ):
                     await self._emit(event, actor_id=participant.id)
-                if not allow:
+                if allow:
+                    self._remember_writer(command.participant_id, writes=True)
+                else:
                     self._access_denied[command.participant_id] = self._clock.now()
             case JoinDecide():
                 await self._decide_join(participant, command)
@@ -1318,6 +1320,9 @@ class SessionActor:
                     ),
                     actor_id=participant.id,
                 )
+                self._remember_writer(
+                    command.participant_id, writes=command.role is Role.PARTICIPANT
+                )
             case ParticipantRevoke():
                 self._require_guest(command.participant_id)
                 await self._emit(
@@ -1325,6 +1330,7 @@ class SessionActor:
                     actor_id=participant.id,
                 )
                 await self._ban(command.participant_id)
+                self._remember_writer(command.participant_id, writes=False)
                 self._publisher.disconnect(command.participant_id, "access revoked")
             case FileAttach():
                 await self._attach(participant, command)
@@ -1372,6 +1378,16 @@ class SessionActor:
         if known is None and self._connected() >= self._max_participants:
             raise Forbidden("the room is full")
         known = known or admission.participant
+        if known.role is Role.VIEWER and self._writes(participant_id):
+            # The host let them write in another of its rooms.
+            if participant_id in self._state.participants:
+                await self._emit(
+                    ParticipantRoleChanged(participant_id=participant_id, role=Role.PARTICIPANT),
+                    actor_id=self._host.id,
+                )
+                known = self._state.participants[participant_id]
+            else:
+                known = known.model_copy(update={"role": Role.PARTICIPANT})
         if self._gateway.remember(admission.token):
             await self._store.set_meta("issued_tokens", json.dumps(self._gateway.issued))
         if not known.connected:
@@ -2930,6 +2946,16 @@ class SessionActor:
         if account is not None and self._hub is not None:
             self._hub.ban(account)
             await self._store.set_meta("hub_banned", json.dumps(self._hub.banned))
+
+    def _writes(self, participant_id: str) -> bool:
+        account = account_of(participant_id)
+        return account is not None and self._hub is not None and self._hub.writes(account)
+
+    def _remember_writer(self, participant_id: str, *, writes: bool) -> None:
+        """A host's say on who writes holds in all its rooms, for people from the hub."""
+        account = account_of(participant_id)
+        if account is not None and self._hub is not None:
+            self._hub.let_write(account, writes)
 
     def _require_guest(self, participant_id: str) -> None:
         target = self._state.participants.get(participant_id)
