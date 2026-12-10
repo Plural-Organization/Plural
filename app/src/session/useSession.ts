@@ -197,6 +197,10 @@ export class SessionStore {
               track("room_joined", { role: event.participant.role, via: "link" });
             }
           }
+          // A prompt the host's own rule counts as a guest's: a participant wrote it, or the host approved their proposal.
+          if (event.type === "prompt.accepted" && client.projection.me?.role === "host" && (event.provenance.origin === "proposal" || event.provenance.initiator_role !== "host") && firstOf(GUEST_PROMPTED, this.link.room)) {
+            track("guest_prompted", { people: peopleIn(client.projection) });
+          }
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
             alertMention(author ? label(client.projection.state, author) : "someone", event.to !== null);
@@ -463,17 +467,23 @@ export function useSession(link: JoinLink, name: string, onFatal: (reason: strin
 
 // The sessions whose first reply was counted, on this computer only, so reopening one counts nothing.
 const REPLIED = "plural.desktop.replied";
+const GUEST_PROMPTED = "plural.desktop.guest-prompted";
 
-function firstReply(room: string): boolean {
+/** Whether this is the first time `key` sees the room on this computer; the room stays in local storage only. */
+function firstOf(key: string, room: string): boolean {
   try {
-    const seen = JSON.parse(localStorage.getItem(REPLIED) ?? "[]") as unknown;
+    const seen = JSON.parse(localStorage.getItem(key) ?? "[]") as unknown;
     const rooms = Array.isArray(seen) ? seen.filter((item): item is string => typeof item === "string") : [];
     if (rooms.includes(room)) return false;
-    localStorage.setItem(REPLIED, JSON.stringify([room, ...rooms].slice(0, 500)));
+    localStorage.setItem(key, JSON.stringify([room, ...rooms].slice(0, 500)));
     return true;
   } catch {
     return true;
   }
+}
+
+function firstReply(room: string): boolean {
+  return firstOf(REPLIED, room);
 }
 
 function messageOf(error: unknown): string {

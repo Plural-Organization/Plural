@@ -17,6 +17,7 @@ export type Events = {
   agent_replied: Record<string, never>;
   invite_created: { role: Role };
   guest_joined: { people: number };
+  guest_prompted: { people: number };
   room_joined: { role: Role; via: "link" };
   mission_control_opened: Record<string, never>;
   quick_prompt_used: Record<string, never>;
