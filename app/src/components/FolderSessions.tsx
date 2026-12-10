@@ -4,7 +4,7 @@ import { AlertTriangleIcon, ArrowRightIcon, FolderIcon, PlusIcon, SearchIcon } f
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { ForeignSession } from "@plural/client";
 import { t } from "~/i18n";
-import { FOREIGN_AGENTS } from "~/lib/foreign-agents";
+import { FOREIGN_AGENTS, foreignAgent } from "~/lib/foreign-agents";
 import { agoPhrase, folderName } from "~/platform";
 import { Avatar } from "./chat/Timeline";
 import { ProviderLogo } from "./ProviderLogo";
@@ -47,7 +47,7 @@ export function FolderSessions({ past, onNew, onOpen, onClose, agent = null, loa
   const kinds = (["plural", ...Object.keys(FOREIGN_AGENTS)] as Filter[]).filter((kind) => rows.some((row) => row.kind === kind));
   const words = query.trim().toLocaleLowerCase();
   const shown = rows.filter((row) => (filter === "all" || row.kind === filter) && (words === "" || row.title.toLocaleLowerCase().includes(words)));
-  const label = (kind: Filter) => (kind === "all" ? t("All") : kind === "plural" ? "Plural" : FOREIGN_AGENTS[kind].name);
+  const label = (kind: Filter) => (kind === "all" ? t("All") : kind === "plural" ? "Plural" : foreignAgent(kind).name);
   // ↑ and ↓ move between the rows, as in a menu; Tab still leaves the list.
   const move = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -116,7 +116,7 @@ export function FolderSessions({ past, onNew, onOpen, onClose, agent = null, loa
                 {row.kind === "plural" ? (
                   <Avatar name={row.id} className="size-7" />
                 ) : (
-                  <ProviderLogo id={FOREIGN_AGENTS[row.kind].logo} label={FOREIGN_AGENTS[row.kind].name} size={28} />
+                  <ProviderLogo id={foreignAgent(row.kind).logo} label={foreignAgent(row.kind).name} size={28} />
                 )}
                 <span className="min-w-0 flex-1">
                   {/* A title is often the person's first prompt: two lines say what it was about. */}

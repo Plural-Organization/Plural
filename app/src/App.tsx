@@ -45,7 +45,7 @@ import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
-import { FOREIGN_AGENTS } from "./lib/foreign-agents";
+import { foreignAgent } from "./lib/foreign-agents";
 import { Intro, introSeen } from "./components/Intro";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
@@ -1447,10 +1447,10 @@ function Welcome({
               })),
               ...foreign.map((item) => ({
                 key: `agent:${item.id}`,
-                icon: <ProviderLogo id={AGENT[item.source].logo} label={AGENT[item.source].name} size={28} />,
+                icon: <ProviderLogo id={foreignAgent(item.source).logo} label={foreignAgent(item.source).name} size={28} />,
                 title: item.title,
                 // Who carries it on here is the agent chosen now, not the one it came from.
-                note: agent === null ? `${AGENT[item.source].name} · ${item.folder}` : `${AGENT[item.source].name} · ${t("continues with {agent}", { agent: agent.label })} · ${item.folder}`,
+                note: agent === null ? `${foreignAgent(item.source).name} · ${item.folder}` : `${foreignAgent(item.source).name} · ${t("continues with {agent}", { agent: agent.label })} · ${item.folder}`,
                 at: item.updated_at,
                 open: () => onForeign(item),
               })),
@@ -1498,7 +1498,6 @@ function Welcome({
   );
 }
 
-const AGENT = FOREIGN_AGENTS;
 
 interface ContinueItem {
   key: string;

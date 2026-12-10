@@ -6,7 +6,10 @@ import type { SessionState } from "@plural/client";
 import { Requests } from "../src/components/chat/Requests.tsx";
 
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
-vi.mock("~/i18n", () => ({ t: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "") }));
+vi.mock("~/i18n", () => ({
+  t: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? ""),
+  tx: (text: string, values: Record<string, unknown>) => text.split(/(\{\w+\})/g).map((part) => (/^\{\w+\}$/.test(part) ? values[part.slice(1, -1)] : part)),
+}));
 
 const long = "Take PLRL-142 and rework the sign-in screen so a new person sees what to do next and does not get lost between the setup steps";
 
