@@ -240,6 +240,8 @@ class Operations:
             raise Problem(409, error.code, str(error)) from error
         if label is None:
             raise Problem(404, "no_room", "no such room")
+        # Saved too, so the session continued later and the next one start with it.
+        self.agent.use(choice)
         return label
 
     async def stop(self, room: str) -> None:

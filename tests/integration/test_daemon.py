@@ -740,6 +740,10 @@ async def test_a_running_rooms_agent_can_be_switched(tmp_path: Path) -> None:
         assert (status, body["error"]["code"]) == (404, "no_room")
         _, listing, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="e"))
         assert listing["rooms"][0]["agent"] == "Ollama (local) · qwen3:4b"
+        # The switch is saved, so the session continued later starts with it; the failed one is not.
+        saved = daemon.agent.store.current()
+        assert (saved.preset, saved.model) == ("ollama", "qwen3:4b")
+        assert daemon.agent.store.saved("ollama") == saved
 
 
 async def test_the_computers_agent_is_saved_and_tested_from_the_page(tmp_path: Path) -> None:
