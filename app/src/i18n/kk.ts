@@ -1231,6 +1231,8 @@ export const kk: Record<string, string> = {
   "{model} unless you name one": "Басқасын көрсетпесеңіз, {model}",
   "Quoted": "Дәйексөздер",
   "Remove the quote": "Дәйексөзді алып тастау",
+  "New messages": "Жаңа хабарламалар",
+  "To the latest": "Соңғыларына",
   "Owners and admins set up Plural.": "Plural-ды иелер мен әкімшілер баптайды.",
   "Plural in the chat": "Чаттағы Plural",
   "Remove the key": "Кілтті жою",

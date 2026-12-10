@@ -1231,6 +1231,8 @@ export const zh: Record<string, string> = {
   "{model} unless you name one": "未指定时使用 {model}",
   "Quoted": "引用",
   "Remove the quote": "移除引用",
+  "New messages": "新消息",
+  "To the latest": "回到最新",
   "Owners and admins set up Plural.": "Plural 由所有者和管理员设置。",
   "Plural in the chat": "聊天中的 Plural",
   "Remove the key": "删除密钥",

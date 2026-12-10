@@ -1231,6 +1231,8 @@ export const ru: Record<string, string> = {
   "{model} unless you name one": "{model}, если не указать другую",
   "Quoted": "Цитаты",
   "Remove the quote": "Убрать цитату",
+  "New messages": "Новые сообщения",
+  "To the latest": "К последним",
   "Owners and admins set up Plural.": "Plural настраивают владельцы и админы.",
   "Plural in the chat": "Plural в чате",
   "Remove the key": "Удалить ключ",

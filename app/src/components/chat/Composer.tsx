@@ -94,8 +94,13 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
   useEffect(() => {
     const element = area.current;
     if (element === null) return;
+    // Measured with its box held: collapsing it for a moment would make the feed beside it taller
+    // for that moment, and the feed's scroll would be cut back, away from its end.
+    const box = element.parentElement;
+    if (box !== null) box.style.height = `${box.offsetHeight}px`;
     element.style.height = "auto";
     element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT)}px`;
+    if (box !== null) box.style.height = "";
     // A scrollbar only once the text outgrows the box, not for a line or two.
     element.style.overflowY = element.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
   }, [value]);

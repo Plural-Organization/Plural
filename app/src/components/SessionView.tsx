@@ -66,6 +66,7 @@ import { looksLikePicture, type FileRef } from "./chat/MessageFiles";
 import type { EditDraft } from "./chat/PromptEditor";
 import { anchorOf, versionsOf, type VersionSession } from "~/lib/versions";
 import { BranchesMenu } from "./BranchesMenu";
+import { ToEnd, useFollowEnd } from "./chat/FollowEnd";
 import { oneLine, queueResend, queueScroll, rememberAnchor, rememberBranch, takeResend, takeScroll, type BranchNode } from "~/lib/branches";
 import { Backdrop } from "./Backdrop";
 import { useStoredWidth } from "./ResizeHandle";
@@ -537,7 +538,6 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     if (session.trace?.waiting) setDetails("trace");
   }, [session.trace?.tab, session.trace?.waiting]);
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   const toggleCanvas = (tab: CanvasTab) => {
     if (canvas === tab) setCanvas(null);
     else if (tab === "board") openBoard();
@@ -593,23 +593,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     return () => clearTimeout(timer);
   }, [flash]);
 
-  // Follow the bottom while the person is there; leave them be once they scroll up.
-  useEffect(() => {
-    const element = scroller.current;
-    if (element !== null && stick.current) element.scrollTop = element.scrollHeight;
-  }, [feed.items, activity?.text, active]);
-  // The feed also grows with nothing new in it: when it is shown after loading (a hidden list
-  // cannot scroll), and as pictures, code and long answers lay out. Each time, the bottom is kept.
-  useEffect(() => {
-    const element = scroller.current;
-    if (element === null) return;
-    const follow = new ResizeObserver(() => {
-      if (stick.current) element.scrollTop = element.scrollHeight;
-    });
-    follow.observe(element);
-    for (const child of element.children) follow.observe(child);
-    return () => follow.disconnect();
-  }, []);
+  const newest = feed.items.at(-1);
+  const follow = useFollowEnd(scroller, newest === undefined ? null : { id: newest.id, mine: newest.kind === "user" && newest.participantId === projection.meId }, room);
 
   // Switched here from another version of a message: put that message where it was on screen.
   useEffect(() => {
@@ -622,7 +607,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     if (target === null) return;
     takeScroll(room, true);
     element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - wanted.top;
-    stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+    follow.onScroll();
   }, [feed.items, active, ownAnchor]);
 
   useEffect(() => {
@@ -971,14 +956,16 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         ref={scroller}
         data-quotable
         className={cn("relative min-h-0 flex-1 overflow-y-auto", (empty || waiting || loadingState) && "hidden")}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-        }}
+        onScroll={follow.onScroll}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
         <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} />
       </div>
+      {empty || waiting || loadingState ? null : (
+        <div className="relative h-0 shrink-0">
+          <ToEnd follow={follow} className="bottom-2" />
+        </div>
+      )}
       {typers.length > 0 ? (
         // Takes no room of its own, so the feed does not jump each time someone starts or stops.
         <div className="pointer-events-none relative h-0 shrink-0" aria-live="polite">
@@ -1015,7 +1002,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           site={site}
           selectors={selectors}
           onAsk={(text) => {
-            stick.current = true;
+            follow.pinned.current = true;
             submit(text);
           }}
           onClose={() => setCanvas(null)}
