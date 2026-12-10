@@ -19,6 +19,7 @@ import { Spinner } from "../ui/spinner";
 import { ConfirmDelete } from "../ConfirmDelete";
 import { BackButton } from "../PhoneBack";
 import { handheld, usePhone, usePhoneBack } from "~/lib/device";
+import { ToEnd, useFollowEnd } from "../chat/FollowEnd";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "✅", "🙏", "😮", "😢", "🚀", "💯"];
@@ -323,24 +324,20 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
 function Messages({ chat, state, thread, people, topicOf, actions, intro }: { chat: OrgChat; state: ChatSnapshot; thread: string; people: ChatPeople; topicOf: (id: string) => Topic | undefined; actions: Actions; intro: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
   const height = useRef(0);
   const loaded = state.threads[thread];
   const items = loaded?.items ?? [];
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const newest = items.at(-1);
+  const follow = useFollowEnd(box, newest === undefined ? null : { id: newest.id, mine: newest.author_account_id === people.me }, thread);
 
-  // New messages keep the view at the bottom if it was there; an older page keeps the place read.
+  // An older page, read in above, keeps the place read; the end is followed by `follow`.
   useLayoutEffect(() => {
     const el = box.current;
     if (el === null) return;
-    if (pinned.current) el.scrollTop = el.scrollHeight;
-    else if (el.scrollHeight > height.current && el.scrollTop < 40) el.scrollTop += el.scrollHeight - height.current;
+    if (!follow.pinned.current && el.scrollHeight > height.current && el.scrollTop < 40) el.scrollTop += el.scrollHeight - height.current;
     height.current = el.scrollHeight;
   }, [items]);
-
-  useEffect(() => {
-    pinned.current = true;
-  }, [thread]);
 
   useEffect(() => {
     const el = top.current;
@@ -353,14 +350,9 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
   }, [chat, thread]);
 
   return (
-    <div
-      ref={box}
-      onScroll={(event) => {
-        const el = event.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-      }}
-      className="min-h-0 flex-1 overflow-y-auto pb-4"
-    >
+    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={box} onScroll={follow.onScroll} className="min-h-0 flex-1 overflow-y-auto pb-4">
+      <div>
       <div ref={top} />
       {loaded === undefined || (loaded.loading && items.length === 0) ? (
         <div className="flex justify-center py-8">
@@ -389,6 +381,9 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
           </Fragment>
         );
       })}
+      </div>
+    </div>
+    <ToEnd follow={follow} />
     </div>
   );
 }

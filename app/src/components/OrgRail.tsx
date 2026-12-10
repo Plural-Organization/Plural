@@ -9,8 +9,11 @@ import { Tip } from "./ui/tip";
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((word) => [...word][0] ?? "").join("").toUpperCase();
 
 /** An organization's logo, or its initials. Only a picture held in the record itself is shown. */
+// The hub keeps a logo as a link to its CDN; one not uploaded through it is still a `data:` URL.
+const PICTURE = /^(data:image\/|https:\/\/)/;
+
 export function OrgFace({ name, logo }: { name: string; logo?: Organization["logo"] }) {
-  return logo?.startsWith("data:image/") ? <img src={logo} alt="" draggable={false} className="size-full object-cover" /> : <>{initials(name)}</>;
+  return logo && PICTURE.test(logo) ? <img src={logo} alt="" draggable={false} className="size-full object-cover" /> : <>{initials(name)}</>;
 }
 
 /** The bar at the edge says which one is open. */

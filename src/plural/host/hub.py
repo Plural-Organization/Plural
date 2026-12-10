@@ -39,7 +39,7 @@ from plural.protocol.hub import (
 from plural.protocol.models import EntryKind, SessionState
 from plural.protocol.relay import USER_AGENT
 from plural.security.identity import authorization, build_hub_proof
-from plural.storage.sessions import HUB_CHANNEL
+from plural.storage.sessions import HUB_CHANNEL, UNTITLED, read_session, session_path
 
 log = structlog.get_logger(__name__)
 
@@ -250,6 +250,8 @@ class HubPresence:
         self._state = state
         self._channel = channel
         self._path = f"/v1/channels/{channel}/rooms/{room}"
+        self._room = room
+        self._title = settings.title
         self._clock = clock
         # Only a channel named now shares the room; one remembered is only reported to.
         self._share = settings.channel is not None
@@ -349,9 +351,14 @@ class HubPresence:
             "activity": activity_of(state),
             "people": sum(1 for p in state.participants.values() if p.connected),
         }
-        # A resumed session has no title of its own: the one the hub has stays.
-        if self._settings.title:
-            card["title"] = self._settings.title
+        # Named as this computer's session list names it, once it has a name: a resumed session
+        # nobody has prompted yet keeps the title the hub has.
+        if not self._title:
+            path = session_path(self._settings.state_dir, self._room)
+            info = await asyncio.to_thread(read_session, path)
+            self._title = info.title if info is not None and info.title != UNTITLED else None
+        if self._title:
+            card["title"] = self._title
         return card
 
 

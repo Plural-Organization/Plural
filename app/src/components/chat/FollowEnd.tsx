@@ -1,0 +1,119 @@
+import { ArrowDownIcon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
+
+// How close to the end still counts as being at it.
+const NEAR_PX = 80;
+
+export interface FollowEnd {
+  /** Whether the reader is at the end; the feed follows it only then. */
+  pinned: RefObject<boolean>;
+  /** Messages that came while the reader was further up. */
+  unseen: number;
+  /** The reader is far enough up to be offered the way down. */
+  away: boolean;
+  onScroll: () => void;
+  toEnd: (smooth?: boolean) => void;
+}
+
+/**
+ * A feed read from its end, as in a messenger: it stays at the end while the reader is there, as
+ * messages come and as they lay out (pictures, code); the reader's own message brings them back to
+ * it; while they read further up, what comes is counted for a button that takes them down.
+ * `reset` names what is shown (a thread, a room): another one starts at its end.
+ */
+export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: string; mine: boolean } | null, reset: unknown): FollowEnd {
+  const pinned = useRef(true);
+  // A smooth way down is under way: what it passes on the way is not the reader leaving the end.
+  const chasing = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastId = useRef<string | null>(null);
+  const [unseen, setUnseen] = useState(0);
+  const [away, setAway] = useState(false);
+
+  const toEnd = useCallback(
+    (smooth = false) => {
+      const element = box.current;
+      if (element === null) return;
+      pinned.current = true;
+      setUnseen(0);
+      setAway(false);
+      if (chasing.current !== null) clearTimeout(chasing.current);
+      chasing.current = null;
+      element.scrollTo({ top: element.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+      if (!smooth) return;
+      // shortcut: a fixed wait for the glide to end; use the `scrollend` event once every browser has it.
+      chasing.current = setTimeout(() => {
+        chasing.current = null;
+        if (pinned.current) element.scrollTop = element.scrollHeight;
+      }, 700);
+    },
+    [box],
+  );
+
+  const onScroll = useCallback(() => {
+    const element = box.current;
+    if (element === null) return;
+    const near = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_PX;
+    if (chasing.current !== null && !near) return;
+    pinned.current = near;
+    setAway(!near);
+    if (near) setUnseen(0);
+  }, [box]);
+
+  useLayoutEffect(() => {
+    pinned.current = true;
+    lastId.current = null;
+    setUnseen(0);
+    setAway(false);
+  }, [reset]);
+
+  useLayoutEffect(() => {
+    if (last === null || last.id === lastId.current) return;
+    const first = lastId.current === null;
+    lastId.current = last.id;
+    if (first || pinned.current) toEnd();
+    else if (last.mine) toEnd(true);
+    else setUnseen((count) => count + 1);
+  }, [last?.id]);
+
+  // The feed grows with nothing new in it too: when it is shown (a hidden one cannot scroll) and as
+  // what is in it lays out.
+  useEffect(() => {
+    const element = box.current;
+    if (element === null) return;
+    const follow = new ResizeObserver(() => {
+      if (pinned.current) element.scrollTop = element.scrollHeight;
+    });
+    follow.observe(element);
+    for (const child of element.children) follow.observe(child);
+    return () => follow.disconnect();
+  }, [box, reset]);
+
+  return { pinned, unseen, away, onScroll, toEnd };
+}
+
+/** The way back down, over the end of a feed the reader has scrolled up in. */
+export function ToEnd({ follow, className }: { follow: FollowEnd; className?: string }) {
+  if (!follow.away && follow.unseen === 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => follow.toEnd(true)}
+      className={cn(
+        "dropdown-glass absolute bottom-3 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full px-3 text-xs font-medium shadow-lg outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        follow.unseen > 0 ? "text-foreground" : "text-muted-foreground",
+        className,
+      )}
+      aria-label={follow.unseen > 0 ? t("New messages") : t("To the latest")}
+    >
+      <ArrowDownIcon className="size-3.5" />
+      {follow.unseen > 0 ? (
+        <>
+          {t("New messages")}
+          <span className="rounded-full bg-primary px-1.5 text-2xs font-semibold tabular-nums text-primary-foreground">{follow.unseen}</span>
+        </>
+      ) : null}
+    </button>
+  );
+}

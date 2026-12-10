@@ -67,6 +67,7 @@ import { looksLikePicture, type FileRef } from "./chat/MessageFiles";
 import type { EditDraft } from "./chat/PromptEditor";
 import { anchorOf, versionsOf, type VersionSession } from "~/lib/versions";
 import { BranchesMenu } from "./BranchesMenu";
+import { ToEnd, useFollowEnd } from "./chat/FollowEnd";
 import { oneLine, queueResend, queueScroll, rememberAnchor, rememberBranch, takeResend, takeScroll, type BranchNode } from "~/lib/branches";
 import { Backdrop } from "./Backdrop";
 import { useStoredWidth } from "./ResizeHandle";
@@ -562,7 +563,6 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     if (session.trace?.waiting) setDetails("trace");
   }, [session.trace?.tab, session.trace?.waiting]);
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   const toggleCanvas = (tab: CanvasTab) => {
     if (canvas === tab) setCanvas(null);
     else if (tab === "board") openBoard();
@@ -618,11 +618,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     return () => clearTimeout(timer);
   }, [flash]);
 
-  // Follow the bottom while the person is there; leave them be once they scroll up.
-  useEffect(() => {
-    const element = scroller.current;
-    if (element !== null && stick.current) element.scrollTop = element.scrollHeight;
-  }, [feed.items, activity?.text, active]);
+  const newest = feed.items.at(-1);
+  const follow = useFollowEnd(scroller, newest === undefined ? null : { id: newest.id, mine: newest.kind === "user" && newest.participantId === projection.meId }, room);
 
   // Switched here from another version of a message: put that message where it was on screen.
   useEffect(() => {
@@ -635,7 +632,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     if (target === null) return;
     takeScroll(room, true);
     element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - wanted.top;
-    stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+    follow.onScroll();
   }, [feed.items, active, ownAnchor]);
 
   useEffect(() => {
@@ -692,7 +689,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                   <MenuPopup align="start">
                     <MenuRadioGroup value={state.permission_mode} onValueChange={(value) => send({ type: "session.set_permission_mode", mode: value as typeof state.permission_mode })}>
                       {PERMISSION_MODES.map((mode) => (
-                        <MenuRadioItem key={mode} value={mode}>
+                        <MenuRadioItem key={mode} value={mode} closeOnClick>
                           {sentenceCase(t(PERMISSION_LABELS[mode]))}
                         </MenuRadioItem>
                       ))}
@@ -984,22 +981,27 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         ref={scroller}
         data-quotable
         className={cn("relative min-h-0 flex-1 overflow-y-auto", (empty || waiting || loadingState) && "hidden")}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-        }}
+        onScroll={follow.onScroll}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
         <OpenFile value={openFile}>
           <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} agent={state.agent || null} />
         </OpenFile>
       </div>
+      {empty || waiting || loadingState ? null : (
+        <div className="relative h-0 shrink-0">
+          <ToEnd follow={follow} className="bottom-2" />
+        </div>
+      )}
       {typers.length > 0 ? (
         // Takes no room of its own, so the feed does not jump each time someone starts or stops.
         <div className="pointer-events-none relative h-0 shrink-0" aria-live="polite">
-          <p className="absolute start-(--workspace-gutter) bottom-1 z-10 rounded-md bg-background/80 px-1.5 text-2xs text-muted-foreground backdrop-blur-sm">
-            {typers.length > 2 ? t("{count} people are typing…", { count: String(typers.length) }) : typers.length === 1 ? t("{names} is typing…", { names: typers[0]! }) : t("{names} are typing…", { names: typers.join(` ${t("and")} `) })}
-          </p>
+          {/* In the chat's own column, just above the box, where the eye already is. */}
+          <div className="absolute inset-x-0 bottom-1 z-10 mx-auto w-full max-w-(--chat-content-max-width) px-(--workspace-gutter)">
+            <p className="ms-2 w-fit rounded-md bg-background/80 px-1.5 text-xs text-muted-foreground backdrop-blur-sm">
+              {typers.length > 2 ? t("{count} people are typing…", { count: String(typers.length) }) : typers.length === 1 ? t("{names} is typing…", { names: typers[0]! }) : t("{names} are typing…", { names: typers.join(` ${t("and")} `) })}
+            </p>
+          </div>
         </div>
       ) : null}
       <QuoteButton enabled={active && me != null && me.role !== "viewer"} onQuote={(text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 }))} />
@@ -1028,7 +1030,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           site={site}
           selectors={selectors}
           onAsk={(text) => {
-            stick.current = true;
+            follow.pinned.current = true;
             submit(text);
           }}
           onClose={() => setCanvas(null)}

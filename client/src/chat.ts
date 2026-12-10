@@ -86,7 +86,8 @@ export function mentionCompletions(value: string, people: Mentionable[]): Mentio
   }
   const start = tail.index + (tail[1]?.length ?? 0);
   const query = (tail[2] ?? "").toLowerCase();
-  return [AGENT_MENTION, ...people]
+  // The agent is offered first, once, whether or not the caller's list already has it.
+  return [AGENT_MENTION, ...people.filter((person) => person.agent !== true)]
     .filter((person) => person.label.toLowerCase().startsWith(query))
     .map((person) => ({ person, insert: `${value.slice(0, start)}@${person.label} ` }));
 }

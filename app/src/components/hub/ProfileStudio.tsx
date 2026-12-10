@@ -88,7 +88,10 @@ export function ProfileStudio({ me, member, organization, onSave, onClose }: {
   const status = draft.custom_status;
   const setStatus = (change: Partial<CustomStatus>) => {
     const next = { text: status?.text ?? null, emoji: status?.emoji ?? null, expires_at: null, ...change };
-    set({ custom_status: next.text?.trim() || next.emoji?.trim() ? next : null });
+    // An emptied field is no value: the hub takes an emoji or a text only when there is one.
+    const text = next.text?.trim() ? next.text : null;
+    const emoji = next.emoji?.trim() ? next.emoji : null;
+    set({ custom_status: text || emoji ? { ...next, text, emoji } : null });
   };
   const shown = tab === "org" ? asShown(draft, org) : draft;
   const visible = { ...shown!, presence: me.presence === "invisible" ? ("offline" as const) : me.presence };

@@ -1,6 +1,6 @@
 // The questions an organization asks: make or join one, add a channel, invite people, and share a room
 // after saying what that shows (ADR 0025).
-import { ChevronDownIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CopyIcon } from "lucide-react";
 import { ChannelConnectorsDialog, ConnectorsDialog } from "./hub/HubConnectors";
 import { OrgSettings, type SettingsSection } from "./hub/OrgSettings";
 import { type SkillsAt, HubSkillsDialog } from "./hub/HubSkillsDialog";
@@ -133,6 +133,7 @@ function Invite({ organization, full, limit, onClose }: {
   onClose: () => void;
 }) {
   const [code, setCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [wanted, setWanted] = useState(true);
   const billingRole = wanted && !full ? "contributor" : "guest";
   if (code === null) {
@@ -170,8 +171,19 @@ function Invite({ organization, full, limit, onClose }: {
           <Button variant="ghost" onClick={onClose}>
             {t("Close")}
           </Button>
-          <Button onClick={() => void shell().copy(code)}>
-            <CopyIcon /> {t("Copy")}
+          <Button
+            variant={copied ? "secondary" : "default"}
+            aria-live="polite"
+            onClick={() =>
+              void shell()
+                .copy(code)
+                .then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                })
+            }
+          >
+            {copied ? <CheckIcon className="text-success" /> : <CopyIcon />} {copied ? t("Copied") : t("Copy")}
           </Button>
         </DialogFooter>
       </DialogPopup>

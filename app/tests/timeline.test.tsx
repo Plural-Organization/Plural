@@ -60,10 +60,10 @@ test("a failed step of a folded turn shows open, on the end of its output", () =
   expect(html).toContain("Show all 30 lines");
 });
 
-test("the last turn shows its steps", () => {
+test("the last turn's finished calls fold into one line of what they did", () => {
   const html = renderToStaticMarkup(<Timeline items={items} meId="me" activity={null} />);
-  expect(html).toContain("rg logout");
-  expect(html).toContain("src/logout.ts");
+  expect(html).toContain("Ran 1 command, read 1 file");
+  expect(html).not.toContain("src/logout.ts");
 });
 
 test("an imported history says where it came from, how old it is and who goes on with it", () => {

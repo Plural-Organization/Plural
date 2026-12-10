@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  AGENT_MENTION,
   emptyState,
   findPerson,
   forAgent,
@@ -209,6 +210,8 @@ describe("mention mode", () => {
     expect(agent?.insert).toBe("ask @plrl ");
     expect(agent && mentionNote(agent.person)).toContain("answers");
     expect(mentionCompletions("ask @al", people).map(({ person }) => person.label)).toEqual(["Alia"]);
+    // A list that already has the agent, as the app's does, still offers it once.
+    expect(mentionCompletions("@pl", [AGENT_MENTION, ...people]).map(({ person }) => person.label)).toEqual(["plrl"]);
   });
 
   test("/replies switches the mode", () => {

@@ -2,7 +2,7 @@
 // around Plural's input, with / commands and @ mentions from @plural/client.
 import { sendsOnEnter, usePreferences } from "~/state/preferences";
 import { historyView, jump, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
-import { ArrowUpIcon, MicIcon, PaperclipIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, MicIcon, PaperclipIcon, QuoteIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "~/i18n";
 import type { Attachments } from "~/session/useAttachments";
@@ -57,6 +57,8 @@ interface ComposerProps {
 
 export function Composer({ role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null }: ComposerProps) {
   const [value, setValue] = useState("");
+  // Quoted text rides above the box as cards and joins the message, as `> ` lines, only when it is sent.
+  const [quotes, setQuotes] = useState<{ key: number; text: string }[]>([]);
   const picker = useRef<HTMLInputElement>(null);
   // Spoken words land where the cursor was, for a read before sending.
   const voice = useVoice((spoken) => {
@@ -92,8 +94,13 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
   useEffect(() => {
     const element = area.current;
     if (element === null) return;
+    // Measured with its box held: collapsing it for a moment would make the feed beside it taller
+    // for that moment, and the feed's scroll would be cut back, away from its end.
+    const box = element.parentElement;
+    if (box !== null) box.style.height = `${box.offsetHeight}px`;
     element.style.height = "auto";
     element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT)}px`;
+    if (box !== null) box.style.height = "";
     // A scrollbar only once the text outgrows the box, not for a line or two.
     element.style.overflowY = element.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
   }, [value]);
@@ -120,8 +127,7 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
 
   useEffect(() => {
     if (quote === null || disabled !== null) return;
-    setValue((draft) => withQuote(draft, quote.text));
-    onTyping("");
+    setQuotes((now) => (now.some((item) => item.text === quote.text) ? now : [...now, quote]));
     // After the mouse is released, so the click that quoted does not take the focus back.
     const timer = setTimeout(() => {
       const element = area.current;
@@ -165,11 +171,12 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
   };
 
   const filesBusy = attachments?.busy ?? false;
-  const canSend = (value.trim() !== "" || (attachments?.ready ?? 0) > 0) && disabled === null && !filesBusy && !listening;
+  const canSend = (value.trim() !== "" || quotes.length > 0 || (attachments?.ready ?? 0) > 0) && disabled === null && !filesBusy && !listening;
   const submit = () => {
-    const text = value.trim();
+    const text = (quotes.reduce((draft, item) => withQuote(draft, item.text), "") + value.trim()).trim();
     if ((text === "" && (attachments?.ready ?? 0) === 0) || disabled !== null || filesBusy || listening) return;
     if (!onSubmit(text)) return;
+    setQuotes([]);
     // Read again: another session may have sent something since this box was drawn.
     if (editing === null) saveHistory(remember(loadHistory(), text));
     setWalk({ entries: [], browsing: NOT_BROWSING });
@@ -177,6 +184,11 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Backspace" && value === "" && quotes.length > 0) {
+      event.preventDefault();
+      setQuotes((now) => now.slice(0, -1));
+      return;
+    }
     if (menuOpen) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -335,6 +347,19 @@ export function Composer({ role, people, commands, placeholder, disabled, runnin
           <ComposerSurface.Main className="after:transition-[border-color] after:duration-200 focus-within:after:border-foreground/16 motion-reduce:after:transition-none dark:focus-within:after:border-foreground/14">
             <div className="relative flex flex-col">
               {attachments ? <AttachmentTray items={attachments.items} onRemove={attachments.remove} onRetry={attachments.retry} /> : null}
+              {quotes.length > 0 ? (
+                <ul className="flex flex-col gap-1.5 px-3 pt-3" aria-label={t("Quoted")}>
+                  {quotes.map((item) => (
+                    <li key={item.key} className="flex items-start gap-2 rounded-lg border-s-2 border-primary/60 bg-foreground/[0.04] py-1.5 ps-2.5 pe-1">
+                      <QuoteIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      <p className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap text-xs text-muted-foreground">{item.text}</p>
+                      <button type="button" aria-label={t("Remove the quote")} className="rounded-md p-0.5 text-muted-foreground hover:bg-foreground/8 hover:text-foreground" onClick={() => setQuotes((now) => now.filter((other) => other.key !== item.key))}>
+                        <XIcon className="size-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <VoiceStrip voice={voice} onOpenSettings={onOpenSettings} />
               {editing !== null ? <p className="px-4 pt-2.5 text-xs text-muted-foreground">{t("Editing the proposal · Enter sends it to the agent, Esc cancels")}</p> : null}
               <textarea

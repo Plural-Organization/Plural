@@ -851,7 +851,7 @@ export function BoardPane(props: BoardProps) {
                 <MenuPopup align="start" className="min-w-52">
                   <MenuRadioGroup value={tool} onValueChange={(value) => pickTool(value as Tool)}>
                     {TOOLS.filter((item) => menuTools.includes(item.kind)).map((item) => (
-                      <MenuRadioItem key={item.kind} value={item.kind}>
+                      <MenuRadioItem key={item.kind} value={item.kind} closeOnClick>
                         <span className="flex min-w-0 items-center gap-2">
                           <ToolIcon path={ICONS[item.kind]} />
                           <span className="truncate">{t(item.label)}</span>

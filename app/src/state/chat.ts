@@ -63,8 +63,14 @@ function latestFirst(conversations: Conversation[], conversation: Conversation):
   return [...conversations.filter((item) => item.id !== conversation.id), conversation].sort((a, b) => when(b).localeCompare(when(a)));
 }
 
+// Who was last seen in each organization, for the page's life: coming back to one, or to another,
+// shows its people (and this person, whose profile is the same everywhere) at once, not after a load.
+type Known = Pick<ChatSnapshot, "me" | "profiles" | "conversations">;
+const known = new Map<string, Known>();
+let lastMe: Profile | null = null;
+
 export class OrgChat {
-  private state: ChatSnapshot = EMPTY;
+  private state: ChatSnapshot;
   private listeners = new Set<() => void>();
   private alive = false;
   private cursor: string | null = null;
@@ -75,7 +81,10 @@ export class OrgChat {
   constructor(
     readonly organization: string,
     private readonly onRoster: () => void,
-  ) {}
+  ) {
+    const seen = known.get(organization);
+    this.state = { ...EMPTY, ...seen, me: seen?.me ?? lastMe };
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -86,6 +95,9 @@ export class OrgChat {
 
   private set(change: Partial<ChatSnapshot>): void {
     this.state = { ...this.state, ...change };
+    const { me, profiles, conversations } = this.state;
+    known.set(this.organization, { me, profiles, conversations });
+    if (me !== null) lastMe = me;
     this.listeners.forEach((listener) => listener());
   }
 
