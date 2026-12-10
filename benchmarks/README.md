@@ -20,12 +20,13 @@ no cost; CI runs it.
     uv run python -m benchmarks.retrieval           # print the numbers
     uv run python -m benchmarks.retrieval --check   # fail when an exact query misses
 
-Fifteen pages in English, Russian, Kazakh and Chinese and 47 questions of three kinds: the page's
+Nineteen pages in English, Russian, Kazakh and Chinese and 52 questions of three kinds: the page's
 own words, the same thing in other words, and asked in another language or script. The numbers come
 by kind and by the language of the question, with how many questions about a long page got the
 right section. The fake hub's search by words finds the first kind (apart from Chinese, which has
 no spaces to split on) and few of the others; those numbers are what a search by meaning has to
-raise. To measure another search, pass `measure` a function from a question to the pages it found,
+raise. Four of the pages differ in little but a name (`PLRL-142`, `E4102`): a question that
+names one is what a search by meaning alone gets wrong. To measure another search, pass `measure` a function from a question to the pages it found,
 each as `key` or `key#Section heading`.
 
 The Kazakh text was written without a native speaker and wants one's review.

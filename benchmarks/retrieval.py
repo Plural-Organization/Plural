@@ -151,6 +151,32 @@ PAGES: Final = (
         "Құпиясөздерді чатқа жазбаңыз. Кілттер тек құпия қоймасында сақталады. Ноутбук жоғалса, "
         "бір сағат ішінде әкімшіге хабарлаңыз.",
     ),
+    # Four pages that differ in little but a name: a search by meaning cannot tell them apart,
+    # and the name in the question can.
+    Page(
+        "plrl142",
+        "PLRL-142 Sign-in fails",
+        "Customers cannot sign in after the token service restart. Error E4012 in the logs. "
+        "Fixed by raising the pool size of the token service.",
+    ),
+    Page(
+        "plrl124",
+        "PLRL-124 Sign-in fails",
+        "Customers cannot sign in after the cache service restart. Error E4021 in the logs. "
+        "Fixed by raising the pool size of the cache service.",
+    ),
+    Page(
+        "plrl214",
+        "PLRL-214 Sign-in is slow",
+        "Customers sign in slowly after the token service restart. Error E4102 in the logs. "
+        "Fixed by warming the pool of the token service.",
+    ),
+    Page(
+        "plrl241",
+        "PLRL-241 Sign-out fails",
+        "Customers cannot sign out after the token service restart. Error E4120 in the logs. "
+        "Fixed by raising the pool size of the session service.",
+    ),
     Page(
         "review",
         "代码评审规范",
@@ -175,6 +201,11 @@ QUESTIONS: Final = (
     Question("құпиясөздерді чатқа жазбаңыз", "security", "exact", "kk"),
     Question("合并请求 批准", "review", "exact", "zh"),
     Question("评审 一个工作日", "review", "exact", "zh"),
+    Question("PLRL-142", "plrl142", "exact", "en"),
+    Question("PLRL-124 what was the fix", "plrl124", "exact", "en"),
+    Question("error E4102", "plrl214", "exact", "en"),
+    Question("что было в PLRL-241", "plrl241", "exact", "mixed"),
+    Question("ошибка E4021 в логах", "plrl124", "exact", "mixed"),
     # The same thing in other words, in the page's language.
     Question("how long does a login last", "auth", "paraphrase", "en"),
     Question("ship a new version to prod", "deploy", "paraphrase", "en"),
