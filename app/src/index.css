@@ -1542,3 +1542,19 @@ body:has(.usage-notice) .onboarding-body {
     animation: none;
   }
 }
+
+/* A problem shown over the app comes in from above. */
+@utility toast-in {
+  animation: toast-in 180ms ease-out;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-in {
+    animation: none;
+  }
+}

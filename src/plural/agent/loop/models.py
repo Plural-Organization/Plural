@@ -118,11 +118,12 @@ class Models:
         tag: str,
         purpose: str,
         counted: Callable[[Usage], None] | None = None,
+        main: bool = False,
     ) -> tuple[str, str]:
         """The text in `<tag>` of a model's answer, and which model wrote it: the helper first,
-        the main model when the helper fails. `counted` gets each usage report, for a caller that
-        counts what its own work spent."""
-        for provider in (self.helper, self.main):
+        the main model when the helper fails, or the main model alone when `main` asks for it.
+        `counted` gets each usage report, for a caller that counts what its own work spent."""
+        for provider in (self.main,) if main else (self.helper, self.main):
             if provider is None:
                 continue
             try:

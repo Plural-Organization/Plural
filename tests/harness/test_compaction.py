@@ -5,7 +5,12 @@ from pathlib import Path
 from tests.doubles import STALL, FakeProvider, ScriptedProvider, reply, use_tool
 from tests.loop_support import StubGate, collect, make_loop, turn
 
-from plural.agent.context.compaction import SUMMARY_PROMPT, SUMMARY_SYSTEM, extract_summary
+from plural.agent.context.compaction import (
+    IN_PLACE_PROMPT,
+    SUMMARY_PROMPT,
+    SUMMARY_SYSTEM,
+    extract_summary,
+)
 from plural.agent.loop.events import AgentEvent, Compacted, MessageEnd, RunEnd
 from plural.agent.loop.hooks import NoHooks
 from plural.agent.loop.loop import FALLBACK_WINDOW, AgentLoop, LoopLimits
@@ -79,13 +84,12 @@ async def test_large_prompt_is_summarized_between_tool_rounds(tmp_path: Path) ->
     assert 900 < event.tokens_before < 950
     assert last(events).reason is RunEndReason.STOP
 
-    _, summarizing, resumed = provider.requests
-    # The summary is asked for on its own: no tools, the conversation written out as text.
-    assert summarizing.system == SUMMARY_SYSTEM
-    assert summarizing.tools == ()
-    [asked] = summarizing.messages
-    assert asked.content.endswith(SUMMARY_PROMPT)
-    assert "[ls result]" in asked.content
+    working, summarizing, resumed = provider.requests
+    # The summary is asked for at the end of the agent's own request, so it reads the cache.
+    assert (summarizing.system, summarizing.tools) == (working.system, working.tools)
+    assert summarizing.messages[: len(working.messages)] == working.messages
+    assert summarizing.messages[-1].content == IN_PLACE_PROMPT
+    assert any(m.role == "tool" for m in summarizing.messages)
 
     assert [m.role for m in resumed.messages] == ["user", "user"]
     assert resumed.messages[0].content == summary_message("listed the workspace")
@@ -96,14 +100,20 @@ async def test_large_prompt_is_summarized_between_tool_rounds(tmp_path: Path) ->
 
 async def test_a_summary_that_calls_tools_is_discarded(tmp_path: Path) -> None:
     provider = FakeProvider(
-        [used(use_tool("ls", "c1", path="."), 900), use_tool("ls", "c2", path="."), reply("fine")]
+        [
+            used(use_tool("ls", "c1", path="."), 900),
+            use_tool("ls", "c2", path="."),
+            use_tool("ls", "c3", path="."),
+            reply("fine"),
+        ]
     )
     loop = build(tmp_path, provider)
     events = await collect(loop, turn("go"))
 
     assert compacted(events) == []
     assert last(events).reason is RunEndReason.STOP
-    assert len(provider.requests) == 3
+    # Asked at the conversation's end, then on its own: neither may call tools.
+    assert len(provider.requests) == 4
     assert not isinstance(loop.conversation[0], SummaryTurn)
 
 
@@ -143,7 +153,7 @@ async def test_overflow_after_compaction_ends_the_run(tmp_path: Path) -> None:
 
 
 async def test_overflow_without_a_summary_ends_the_run(tmp_path: Path) -> None:
-    provider = ScriptedProvider([ContextOverflow("too long"), reply("")])
+    provider = ScriptedProvider([ContextOverflow("too long"), reply(""), reply("")])
     end = last(await collect(build(tmp_path, provider), turn("go")))
     assert end.reason is RunEndReason.ERROR
     assert end.error is not None
@@ -211,7 +221,7 @@ async def test_compaction_that_cannot_shrink_the_prompt_is_not_repeated(tmp_path
 
     assert len(compacted(events)) == 1
     assert last(events).reason is RunEndReason.STOP
-    asked = [r for r in provider.requests if r.system == SUMMARY_SYSTEM]
+    asked = [r for r in provider.requests if r.messages[-1].content == IN_PLACE_PROMPT]
     assert len(asked) == 1
 
 
@@ -345,9 +355,52 @@ async def test_a_second_compaction_updates_the_first_summary(tmp_path: Path) -> 
     events = await collect(loop, turn("go on"))
 
     [event] = compacted(events)
-    [asked] = provider.requests[0].messages
-    assert "<previous_summary>\nolder work\n</previous_summary>" in asked.content
+    asked = provider.requests[0].messages
+    # The earlier summary opens the conversation the model is asked about.
+    assert asked[0].content == summary_message(earlier)
+    assert asked[-1].content == IN_PLACE_PROMPT
     assert event.summary == "newer\n\n<modified-files>\nold.py\n</modified-files>"
+
+
+async def test_a_second_compaction_written_apart_updates_the_first_summary(
+    tmp_path: Path,
+) -> None:
+    provider = FakeProvider([reply(""), reply("<summary>newer</summary>"), reply("done")])
+    loop = build(tmp_path, provider)
+    earlier = "older work\n\n<modified-files>\nold.py\n</modified-files>"
+    loop.restore([SummaryTurn(text=earlier), turn("x" * 2400), AssistantTurn(text="ok")])
+    events = await collect(loop, turn("go on"))
+
+    [event] = compacted(events)
+    [asked] = provider.requests[1].messages
+    assert provider.requests[1].system == SUMMARY_SYSTEM
+    assert "<previous_summary>\nolder work\n</previous_summary>" in asked.content
+    assert asked.content.endswith(SUMMARY_PROMPT)
+    assert event.summary == "newer\n\n<modified-files>\nold.py\n</modified-files>"
+
+
+async def test_a_large_window_is_summarized_at_the_set_size(tmp_path: Path) -> None:
+    script = [used(use_tool("ls", "c1", path="."), 170_000), reply("<summary>s</summary>")]
+    provider = WindowedProvider(1_000_000, [*script, reply("done")])
+    loop = make_loop(tmp_path, provider, StubGate(), LoopLimits(compact_at=160_000))
+    events = await collect(loop, turn("go"))
+    assert [e.summary for e in compacted(events)] == ["s"]
+
+    below = WindowedProvider(
+        1_000_000, [used(use_tool("ls", "c1", path="."), 150_000), reply("ok")]
+    )
+    loop = make_loop(tmp_path, below, StubGate(), LoopLimits(compact_at=160_000))
+    assert compacted(await collect(loop, turn("go"))) == []
+
+
+async def test_a_small_window_is_still_summarized_at_its_own_limit(tmp_path: Path) -> None:
+    provider = WindowedProvider(
+        1000,
+        [used(use_tool("ls", "c1", path="."), 900), reply("<summary>s</summary>"), reply("ok")],
+    )
+    loop = make_loop(tmp_path, provider, StubGate(), LoopLimits(compact_reserve=200))
+    assert len(compacted(await collect(loop, turn("go")))) == 1
+    assert loop.fill().compact_at == 0.8
 
 
 async def test_a_summary_cut_off_at_the_output_limit_is_not_used(tmp_path: Path) -> None:

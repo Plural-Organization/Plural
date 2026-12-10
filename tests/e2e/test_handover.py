@@ -27,6 +27,7 @@ from plural.protocol.commands import (
     HostHandoverFetch,
     HostHandoverOffer,
     HostHandoverReady,
+    PermissionModeSet,
     PromptSubmit,
 )
 from plural.protocol.envelope import ErrorCode
@@ -44,6 +45,7 @@ from plural.protocol.models import (
     AdmissionMode,
     EntryKind,
     HandoverEnd,
+    PermissionMode,
     Role,
 )
 from plural.security.keys import load_or_create_host_key
@@ -383,6 +385,24 @@ async def test_approvers_and_open_admission_stay_with_the_old_host(room: Room) -
         for state in (new_host.actor.state, cleo.client.projection.state):
             assert state.approvers == ()
             assert state.admission is AdmissionMode.APPROVE
+    finally:
+        await stop(serving)
+
+
+async def test_the_new_host_starts_in_the_default_mode_whatever_the_old_one_used(
+    room: Room,
+) -> None:
+    owner, alia, cleo = await offered(room)
+    await owner.client.send(HostHandoverCancel())
+    await owner.client.send(PermissionModeSet(mode=PermissionMode.DANGER))
+    await until(lambda: cleo.client.projection.state.permission_mode is PermissionMode.DANGER)
+    await owner.client.send(HostHandoverOffer(participant_id=person(alia)))
+    await until(lambda: alia.client.projection.state.handover is not None)
+    new_host, serving = await take_over(room, link_for(room, alia), "Alia")
+    try:
+        await until(lambda: cleo.client.projection.state.handovers == 1)
+        await until(lambda: cleo.client.projection.state.permission_mode is PermissionMode.DEFAULT)
+        assert new_host.actor.state.permission_mode is PermissionMode.DEFAULT
     finally:
         await stop(serving)
 

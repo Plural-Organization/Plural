@@ -37,6 +37,8 @@ export function ModelPicker({ room, agent, disabled, onDone, onSetUp }: { room: 
       // The catalog is what the choice is made from; without it nothing can be picked here.
       const catalog = setup?.catalog;
       const result = catalog ? await setRoomAgent(room, catalog, preset, model) : { ok: false, error: t("unknown error") };
+      // The daemon saved it as this computer's agent; Settings and the next pick read the new one.
+      if (result.ok) await setup?.refreshCatalog().catch(() => undefined);
       onDone(result.ok ? t("Now {model}", { model: `${preset.label}${model ? ` · ${model}` : ""}` }) : t("Could not switch: {error}", { error: result.error ?? t("unknown error") }));
     } finally {
       setBusy(false);

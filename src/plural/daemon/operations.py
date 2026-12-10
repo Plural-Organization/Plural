@@ -2,13 +2,19 @@
 (`daemon/app.py`) or a paired device (`daemon/remote/`). Who may ask for what is decided there."""
 
 import asyncio
+import json
+import os
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Any, cast
+
+from pydantic import ValidationError
 
 from plural.agent_setup import AgentSetup, AgentSetupError, Choice
 from plural.client.reconnect import JoinLink
-from plural.daemon.rooms import RoomError, Rooms
+from plural.daemon.rooms import Room, RoomError, Rooms
 from plural.host.control import AgentConfig
 from plural.host.system import UlidGenerator
 from plural.protocol.hub import RoomVisibility
@@ -27,6 +33,8 @@ from plural.storage.sessions import (
 from plural.storage.workspace_files import NotShown, read_in
 
 MAX_SESSIONS_LISTED = 50
+# The agent each room last ran on, so a session continued later comes back with it. No keys.
+ROOM_AGENTS = "room_agents.json"
 # Names the folder a session works in for whoever asked, without saying its path.
 Project = Callable[[Path], dict[str, str]]
 
@@ -195,6 +203,7 @@ class Operations:
             )
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
+        self._remember_room_agent(room.room, choice)
         return room.public()
 
     async def take_over(self, folder: Path, link: str, *, name: str) -> dict[str, object]:
@@ -232,11 +241,12 @@ class Operations:
         folder = await asyncio.to_thread(_existing_folder, info.workspace)
         if folder is None:
             raise Problem(409, "folder_missing", "the folder of this session is gone")
-        config = self.agent_config(self.agent.store.current())
+        own = self._room_config(room)
         # The channel lists the room by name; a session without one of its own stays unnamed.
         title = info.title[:80] if channel and info.title != UNTITLED else None
-        try:
-            started = await self.rooms.start(
+
+        async def start(config: AgentConfig) -> Room:
+            return await self.rooms.start(
                 folder,
                 title,
                 name=name,
@@ -245,6 +255,16 @@ class Operations:
                 resume=room,
                 channel=channel,
             )
+
+        try:
+            try:
+                started = await start(own or self.agent_config(self.agent.store.current()))
+            except RoomError as error:
+                # The room's own agent no longer starts (its app was removed, signed out): the
+                # session still opens, on this computer's agent.
+                if own is None or error.code != "agent_failed":
+                    raise
+                started = await start(self.agent_config(self.agent.store.current()))
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
         return started.public(), True
@@ -257,6 +277,9 @@ class Operations:
             raise Problem(409, error.code, str(error)) from error
         if label is None:
             raise Problem(404, "no_room", "no such room")
+        # The room comes back with it when continued; a new session starts with it too.
+        self._remember_room_agent(room, choice)
+        self.agent.use(choice)
         return label
 
     async def stop(self, room: str) -> None:
@@ -334,12 +357,59 @@ class Operations:
             raise Problem(
                 409, "session_busy", "a host on this computer still serves it: stop that host first"
             ) from error
+        self._remember_room_agent(room, None)
 
     def agent_config(self, choice: Choice) -> AgentConfig:
         try:
             return self.agent.config(choice)
         except AgentSetupError as error:
             raise Problem(409, "agent_not_ready", str(error)) from error
+
+    def _room_config(self, room: str) -> AgentConfig | None:
+        """The agent the room last ran on, or None when it had none saved or that one cannot be
+        set up any more (its key was removed)."""
+        saved = self._room_agents().get(room)
+        if saved is None:
+            return None
+        try:
+            return self.agent.config(_room_choice(saved))
+        except (AgentSetupError, ValidationError):
+            return None
+
+    def _room_agents(self) -> dict[str, Any]:
+        try:
+            raw = json.loads((self._state / ROOM_AGENTS).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return cast(dict[str, Any], raw) if isinstance(raw, dict) else {}
+
+    def _remember_room_agent(self, room: str, choice: Choice | None) -> None:
+        """Best effort: a room runs on its agent whether or not this could be written."""
+        rooms = self._room_agents()
+        if choice is None:
+            if rooms.pop(room, None) is None:
+                return
+        else:
+            rooms[room] = choice.stored()
+        path = self._state / ROOM_AGENTS
+        temporary: str | None = None
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as file:
+                temporary = file.name
+                os.fchmod(file.fileno(), 0o600)
+                json.dump(rooms, file, indent=2)
+            os.replace(temporary, path)
+            temporary = None
+        except OSError:
+            return
+        finally:
+            if temporary is not None and os.path.exists(temporary):
+                os.unlink(temporary)
+
+
+def _room_choice(raw: object) -> Choice:
+    return Choice.model_validate(raw)
 
 
 def _existing_folder(workspace: str | None) -> Path | None:

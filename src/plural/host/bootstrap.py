@@ -330,6 +330,7 @@ async def _assemble(
         project=workspace.root,
         home=Path.home(),
         hub=state_dir / "team-skills" / room if shared else None,
+        switches=state_dir / "skills_on.json",
     )
     tools = builtin_tools()
     agent = provider or build_provider(settings, api_key)
@@ -475,6 +476,7 @@ async def _assemble(
             context_window=settings.context_window,
             compact_reserve=settings.compact_reserve,
             keep_recent=settings.compact_keep,
+            compact_at=settings.compact_at,
         ),
     )
     delegate.attach(lambda: loop)
@@ -583,6 +585,7 @@ async def _assemble(
         max_pending_joins=settings.max_pending_joins,
         max_participants=settings.max_participants,
         hub=hub,
+        idle_compact_at=settings.idle_compact_at,
         briefing=briefing,
         ledger=ledger,
         imported=imported,

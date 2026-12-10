@@ -26,7 +26,10 @@ from plural.agent.loop.messages import (
 from plural.agent.prompts import prompt, tag
 
 SUMMARY_SYSTEM: Final = prompt("compaction_system")
-SUMMARY_PROMPT: Final = prompt("compaction")
+FORMAT: Final = prompt("compaction_format")
+SUMMARY_PROMPT: Final = f"{prompt('compaction')}\n\n{FORMAT}"
+# Asked at the end of the conversation itself, so the request reads what the provider has cached.
+IN_PLACE_PROMPT: Final = f"{prompt('compaction_in_place')}\n\n{FORMAT}"
 UPDATE_PROMPT: Final = prompt("compaction_update")
 # How much of a tool result the summarizer sees.
 RESULT_CHARS: Final = 2000

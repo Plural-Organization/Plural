@@ -54,8 +54,8 @@ class AgentRun:
         agent), and the room sees them like any run."""
         self._launch(run_id, events)
 
-    def compact(self, run_id: str) -> None:
-        self._launch(run_id, lambda cancel: self._loop.compact(cancel=cancel))
+    def compact(self, run_id: str, *, reason: str = "manual") -> None:
+        self._launch(run_id, lambda cancel: self._loop.compact(cancel=cancel, reason=reason))
 
     @property
     def can_compact(self) -> bool:
@@ -107,6 +107,10 @@ class AgentRun:
 
     def request_compaction(self) -> None:
         self._loop.request_compaction()
+
+    @property
+    def cache_ttl_s(self) -> float | None:
+        return self._loop.cache_ttl_s
 
     def load_tools(self, names: Sequence[str]) -> None:
         self._loop.load_tools(names)

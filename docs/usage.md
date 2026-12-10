@@ -271,7 +271,7 @@ The host decides how much the agent may do without asking. `shift+tab` cycles th
 | auto mode | Edits and runs commands without asking, as long as the run is yours |
 | danger zone | Edits and runs commands without asking, also when a guest started the run |
 
-Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: `a` in auto mode, `e` accepting edits, `y` asking before changes, or `n` to keep planning. A restarted host always comes back in the default mode.
+Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: `a` in auto mode, `e` accepting edits, `y` asking before changes, or `n` to keep planning. A host that continues its own session comes back in the mode it had, the danger zone included; one handed the room by another host starts in the default mode.
 
 ### The danger zone
 
@@ -326,6 +326,7 @@ The host reads skills from `.agents/skills`, `.claude/skills` and `.plural/skill
 | `/skills add <owner/repo@skill>` | Install into the project's `.agents/skills` (host) |
 | `/skills add <owner/repo@skill> --global` | Install into `~/.agents/skills` for every session (host) |
 | `/skills rm <name>` | Remove a skill Plural installed (host) |
+| `/skills on <name>` / `/skills off <name>` | Turn a skill installed with `--global` on for every session on this computer, so the agent follows it from the first message, or off again (host). Its text goes into every prompt |
 | `/skill:<name> [request]` | Run a skill by hand: the agent gets its instructions and your request |
 
 `/skill:grill-me my plan` works for anyone who can prompt, as in pi: the room sees `my plan` marked `via /skill:grill-me`, and the agent gets the skill's instructions followed by the request. Every installed skill also costs a line of the agent's prompt on every request. A skill you only ever run by hand can stay out of it: add `disable-model-invocation: true` to its frontmatter, and the agent no longer sees it, while `/skill:<name>` still runs it. `/skills` marks such skills.

@@ -8,6 +8,7 @@ As in pi, every tool the agent has is a function, but the description lists only
 model would see anyway, within a token budget; the code finds the others with `search_tools`.
 """
 
+import asyncio
 import json
 import keyword
 import re
@@ -38,7 +39,7 @@ from plural.agent.tools.base import (
 )
 from plural.agent.tools.core.discovery import document, rank
 from plural.agent.tools.registry import Entry, Exposure, ToolRegistry
-from plural.agent.tools.truncation import truncate_tail
+from plural.agent.tools.truncation import CODE_MAX_BYTES, truncate_tail
 from plural.protocol.models import ToolRisk
 
 RUN_CODE = "run_code"
@@ -149,6 +150,9 @@ class CodeMode:
         self._toolset: Any = None
         # Sandbox name to the tool's own, for the tools synced in from the registry.
         self._names: dict[str, str] = {}
+        # One sandbox session runs one piece of code at a time; the loop runs calls that only read
+        # side by side, so two run_code calls of one step take turns.
+        self._turn = asyncio.Lock()
 
     async def start(self) -> None:
         self._functions.add_function(self._search_tools, name="search_tools")
@@ -228,6 +232,10 @@ class CodeMode:
                 self._names[sandbox] = name
 
     async def _run(self, args: RunCodeArgs, ctx: ToolCtx) -> ToolResult:
+        async with self._turn:
+            return await self._run_alone(args, ctx)
+
+    async def _run_alone(self, args: RunCodeArgs, ctx: ToolCtx) -> ToolResult:
         self._sync()
         context = self._context(ctx)
         tools = await self._toolset.get_tools(context)
@@ -236,10 +244,13 @@ class CodeMode:
                 RUN_CODE, {"code": args.code, "restart": args.restart}, context, tools[RUN_CODE]
             )
         except ModelRetry as retry:
-            return ToolResult(truncate_tail(retry.message, full=ctx.outputs), is_error=True)
+            return ToolResult(
+                truncate_tail(retry.message, max_bytes=CODE_MAX_BYTES, full=ctx.outputs),
+                is_error=True,
+            )
         value = returned.return_value if isinstance(returned, ToolReturn) else returned
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        return ToolResult(truncate_tail(text, full=ctx.outputs))
+        return ToolResult(truncate_tail(text, max_bytes=CODE_MAX_BYTES, full=ctx.outputs))
 
     def _context(self, ctx: ToolCtx | None) -> RunContext[ToolCtx]:
         return RunContext(

@@ -192,6 +192,22 @@ async def test_reading_past_the_end_says_how_long_the_file_is(ctx: ToolCtx) -> N
     assert "[lines" not in whole
 
 
+async def test_a_long_note_is_read_whole_in_one_go(ctx: ToolCtx) -> None:
+    # 145 lines of 600 characters, about 88 KB: a meeting note, not a log.
+    lines = [f"{index:03} " + "word " * 120 for index in range(145)]
+    (ctx.workspace.root / "note.md").write_text("\n".join(lines))
+    shown = await run(ctx, "read", path="note.md")
+    assert "[lines" not in shown
+    assert shown.rstrip().endswith(lines[-1].rstrip())
+    twice = "\n".join(lines * 2)
+    (ctx.workspace.root / "long.md").write_text(twice)
+    first = await run(ctx, "read", path="long.md")
+    shown_lines = first.count("\n")
+    assert f"read on with offset={shown_lines}," in first
+    (ctx.workspace.root / "min.js").write_text("x" * 300_000 + "\nend")
+    assert "read on with offset=1," in await run(ctx, "read", path="min.js")
+
+
 async def test_a_leading_double_star_also_matches_the_root(ctx: ToolCtx) -> None:
     (ctx.workspace.root / "top.py").write_text("")
     (ctx.workspace.root / "pkg").mkdir()

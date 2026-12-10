@@ -75,6 +75,7 @@ from plural.protocol.commands import (
     SkillsInstall,
     SkillsRemove,
     SkillsSearch,
+    SkillsSwitch,
     TraceGet,
     TypingSet,
 )
@@ -128,6 +129,7 @@ PERMISSIONS: Final[Mapping[type[Model], frozenset[Role]]] = MappingProxyType(
         TraceGet: EVERYONE,
         SkillsInstall: HOST_ONLY,
         SkillsRemove: HOST_ONLY,
+        SkillsSwitch: HOST_ONLY,
         McpAdd: HOST_ONLY,
         McpRemove: HOST_ONLY,
         McpToggle: HOST_ONLY,

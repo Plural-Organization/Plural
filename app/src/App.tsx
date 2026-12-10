@@ -1,6 +1,6 @@
 import { preferences } from "~/state/preferences";
 import { t, useLang } from "~/i18n";
-import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
@@ -124,6 +124,12 @@ export function App() {
   const [listed, setListed] = useState(false);
   const [starting, setStarting] = useState<{ folder: string; room: string | null } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // A problem floats over the app and goes by itself; the person can close it sooner.
+  useEffect(() => {
+    if (problem === null) return;
+    const gone = setTimeout(() => setProblem(null), 10_000);
+    return () => clearTimeout(gone);
+  }, [problem]);
   const setup = useSetup();
   const [sidebarWidth, setSidebarWidth] = useStoredWidth("plural.desktop.sidebar", 256, 220, 420);
   const [sidebarHidden, setSidebarHidden] = useState(() => {
@@ -185,6 +191,8 @@ export function App() {
   };
   const isJoined = (room: string | null) => room !== null && joinedList.some((item) => item.room === room);
   const [mission, setMission] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => shell().onMenu((action, detail) => action === "full-screen" && setFullScreen(detail === true)), []);
   const [quick, setQuick] = useState(false);
   const openJoined = (room: string) => {
     setProblem(null);
@@ -838,8 +846,8 @@ export function App() {
         {t("Skip to main content")}
       </a>
       <WindowBar
-        // The window buttons lie over the page only in the desktop app on a Mac.
-        mac={!browser && me?.platform === "darwin"}
+        // The window buttons lie over the page only in the desktop app on a Mac, and not in full screen.
+        mac={!browser && me?.platform === "darwin" && !fullScreen}
         icon={view === null ? <LogoMark className="size-3.5" /> : <OrgFace name={view.organization.name} logo={view.organization.logo} />}
         title={view?.organization.name ?? (rail ? t("My sessions") : "Plural")}
         sidebarHidden={hidden}
@@ -887,7 +895,7 @@ export function App() {
                     wayIn={way}
                     onOpen={openShared}
                     onLeave={leave}
-                    onRemoveRoom={(channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => console.warn("room not removed", error))}
+                    onRemoveRoom={(channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => setProblem(reason(error)))}
                     onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
                     onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
                     own={own}
@@ -966,11 +974,11 @@ export function App() {
         </div>
         <main id="main" tabIndex={-1} className={cn("outline-none flex min-w-0 flex-1 flex-col overflow-hidden bg-background surface-grain", phone ? cn("phone-screen absolute inset-0 z-40", !screen && "hidden") : cn("relative border-t", !hidden && "border-s"))}>
           {problem !== null ? (
-            <div className="mx-auto mt-3 flex w-full max-w-(--chat-content-max-width) items-start gap-2 rounded-xl border border-destructive/30 bg-error-surface px-3 py-2 text-sm text-destructive-foreground">
+            <div role="alert" className="toast-in absolute inset-x-0 top-3 z-50 mx-auto flex w-[min(32rem,calc(100%-2rem))] items-start gap-2.5 rounded-xl border border-destructive/30 bg-error-surface px-3.5 py-2.5 text-sm text-destructive-foreground shadow-lg backdrop-blur">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0 flex-1 whitespace-pre-wrap">{t(problem)}</span>
-              <button type="button" className="text-xs underline" onClick={() => setProblem(null)}>
-                {t("Dismiss")}
+              <button type="button" aria-label={t("Close")} className="-me-1 rounded-md p-0.5 opacity-70 hover:opacity-100" onClick={() => setProblem(null)}>
+                <XIcon className="size-4" />
               </button>
             </div>
           ) : null}
