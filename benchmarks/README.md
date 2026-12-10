@@ -18,13 +18,21 @@ How well a search over the team's context (ADR 0027) finds the page an agent nee
 no cost; CI runs it.
 
     uv run python -m benchmarks.retrieval           # print the numbers
-    uv run python -m benchmarks.retrieval --check   # fail when a query in the page's own words misses
+    uv run python -m benchmarks.retrieval --check   # fail when an exact query misses
 
-Ten pages in English and Russian and 23 questions of three kinds: the page's own words, the same
-thing in other words, and asked in the other language. The fake hub's search by words finds every
-question of the first kind and few of the others; those numbers are what a search by meaning has
-to raise. To measure another search, pass `measure` a function from a question to the page keys
-it found.
+Fifteen pages in English, Russian, Kazakh and Chinese and 47 questions of three kinds: the page's
+own words, the same thing in other words, and asked in another language or script. The numbers come
+by kind and by the language of the question, with how many questions about a long page got the
+right section. The fake hub's search by words finds the first kind (apart from Chinese, which has
+no spaces to split on) and few of the others; those numbers are what a search by meaning has to
+raise. To measure another search, pass `measure` a function from a question to the pages it found,
+each as `key` or `key#Section heading`.
+
+The Kazakh text was written without a native speaker and wants one's review.
+
+What the context must never hand over is tested in
+`tests/integration/test_context_search_leaks.py`: nothing to someone outside the organization or
+removed from it, nothing from another organization or channel, nothing put away or only suggested.
 
 ## Evals
 
