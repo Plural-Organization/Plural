@@ -20,6 +20,7 @@ from plural.agent.tools.extra.org_context import (
     ProposeArgs,
     ReadArgs,
     SearchArgs,
+    section_of,
 )
 from plural.host.hub import HubRefused, HubUnreachable
 from plural.host.org_context import OrgContext
@@ -229,6 +230,74 @@ def test_nothing_found_names_every_wording_and_a_repeat_is_asked_once(tmp_path: 
     assert sorted(shelf.asked) == ["deploy", "выкладка"]
     with pytest.raises(ValidationError):
         SearchArgs(query="a", also=("b", "c", "d"))
+
+
+RUNBOOK = """Read this before you are on call.
+
+## Roles
+
+The commander decides.
+
+### Scribe
+
+Keeps the timeline.
+
+```sh
+# not a heading
+```
+
+## Postmortem
+
+Written within five working days.
+"""
+
+
+def test_a_section_is_read_by_the_headings_that_name_it() -> None:
+    assert section_of(RUNBOOK, "Postmortem") == "## Postmortem\n\nWritten within five working days."
+    # A section comes with the sections inside it, and a `#` in code does not end it.
+    roles = section_of(RUNBOOK, "Roles")
+    assert roles is not None
+    assert roles.startswith("## Roles\n\nThe commander decides.")
+    assert "# not a heading" in roles
+    assert "Postmortem" not in roles
+    scribe = section_of(RUNBOOK, "Roles > Scribe")
+    assert scribe is not None
+    assert scribe.startswith("### Scribe\n\nKeeps the timeline.")
+    assert section_of(RUNBOOK, "Scribe") == scribe
+    assert section_of(RUNBOOK, "Budget") is None
+    assert section_of(RUNBOOK, " > ") is None
+
+
+def test_a_hit_names_its_section_and_one_section_can_be_read(tmp_path: Path) -> None:
+    hub = Hub()
+    hit = ContextHit(
+        entry=page("ctx_2", "Incident runbook", "…", channel="ch_1"),
+        snippet="Keeps the timeline.",
+        score=0.7,
+        section="Roles > Scribe",
+    )
+    hub.answers["/v1/channels/ch_1/context/search"] = (
+        ContextSearchPage(items=(hit,)).model_dump_json().encode()
+    )
+    hub.answers["/v1/context/ctx_2"] = (
+        page("ctx_2", "Incident runbook", RUNBOOK, channel="ch_1").model_dump_json().encode()
+    )
+    context = OrgContext(hub, lambda: "ch_1")
+    tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
+
+    found = asyncio.run(ContextSearchTool(context).run(SearchArgs(query="timeline"), tool_ctx))
+    assert found.content == (
+        "## Incident runbook · page ctx_2 · channel · section Roles > Scribe\nKeeps the timeline."
+    )
+
+    read = ContextReadTool(context)
+    one = asyncio.run(read.run(ReadArgs(page="ctx_2", section="Roles > Scribe"), tool_ctx))
+    assert one.content.startswith("## Incident runbook · page ctx_2 · channel\n\n### Scribe")
+    assert "Postmortem" not in one.content
+    # A section that is no longer there gives the whole page, and says so.
+    gone = asyncio.run(read.run(ReadArgs(page="ctx_2", section="Budget"), tool_ctx))
+    assert "(No section 'Budget' on this page; here is all of it.)" in gone.content
+    assert "Postmortem" in gone.content
 
 
 def test_an_agent_suggests_a_page_that_waits_for_a_person(tmp_path: Path) -> None:

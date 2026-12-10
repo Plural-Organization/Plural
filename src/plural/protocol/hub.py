@@ -812,6 +812,7 @@ class TopicPage(Model):
 # What one page may hold, and how much of a scope's pinned pages an agent reads in whole.
 CONTEXT_BODY_MAX = 50_000
 CONTEXT_PINNED_MAX = 8_000
+CONTEXT_SECTION_MAX = 400
 # Edits by one person this close together make one version, so typing does not fill the history.
 CONTEXT_VERSION_GAP_S = 600
 ContextTitle = Annotated[str, Field(max_length=120)]
@@ -930,6 +931,9 @@ class ContextHit(Model):
     entry: ContextEntry
     snippet: str = Field(max_length=600)
     score: float = Field(ge=0)
+    # The headings above the lines that matched, outermost first and joined by " > " (ADR 0035);
+    # none when they are before the page's first heading, or the hub does not cut pages.
+    section: str | None = Field(default=None, max_length=CONTEXT_SECTION_MAX)
 
 
 class ContextSearchPage(Model):

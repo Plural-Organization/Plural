@@ -1538,6 +1538,18 @@
           "minimum": 0,
           "type": "number"
         },
+        "section": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "snippet": {
           "maxLength": 600,
           "type": "string"
@@ -1546,7 +1558,8 @@
       "required": [
         "entry",
         "snippet",
-        "score"
+        "score",
+        "section"
       ],
       "type": "object"
     },

@@ -226,8 +226,9 @@ const ChatRow = memo(function ChatRow({ item }: { item: Item<"chat"> }) {
   );
 });
 
-// Each page in a context tool's answer starts "## <icon> <title> · page <id> · <scope>".
-const PAGE_HEADING = /^## (.+?) · page (ctx_[A-Za-z0-9]+) · (organization|channel)$/gm;
+// Each page in a context tool's answer starts "## <icon> <title> · page <id> · <scope>", and names
+// the section that matched after it when the hub cut the page: "… · section Roles > Scribe".
+const PAGE_HEADING = /^## (.+?) · page (ctx_[A-Za-z0-9]+) · (organization|channel)(?: · section .+)?$/gm;
 
 /** The organization's pages a context tool's answer named, once each. */
 export function reliedOn(output: string): { id: string; title: string; scope: string }[] {
