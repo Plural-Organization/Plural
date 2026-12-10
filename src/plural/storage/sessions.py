@@ -24,6 +24,8 @@ class SessionInfo(BaseModel):
     updated_at: datetime
     prompts: int
     people: int
+    # What the session takes on disk: its database and the write-ahead log beside it.
+    bytes: int = 0
 
 
 def sessions_dir(data_dir: Path) -> Path:
@@ -44,6 +46,14 @@ def _one_line(text: str) -> str:
 def _scalar(db: sqlite3.Connection, query: str, *arguments: object) -> object:
     row = db.execute(query, arguments).fetchone()
     return row[0] if row else None
+
+
+def _disk_size(path: Path) -> int:
+    total = 0
+    for suffix in ("", "-wal"):
+        with suppress(OSError):
+            total += path.with_name(path.name + suffix).stat().st_size
+    return total
 
 
 def read_session(path: Path) -> SessionInfo | None:
@@ -79,6 +89,7 @@ def read_session(path: Path) -> SessionInfo | None:
             updated_at=datetime.fromisoformat(last),
             prompts=int(prompts) if isinstance(prompts, int) else 0,
             people=int(people) if isinstance(people, int) else 0,
+            bytes=_disk_size(path),
         )
     except (sqlite3.Error, ValueError):
         return None

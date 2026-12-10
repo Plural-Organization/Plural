@@ -562,7 +562,7 @@ class SessionState(Model):
     preview: PreviewView | None = None
     last_seq: int = 0
     prompt_mode: PromptMode = PromptMode.OPEN
-    # A session from before mention mode keeps answering every message; a new one starts in it.
+    # The agent answers every message unless the host turns on mention mode.
     chat_mode: ChatMode = ChatMode.ALL
     permission_mode: PermissionMode = PermissionMode.DEFAULT
     admission: AdmissionMode = AdmissionMode.APPROVE

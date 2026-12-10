@@ -113,13 +113,13 @@ class Host:
 
 
 async def _code_mode(tools: ToolRegistry) -> Closable:
-    """Fold the file tools into `run_code`. The import is here because the sandbox is an extra."""
+    """Fold the file tools into `run_code`. Code mode is always on: the agent has no other way
+    to read and change files."""
     try:
         from plural.agent.providers.code_mode import FOLDED, CodeMode
     except ModuleNotFoundError as error:
         raise ConfigError(
-            "PLURAL_CODE_MODE needs the codemode extra: "
-            "uv tool install --force 'plural-agent[codemode]'"
+            "the code mode sandbox is missing from this install: run plural update"
         ) from error
 
     code_mode = CodeMode(tools)
@@ -302,7 +302,7 @@ async def _assemble(
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
     tools.register(ToolSearchTool(tools))
-    code_mode = await _code_mode(tools) if settings.code_mode else None
+    code_mode = await _code_mode(tools)
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
     loop = AgentLoop(
         provider=agent,
