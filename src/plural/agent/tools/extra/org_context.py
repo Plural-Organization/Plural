@@ -6,17 +6,24 @@ starts with a heading that names it and its id, which the room shows as the page
 relied on.
 """
 
-from typing import Final, Protocol
+import asyncio
+from collections.abc import Sequence
+from typing import Annotated, Final, Protocol
 
 from pydantic import Field
 
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
-from plural.protocol.hub import ContextEntry, ContextSearchPage
+from plural.protocol.hub import ContextEntry, ContextHit, ContextSearchPage
 from plural.protocol.models import ToolRisk
 
 SEARCH_TOOL: Final = "context_search"
 READ_TOOL: Final = "context_read"
 PROPOSE_TOOL: Final = "context_propose"
+# Other wordings of one question searched with it, and how their hits are put together
+# (reciprocal rank fusion, with the constant its authors found to work across collections).
+MAX_ALSO: Final = 2
+RRF_K: Final = 60
+MERGED_HITS: Final = 12
 # A page read whole is cut here; the agent can say so and quote what it has.
 READ_CHARS: Final = 20_000
 
@@ -47,6 +54,30 @@ class SearchArgs(ToolArgs):
         max_length=400,
         description="Words as they would appear in the page: 'token refresh', 'deploy'",
     )
+    also: tuple[Annotated[str, Field(min_length=1, max_length=400)], ...] = Field(
+        default=(),
+        max_length=MAX_ALSO,
+        description=(
+            "The same question put another way, searched too: other words for it ('login' for "
+            "'authentication'), and its translation when the team writes in another language "
+            "than you were asked in"
+        ),
+    )
+
+
+def merged(found: Sequence[ContextSearchPage]) -> list[ContextHit]:
+    """The hits of several searches as one list. A page's place is the sum of 1/(RRF_K + rank) over
+    the searches that found it, so one found by every wording comes before one found by a single
+    wording at the same rank. Each page keeps the lines of the search that ranked it highest."""
+    score: dict[str, float] = {}
+    best: dict[str, tuple[int, ContextHit]] = {}
+    for page in found:
+        for rank, hit in enumerate(page.items, start=1):
+            score[hit.entry.id] = score.get(hit.entry.id, 0.0) + 1 / (RRF_K + rank)
+            if hit.entry.id not in best or rank < best[hit.entry.id][0]:
+                best[hit.entry.id] = (rank, hit)
+    order = sorted(best, key=lambda entry: (-score[entry], best[entry][0]))
+    return [best[entry][1] for entry in order][:MERGED_HITS]
 
 
 class ReadArgs(ToolArgs):
@@ -61,7 +92,8 @@ class ContextSearchTool(TypedTool[SearchArgs]):
         description=(
             "Search the pages the organization and this room's channel wrote for their agents: "
             "what the organization builds, its rules, its decisions. Returns the best pages with "
-            "the lines that matched; read a whole page with context_read."
+            "the lines that matched; read a whole page with context_read. The search goes by "
+            "words, not meaning: put a second wording or a translation in `also`."
         ),
         risk=ToolRisk.READ,
         args_model=SearchArgs,
@@ -76,16 +108,25 @@ class ContextSearchTool(TypedTool[SearchArgs]):
         self._desk = desk
 
     def subject(self, args: SearchArgs) -> str:
-        return args.query
+        return " | ".join((args.query, *args.also))
 
     async def run(self, args: SearchArgs, ctx: ToolCtx) -> ToolResult:
-        try:
-            found = await self._desk.search(args.query)
-        except OrgContextUnavailable as error:
-            raise ToolError(str(error)) from None
-        if not found.items:
-            return ToolResult(f"No page of the organization's context matches {args.query!r}.")
-        parts = [f"{heading(hit.entry)}\n{hit.snippet.strip()}" for hit in found.items]
+        asked = list(dict.fromkeys((args.query, *args.also)))
+        answers = await asyncio.gather(
+            *(self._desk.search(query) for query in asked), return_exceptions=True
+        )
+        found = [answer for answer in answers if isinstance(answer, ContextSearchPage)]
+        if not found:
+            # Every wording failed: the first reason stands for them all.
+            error = next(answer for answer in answers if isinstance(answer, BaseException))
+            if isinstance(error, OrgContextUnavailable):
+                raise ToolError(str(error)) from None
+            raise error
+        hits = list(found[0].items) if len(asked) == 1 else merged(found)
+        if not hits:
+            wording = " or ".join(repr(query) for query in asked)
+            return ToolResult(f"No page of the organization's context matches {wording}.")
+        parts = [f"{heading(hit.entry)}\n{hit.snippet.strip()}" for hit in hits]
         return ToolResult("\n\n".join(parts))
 
 

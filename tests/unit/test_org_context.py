@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
@@ -15,6 +16,7 @@ from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
     ContextReadTool,
     ContextSearchTool,
+    OrgContextUnavailable,
     ProposeArgs,
     ReadArgs,
     SearchArgs,
@@ -143,6 +145,90 @@ def test_search_and_read_name_each_page_and_its_id(tmp_path: Path) -> None:
     private = OrgContext(hub)
     with pytest.raises(ToolError, match="not shown in a channel"):
         asyncio.run(ContextSearchTool(private).run(SearchArgs(query="x"), tool_ctx))
+
+
+class Shelf:
+    """A desk that answers each wording with its own pages, or fails for it."""
+
+    def __init__(self, found: dict[str, tuple[str, ...] | OrgContextUnavailable]) -> None:
+        self.found = found
+        self.asked: list[str] = []
+
+    async def search(self, query: str) -> ContextSearchPage:
+        self.asked.append(query)
+        answer = self.found[query]
+        if isinstance(answer, OrgContextUnavailable):
+            raise answer
+        hits = tuple(
+            ContextHit(entry=page(key, key.upper(), "…", channel="ch_1"), snippet=query, score=1)
+            for key in answer
+        )
+        return ContextSearchPage(items=hits)
+
+    async def read(self, page: str) -> ContextEntry:
+        raise NotImplementedError
+
+    async def propose(
+        self, title: str, body: str, icon: str | None, organization: bool
+    ) -> ContextEntry:
+        raise NotImplementedError
+
+
+def found_ids(content: str) -> list[str]:
+    return [
+        line.split(" · page ")[1].split(" ")[0] for line in content.splitlines() if "## " in line
+    ]
+
+
+def test_other_wordings_are_searched_too_and_a_page_found_by_more_comes_first(
+    tmp_path: Path,
+) -> None:
+    shelf = Shelf(
+        {
+            "login lifetime": ("ctx_a", "ctx_b"),
+            "authentication": ("ctx_c", "ctx_b"),
+            "срок жизни токена": ("ctx_b",),
+        }
+    )
+    tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
+    args = SearchArgs(query="login lifetime", also=("authentication", "срок жизни токена"))
+
+    found = asyncio.run(ContextSearchTool(shelf).run(args, tool_ctx))
+
+    assert sorted(shelf.asked) == sorted(["login lifetime", "authentication", "срок жизни токена"])
+    # ctx_b is second for two wordings and first for the third: it beats each single first place.
+    assert found_ids(found.content)[0] == "ctx_b"
+    assert set(found_ids(found.content)) == {"ctx_a", "ctx_b", "ctx_c"}
+    # Its lines are those of the wording that ranked it highest.
+    assert found.content.split("\n")[1] == "срок жизни токена"
+
+
+def test_a_wording_the_hub_fails_on_does_not_lose_the_others(tmp_path: Path) -> None:
+    down = OrgContextUnavailable("the hub did not answer the search: down")
+    tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
+
+    partly = Shelf({"deploy": ("ctx_a",), "выкладка": down})
+    found = asyncio.run(
+        ContextSearchTool(partly).run(SearchArgs(query="deploy", also=("выкладка",)), tool_ctx)
+    )
+    assert found_ids(found.content) == ["ctx_a"]
+
+    gone = ContextSearchTool(Shelf({"deploy": down, "выкладка": down}))
+    with pytest.raises(ToolError, match="did not answer the search"):
+        asyncio.run(gone.run(SearchArgs(query="deploy", also=("выкладка",)), tool_ctx))
+
+
+def test_nothing_found_names_every_wording_and_a_repeat_is_asked_once(tmp_path: Path) -> None:
+    shelf = Shelf({"deploy": (), "выкладка": ()})
+    tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
+    args = SearchArgs(query="deploy", also=("выкладка", "deploy"))
+
+    found = asyncio.run(ContextSearchTool(shelf).run(args, tool_ctx))
+
+    assert found.content == "No page of the organization's context matches 'deploy' or 'выкладка'."
+    assert sorted(shelf.asked) == ["deploy", "выкладка"]
+    with pytest.raises(ValidationError):
+        SearchArgs(query="a", also=("b", "c", "d"))
 
 
 def test_an_agent_suggests_a_page_that_waits_for_a_person(tmp_path: Path) -> None:
