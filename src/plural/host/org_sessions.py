@@ -159,7 +159,10 @@ class OrgSessions:
                     title=room.title,
                     agent=None,
                     status=room.status.value,
-                    owner_account=room.owner_account_id,
+                    # One's own session is asked directly: the inbox has nobody else to ask.
+                    owner_account=""
+                    if room.owner_account_id == view.me.account_id
+                    else room.owner_account_id,
                     organization=organization,
                 )
                 found[room.id] = (item.id, session)

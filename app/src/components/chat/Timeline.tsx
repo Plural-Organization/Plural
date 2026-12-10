@@ -25,6 +25,7 @@ import { Spinner } from "../ui/spinner";
 import { Markdown } from "./Markdown";
 import { DocCard, OpenDoc } from "./DocCard";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
+import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
 import { DiffStats, DiffView, looksLikeDiff, parseDiff } from "./DiffView";
 import { Critter } from "../details/Crew";
 import { Activity } from "./Activity";
@@ -224,13 +225,6 @@ const ChatRow = memo(function ChatRow({ item }: { item: Item<"chat"> }) {
   );
 });
 
-// Whole tool names only, so a tool named "unread_count" or "playlist" is not a file read or a search.
-const EDIT_TOOLS = /^(edit|multi_?edit|edit_file|write|write_file|patch|apply_patch|str_replace(_editor)?)$/i;
-const SEARCH_TOOLS = /^(grep|glob|search|find|ls|list|list_dir|list_files)$/i;
-const READ_TOOLS = /^(read|read_file|view|cat)$/i;
-const WEB_TOOLS = /^(web_?fetch|web_?search|fetch|http)$/i;
-
-const CONTEXT_TOOLS = /^context_(search|read)$/;
 // Each page in a context tool's answer starts "## <icon> <title> · page <id> · <scope>".
 const PAGE_HEADING = /^## (.+?) · page (ctx_[A-Za-z0-9]+) · (organization|channel)$/gm;
 
@@ -241,15 +235,11 @@ export function reliedOn(output: string): { id: string; title: string; scope: st
   return [...pages.values()];
 }
 
+// Whole tool names only (see `toolKind`), so a tool named "unread_count" is not a file read.
+const ICONS = { context: BookOpenIcon, terminal: SquareTerminalIcon, ask: CircleHelpIcon, edit: FileDiffIcon, search: SearchIcon, read: FileTextIcon, web: GlobeIcon, other: WrenchIcon };
+
 function toolIcon(name: string) {
-  if (CONTEXT_TOOLS.test(name)) return BookOpenIcon;
-  if (name === "bash" || name === "shell" || name === "run") return SquareTerminalIcon;
-  if (name === "ask_user") return CircleHelpIcon;
-  if (EDIT_TOOLS.test(name)) return FileDiffIcon;
-  if (SEARCH_TOOLS.test(name)) return SearchIcon;
-  if (READ_TOOLS.test(name)) return FileTextIcon;
-  if (WEB_TOOLS.test(name)) return GlobeIcon;
-  return WrenchIcon;
+  return ICONS[toolKind(name)];
 }
 
 /** Which tool rows are open and which work groups are unfolded, kept above the groups so a group
@@ -272,7 +262,10 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
   // An edit's change, whether the host sent it as a diff or the tool wrote one as its output.
   const diffText = item.status === "running" ? null : (item.diff ?? (looksLikeDiff(item.output) ? item.output : null));
   const stats = useMemo(() => (diffText ? parseDiff(diffText) : null), [diffText]);
-  const canOpen = body.trim() !== "";
+  // The agent's few words on a command stand in for it; the command itself opens with the output.
+  const said = typeof item.call.args.description === "string" ? item.call.args.description.trim() : "";
+  const shown = said !== "" ? `$ ${item.call.subject}${body.trim() !== "" ? `\n\n${body}` : ""}` : body;
+  const canOpen = shown.trim() !== "";
   const failed = item.status === "failed";
   const running = item.status === "running";
   const showDiff = item.diff !== null && !running;
@@ -297,10 +290,10 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         <span className={cn("flex size-4 shrink-0 items-center justify-center", failed ? "text-tool-error-icon" : running ? "text-foreground" : "text-muted-foreground")}>
           {running ? <Spinner size="sm" /> : failed ? <XIcon className="size-3.5" /> : <Icon className="size-3.5" />}
         </span>
-        <span className={cn("shrink-0 font-medium", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>
-          {item.call.name === "ask_user" ? (running ? "Asking" : "Asked") : item.call.name === "context_search" ? t("Searched the team's pages") : item.call.name === "context_read" ? t("Read a team page") : item.call.name}
+        <span hidden={said !== ""} className={cn("shrink-0 font-medium", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>
+          {said !== "" ? null : item.call.name === "ask_user" ? (running ? "Asking" : "Asked") : item.call.name === "context_search" ? t("Searched the team's pages") : item.call.name === "context_read" ? t("Read a team page") : item.call.name}
         </span>
-        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{item.call.subject}</span>
+        {said !== "" ? <span className={cn("min-w-0 truncate", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{item.call.subject}</span>}
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}
         {canOpen ? (
           <ChevronRightIcon
@@ -340,27 +333,28 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
             showDiff ? "whitespace-pre" : "whitespace-pre-wrap wrap-break-word",
           )}
         >
-          {showDiff ? <Diff text={item.diff!} /> : body}
+          {showDiff ? <Diff text={item.diff!} /> : shown}
         </pre>
       ) : null}
     </div>
   );
 }, (a, b) => a.item === b.item && a.open === b.open);
 
-/** A long run of tool calls folds its older steps behind one toggle, so the answer stays in view.
- * Running steps always show, a failure among the folded ones is named, and a fold only happens
- * when it hides enough rows to be worth a click. */
-const KEEP_OPEN = 3;
-const MIN_FOLDED = 4;
+/** A run of tool calls folds its finished steps into one line that says what they did ("Ran 3
+ * commands, read 2 files"), so the answer stays in view; a click opens them. The step running now
+ * and those after it always show, a failure among the folded ones is named, and one step alone
+ * stays a row of its own. */
+const MIN_FOLDED = 2;
 
 const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: { items: Item<"tool">[]; unfolded: boolean; onUnfold: () => void; rows: Disclosure }) {
   const regionId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const folding = useRef(false);
   const firstRunning = items.findIndex((item) => item.status === "running");
-  const foldable = Math.max(0, Math.min(items.length - KEEP_OPEN, firstRunning === -1 ? Infinity : firstRunning));
+  const foldable = firstRunning === -1 ? items.length : firstRunning;
   const canFold = foldable >= MIN_FOLDED;
   const failed = items.slice(0, foldable).filter((item) => item.status === "failed").length;
+  const summary = useMemo(() => workSummary(items.slice(0, foldable).map((item) => item.call.name)), [items, foldable]);
 
   // Folding shrinks the list under the toggle: keep the toggle in view and under the keyboard.
   useEffect(() => {
@@ -383,13 +377,13 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
             folding.current = unfolded;
             onUnfold();
           }}
-          className="flex h-7 w-full items-center gap-2 rounded-md px-1 text-left text-xs text-muted-foreground outline-none transition-colors duration-150 hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn("flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", unfolded && "text-foreground")}
         >
           <span className="flex size-4 shrink-0 items-center justify-center">
             <ChevronRightIcon className={cn("size-3.5 transition-[rotate] duration-150 motion-reduce:transition-none", unfolded && "rotate-90")} />
           </span>
-          <span>{unfolded ? `Hide ${foldable} ${foldable === 1 ? "step" : "steps"}` : `${foldable} earlier ${foldable === 1 ? "step" : "steps"}`}</span>
-          {failed > 0 ? <span className="text-destructive-foreground">· {failed} failed</span> : null}
+          <span className="min-w-0 truncate">{summary}</span>
+          {failed > 0 ? <span className="shrink-0 text-destructive-foreground">· {failed} failed</span> : null}
         </button>
       ) : null}
       {canFold ? (

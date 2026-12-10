@@ -6,10 +6,10 @@ import { ArchiveIcon, BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronRightIcon,
 import { useCallback, useState, type ReactNode } from "react";
 import type { HubChannel, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
+import { PersonAvatar } from "./people";
 import { cn } from "~/lib/utils";
 import { orderRooms } from "~/lib/roomOrder";
 import type { WayIn } from "~/state/hub";
-import { Avatar } from "../chat/Timeline";
 import { shell } from "~/platform";
 import type { HubAsk } from "../HubDialogs";
 import { Button } from "../ui/button";
@@ -97,7 +97,7 @@ function RoomPreview({ room, ownerName, repo, way, onOpen, onAskIn, children }: 
           <PreviewCard.Popup className="w-72 origin-(--transform-origin) rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg outline-none transition-[opacity,scale] duration-150 data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
             <div className="flex items-start gap-2.5">
               <span className="relative shrink-0">
-                <Avatar name={ownerName || room.owner_account_id} className="block size-9" />
+                <PersonAvatar profile={undefined} account={room.owner_account_id} name={ownerName || undefined} size={36} />
                 <span className={cn("absolute -end-0.5 -bottom-0.5 size-3 rounded-full border-2 border-popover", DOT[room.status])} />
               </span>
               <div className="min-w-0 flex-1">
@@ -208,7 +208,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
             className={cn("flex w-full min-w-0 gap-2 phone:min-h-11 phone:py-2.5 phone:text-base pointer-coarse:pe-10 rounded-md py-1 ps-2 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover disabled:cursor-default disabled:text-sidebar-muted-foreground disabled:hover:bg-transparent data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground", note === null ? "min-h-8 items-center" : "items-start")}
           >
             <span className={cn("relative shrink-0", note !== null && "mt-0.5")}>
-              <Avatar name={name || room.owner_account_id} className={cn("block size-5", gone && "opacity-50 grayscale")} />
+              <PersonAvatar profile={undefined} account={room.owner_account_id} name={name || undefined} size={20} className={cn(gone && "opacity-50 grayscale")} />
               <span className={cn("absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-sidebar", gone ? "bg-muted-foreground/40" : DOT[room.status])} title={t(room.status)} />
             </span>
             <span className="min-w-0 flex-1">
@@ -233,23 +233,13 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
             </span>
           </button>
         </RoomPreview>
-        {joined.has(room.id) ? (
+        {/* A room someone joined from here is still theirs to manage: leaving it only drops it on this computer. */}
+        {joined.has(room.id) || room.owner_account_id === me || manages ? (
           <Menu>
             <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
               <EllipsisIcon />
             </MenuTrigger>
-            <MenuPopup align="end" className="min-w-48">
-              <MenuItem variant="destructive" onClick={() => onLeave(room.id)}>
-                <DoorOpenIcon /> {t("Leave and forget")}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        ) : room.owner_account_id === me || manages ? (
-          <Menu>
-            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
-              <EllipsisIcon />
-            </MenuTrigger>
-            <MenuPopup align="end" className="min-w-64">
+            <MenuPopup align="end" className={room.owner_account_id === me || manages ? "min-w-64" : "min-w-48"}>
               {room.entry === "owner" ? (
                 <>
                   <MenuItem onClick={() => onAsk({ kind: "skills", at: { level: "room", room, may: true } })}>
@@ -278,9 +268,16 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
                   <MenuSeparator />
                 </>
               ) : null}
+              {joined.has(room.id) ? (
+                <MenuItem variant="destructive" onClick={() => onLeave(room.id)}>
+                  <DoorOpenIcon /> {t("Leave and forget")}
+                </MenuItem>
+              ) : null}
+              {room.owner_account_id === me || manages ? (
               <MenuItem variant="destructive" onClick={() => onRemoveRoom(room.channel_id, room.id)}>
                 <XIcon /> {t("Remove from channel")}
               </MenuItem>
+              ) : null}
             </MenuPopup>
           </Menu>
         ) : null}

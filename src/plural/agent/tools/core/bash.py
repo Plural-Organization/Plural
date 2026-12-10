@@ -20,6 +20,15 @@ class BashArgs(ToolArgs):
     timeout_s: float = Field(
         default=120, gt=0, le=600, description="Timeout in seconds (default 120, at most 600)."
     )
+    # Shown in the room in place of the command; approvals and policies still match the command.
+    description: str = Field(
+        default="",
+        max_length=120,
+        description=(
+            "A few words on what the command does, in the language of the conversation, shown to "
+            'the people in the room, e.g. "Pull the repositories" or "Run the tests".'
+        ),
+    )
 
 
 class BashTool(TypedTool[BashArgs]):

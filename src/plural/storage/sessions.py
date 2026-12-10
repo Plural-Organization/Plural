@@ -51,7 +51,10 @@ def session_path(data_dir: Path, room: str) -> Path:
 
 
 def _one_line(text: str) -> str:
-    line = next((entry.strip() for entry in text.splitlines() if entry.strip()), "")
+    # A prompt that opens with a quote is named by its own first line.
+    lines = [entry.strip() for entry in text.splitlines() if entry.strip()]
+    line = next((entry for entry in lines if not entry.startswith(">")), lines[0] if lines else "")
+    line = line.lstrip("> ").strip()
     return line if len(line) <= TITLE_CHARS else f"{line[: TITLE_CHARS - 1]}…"
 
 

@@ -22,10 +22,18 @@ from plural.fake_hub.local import link_computer as sign_in
 from plural.host.account import AccountStore
 from plural.host.config import HostSettings
 from plural.host.hub import HubPresence, HubRefused, HubUnreachable, open_hub_presence
-from plural.protocol.hub import RoomVisibility, SharedRoomPublish
-from plural.protocol.models import SessionState
+from plural.protocol.events import PromptAccepted
+from plural.protocol.hub import RoomVisibility, SharedRoomPublish, SharedRoomUpdate
+from plural.protocol.models import (
+    Delivery,
+    Origin,
+    Provenance,
+    Role,
+    SessionState,
+)
 from plural.security.identity import Identity, authorization
 from plural.storage.sessions import fork_session, session_path
+from plural.storage.sqlite_store import SqliteEventStore
 
 ROOM = "r_01M8YEAQSYHQS4KYQ2K3GJBY5S"
 OWNER = {"x-plural-fake-account": "a_dev", "idempotency-key": "setup-request"}
@@ -257,6 +265,37 @@ async def test_a_restricted_room_is_published_that_way_the_first_time(tmp_path: 
     published = hub.bodies[0]
     assert isinstance(published, SharedRoomPublish)
     assert published.visibility == RoomVisibility.HIDDEN
+
+
+async def test_a_room_started_without_a_title_is_named_by_its_first_prompt(tmp_path: Path) -> None:
+    hub = Answers()
+    presence = await open_presence(tmp_path, hub, Memory(), "ch_one")
+    assert presence is not None
+    assert await presence.step() is None
+    first = hub.bodies[0]
+    assert isinstance(first, SharedRoomPublish)
+    assert first.title is None
+
+    store = await SqliteEventStore.open(session_path(tmp_path, ROOM))
+    await store.append(
+        PromptAccepted(
+            prompt_id="pm_1",
+            author_id="p_host",
+            text="> a line someone quoted\nfix the login bug\nplease",
+            delivery=Delivery.NOW,
+            provenance=Provenance(
+                initiator_id="p_host", initiator_role=Role.HOST, origin=Origin.DIRECT
+            ),
+        ),
+        event_id="e_1",
+        ts=datetime.now(UTC),
+        actor_id="p_host",
+    )
+    await store.close()
+    assert await presence.step() is None
+    named = hub.bodies[-1]
+    assert isinstance(named, SharedRoomUpdate)
+    assert named.title == "fix the login bug"
 
 
 def test_a_fork_of_a_shared_room_is_private(tmp_path: Path) -> None:

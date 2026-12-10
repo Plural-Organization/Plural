@@ -26,7 +26,7 @@ import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
 import { ChannelChat } from "./components/hub/ChannelChat";
 import { ContextTarget, ConversationFace, conversationName } from "./components/hub/DirectMessages";
-import { asShown, nameOf } from "./components/hub/people";
+import { asShown, nameOf, OrgProfiles } from "./components/hub/people";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Backdrop } from "./components/Backdrop";
 import { useStoredWidth } from "./components/ResizeHandle";
@@ -393,7 +393,8 @@ export function App() {
   const [contextFor, setContextFor] = useState<{ channel: string | null; from?: ChatMessage | null } | null>(null);
   const chat = useOrgChat(view?.organization.id ?? null, organization.refresh);
   // Only what this shell draws: a message in a channel renders the chat itself, not the whole app.
-  const chatMe = useChat(chat, (state) => state.me);
+  // A profile kept from before (see the chat's `known`) is this person's only while the same account is signed in.
+  const chatMe = useChat(chat, (state) => (state.me?.account_id === view?.me.account_id ? state.me : null));
   const chatProfiles = useChat(chat, (state) => state.profiles);
   const chatConversations = useChat(chat, (state) => state.conversations);
   const contextAt = useChat(chat, (state) => state.contextAt);
@@ -738,6 +739,7 @@ export function App() {
   return (
     <SetupContext.Provider value={setup}>
     <PhoneBack.Provider value={phone ? back : null}>
+    <OrgProfiles value={shownProfiles}>
     {intro ? <Intro onDone={endIntro} /> : null}
     <div className="relative flex h-full flex-col bg-sidebar">
       <WindowBar
@@ -1206,6 +1208,7 @@ export function App() {
         </DialogPopup>
       </Dialog>
     </div>
+    </OrgProfiles>
     </PhoneBack.Provider>
     </SetupContext.Provider>
   );

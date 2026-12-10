@@ -2,7 +2,7 @@
 // card that opens on a click, with the banner, the about and the status they set (ADR 0026).
 import { Popover } from "@base-ui/react/popover";
 import { PencilIcon } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { createContext, use, type ReactElement, type ReactNode } from "react";
 import { PLURAL_ACCOUNT, type OrgMember, type Presence, type Profile } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -48,7 +48,12 @@ export function PresenceDot({ presence, size = 10, className }: { presence: Pres
 }
 
 /** A picture, or the person's orb with their initial. */
-export function PersonAvatar({ profile, account, name, size = 32, presence, ring, className }: { profile: Profile | undefined; account: string; /** The name it stands for here, a nickname if there is one. */ name?: string; size?: number; presence?: Presence | null; /** A ring round it in this colour, as on a card. */ ring?: string; className?: string }) {
+/** The people of the organization on screen, as it shows them; a face drawn without a profile of its own takes theirs. */
+export const OrgProfiles = createContext<Record<string, Profile>>({});
+
+export function PersonAvatar({ profile: given, account, name, size = 32, presence, ring, className }: { profile: Profile | undefined; account: string; /** The name it stands for here, a nickname if there is one. */ name?: string; size?: number; presence?: Presence | null; /** A ring round it in this colour, as on a card. */ ring?: string; className?: string }) {
+  const known = use(OrgProfiles);
+  const profile = given ?? known[account];
   const initial = [...(name || profile?.display_name || account).trim()][0]?.toUpperCase() ?? "?";
   const dot = Math.max(8, Math.round(size * 0.32));
   if (account === PLURAL_ACCOUNT) {
