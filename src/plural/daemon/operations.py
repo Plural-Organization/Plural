@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from plural.agent_setup import AgentSetup, AgentSetupError, Choice
 from plural.client.reconnect import JoinLink
-from plural.daemon.rooms import RoomError, Rooms
+from plural.daemon.rooms import Room, RoomError, Rooms
 from plural.host.control import AgentConfig
 from plural.host.system import UlidGenerator
 from plural.protocol.hub import RoomVisibility
@@ -224,11 +224,12 @@ class Operations:
         folder = await asyncio.to_thread(_existing_folder, info.workspace)
         if folder is None:
             raise Problem(409, "folder_missing", "the folder of this session is gone")
-        config = self._resume_config(room)
+        own = self._room_config(room)
         # The channel lists the room by name; a session without one of its own stays unnamed.
         title = info.title[:80] if channel and info.title != UNTITLED else None
-        try:
-            started = await self.rooms.start(
+
+        async def start(config: AgentConfig) -> Room:
+            return await self.rooms.start(
                 folder,
                 title,
                 name=name,
@@ -237,6 +238,16 @@ class Operations:
                 resume=room,
                 channel=channel,
             )
+
+        try:
+            try:
+                started = await start(own or self.agent_config(self.agent.store.current()))
+            except RoomError as error:
+                # The room's own agent no longer starts (its app was removed, signed out): the
+                # session still opens, on this computer's agent.
+                if own is None or error.code != "agent_failed":
+                    raise
+                started = await start(self.agent_config(self.agent.store.current()))
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
         return started.public(), True
@@ -320,16 +331,16 @@ class Operations:
         except AgentSetupError as error:
             raise Problem(409, "agent_not_ready", str(error)) from error
 
-    def _resume_config(self, room: str) -> AgentConfig:
-        """The agent the room last ran on; this computer's agent when it had none saved or that
-        one cannot run any more (its key was removed, its app signed out)."""
+    def _room_config(self, room: str) -> AgentConfig | None:
+        """The agent the room last ran on, or None when it had none saved or that one cannot be
+        set up any more (its key was removed)."""
         saved = self._room_agents().get(room)
-        if saved is not None:
-            try:
-                return self.agent.config(_room_choice(saved))
-            except (AgentSetupError, ValidationError):
-                pass
-        return self.agent_config(self.agent.store.current())
+        if saved is None:
+            return None
+        try:
+            return self.agent.config(_room_choice(saved))
+        except (AgentSetupError, ValidationError):
+            return None
 
     def _room_agents(self) -> dict[str, Any]:
         try:

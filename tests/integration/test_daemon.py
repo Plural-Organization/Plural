@@ -1053,6 +1053,12 @@ async def test_a_continued_session_comes_back_with_its_own_agent(tmp_path: Path)
         (state / "room_agents.json").write_text(json.dumps(saved))
         status, room = await call("POST", "/v1/sessions/r_kept2/resume")
         assert (status, room["agent"]) == (201, "Ollama (local) · llama3.2:1b")
+        # And so does one whose agent the host refuses at start.
+        await stop("r_kept2")
+        saved["r_kept2"] = {"preset": "codex_cli", "model": "refuse"}
+        (state / "room_agents.json").write_text(json.dumps(saved))
+        status, room = await call("POST", "/v1/sessions/r_kept2/resume")
+        assert (status, room["agent"]) == (201, "Ollama (local) · llama3.2:1b")
 
         # Deleting a session forgets its agent.
         await stop("r_kept1")
