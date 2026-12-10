@@ -369,6 +369,19 @@ async def test_a_plural_tool_called_as_claude_codes_own_still_runs(tmp_path: Pat
     assert events[-1] == Stop(reason="tool_use")
 
 
+async def test_claude_code_says_how_long_its_cache_lasts(tmp_path: Path) -> None:
+    written = {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": 3675}
+    usage = {"input_tokens": 3, "cache_creation_input_tokens": 3675, "cache_creation": written}
+    cli = fake_cli(
+        tmp_path, {"structured_output": {"text": "ok", "tool_calls": []}, "usage": usage}
+    )
+    provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
+    assert provider.cache_ttl_s is None
+    request = LlmRequest(system="", messages=(LlmMessage(role="user", content="hi"),))
+    [event async for event in provider.stream(request, cancel=asyncio.Event())]
+    assert provider.cache_ttl_s == 3600
+
+
 async def test_the_context_is_the_last_request_of_the_answer(tmp_path: Path) -> None:
     first = {"input_tokens": 2, "cache_creation_input_tokens": 1849, "output_tokens": 30}
     last = {

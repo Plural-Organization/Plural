@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from plural.agent.providers.base import Effort
@@ -67,6 +67,11 @@ class HostSettings(BaseSettings):
     context_window: int | None = Field(default=None, gt=0)
     compact_reserve: int = Field(default=16_384, ge=0)
     compact_keep: int = Field(default=20_000, ge=0)
+    # Below this a conversation is never summarized on its own: too little to be worth a summary.
+    compact_at: int = Field(default=160_000, ge=100_000)
+    # A quiet room is summarized before its prompt cache lapses once the conversation is this big;
+    # 0 turns it off.
+    idle_compact_at: int = Field(default=100_000, ge=0)
     dump_requests: bool = False
     approval_timeout_s: float = Field(default=120, gt=0)
     token_ttl_s: int = Field(default=86_400, gt=0, le=86_400)
@@ -100,6 +105,12 @@ class HostSettings(BaseSettings):
     web_search_region: str | None = None
     web_search_country: str | None = None
     web_search_timezone: str | None = None
+
+    @field_validator("idle_compact_at")
+    @classmethod
+    def _idle_floor(cls, value: int) -> int:
+        # As in Claude Code, a smaller conversation is not worth summarizing in a pause.
+        return max(value, 100_000) if value else 0
 
     @model_validator(mode="after")
     def _use_preset(self) -> Self:

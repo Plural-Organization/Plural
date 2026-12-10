@@ -85,6 +85,7 @@ from plural.host.inbox import (
     HubQuestion,
     HubQuestionGone,
     HubSweep,
+    IdleCompactionDue,
     Inbox,
     InboxMessage,
     Incoming,
@@ -367,6 +368,10 @@ MAX_SHOWN_CHARS = 20_000
 MAX_LINE_CHARS = 80
 LINE_INTERVAL_S = 1.0
 QUESTION_TIMEOUT_S = 300.0
+# A quiet room is summarized at this share of its prompt cache's life, before the cache lapses,
+# and only on a cache of at least half an hour: a five-minute cache lapses in a coffee break.
+IDLE_SHARE_OF_TTL = 0.9
+IDLE_MIN_TTL_S = 1800.0
 
 
 def _check_points(kind: BoardShape, points: tuple[float, ...]) -> None:
@@ -438,6 +443,9 @@ class SessionActor:
         max_pending_joins: int = 5,
         max_participants: int = 20,
         hub: HubAdmission | None = None,
+        # A quiet room whose conversation is at least this big is summarized before its cache
+        # lapses; 0 never does.
+        idle_compact_at: int = 0,
         briefing: BriefingService | None = None,
         ledger: ChangeLedger | None = None,
         imported: BriefingImport | None = None,
@@ -530,6 +538,9 @@ class SessionActor:
         self._preview = PreviewProxy(publisher.room, online=publisher.is_online)
         self._state = SessionState()
         self._streaming: dict[str, str] = {}
+        self._idle_compact_at = idle_compact_at
+        self._idle_timer: asyncio.TimerHandle | None = None
+        self._idle_run: str | None = None
         self._timers: dict[str, asyncio.TimerHandle] = {}
 
     @property
@@ -661,6 +672,8 @@ class SessionActor:
                 sweeper.cancel()
             for timer in self._disconnecting.values():
                 timer.cancel()
+            if self._idle_timer is not None:
+                self._idle_timer.cancel()
             if self._hub is not None:
                 await self._hub.stop()
 
@@ -860,6 +873,8 @@ class SessionActor:
                 await self._emit(replied, actor_id=invoker_id)
             case PluginLineUpdate(plugin=plugin, text=text):
                 await self._plugin_line(plugin, text)
+            case IdleCompactionDue():
+                await self._compact_while_idle()
             case PluginLineFlush(plugin=plugin):
                 text = self._lines_waiting.pop(plugin, None)
                 if text is not None:
@@ -2445,6 +2460,7 @@ class SessionActor:
         await self._record_usage()
         run = self._state.run
         await self._emit(RunEnded(run_id=run_id, reason=reason, usage=usage, error=error))
+        self._plan_idle_compaction(after=run_id)
         changes, self._run_changes = self._run_changes, None
         if run is not None and self._plugins is not None and changes is not None:
             if run.prompt_id in self._hook_prompts:
@@ -2915,6 +2931,41 @@ class SessionActor:
             raise NotFound(f"participant {participant_id}")
         if target.role is Role.HOST:
             raise Conflict("host role cannot be changed")
+
+    def _plan_idle_compaction(self, *, after: str) -> None:
+        """Summarize a big conversation shortly before its prompt cache lapses, as Claude Code
+        does: then the summary reads the conversation from the cache, and whoever comes back
+        starts from the summary instead of writing the whole conversation to the cache again.
+        Only on a cache that lasts long enough that a short pause in the work does not set it off.
+        """
+        if self._idle_timer is not None:
+            self._idle_timer.cancel()
+            self._idle_timer = None
+        idle_run, self._idle_run = self._idle_run, None
+        ttl = self._agent.cache_ttl_s
+        if idle_run == after or not self._idle_compact_at or ttl is None or ttl < IDLE_MIN_TTL_S:
+            return
+        if self._agent.fill().tokens < self._idle_compact_at:
+            return
+        self._idle_timer = asyncio.get_running_loop().call_later(
+            ttl * IDLE_SHARE_OF_TTL, self._inbox.put, IdleCompactionDue()
+        )
+
+    async def _compact_while_idle(self) -> None:
+        self._idle_timer = None
+        if self._state.run is not None or self._agent.active or not self._agent.can_compact:
+            return
+        tokens = self._agent.fill().tokens
+        if tokens < self._idle_compact_at:
+            return
+        run_id = self._ids.new("run_")
+        log.info("context.idle_compaction", tokens=tokens)
+        provenance = direct(self._host.id, Role.HOST)
+        await self._emit(
+            RunStarted(run_id=run_id, prompt_id="", provenance=provenance), actor_id=self._host.id
+        )
+        self._idle_run = run_id
+        self._agent.compact(run_id, reason="idle")
 
     def _cancel_timer(self, approval_id: str) -> None:
         timer = self._timers.pop(approval_id, None)

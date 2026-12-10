@@ -476,6 +476,7 @@ async def _assemble(
             context_window=settings.context_window,
             compact_reserve=settings.compact_reserve,
             keep_recent=settings.compact_keep,
+            compact_at=settings.compact_at,
         ),
     )
     delegate.attach(lambda: loop)
@@ -584,6 +585,7 @@ async def _assemble(
         max_pending_joins=settings.max_pending_joins,
         max_participants=settings.max_participants,
         hub=hub,
+        idle_compact_at=settings.idle_compact_at,
         briefing=briefing,
         ledger=ledger,
         imported=imported,

@@ -8,6 +8,7 @@ import structlog
 
 from plural.agent.context.briefing import BRIEFING_TAG
 from plural.agent.context.compaction import (
+    IN_PLACE_PROMPT,
     SUMMARY_SYSTEM,
     CompactionFailed,
     compacted,
@@ -142,6 +143,9 @@ class LoopLimits:
     context_window: int | None = None
     # Room left for the reply: the conversation is summarized once it leaves less than this.
     compact_reserve: int = 16_384
+    # Summarized at this size even when the window holds far more: every model call reads the
+    # whole conversation again, so a large window filled to its end costs the most per step.
+    compact_at: int = 160_000
     # The newest part of the conversation a compaction keeps as it is, in estimated tokens.
     keep_recent: int = 20_000
     retries: int = 3
@@ -300,6 +304,12 @@ class AgentLoop:
     def request_compaction(self) -> None:
         self._compact_requested = True
 
+    @property
+    def cache_ttl_s(self) -> float | None:
+        """How long the main model's provider keeps the conversation cached, if it says."""
+        ttl = getattr(self._models.main.inner, "cache_ttl_s", None)
+        return ttl if isinstance(ttl, (int, float)) and ttl > 0 else None
+
     def fill(self) -> ContextFill:
         window = self._window or FALLBACK_WINDOW
         tokens = self._tokens()
@@ -311,13 +321,15 @@ class AgentLoop:
     def can_compact(self) -> bool:
         return len(self._conversation) >= 2
 
-    async def compact(self, *, cancel: asyncio.Event) -> AsyncIterator[AgentEvent]:
+    async def compact(
+        self, *, cancel: asyncio.Event, reason: str = "manual"
+    ) -> AsyncIterator[AgentEvent]:
         """Summarize the conversation now, outside a prompt, so everyone sees it happen."""
         self._usage = Usage()
         span = self._begin("compact", "")
         yield Compacting(self._tokens())
         try:
-            yield await self._compact(None, cancel, reason="manual")
+            yield await self._compact(None, cancel, reason=reason)
         except CompactionFailed as error:
             self._end(span, RunEndReason.ERROR, str(error))
             yield RunEnd(RunEndReason.ERROR, self._usage, f"compaction failed: {error}")
@@ -639,7 +651,7 @@ class AgentLoop:
 
     def _threshold_of(self, window: int) -> int:
         # A window smaller than twice the reserve still gets half of itself for the conversation.
-        return max(window - self._limits.compact_reserve, window // 2)
+        return min(max(window - self._limits.compact_reserve, window // 2), self._limits.compact_at)
 
     def _threshold(self) -> int | None:
         """The size at which the conversation is summarized; None before the window is known."""
@@ -698,13 +710,7 @@ class AgentLoop:
         if written is not None:
             summary, role = written, "hook"
         else:
-            request = LlmRequest(
-                system=SUMMARY_SYSTEM,
-                messages=(LlmMessage(role="user", content=summary_request(history, previous)),),
-            )
-            summary, role = await self._models.tagged(
-                request, cancel, tag="summary", purpose="compact", counted=self._count
-            )
+            summary, role = await self._summarize(history, previous, cancel)
         summary = with_files(summary, history, previous)
         tail = self._conversation[end:]
         before = self._tokens()
@@ -723,6 +729,44 @@ class AgentLoop:
             summary_chars=len(summary),
         )
         return Compacted(summary, before, kept_from=kept_from(tail[0]) if tail else None)
+
+    async def _summarize(
+        self, history: Sequence[Message], previous: str | None, cancel: asyncio.Event
+    ) -> tuple[str, str]:
+        """A checkpoint of the conversation.
+
+        Without a fast model, the main model is asked at the conversation's end: the request is
+        the agent's own with one more message, so it reads what the provider has cached instead
+        of writing it all again, and it sees the tool results whole. A fast model, or that failing,
+        gets the older part written out as text in a request of its own.
+        """
+        if self._conversation and self._models.helper is None:
+            sent = await self._hooks.request(self._request())
+            request = sent.model_copy(
+                update={
+                    "messages": (*sent.messages, LlmMessage(role="user", content=IN_PLACE_PROMPT))
+                }
+            )
+            try:
+                return await self._models.tagged(
+                    request,
+                    cancel,
+                    tag="summary",
+                    purpose="compact",
+                    counted=self._count,
+                    main=True,
+                )
+            except CompactionFailed as error:
+                if cancel.is_set():
+                    raise
+                log.warning("agent.compaction_in_place_failed", error=str(error))
+        request = LlmRequest(
+            system=SUMMARY_SYSTEM,
+            messages=(LlmMessage(role="user", content=summary_request(history, previous)),),
+        )
+        return await self._models.tagged(
+            request, cancel, tag="summary", purpose="compact", counted=self._count
+        )
 
     async def brief(self, instruction: str, *, cancel: asyncio.Event) -> str:
         """Write a briefing of the conversation, outside any run, without changing it."""

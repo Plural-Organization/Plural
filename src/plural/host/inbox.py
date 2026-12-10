@@ -197,6 +197,11 @@ class PluginLineUpdate:
 
 
 @dataclass(frozen=True, slots=True)
+class IdleCompactionDue:
+    """The room has been quiet for most of the prompt cache's life."""
+
+
+@dataclass(frozen=True, slots=True)
 class PluginLineFlush:
     plugin: str
 
@@ -294,6 +299,7 @@ InboxMessage = (
     | PluginNotify
     | PluginLineUpdate
     | PluginLineFlush
+    | IdleCompactionDue
     | QuestionNeeded
     | DelegationNeeded
     | PeopleDropped

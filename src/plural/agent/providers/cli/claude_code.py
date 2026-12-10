@@ -105,6 +105,25 @@ def _usage(data: object) -> Usage | None:
     )
 
 
+def _cache_ttl(usage: object) -> float | None:
+    """How long the prompt cache keeps what this answer wrote: Claude Code writes an hour's
+    cache for a subscription and five minutes' otherwise, and says which in its usage."""
+    if not isinstance(usage, dict):
+        return None
+    written = cast("dict[str, object]", usage).get("cache_creation")
+    if not isinstance(written, dict):
+        return None
+    counts = cast("dict[str, object]", written)
+    for key, seconds in (
+        ("ephemeral_1h_input_tokens", 3600.0),
+        ("ephemeral_5m_input_tokens", 300.0),
+    ):
+        value = counts.get(key)
+        if isinstance(value, int) and value > 0:
+            return seconds
+    return None
+
+
 def _last_usage(usage: object) -> Usage | None:
     """The last request's usage, which a result's `iterations` lists after the others."""
     if not isinstance(usage, dict):
@@ -240,6 +259,8 @@ class ClaudeCodeProvider(CliProvider):
     def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
         super().__init__(model=model, workspace=workspace, cli=cli)
         self._window: int | None = None
+        # None until an answer writes to the prompt cache and so says how long it lasts.
+        self.cache_ttl_s: float | None = None
         self._sessions: OrderedDict[str, _Session] = OrderedDict()
 
     async def close(self) -> None:
@@ -512,6 +533,7 @@ class ClaudeCodeProvider(CliProvider):
         session.images += sum(len(message.images) for message in fresh)
         session.sent = request.messages
         self._window = _window(result) or self._window
+        self.cache_ttl_s = _cache_ttl(result.get("usage")) or self.cache_ttl_s
         # A result sums every request Claude Code made for this answer; the last one holds the
         # conversation as it now stands.
         usage = _usage(result.get("usage"))
