@@ -610,8 +610,12 @@ QUESTION_ITEMS: Final = 4
 QUESTION_OPTIONS: Final = 4
 
 
+# An answer's label is read in full in every client (the cards wrap it), so a sentence fits.
+QUESTION_LABEL: Final = 200
+
+
 class QuestionOption(Model):
-    label: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1, max_length=QUESTION_LABEL)
     description: str = Field(default="", max_length=300)
 
 
