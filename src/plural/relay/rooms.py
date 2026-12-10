@@ -25,6 +25,7 @@ from plural.protocol.relay import (
     RelayOpen,
 )
 from plural.relay.entitlements import EntitlementWatch, Outcome
+from plural.relay.journal import Journal, NoJournal
 from plural.relay.limits import PeerGate, RelayLimits, Throttle, TokenBucket, peer_of
 from plural.security.succession import InvalidSuccession, verify_succession
 from plural.security.tokens import TokenVerifier
@@ -149,12 +150,14 @@ class Rooms:
         proxy_hops: int = 0,
         entitlements: EntitlementWatch | None = None,
         require_account: bool = False,
+        journal: Journal | None = None,
     ) -> None:
         # Requiring accounts with nothing to judge a certificate by would let everyone in, quietly.
         if require_account and entitlements is None:
             raise ValueError("require_account needs an EntitlementWatch")
         self._entitlements = entitlements
         self._require_account = require_account
+        self.journal: Journal = journal or NoJournal()
         self._limits = limits
         self._clock = clock
         self._proxy_hops = proxy_hops
@@ -209,7 +212,7 @@ class Rooms:
             await socket.close(CLOSE_RATE_LIMITED)
             return
         try:
-            await self._serve_guest(socket, room_id)
+            await self._serve_guest(socket, room_id, peer)
         finally:
             self._gate.release(peer, host=False)
 
@@ -223,7 +226,7 @@ class Rooms:
         if opening.room != room_id or not verifier.verify_proof(room_id.encode(), opening.proof):
             await socket.close(CLOSE_BAD_PROOF)
             return
-        refusal = self._judge(opening, room_id, peer)
+        refusal, account = self._judge(opening, room_id, peer)
         if refusal is not None:
             await socket.close(*refusal)
             return
@@ -253,6 +256,9 @@ class Rooms:
                 await self._drop(room, connection_id, CLOSE_NO_HOST)
         outbox = room.host = Outbox(socket, self._limits.host_queue)
         pump = asyncio.create_task(outbox.pump())
+        self.journal.record(
+            "host_connected", room=room_id, host=room.public_key, peer=peer, account=account
+        )
         try:
             while True:
                 message = RELAY_MESSAGES.validate_json(await socket.receive_text())
@@ -279,6 +285,7 @@ class Rooms:
             pass
         finally:
             pump.cancel()
+            self.journal.record("host_left", room=room_id, host=room.public_key, peer=peer)
             if room.host is outbox:
                 room.host = None
                 room.vacated_at = self._clock()
@@ -309,29 +316,29 @@ class Rooms:
             await self._drop(room, connection_id, CLOSE_HOST_CHANGED)
         return True
 
-    def _judge(self, opening: RelayOpen, room_id: str, peer: str) -> tuple[int, str] | None:
+    def _judge(
+        self, opening: RelayOpen, room_id: str, peer: str
+    ) -> tuple[tuple[int, str] | None, str | None]:
         """Records what the host's certificate says and, on a relay that requires accounts, says
-        whether to refuse it: a close code and the reason the host will read. Without that
-        requirement it never refuses and never raises."""
+        whether to refuse it: a close code and the reason the host will read. Also gives the
+        account of a valid certificate, for the journal. Without that requirement it never
+        refuses and never raises."""
         if self._entitlements is None:
-            return None
+            return None, None
         try:
             outcome, claims = self._entitlements.check(opening)
         except Exception:
             log.exception("relay.entitlement_check_failed", room=room_id)
-            return REFUSALS[Outcome.UNVERIFIED] if self._require_account else None
+            return (REFUSALS[Outcome.UNVERIFIED] if self._require_account else None), None
+        account = claims.account if outcome is Outcome.VALID and claims else None
         log.info(
-            "relay.entitlement",
-            room=room_id,
-            peer=peer,
-            outcome=outcome.value,
-            account=claims.account if outcome is Outcome.VALID and claims else None,
+            "relay.entitlement", room=room_id, peer=peer, outcome=outcome.value, account=account
         )
         if not self._require_account or outcome is Outcome.VALID:
-            return None
-        return REFUSALS.get(outcome, REFUSALS[Outcome.FORGED])
+            return None, account
+        return REFUSALS.get(outcome, REFUSALS[Outcome.FORGED]), None
 
-    async def _serve_guest(self, socket: WebSocket, room_id: str) -> None:
+    async def _serve_guest(self, socket: WebSocket, room_id: str, peer: str) -> None:
         self._sweep()
         room = self._rooms.get(room_id)
         if room is None or room.host is None:
@@ -344,6 +351,8 @@ class Rooms:
         outbox = room.guests[connection_id] = Outbox(socket, self._limits.guest_queue)
         bucket = TokenBucket(self._limits.messages_per_second, self._limits.burst)
         pump = asyncio.create_task(outbox.pump())
+        seen = {"room": room_id, "host": room.public_key, "peer": peer, "conn": connection_id}
+        self.journal.record("guest_joined", **seen)
         try:
             while True:
                 text = await socket.receive_text()
@@ -363,6 +372,7 @@ class Rooms:
             pass
         finally:
             pump.cancel()
+            self.journal.record("guest_left", **seen)
             if room.guests.pop(connection_id, None) is not None and (host := room.current_host()):
                 host.push(RelayClosed(conn=connection_id).model_dump_json())
 

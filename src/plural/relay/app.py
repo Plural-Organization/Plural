@@ -1,6 +1,7 @@
 import time
 from collections.abc import AsyncGenerator, Callable, Collection
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from starlette.applications import Starlette
@@ -15,6 +16,7 @@ from starlette.websockets import WebSocket
 from plural.relay.computers import Computers
 from plural.relay.entitlements import EntitlementWatch
 from plural.relay.gate import ClientGate, preview_of
+from plural.relay.journal import SqliteJournal
 from plural.relay.limits import RelayLimits
 from plural.relay.rooms import Rooms
 
@@ -44,6 +46,7 @@ def create_app(
     accounts_url: str | None = None,
     entitlements: EntitlementWatch | None = None,
     require_account: bool = False,
+    journal: Path | None = None,
 ) -> Starlette:
     # With an accounts service named, the relay reads each host's certificate and logs what it
     # finds. It turns no one away.
@@ -103,6 +106,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncGenerator[None]:
+        kept = None if journal is None else await SqliteJournal.open(journal)
+        if kept is not None:
+            rooms.journal = kept
         if entitlements is not None:
             entitlements.start()
         try:
@@ -110,6 +116,8 @@ def create_app(
         finally:
             if entitlements is not None:
                 await entitlements.stop()
+            if kept is not None:
+                await kept.close()
 
     return Starlette(
         # Any page may ask `/healthz`; nothing here is sent with cookies. The ngrok header gets a
