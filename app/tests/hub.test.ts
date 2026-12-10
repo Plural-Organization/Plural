@@ -17,6 +17,8 @@ test("a room served here is opened, someone's reachable room is joined, the rest
   expect(wayIn(room(), "a_me", [hosted], [])).toEqual({ kind: "here", folder: "/work/app" });
   expect(wayIn(room(), "a_me", [], [])).toMatchObject({ kind: "join", link: { room: "r_1", url: "wss://relay.example/r_1", token: null } });
   expect(wayIn(room({ status: "offline", owner_account_id: "a_me" }), "a_me", [], [saved])).toEqual({ kind: "resume", folder: "/work/app" });
+  // One's own room kept here whose host quit while the hub still lists it as up: continued here, not joined.
+  expect(wayIn(room({ status: "idle", owner_account_id: "a_me" }), "a_me", [], [saved])).toEqual({ kind: "resume", folder: "/work/app" });
   // Offline and not one's own, no address, or an address of another room: nothing to open.
   expect(wayIn(room({ status: "offline" }), "a_me", [], [saved])).toEqual({ kind: "away" });
   expect(wayIn(room({ url: null }), "a_me", [], [])).toEqual({ kind: "away" });
