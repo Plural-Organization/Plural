@@ -1619,4 +1619,11 @@ export const kk: Record<string, string> = {
   "Starting": "Іске қосылуда",
   "Hosted now": "Қазір осында жүргізілуде",
   "Another session is starting. Try again in a moment.": "Басқа сессия іске қосылып жатыр. Сәлден соң қайталап көріңіз.",
+  "Read only": "Оқу",
+  "Questions": "Сұрақтар",
+  "{time} left": "{time} қалды",
+  "Commands wait for the host": "командалар хосттың рұқсатын күтеді",
+  "File changes wait for the host": "файл өзгерістері хосттың рұқсатын күтеді",
+  "Reading waits for the host": "оқу хосттың рұқсатын күтеді",
+  "This action waits for the host": "бұл әрекет хосттың рұқсатын күтеді",
 };

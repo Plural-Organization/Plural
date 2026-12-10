@@ -1619,4 +1619,11 @@ export const zh: Record<string, string> = {
   "Starting": "正在启动",
   "Hosted now": "正在此处托管",
   "Another session is starting. Try again in a moment.": "另一个会话正在启动，请稍后再试。",
+  "Read only": "读取",
+  "Questions": "问题",
+  "{time} left": "剩余 {time}",
+  "Commands wait for the host": "命令需等待主持人批准",
+  "File changes wait for the host": "文件修改需等待主持人批准",
+  "Reading waits for the host": "读取需等待主持人批准",
+  "This action waits for the host": "此操作需等待主持人批准",
 };

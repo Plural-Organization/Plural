@@ -1619,4 +1619,11 @@ export const ru: Record<string, string> = {
   "Starting": "Запускается",
   "Hosted now": "Сейчас работает здесь",
   "Another session is starting. Try again in a moment.": "Уже запускается другая сессия. Попробуйте чуть позже.",
+  "Read only": "Читать",
+  "Questions": "Вопросы",
+  "{time} left": "осталось {time}",
+  "Commands wait for the host": "команды ждут разрешения хоста",
+  "File changes wait for the host": "правки файлов ждут разрешения хоста",
+  "Reading waits for the host": "чтение ждёт разрешения хоста",
+  "This action waits for the host": "это действие ждёт разрешения хоста",
 };
