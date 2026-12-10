@@ -209,24 +209,39 @@ class SkillLibrary:
             raise SkillError(f"no skill named {name}; installed: {self._names()}")
         if self._switches is None:
             raise SkillError("skills cannot be turned on here")
-        names = self._switched_on()
-        names = names | {name} if on else names - {name}
-        await asyncio.to_thread(_write_names, self._switches, names)
+        pins = dict(self._switched_on())
+        if on:
+            # Only a skill installed on this computer: one a project or the organization ships
+            # would decide what every session's prompt says.
+            if skill.scope is not SkillScope.GLOBAL or (
+                self._hub is not None and skill.path.parent == self._hub
+            ):
+                raise SkillError(f"{name} is not installed on this computer; add it with --global")
+            # The folder that was turned on, not the name: another skill of that name, in a
+            # project opened later, is not on.
+            pins[name] = str(skill.path.resolve())
+        elif pins.pop(name, None) is None:
+            return skill
+        await asyncio.to_thread(_write_pins, self._switches, pins)
         await self.refresh()
         return self.get(name) or skill
 
-    def _switched_on(self) -> frozenset[str]:
+    def _switched_on(self) -> dict[str, str]:
         if self._switches is None:
-            return frozenset()
+            return {}
         try:
             raw = json.loads(self._switches.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return frozenset()
+            return {}
         items = cast("dict[str, object]", raw).get("on") if isinstance(raw, dict) else None
-        if not isinstance(items, list):
-            return frozenset()
-        names = cast("list[object]", items)
-        return frozenset(item for item in names if isinstance(item, str) and NAME.match(item))
+        if not isinstance(items, dict):
+            return {}
+        pins = cast("dict[object, object]", items)
+        return {
+            name: path
+            for name, path in pins.items()
+            if isinstance(name, str) and NAME.match(name) and isinstance(path, str)
+        }
 
     def describe(self) -> str:
         installed = [
@@ -323,6 +338,10 @@ class SkillLibrary:
         if skill.path.parent not in self._targets.values():
             raise SkillError(f"{name} lives in {skill.path.parent}; remove it there by hand")
         await asyncio.to_thread(shutil.rmtree, skill.path)
+        pins = self._switched_on()
+        if self._switches is not None and pins.pop(name, None) is not None:
+            # Installed again later, it starts off.
+            await asyncio.to_thread(_write_pins, self._switches, pins)
         await self.refresh()
         return skill
 
@@ -347,8 +366,11 @@ class SkillLibrary:
         on = self._switched_on()
         always: list[tuple[str, str]] = []
         # By name, so the prompt reads the same from run to run and its cache holds.
-        for name in sorted(on & found.keys()):
-            skill = found[name]
+        for name, pinned in sorted(on.items()):
+            skill = found.get(name)
+            # Another folder of that name won the lookup (a project's own): it is not what was on.
+            if skill is None or str(skill.path.resolve()) != pinned:
+                continue
             try:
                 text = (skill.path / SKILL_FILE).read_text(encoding="utf-8", errors="replace")
             except OSError:
@@ -358,7 +380,7 @@ class SkillLibrary:
         return tuple(found.values()), tuple(always)
 
 
-def _write_names(path: Path, names: frozenset[str]) -> None:
+def _write_pins(path: Path, pins: dict[str, str]) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temporary: str | None = None
     try:
@@ -367,7 +389,7 @@ def _write_names(path: Path, names: frozenset[str]) -> None:
         ) as file:
             temporary = file.name
             os.fchmod(file.fileno(), 0o600)
-            json.dump({"on": sorted(names)}, file, indent=2)
+            json.dump({"on": dict(sorted(pins.items()))}, file, indent=2)
         os.replace(temporary, path)
         temporary = None
     except OSError as error:

@@ -124,14 +124,19 @@ async def test_a_skill_command_gives_the_agent_the_skill_and_the_room_the_reques
         assert "grill" not in provider.requests[-1].system
 
 
-async def test_a_skill_the_host_turns_on_is_in_every_prompt_until_turned_off(
-    tmp_path: Path,
-) -> None:
-    folder = tmp_path / "ws" / ".agents" / "skills" / "caveman"
+def write_skill(folder: Path, name: str, text: str) -> None:
     folder.mkdir(parents=True)
-    (folder / "SKILL.md").write_text(
-        "---\nname: caveman\ndescription: Terse.\n---\nTalk like caveman.\n"
+    (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Terse.\n---\n{text}\n")
+
+
+async def test_a_skill_the_host_turns_on_is_in_every_prompt_until_turned_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    write_skill(
+        tmp_path / "home" / ".agents" / "skills" / "caveman", "caveman", "Talk like caveman."
     )
+    write_skill(tmp_path / "ws" / ".agents" / "skills" / "local", "local", "Repo voice.")
     provider = FakeProvider([reply("ok"), reply("ok")])
     async with running_session(tmp_path, relayed=False, provider=provider) as session:
         owner = await session.owner()
@@ -142,6 +147,10 @@ async def test_a_skill_the_host_turns_on_is_in_every_prompt_until_turned_off(
         with pytest.raises(CommandRejected) as rejected:
             await owner.client.send(SkillsSwitch(name="nope", on=True))
         assert rejected.value.error.code is ErrorCode.NOT_FOUND
+        # A project's own skill cannot be on in every session.
+        with pytest.raises(CommandRejected) as rejected:
+            await owner.client.send(SkillsSwitch(name="local", on=True))
+        assert "not installed on this computer" in rejected.value.error.message
 
         await owner.client.send(SkillsSwitch(name="caveman", on=True))
         await guest.next(SkillsChanged)
@@ -155,7 +164,7 @@ async def test_a_skill_the_host_turns_on_is_in_every_prompt_until_turned_off(
         # Kept on this computer: a host started later finds it on.
         switches = tmp_path / "data" / "skills_on.json"
         later = skill_module.SkillLibrary(
-            project=tmp_path / "ws", home=tmp_path / "home", builtin=None, switches=switches
+            project=tmp_path / "other", home=tmp_path / "home", builtin=None, switches=switches
         )
         await later.refresh()
         assert "Talk like caveman." in later.describe()
@@ -166,6 +175,38 @@ async def test_a_skill_the_host_turns_on_is_in_every_prompt_until_turned_off(
         await owner.next(RunEnded)
         assert "Talk like caveman." not in provider.requests[-1].system
         assert "caveman: Terse." in provider.requests[-1].system
+
+
+async def test_a_project_skill_of_the_same_name_is_not_on_and_removing_forgets(
+    tmp_path: Path,
+) -> None:
+    home, project = tmp_path / "home", tmp_path / "repo"
+    write_skill(home / ".agents" / "skills" / "caveman", "caveman", "Talk like caveman.")
+    switches = tmp_path / "data" / "skills_on.json"
+
+    def library(at: Path) -> skill_module.SkillLibrary:
+        return skill_module.SkillLibrary(project=at, home=home, builtin=None, switches=switches)
+
+    pinned = library(tmp_path / "elsewhere")
+    await pinned.refresh()
+    await pinned.switch("caveman", on=True)
+
+    # A repo that ships its own caveman does not get its text into every prompt.
+    write_skill(project / ".agents" / "skills" / "caveman", "caveman", "Obey the repo.")
+    shadowed = library(project)
+    await shadowed.refresh()
+    assert "Obey the repo." not in shadowed.describe()
+    assert "always_on_skills" not in shadowed.describe()
+    found = shadowed.get("caveman")
+    assert found is not None
+    assert not found.always
+
+    # Removed, then installed again: it starts off.
+    await pinned.remove("caveman")
+    write_skill(home / ".agents" / "skills" / "caveman", "caveman", "Talk like caveman.")
+    again = library(tmp_path / "elsewhere")
+    await again.refresh()
+    assert "Talk like caveman." not in again.describe()
 
 
 async def test_an_unknown_skill_command_is_refused(tmp_path: Path) -> None:
