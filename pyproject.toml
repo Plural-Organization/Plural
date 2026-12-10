@@ -30,8 +30,6 @@ dependencies = [
   "typer>=0.15",
   "uvicorn>=0.34",
   "websockets>=15",
-  # Code mode is the default: the file tools run as Python functions inside a sandbox.
-  "pydantic-ai-harness[codemode]>=0.63.0",
 ]
 
 [project.optional-dependencies]
