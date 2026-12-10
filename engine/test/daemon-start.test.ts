@@ -98,9 +98,21 @@ describe("making sure the daemon is there", () => {
     expect(problem).toContain("did not start: no such account");
   });
 
-  test("an engine that never answers is a problem after the wait", async () => {
-    const problem = await run({}, { command: [process.execPath, "-e", "setTimeout(() => {}, 4000)"], waitMs: 400, spawn: undefined });
+  test("an engine that never answers is a problem after the wait, and is stopped", async () => {
+    const pidFile = join(folder, "engine.pid");
+    const code = `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 4000)`;
+    const problem = await run({}, { command: [process.execPath, "-e", code], waitMs: 400, spawn: undefined });
     expect(problem).toBe("Plural's engine did not start in time.");
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(() => process.kill(pid, 0)).toThrow();
+  });
+
+  test("an engine that runs without its socket says why", async () => {
+    const said = "daemon.no_local_socket         error='/home/a/.plural is open to other users: run chmod 700 on it'";
+    const code = `console.log(${JSON.stringify(said)}); setTimeout(() => {}, 4000)`;
+    const problem = await run({}, { command: [process.execPath, "-e", code], waitMs: 400, spawn: undefined });
+    expect(problem).toBe("Plural's engine did not start: /home/a/.plural is open to other users: run chmod 700 on it");
   });
 
   test("an engine that is not installed is a problem, not a crash", async () => {

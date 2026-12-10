@@ -45,8 +45,22 @@ def test_a_directory_that_does_not_exist_is_made_private(short_dir: Path) -> Non
         sock.close()
 
 
-def test_a_directory_open_to_others_is_refused(short_dir: Path) -> None:
+def test_a_directory_open_to_others_is_closed_again(short_dir: Path) -> None:
     short_dir.chmod(0o755)
+    sock = listen(short_dir / "daemon.sock")
+    sock.close()
+    assert stat.S_IMODE(short_dir.stat().st_mode) == 0o700
+
+
+def test_a_directory_that_cannot_be_closed_is_refused(
+    short_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    short_dir.chmod(0o755)
+
+    def stuck(self: Path, mode: int) -> None:
+        del self, mode
+
+    monkeypatch.setattr(Path, "chmod", stuck)
     with pytest.raises(LocalSocketError, match="open to other users"):
         listen(short_dir / "daemon.sock")
     assert not (short_dir / "daemon.sock").exists()
