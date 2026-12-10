@@ -1523,7 +1523,10 @@ export const zh: Record<string, string> = {
   "The agent wants to run": "智能体想要运行",
   "{time} left": "剩余 {time}",
   "{who}'s prompt started this run": "此次运行由 {who} 的提示发起",
-  "{risk} actions ask the host": "{risk} 操作需主持人批准",
   "{who} asks the agent to change files outside the session": "{who} 请求智能体修改会话之外的文件",
   "{who} asks the agent to read files outside the session": "{who} 请求智能体读取会话之外的文件",
+  "Commands wait for the host": "命令需等待主持人批准",
+  "File changes wait for the host": "文件修改需等待主持人批准",
+  "Reading waits for the host": "读取需等待主持人批准",
+  "This action waits for the host": "此操作需等待主持人批准",
 };

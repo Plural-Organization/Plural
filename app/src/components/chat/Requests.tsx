@@ -11,6 +11,8 @@ import { ComposerBanner } from "./ComposerBanner";
 import { QuestionBanner } from "./AgentAsks";
 
 const CALL_LABEL: Partial<Record<ApprovalDecision, string>> = { once: "Allow once", always: "For the session", reject: "Reject", block: "Block" };
+// Why the call waits, by its kind: the host's rule, in words rather than the risk's code name.
+const RISK_NOTE: Record<string, string> = { exec: "Commands wait for the host", write: "File changes wait for the host", read: "Reading waits for the host" };
 const FOLDER_LABEL: Partial<Record<ApprovalDecision, string>> = { read: "Read", write: "Read and write", reject: "Refuse" };
 
 function timeLeft(timeoutAt: string, now: number): string {
@@ -95,7 +97,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
           {t("The agent wants to run")} <b className="font-medium">{call.name}</b>
         </>
       }
-      detail={[guest ? t("{who}'s prompt started this run", { who }) : t("{risk} actions ask the host", { risk: call.risk }), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
+      detail={[guest ? t("{who}'s prompt started this run", { who }) : t(RISK_NOTE[call.risk] ?? "This action waits for the host"), approver ? t("you approve for the host") : null, t("{time} left", { time: timeLeft(approval.timeout_at, now) })].filter(Boolean).join(" · ")}
       actions={actions}
     >
       <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{call.subject || JSON.stringify(call.args, null, 2)}</pre>

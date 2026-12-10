@@ -1523,7 +1523,10 @@ export const ru: Record<string, string> = {
   "The agent wants to run": "Агент хочет запустить",
   "{time} left": "осталось {time}",
   "{who}'s prompt started this run": "этот запуск начал промпт {who}",
-  "{risk} actions ask the host": "действия {risk} спрашивают хоста",
   "{who} asks the agent to change files outside the session": "{who} просит агента изменить файлы вне сессии",
   "{who} asks the agent to read files outside the session": "{who} просит агента прочитать файлы вне сессии",
+  "Commands wait for the host": "команды ждут разрешения хоста",
+  "File changes wait for the host": "правки файлов ждут разрешения хоста",
+  "Reading waits for the host": "чтение ждёт разрешения хоста",
+  "This action waits for the host": "это действие ждёт разрешения хоста",
 };

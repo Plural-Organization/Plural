@@ -1523,7 +1523,10 @@ export const kk: Record<string, string> = {
   "The agent wants to run": "Агент іске қосқысы келеді",
   "{time} left": "{time} қалды",
   "{who}'s prompt started this run": "бұл іске қосуды {who} промпты бастады",
-  "{risk} actions ask the host": "{risk} әрекеттері хосттан сұрайды",
   "{who} asks the agent to change files outside the session": "{who} агенттен сессиядан тыс файлдарды өзгертуді сұрайды",
   "{who} asks the agent to read files outside the session": "{who} агенттен сессиядан тыс файлдарды оқуды сұрайды",
+  "Commands wait for the host": "командалар хосттың рұқсатын күтеді",
+  "File changes wait for the host": "файл өзгерістері хосттың рұқсатын күтеді",
+  "Reading waits for the host": "оқу хосттың рұқсатын күтеді",
+  "This action waits for the host": "бұл әрекет хосттың рұқсатын күтеді",
 };

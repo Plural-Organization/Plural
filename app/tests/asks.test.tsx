@@ -45,4 +45,6 @@ test("an approval offers going ahead last, with a lasting no set apart first", (
   expect(order[0]).toBeLessThan(order[3]!);
   expect(Math.max(...order)).toBe(order[3]);
   expect(html).toContain("npm test");
+  expect(html).toContain("Commands wait for the host");
+  expect(html).not.toContain("exec actions");
 });
