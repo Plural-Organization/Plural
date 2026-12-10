@@ -35,7 +35,7 @@ npm run dev --workspace tui -- --workspace ~/some-project
 
 `npm run demo --workspace tui` shows a busy session without a host, which is handy when working on the interface. `npm run build --workspace tui` compiles the client into `dist-bin/plural`.
 
-`npm run dev --workspace app` serves the browser app on http://localhost:5733. Join it with the invite or the host link of a running host. `npm run build --workspace app` writes a static site to `app/dist`, which works from the root of an address or under a path: `VITE_ACCOUNTS_URL` names the accounts service it signs in to, `VITE_DAEMON_URL` another address of the daemon, and `VITE_REMOTE=true` turns on controlling a computer from elsewhere. The hosted one is built by Vercel with the project's root directory set to `app` (`app/vercel.json`).
+`npm run dev --workspace app` serves the browser app on http://localhost:5733. Join it with the invite or the host link of a running host. `npm run build --workspace app` writes a static site to `app/dist`, which works from the root of an address or under a path: `VITE_ACCOUNTS_URL` names the accounts service it signs in to, `VITE_DAEMON_URL` another address of the daemon, and `VITE_REMOTE=true` turns on controlling a computer from elsewhere. The hosted one is built by Vercel with the project's root directory set to `app` (`app/vercel.json`). Its Vercel project must set `VITE_ACCOUNTS_URL=https://accounts.plrl.host` and `VITE_REMOTE=true` for production and preview: they are read when the site is built, and without them the page has no sign-in, no organizations and cannot link a computer.
 
 ## Organizations on this computer
 
