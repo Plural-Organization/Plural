@@ -5,7 +5,13 @@ import pytest
 from plural.agent import skills as skill_module
 from plural.agent.providers.base import Stop, ToolCallReady, ToolCallRequest
 from plural.client.connection import CommandRejected
-from plural.protocol.commands import ApprovalRespond, PromptSubmit, SkillsInstall, SkillsSearch
+from plural.protocol.commands import (
+    ApprovalRespond,
+    PromptSubmit,
+    SkillsInstall,
+    SkillsSearch,
+    SkillsSwitch,
+)
 from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import (
     ApprovalRequested,
@@ -116,6 +122,50 @@ async def test_a_skill_command_gives_the_agent_the_skill_and_the_room_the_reques
         assert "Ask hard." in sent
         assert "my plan" in sent
         assert "grill" not in provider.requests[-1].system
+
+
+async def test_a_skill_the_host_turns_on_is_in_every_prompt_until_turned_off(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "ws" / ".agents" / "skills" / "caveman"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(
+        "---\nname: caveman\ndescription: Terse.\n---\nTalk like caveman.\n"
+    )
+    provider = FakeProvider([reply("ok"), reply("ok")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Alia")
+        with pytest.raises(CommandRejected) as rejected:
+            await guest.client.send(SkillsSwitch(name="caveman", on=True))
+        assert rejected.value.error.code is ErrorCode.FORBIDDEN
+        with pytest.raises(CommandRejected) as rejected:
+            await owner.client.send(SkillsSwitch(name="nope", on=True))
+        assert rejected.value.error.code is ErrorCode.NOT_FOUND
+
+        await owner.client.send(SkillsSwitch(name="caveman", on=True))
+        await guest.next(SkillsChanged)
+        assert [s.always for s in guest.client.projection.state.skills if s.name == "caveman"] == [
+            True
+        ]
+        await owner.client.send(PromptSubmit(text="hi"))
+        await owner.next(RunEnded)
+        assert "Talk like caveman." in provider.requests[-1].system
+
+        # Kept on this computer: a host started later finds it on.
+        switches = tmp_path / "data" / "skills_on.json"
+        later = skill_module.SkillLibrary(
+            project=tmp_path / "ws", home=tmp_path / "home", builtin=None, switches=switches
+        )
+        await later.refresh()
+        assert "Talk like caveman." in later.describe()
+
+        await owner.client.send(SkillsSwitch(name="caveman", on=False))
+        await owner.next(SkillsChanged)
+        await owner.client.send(PromptSubmit(text="again"))
+        await owner.next(RunEnded)
+        assert "Talk like caveman." not in provider.requests[-1].system
+        assert "caveman: Terse." in provider.requests[-1].system
 
 
 async def test_an_unknown_skill_command_is_refused(tmp_path: Path) -> None:

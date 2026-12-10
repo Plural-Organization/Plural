@@ -199,6 +199,7 @@ from plural.protocol.commands import (
     SkillsInstall,
     SkillsRemove,
     SkillsSearch,
+    SkillsSwitch,
     TraceGet,
     TypingSet,
 )
@@ -1054,6 +1055,12 @@ class SessionActor:
             case SkillsRemove():
                 try:
                     await self._library().remove(command.name)
+                except SkillError as error:
+                    raise NotFound(str(error)) from None
+                await self._sync_skills(actor_id=participant.id)
+            case SkillsSwitch(name=name, on=on):
+                try:
+                    await self._library().switch(name, on=on)
                 except SkillError as error:
                     raise NotFound(str(error)) from None
                 await self._sync_skills(actor_id=participant.id)

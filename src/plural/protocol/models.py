@@ -268,6 +268,8 @@ class SkillView(Model):
     scope: SkillScope
     builtin: bool = False
     hidden: bool = False
+    # Turned on by the host for every session on its computer: its instructions are in the prompt.
+    always: bool = False
 
 
 class SkillHit(Model):

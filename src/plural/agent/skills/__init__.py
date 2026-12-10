@@ -1,5 +1,7 @@
 import asyncio
 import io
+import json
+import os
 import re
 import shutil
 import tarfile
@@ -7,9 +9,9 @@ import tempfile
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Final, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -28,6 +30,8 @@ MAX_ARCHIVE_BYTES: Final = 50 * 1024 * 1024
 MAX_SKILL_BYTES: Final = 20 * 1024 * 1024
 MAX_SKILL_FILES: Final = 500
 MAX_DESCRIPTION: Final = 400
+# What one always-on skill may add to every system prompt.
+MAX_ALWAYS_CHARS: Final = 20_000
 HTTP_TIMEOUT_S: Final = 30.0
 NAME: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 REPO: Final = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$")
@@ -63,6 +67,8 @@ class Skill:
     builtin: bool = False
     # disable-model-invocation: left out of the prompt, run only as /skill:name.
     hidden: bool = False
+    # The host turned it on for every session on this computer: its instructions are in the prompt.
+    always: bool = False
 
     def view(self) -> SkillView:
         return SkillView(
@@ -71,6 +77,7 @@ class Skill:
             scope=self.scope,
             builtin=self.builtin,
             hidden=self.hidden,
+            always=self.always,
         )
 
 
@@ -159,7 +166,12 @@ class SkillLibrary:
         fetch: Fetch | None = None,
         builtin: Path | None = BUILTIN_DIR,
         hub: Path | None = None,
+        switches: Path | None = None,
     ) -> None:
+        # The skills the host turned on for every session, by name, kept on this computer. Only
+        # the host's own choice puts a skill's text in every prompt, never the skill itself.
+        self._switches = switches
+        self._always: tuple[tuple[str, str], ...] = ()
         # Earlier roots win a name clash, so a project or home skill can replace a built-in one.
         # The hub's (ADR 0031) come after the project's and before this computer's own.
         self._hub = hub
@@ -187,8 +199,34 @@ class SkillLibrary:
         return tuple(skill.view() for skill in self._skills)
 
     async def refresh(self) -> tuple[Skill, ...]:
-        self._skills = await asyncio.to_thread(self._scan)
+        self._skills, self._always = await asyncio.to_thread(self._scan)
         return self._skills
+
+    async def switch(self, name: str, *, on: bool) -> Skill:
+        """Turns a skill on or off for every session on this computer."""
+        skill = self.get(name)
+        if skill is None:
+            raise SkillError(f"no skill named {name}; installed: {self._names()}")
+        if self._switches is None:
+            raise SkillError("skills cannot be turned on here")
+        names = self._switched_on()
+        names = names | {name} if on else names - {name}
+        await asyncio.to_thread(_write_names, self._switches, names)
+        await self.refresh()
+        return self.get(name) or skill
+
+    def _switched_on(self) -> frozenset[str]:
+        if self._switches is None:
+            return frozenset()
+        try:
+            raw = json.loads(self._switches.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return frozenset()
+        items = cast("dict[str, object]", raw).get("on") if isinstance(raw, dict) else None
+        if not isinstance(items, list):
+            return frozenset()
+        names = cast("list[object]", items)
+        return frozenset(item for item in names if isinstance(item, str) and NAME.match(item))
 
     def describe(self) -> str:
         installed = [
@@ -196,7 +234,7 @@ class SkillLibrary:
             for skill in self._skills
             if not skill.hidden
         ]
-        return tag(
+        listing = tag(
             "skills",
             "\n".join(
                 (
@@ -207,6 +245,15 @@ class SkillLibrary:
                 )
             ),
         )
+        if not self._always:
+            return listing
+        blocks = "\n\n".join(tag("skill", text, name=name) for name, text in self._always)
+        always = tag(
+            "always_on_skills",
+            "The host turned these skills on for every session. Follow them from the first "
+            "message, as if each was loaded, until the person asks you to stop one.\n\n" + blocks,
+        )
+        return f"{listing}\n\n{always}"
 
     async def expand(self, text: str) -> tuple[str, str, str]:
         """Turns `/skill:name args` into the skill's instructions followed by the args, as pi
@@ -282,7 +329,7 @@ class SkillLibrary:
     def _names(self) -> str:
         return ", ".join(skill.name for skill in self._skills) or "none"
 
-    def _scan(self) -> tuple[Skill, ...]:
+    def _scan(self) -> tuple[tuple[Skill, ...], tuple[tuple[str, str], ...]]:
         found: dict[str, Skill] = {}
         for root, scope, builtin in self._roots:
             try:
@@ -297,7 +344,37 @@ class SkillLibrary:
                 skill = read_skill(child, scope, builtin=builtin)
                 if skill is not None and skill.name not in found:
                     found[skill.name] = skill
-        return tuple(found.values())
+        on = self._switched_on()
+        always: list[tuple[str, str]] = []
+        # By name, so the prompt reads the same from run to run and its cache holds.
+        for name in sorted(on & found.keys()):
+            skill = found[name]
+            try:
+                text = (skill.path / SKILL_FILE).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            found[name] = replace(skill, always=True)
+            always.append((name, body(text)[:MAX_ALWAYS_CHARS]))
+        return tuple(found.values()), tuple(always)
+
+
+def _write_names(path: Path, names: frozenset[str]) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent, delete=False
+        ) as file:
+            temporary = file.name
+            os.fchmod(file.fileno(), 0o600)
+            json.dump({"on": sorted(names)}, file, indent=2)
+        os.replace(temporary, path)
+        temporary = None
+    except OSError as error:
+        raise SkillError(f"could not save {path.name}: {error.strerror or error}") from error
+    finally:
+        if temporary is not None and os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def _fetch(url: str, limit: int) -> bytes:

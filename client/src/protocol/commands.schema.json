@@ -2147,6 +2147,29 @@
       ],
       "type": "object"
     },
+    "SkillsSwitch": {
+      "description": "Turns an installed skill on or off for every session on the host's computer.",
+      "properties": {
+        "name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "type": {
+          "const": "skills.switch",
+          "default": "skills.switch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "on"
+      ],
+      "type": "object"
+    },
     "TextSelection": {
       "description": "Text someone has selected, as offsets into the text of one item on screen.\n\nThe anchor names the item (a feed entry or a canvas document); every client lays\nout the same items, so the offsets point at the same words for everyone.",
       "properties": {
@@ -2292,6 +2315,7 @@
           "skills.install": "#/$defs/SkillsInstall",
           "skills.remove": "#/$defs/SkillsRemove",
           "skills.search": "#/$defs/SkillsSearch",
+          "skills.switch": "#/$defs/SkillsSwitch",
           "trace.get": "#/$defs/TraceGet"
         },
         "propertyName": "type"
@@ -2404,6 +2428,9 @@
         },
         {
           "$ref": "#/$defs/SkillsRemove"
+        },
+        {
+          "$ref": "#/$defs/SkillsSwitch"
         },
         {
           "$ref": "#/$defs/McpAdd"

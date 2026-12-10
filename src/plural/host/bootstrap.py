@@ -331,6 +331,7 @@ async def _assemble(
         project=workspace.root,
         home=Path.home(),
         hub=state_dir / "team-skills" / room if shared else None,
+        switches=state_dir / "skills_on.json",
     )
     tools = builtin_tools()
     agent = provider or build_provider(settings, api_key)
