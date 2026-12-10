@@ -76,7 +76,7 @@ for contributors, in this repo: [development](docs/development.md) · [wire prot
 
 ## analytics
 
-The web app on plrl.host asks first. If you agree, it counts a fixed list of actions with PostHog (EU), such as opening the app, sending a message or joining a room, under your account id when you are signed in and a random id of the browser when you are not. No cookies, no screen recording, and never message text, file names, commands, names, room ids or links. The list is in [`app/src/lib/analytics-schema.ts`](app/src/lib/analytics-schema.ts). Nothing is sent before you agree, when the browser asks not to be tracked, or from a copy served at any other address. The desktop app asks the same way; the host sends nothing. Download totals come from GitHub releases once a day.
+The web app on plrl.host asks first. If you agree, it counts a fixed list of actions with PostHog (EU), such as opening the app (with the landing link's `utm_` tags), sending a message, joining a room or a guest's first prompt in a room, under your account id when you are signed in and a random id of the browser when you are not. No cookies, no screen recording, and never message text, file names, commands, names, room ids or links. The list is in [`app/src/lib/analytics-schema.ts`](app/src/lib/analytics-schema.ts). Nothing is sent before you agree, when the browser asks not to be tracked, or from a copy served at any other address. The desktop app asks the same way; the host sends nothing. Download totals of the terminal client, the host and the desktop app come from GitHub releases once a day.
 
 ## acknowledgements
 

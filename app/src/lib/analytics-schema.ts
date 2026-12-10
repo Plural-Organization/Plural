@@ -13,6 +13,8 @@ const count: Check = (value) => typeof value === "number" && Number.isInteger(va
 const yesNo: Check = (value) => typeof value === "boolean";
 // An identifier the app itself defines (a setting's key, a provider preset), never free text.
 const key: Check = (value) => typeof value === "string" && /^[a-z][a-zA-Z0-9_]{0,39}$/.test(value);
+// A landing link's campaign tag: short and plain, so a link cannot carry anything else in.
+const tag: Check = (value) => typeof value === "string" && /^[\w.-]{1,64}$/.test(value);
 const version: Check = (value) => typeof value === "string" && /^\d+\.\d+\.\d+(-[0-9A-Za-z.]{1,20})?$/.test(value);
 
 export const HEARD_FROM = ["x", "product_hunt", "hacker_news", "telegram", "github", "friend", "other"] as const;
@@ -25,7 +27,7 @@ const ROLE = oneOf("host", "participant", "viewer");
 /** Each event, its properties, and whether a property may be left out (a trailing "?"). */
 export const EVENTS = {
   app_first_run: { version, platform: oneOf("desktop", "browser"), "os?": oneOf("darwin", "win32", "linux"), "arch?": oneOf("arm64", "x64", "ia32"), "heard_from?": oneOf(...HEARD_FROM) },
-  app_opened: { version, entry: oneOf("desktop", "direct", "room_link", "team_invite", "device_link") },
+  app_opened: { version, entry: oneOf("desktop", "direct", "room_link", "team_invite", "device_link"), "utm_source?": tag, "utm_medium?": tag, "utm_campaign?": tag },
   onboarding_step_completed: { step: oneOf(...ONBOARDING_STEPS) },
   agent_configured: { provider: key, model_family: key },
   session_started: { share: oneOf("local", "relay", "tunnel"), resumed: yesNo },
@@ -33,6 +35,7 @@ export const EVENTS = {
   agent_replied: {},
   invite_created: { role: ROLE },
   guest_joined: { people: count },
+  guest_prompted: { people: count },
   sign_in_started: {},
   computer_linked: { approved: yesNo },
   room_joined: { role: ROLE, via: oneOf("link") },
@@ -51,6 +54,7 @@ export const FROM_PAGE: ReadonlySet<EventName> = new Set<EventName>([
   "agent_replied",
   "invite_created",
   "guest_joined",
+  "guest_prompted",
   "room_joined",
   "mission_control_opened",
   "quick_prompt_used",

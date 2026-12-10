@@ -12,6 +12,8 @@ test("a listed event with its properties passes", () => {
   assert.deepEqual(validate("room_joined", { role: "participant", via: "link" })?.properties, { role: "participant", via: "link" });
   assert.deepEqual(validate("computer_linked", { approved: true })?.properties, { approved: true });
   assert.deepEqual(validate("sign_in_started", {})?.properties, {});
+  assert.deepEqual(validate("guest_prompted", { people: 2 })?.properties, { people: 2 });
+  assert.deepEqual(validate("app_opened", { version: "0.4.6", entry: "direct", utm_source: "x", utm_campaign: "launch-week" })?.properties, { version: "0.4.6", entry: "direct", utm_source: "x", utm_campaign: "launch-week" });
 });
 
 test("unknown events and extra properties are dropped", () => {
@@ -32,6 +34,7 @@ test("values outside what a property allows are dropped", () => {
   assert.equal(validate("settings_changed", { setting: "dark mode on" }), null);
   assert.equal(validate("app_first_run", { version: "0.2.30", platform: "desktop", os: "darwin", arch: "arm64", heard_from: "my blog" }), null);
   assert.equal(validate("voice_used", { engine: "macos" }), null);
+  assert.equal(validate("app_opened", { version: "0.4.6", entry: "direct", utm_source: "https://evil.example/?token=1" }), null);
 });
 
 test("the page cannot send what only the main process sees", () => {

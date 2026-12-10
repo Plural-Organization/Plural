@@ -2,6 +2,7 @@
 # Prints a PostHog batch with today's download totals of every release, one event per release, program and platform.
 # GitHub keeps only a running total per file, so a daily snapshot is what makes a graph over time possible.
 # The totals count downloads, not people: updates, CI and mirrors are in them too.
+# Programs: plural and plural-host (tarballs) and the desktop app, plural-code (Plural-Code-<arch>.dmg and .zip).
 set -eu
 
 REPO="${GITHUB_REPOSITORY:-Plural-Organization/Plural}"
@@ -9,7 +10,10 @@ REPO="${GITHUB_REPOSITORY:-Plural-Organization/Plural}"
 gh api --paginate "repos/$REPO/releases" --jq '.[] | .tag_name as $tag | .assets[] | {tag: $tag, name, downloads: .download_count}' |
   jq -s --arg key "$POSTHOG_KEY" '
     [ .[]
-      | . + (.name | capture("^(?<program>plural(-host)?)-(?<os>darwin|linux)-(?<arch>arm64|x64)\\.tar\\.(gz|xz)$")) ]
+      | . + (
+          (.name | capture("^(?<program>plural(-host)?)-(?<os>darwin|linux)-(?<arch>arm64|x64)\\.tar\\.(gz|xz)$"))
+          // (.name | capture("^Plural-Code-(?<arch>arm64|x64)\\.(dmg|zip)$") | . + {program: "plural-code", os: "darwin"})
+        ) ]
     | group_by([.tag, .program, .os, .arch])
     | {
         api_key: $key,

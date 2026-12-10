@@ -40,6 +40,19 @@ export interface BrowserAnalyticsOptions {
 
 export type BrowserEntry = "direct" | "room_link" | "team_invite" | "device_link";
 
+export type Campaign = Partial<Record<"utm_source" | "utm_medium" | "utm_campaign", string>>;
+
+/** The landing link's utm_ tags, read before the app drops the query; anything but a short plain tag is left out. */
+export function campaignOf(location: Pick<Location, "search">): Campaign {
+  const query = new URLSearchParams(location.search);
+  const campaign: Campaign = {};
+  for (const name of ["utm_source", "utm_medium", "utm_campaign"] as const) {
+    const value = query.get(name);
+    if (value !== null && /^[\w.-]{1,64}$/.test(value)) campaign[name] = value;
+  }
+  return campaign;
+}
+
 /** How the page was opened, without retaining anything from its address. */
 export function browserEntry(location: Pick<Location, "href" | "search">): BrowserEntry {
   const query = new URLSearchParams(location.search);
@@ -76,7 +89,7 @@ export class BrowserAnalytics {
     this.version = options.version ?? __PLURAL_APP_VERSION__;
     this.active = browserAnalyticsAllowed(options.location.hostname, options.navigator);
     this.saved = this.load();
-    this.track("app_opened", { version: this.version, entry: browserEntry(options.location) });
+    this.track("app_opened", { version: this.version, entry: browserEntry(options.location), ...campaignOf(options.location) });
   }
 
   status(): AnalyticsStatus {
