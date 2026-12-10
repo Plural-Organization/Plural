@@ -253,7 +253,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
                 );
               })}
               <EmojiPicker onPick={(emoji) => actions.onReact(message, emoji, true)}>
-                <button type="button" aria-label={t("Add a reaction")} className="flex h-6 items-center rounded-md bg-muted/70 px-1.5 text-muted-foreground opacity-0 group-hover/msg:opacity-100 pointer-coarse:opacity-100 hover:text-foreground">
+                <button type="button" aria-label={t("Add a reaction")} className="flex h-6 items-center rounded-md bg-muted/70 px-1.5 text-muted-foreground opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 hover:text-foreground">
                   <SmilePlusIcon className="size-3.5" />
                 </button>
               </EmojiPicker>

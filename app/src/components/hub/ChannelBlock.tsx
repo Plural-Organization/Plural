@@ -235,7 +235,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
         </RoomPreview>
         {joined.has(room.id) ? (
           <Menu>
-            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
+            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
               <EllipsisIcon />
             </MenuTrigger>
             <MenuPopup align="end" className="min-w-48">
@@ -246,7 +246,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
           </Menu>
         ) : room.owner_account_id === me || manages ? (
           <Menu>
-            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
+            <MenuTrigger render={<Button size="icon-xs" variant="ghost" className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100" />} aria-label={t("Room actions")}>
               <EllipsisIcon />
             </MenuTrigger>
             <MenuPopup align="end" className="min-w-64">

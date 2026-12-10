@@ -50,6 +50,10 @@ def session_path(data_dir: Path, room: str) -> Path:
     return sessions_dir(data_dir) / f"{room}.db"
 
 
+# The note an imported session's first prompt starts with (storage.imports): not what was asked.
+_CONTINUED: Final = re.compile(r"^\[Continued from [^\]\n]*\]\s*")
+
+
 def _one_line(text: str) -> str:
     line = next((entry.strip() for entry in text.splitlines() if entry.strip()), "")
     return line if len(line) <= TITLE_CHARS else f"{line[: TITLE_CHARS - 1]}…"
@@ -82,7 +86,8 @@ def read_session(path: Path) -> SessionInfo | None:
             "SELECT COUNT(DISTINCT json_extract(payload, '$.participant.id')) FROM events "
             "WHERE type = 'participant.joined'",
         )
-        title = meta.get("title") or (_one_line(prompt) if isinstance(prompt, str) else "")
+        said = _CONTINUED.sub("", prompt) if isinstance(prompt, str) else ""
+        title = meta.get("title") or _one_line(said)
         return SessionInfo(
             room=path.stem,
             title=title or UNTITLED,

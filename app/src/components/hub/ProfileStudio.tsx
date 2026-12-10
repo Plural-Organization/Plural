@@ -3,6 +3,7 @@
 // what this organization sees on top of it: a nickname, pronouns, a picture and an about of its own.
 import { InfoIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { DialogSheet } from "~/components/ui/dialog";
 import type { CustomStatus, OrgMember, OrgProfileChange, Profile, ProfileChange } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -66,13 +67,6 @@ export function ProfileStudio({ me, member, organization, onSave, onClose }: {
     if (dirty) setNudge((count) => count + 1);
     else onClose();
   };
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") leave();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  });
 
   const save = async () => {
     if (!dirty || !valid || busy) return;
@@ -100,8 +94,14 @@ export function ProfileStudio({ me, member, organization, onSave, onClose }: {
   const visible = { ...shown!, presence: me.presence === "invisible" ? ("offline" as const) : me.presence };
 
   return (
-    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8 phone:p-0" onMouseDown={(event) => event.target === event.currentTarget && leave()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Edit profile")} className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0">
+    // Escape and a click outside leave as Close does: unsaved changes are pointed out, not dropped.
+    <DialogSheet
+      onClose={leave}
+      label={t("Edit profile")}
+      layout="overlay fixed inset-0 z-[120] flex items-center justify-center p-4 sm:p-8 phone:p-0"
+      scrim="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm"
+      className="relative flex h-full max-h-[54rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0"
+    >
         <aside className="flex w-[24rem] shrink-0 flex-col border-e phone:w-full phone:border-e-0">
           <div className="border-b px-5 pt-5 pb-3">
             <h2 className="text-lg font-semibold">{t("Profiles")}</h2>
@@ -240,7 +240,6 @@ export function ProfileStudio({ me, member, organization, onSave, onClose }: {
             </Button>
           </div>
         </div>
-      </div>
-    </div>
+    </DialogSheet>
   );
 }

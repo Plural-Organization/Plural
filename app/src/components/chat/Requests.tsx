@@ -1,7 +1,7 @@
 // What waits for an answer, attached above the composer the way T3 Code shows a pending approval
 // (https://github.com/pingdotgg/t3code, MIT License): the agent's tool calls and folder requests,
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
-import { t } from "~/i18n";
+import { t, tx } from "~/i18n";
 import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
 import { DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -50,9 +50,9 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
         size="xs"
         variant={primary ? "default" : danger ? "destructive-outline" : "outline"}
         onClick={() => send({ type: "approval.respond", approval_id: approval.id, decision: choice.decision })}
-        title={`Key: ${choice.key}`}
+        title={t("Key: {key}", { key: choice.key })}
       >
-        {labels[choice.decision] ?? choice.decision}
+        {t(labels[choice.decision] ?? choice.decision)}
       </Button>
     );
   });
@@ -62,10 +62,12 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
         icon={<FolderOpenIcon />}
         title={
           <>
-            {who} asks the agent to <b>{folder.write ? "change" : "read"}</b> files outside the session
+            {folder.write
+              ? tx("{who} asks the agent to {change} files outside the session", { who, change: <b>{t("change")}</b> })
+              : tx("{who} asks the agent to {read} files outside the session", { who, read: <b>{t("read")}</b> })}
           </>
         }
-        detail={`for ${call.name} ${call.subject} · ${timeLeft(approval.timeout_at, now)}`}
+        detail={`${t("for {call}", { call: `${call.name} ${call.subject}` })} · ${timeLeft(approval.timeout_at, now)}`}
         actions={actions}
       >
         <pre className="max-h-24 overflow-auto rounded-lg bg-code px-2 py-1 font-mono text-xs">{folder.folder}</pre>
@@ -78,10 +80,10 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       icon={<ShieldAlertIcon />}
       title={
         <>
-          The agent wants to run <b>{call.name}</b>
+          {tx("The agent wants to run {tool}", { tool: <b>{call.name}</b> })}
         </>
       }
-      detail={`${guest ? `${who}'s prompt started this run` : `${call.risk} actions ask the host`}${approver ? ` · ${t("you approve for the host")}` : ""} · ${timeLeft(approval.timeout_at, now)}`}
+      detail={`${guest ? t("{who}'s prompt started this run", { who }) : t(`${call.risk} actions ask the host`)}${approver ? ` · ${t("you approve for the host")}` : ""} · ${timeLeft(approval.timeout_at, now)}`}
       actions={actions}
     >
       <pre className="max-h-40 overflow-auto rounded-lg bg-code px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{call.subject || JSON.stringify(call.args, null, 2)}</pre>
@@ -109,15 +111,15 @@ function Request({ request, state, now, approver, send, onEdit }: { request: Inb
           icon={<DoorOpenIcon />}
           title={
             <>
-              <b>{request.request.name}</b> wants to join
+              {tx("{name} wants to join", { name: <b>{request.request.name}</b> })}
             </>
           }
-          detail={`from ${request.request.client}`}
+          detail={t("from {client}", { client: request.request.client })}
           actions={
             <>
-              <Button size="xs" title="Key: y" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "allow" })}>{t("Let in")}</Button>
-              <Button size="xs" variant="outline" title="Key: v" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "viewer" })}>{t("Watch only")}</Button>
-              <Button size="xs" variant="outline" title="Key: n" onClick={() => send({ type: "join.decide", request_id: request.id, decision: "deny" })}>{t("Deny")}</Button>
+              <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => send({ type: "join.decide", request_id: request.id, decision: "allow" })}>{t("Let in")}</Button>
+              <Button size="xs" variant="outline" title={t("Key: {key}", { key: "v" })} onClick={() => send({ type: "join.decide", request_id: request.id, decision: "viewer" })}>{t("Watch only")}</Button>
+              <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => send({ type: "join.decide", request_id: request.id, decision: "deny" })}>{t("Deny")}</Button>
             </>
           }
         />
@@ -128,14 +130,14 @@ function Request({ request, state, now, approver, send, onEdit }: { request: Inb
           icon={<HandIcon />}
           title={
             <>
-              <b>{request.request.name}</b> asks for the right to write
+              {tx("{name} asks for the right to write", { name: <b>{request.request.name}</b> })}
             </>
           }
           detail={request.request.note ?? undefined}
           actions={
             <>
-              <Button size="xs" title="Key: y" onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "allow" })}>{t("Allow")}</Button>
-              <Button size="xs" variant="outline" title="Key: n" onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "deny" })}>{t("Deny")}</Button>
+              <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "allow" })}>{t("Allow")}</Button>
+              <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => send({ type: "access.decide", participant_id: request.request.participant_id, decision: "deny" })}>{t("Deny")}</Button>
             </>
           }
         />
@@ -146,10 +148,12 @@ function Request({ request, state, now, approver, send, onEdit }: { request: Inb
           icon={<NetworkIcon />}
           title={
             <>
-              <b>{request.request.name}</b>'s session{request.request.from_repo ? <> on <b>{request.request.from_repo}</b></> : null} asks your agent
+              {request.request.from_repo
+                ? tx("{name}'s session on {repo} asks your agent", { name: <b>{request.request.name}</b>, repo: <b>{request.request.from_repo}</b> })
+                : tx("{name}'s session asks your agent", { name: <b>{request.request.name}</b> })}
             </>
           }
-          detail="It runs here under this session's rules, and the answer goes back to them."
+          detail={t("It runs here under this session's rules, and the answer goes back to them.")}
           actions={
             <>
               <Button size="xs" onClick={() => send({ type: "peer.decide", request_id: request.id, allow: true })}>{t("Let it in")}</Button>
@@ -166,14 +170,16 @@ function Request({ request, state, now, approver, send, onEdit }: { request: Inb
           icon={<FileQuestionIcon />}
           title={
             <>
-              <b>{request.request.name}</b> asks for a briefing{request.request.update ? " update" : ""}
+              {request.request.update
+                ? tx("{name} asks for a briefing update", { name: <b>{request.request.name}</b> })
+                : tx("{name} asks for a briefing", { name: <b>{request.request.name}</b> })}
             </>
           }
           detail={request.request.focus ?? undefined}
           actions={
             <>
-              <Button size="xs" title="Key: y" onClick={() => send({ type: "briefing.decide", request_id: request.id, decision: "allow" })}>{t("Share")}</Button>
-              <Button size="xs" variant="outline" title="Key: n" onClick={() => send({ type: "briefing.decide", request_id: request.id, decision: "deny" })}>{t("Decline")}</Button>
+              <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => send({ type: "briefing.decide", request_id: request.id, decision: "allow" })}>{t("Share")}</Button>
+              <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => send({ type: "briefing.decide", request_id: request.id, decision: "deny" })}>{t("Decline")}</Button>
             </>
           }
         />
@@ -184,14 +190,14 @@ function Request({ request, state, now, approver, send, onEdit }: { request: Inb
           icon={<MessageSquareQuoteIcon />}
           title={
             <>
-              <b>{participantName(state, request.proposal.author_id)}</b> proposes a prompt
+              {tx("{name} proposes a prompt", { name: <b>{participantName(state, request.proposal.author_id)}</b> })}
             </>
           }
           actions={
             <>
-              <Button size="xs" title="Key: y" onClick={() => send({ type: "proposal.decide", proposal_id: request.id, decision: "approve" })}>Send to the agent</Button>
-              {onEdit ? <Button size="xs" variant="outline" title="Key: e" onClick={() => onEdit(request.proposal)}>{t("Edit")}</Button> : null}
-              <Button size="xs" variant="outline" title="Key: n" onClick={() => send({ type: "proposal.decide", proposal_id: request.id, decision: "reject" })}>Reject</Button>
+              <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => send({ type: "proposal.decide", proposal_id: request.id, decision: "approve" })}>{t("Send to the agent")}</Button>
+              {onEdit ? <Button size="xs" variant="outline" title={t("Key: {key}", { key: "e" })} onClick={() => onEdit(request.proposal)}>{t("Edit")}</Button> : null}
+              <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => send({ type: "proposal.decide", proposal_id: request.id, decision: "reject" })}>{t("Reject")}</Button>
             </>
           }
         >
@@ -207,12 +213,12 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
     <Card
       icon={<MessageSquareQuoteIcon />}
       title={ask.title}
-      detail={`/${ask.command} asks`}
+      detail={t("/{command} asks", { command: ask.command })}
       actions={
         ask.kind === "confirm" ? (
           <>
-            <Button size="xs" onClick={() => answer(ask.ask_id, "yes")}>Yes</Button>
-            <Button size="xs" variant="outline" onClick={() => answer(ask.ask_id, "no")}>No</Button>
+            <Button size="xs" onClick={() => answer(ask.ask_id, "yes")}>{t("Yes")}</Button>
+            <Button size="xs" variant="outline" onClick={() => answer(ask.ask_id, "no")}>{t("No")}</Button>
           </>
         ) : ask.kind === "select" ? (
           <>
@@ -221,13 +227,13 @@ function Ask({ ask, answer }: { ask: PluginAsked; answer: (askId: string, value:
                 {option}
               </Button>
             ))}
-            <Button size="xs" variant="ghost-muted" onClick={() => answer(ask.ask_id, null)}>Cancel</Button>
+            <Button size="xs" variant="ghost-muted" onClick={() => answer(ask.ask_id, null)}>{t("Cancel")}</Button>
           </>
         ) : (
           <>
             <input value={value} onChange={(event) => setValue(event.target.value)} className="h-6 min-w-40 rounded-md border bg-background px-2 text-xs outline-none" />
-            <Button size="xs" onClick={() => answer(ask.ask_id, value)}>Send</Button>
-            <Button size="xs" variant="ghost-muted" onClick={() => answer(ask.ask_id, null)}>Cancel</Button>
+            <Button size="xs" onClick={() => answer(ask.ask_id, value)}>{t("Send")}</Button>
+            <Button size="xs" variant="ghost-muted" onClick={() => answer(ask.ask_id, null)}>{t("Cancel")}</Button>
           </>
         )
       }

@@ -13,7 +13,7 @@ from plural.host.control import AgentConfig
 from plural.host.system import UlidGenerator
 from plural.protocol.hub import RoomVisibility
 from plural.storage.imports import find as find_foreign
-from plural.storage.imports import imported, write_session
+from plural.storage.imports import find_one, imported, write_session
 from plural.storage.running import running_rooms
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import (
@@ -24,6 +24,7 @@ from plural.storage.sessions import (
     read_session,
     session_path,
 )
+from plural.storage.workspace_files import NotShown, read_in
 
 MAX_SESSIONS_LISTED = 50
 # Names the folder a session works in for whoever asked, without saying its path.
@@ -45,6 +46,8 @@ class Operations:
         self.home = Path.home()
         self.rooms = rooms
         self.agent = agent
+        # Foreign sessions being imported now, by id: a second click waits for the first.
+        self._importing: dict[str, asyncio.Future[tuple[dict[str, object], bool]]] = {}
 
     async def running(self, *, project: Project | None = None) -> list[dict[str, object]]:
         """Every room a host on this computer serves: the daemon's, and those started in a
@@ -90,6 +93,20 @@ class Operations:
             return None
         info = read_session(session_path(self._state, room))
         return None if info is None else info.workspace
+
+    async def workspace_file(self, room: str, path: str) -> dict[str, object]:
+        """A text file of the folder a session works in, to show beside its chat."""
+        workspace = await self.workspace_of(room)
+        if workspace is None:
+            raise Problem(404, "no_session", "this computer has no such session")
+        try:
+            shown = await asyncio.to_thread(read_in, Path(workspace), path)
+        except NotShown as refused:
+            status = 404 if refused.code == "no_file" else 400
+            raise Problem(status, refused.code, str(refused)) from None
+        except OSError:
+            raise Problem(404, "no_file", "the file could not be read") from None
+        return {"path": shown.path, "text": shown.text, "truncated": shown.truncated}
 
     async def sessions(
         self,
@@ -247,12 +264,14 @@ class Operations:
             raise Problem(404, "no_room", "no such room")
 
     async def imports(
-        self, *, project: Callable[[Path], dict[str, str]]
+        self, *, project: Callable[[Path], dict[str, str]], folder: Path | None = None
     ) -> list[dict[str, object]]:
-        """Other agents' sessions on this computer (Claude Code, Codex), newest first, each with
-        the Plural session it was already continued in, if one was."""
+        """Other agents' sessions on this computer (Claude Code, Codex, pi), newest first, each
+        with the Plural session it was already continued in, if one was. With `folder`, all of
+        those that worked in it."""
         found, done = await asyncio.gather(
-            asyncio.to_thread(find_foreign, self.home), asyncio.to_thread(imported, self._state)
+            asyncio.to_thread(find_foreign, self.home, folder),
+            asyncio.to_thread(imported, self._state),
         )
         rows: list[dict[str, object]] = []
         for item in found:
@@ -274,12 +293,27 @@ class Operations:
 
     async def open_import(self, foreign: str, *, name: str) -> tuple[dict[str, object], bool]:
         """Continue another agent's session in Plural: made into a Plural session the first time,
-        then resumed like any other."""
+        then resumed like any other. A second call for one session while the first is under way
+        is handed the first's room, so two clicks make one session and one host."""
+        pending = self._importing.get(foreign)
+        if pending is not None:
+            room, _ = await asyncio.shield(pending)
+            return room, False
+        task = asyncio.ensure_future(self._open_import(foreign, name=name))
+        self._importing[foreign] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if task.done():
+                self._importing.pop(foreign, None)
+            else:
+                task.add_done_callback(lambda _: self._importing.pop(foreign, None))
+
+    async def _open_import(self, foreign: str, *, name: str) -> tuple[dict[str, object], bool]:
         done = await asyncio.to_thread(imported, self._state)
         room = done.get(foreign)
         if room is None:
-            found = await asyncio.to_thread(find_foreign, self.home)
-            item = next((item for item in found if item.id == foreign), None)
+            item = await asyncio.to_thread(find_one, self.home, foreign)
             if item is None:
                 raise Problem(404, "no_session", "this computer has no such session")
             if await asyncio.to_thread(_existing_folder, item.workspace) is None:

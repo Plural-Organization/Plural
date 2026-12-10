@@ -212,6 +212,60 @@ function DialogPopup({
   );
 }
 
+/**
+ * A modal with a look of its own (the settings sheet, the quick prompt, a studio) under the same keyboard
+ * rules as every dialog: Tab stays inside, Escape and a click outside close it, and focus goes back to
+ * what opened it. `layout` places the panel on the screen; `scrim` is the dimmed page behind it.
+ * `onEscape` may keep it open, as clearing a search before closing does, by returning false.
+ */
+function DialogSheet({
+  open = true,
+  onClose,
+  label,
+  layout,
+  scrim,
+  className,
+  panelRef,
+  initialFocus,
+  onEscape,
+  children,
+  ...props
+}: Omit<DialogPrimitive.Popup.Props, "className" | "children"> & {
+  open?: boolean;
+  onClose: () => void;
+  label: string;
+  layout: string;
+  scrim: string;
+  className: string;
+  panelRef?: React.Ref<HTMLDivElement>;
+  onEscape?: () => boolean;
+  children: ReactNode;
+}) {
+  return (
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={(next, details) => {
+        if (next) return;
+        if (details.reason === "escape-key" && onEscape !== undefined && !onEscape()) {
+          details.cancel();
+          return;
+        }
+        onClose();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop className={scrim} data-slot="dialog-backdrop" />
+        {/* Electron drag regions ignore z-index: without no-drag a click over the title bar would not land. */}
+        <DialogPrimitive.Viewport className={cn("[-webkit-app-region:no-drag]", layout)} data-slot="dialog-viewport">
+          <DialogPrimitive.Popup ref={panelRef} aria-label={label} initialFocus={initialFocus} className={cn("outline-none", className)} data-slot="dialog-sheet" {...props}>
+            {children}
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Viewport>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
 type DialogActionProps = Omit<React.ComponentProps<typeof Button>, "variant"> & {
   variant?: Exclude<ButtonVariant, `${string}destructive${string}`>;
 };
@@ -322,4 +376,5 @@ export {
   DialogDescription,
   DialogPanel,
   DialogViewport,
+  DialogSheet,
 };

@@ -28,7 +28,7 @@ import { pluginHints, skillHints } from "~/lib/commands";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { cn, sentenceCase } from "~/lib/utils";
 import { usePhone, usePhoneBack } from "~/lib/device";
-import { shell, folderName, type Hosted } from "~/platform";
+import { daemon, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
 import { rememberFolderId, startRoom } from "~/state/rooms";
@@ -52,7 +52,8 @@ import { useDefaultChatMode } from "~/session/useDefaultChatMode";
 import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
-import { canvasDocs } from "~/lib/canvas";
+import { canvasDocs, langOf, type CanvasDoc } from "~/lib/canvas";
+import { OpenFile } from "./chat/FileLink";
 import { siteFiles } from "~/lib/site";
 import { Requests, waitingRequests } from "./chat/Requests";
 import { QuoteButton } from "./chat/QuoteButton";
@@ -135,6 +136,30 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     setDocId(id);
     setCanvas("doc");
   }, []);
+  // Files a reply names, opened from this computer's copy of the session's folder: only its host has one.
+  const [files, setFiles] = useState<CanvasDoc[]>([]);
+  const notifyRef = useRef(session.notify);
+  notifyRef.current = session.notify;
+  const openFile = useMemo(
+    () =>
+      hosted === null
+        ? null
+        : (path: string, line: number | null) => {
+            void daemon()
+              .sessionFile(room, path)
+              .then((found) => {
+                const id = `file:${found.path}`;
+                const lang = langOf(found.path);
+                const text = found.truncated ? `${found.text}\n…` : found.text;
+                const doc: CanvasDoc = { id, title: found.path, kind: lang === "md" && line === null ? "text" : "code", lang, text, live: false, auto: false, path: found.path, ...(line === null ? {} : { line }) };
+                setFiles((current) => [...current.filter((item) => item.id !== id), doc]);
+                openDoc(id);
+              })
+              .catch((error: unknown) => notifyRef.current("dim", error instanceof Error ? error.message : t("The file could not be opened")));
+          },
+    [hosted === null, room, openDoc],
+  );
+  const shownDocs = useMemo(() => (files.length === 0 ? docs : [...docs, ...files]), [docs, files]);
   // A document that appears during the session opens for everyone; the ones already in the history wait for a click.
   const seenDocs = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -965,7 +990,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         }}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
-        <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} />
+        <OpenFile value={openFile}>
+          <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} agent={state.agent || null} />
+        </OpenFile>
       </div>
       {typers.length > 0 ? (
         // Takes no room of its own, so the feed does not jump each time someone starts or stops.
@@ -991,10 +1018,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       {empty || waiting ? null : composerView}
       </DropZone>
       {canvas !== null ? (
+        <OpenFile value={openFile}>
         <CanvasPane
           tab={canvas}
           onTab={setCanvas}
-          docs={docs}
+          docs={shownDocs}
           docId={docId}
           onDoc={setDocId}
           site={site}
@@ -1017,6 +1045,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           notify={(text) => session.notify("warn", text)}
           flash={(text) => setFlash(text)}
         />
+        </OpenFile>
       ) : null}
       {details !== null ? (
         // Below the wide layout the panel floats over the chat; a click beside it puts it away.

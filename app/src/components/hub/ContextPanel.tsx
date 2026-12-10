@@ -2,6 +2,7 @@
 // the open page on the right, written in place and saved as you type. Every page says who wrote it
 // and where it came from, and keeps its versions, so nothing in the context is a mystery.
 import type { Editor } from "@tiptap/react";
+import { DialogSheet } from "~/components/ui/dialog";
 import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, Trash2Icon, XIcon } from "lucide-react";
 import { ConfirmDelete } from "../ConfirmDelete";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
@@ -79,14 +80,8 @@ export function ContextPanel({ organization, channel, version, me, manages, name
   }, []);
   const refresh = () => setAsked((count) => count + 1);
 
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (event.key === "Escape" && !target?.closest("input, textarea, [contenteditable=true]")) onClose();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  // Escape in a field or the page being written stays there; elsewhere it closes Pages.
+  const escape = () => document.activeElement?.closest("input, textarea, [contenteditable=true]") == null;
   useEffect(() => {
     setOpen(null);
     setShelf("pages");
@@ -152,8 +147,14 @@ export function ContextPanel({ organization, channel, version, me, manages, name
   const shelfName = (value: Shelf) => (value === "pages" ? t("Pages") : value === "proposed" ? t("Proposed") : t("Archived"));
 
   return (
-    <div className="overlay fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm sm:p-8 phone:p-0" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={t("Pages")} className="relative flex h-full max-h-[56rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0">
+    <DialogSheet
+      onClose={onClose}
+      onEscape={escape}
+      label={t("Pages")}
+      layout="overlay fixed inset-0 z-[120] flex items-center justify-center p-4 sm:p-8 phone:p-0"
+      scrim="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm"
+      className="relative flex h-full max-h-[56rem] w-full max-w-6xl overflow-hidden rounded-2xl border bg-background shadow-2xl phone:max-h-none phone:rounded-none phone:border-0"
+    >
         <aside className={cn("flex w-[17.5rem] shrink-0 flex-col border-e bg-muted/30 phone:w-full phone:border-e-0", open !== null && "phone:hidden")}>
           <div className="flex flex-col gap-2.5 px-3 pt-4 pb-2">
             <div className="flex items-center gap-2 px-1.5">
@@ -306,7 +307,6 @@ export function ContextPanel({ organization, channel, version, me, manages, name
             <Empty writes={writes} scope={onChannel && channel ? `#${channel.name}` : organization.name} onCreate={() => void create(null)} />
           )}
         </section>
-      </div>
       <ConfirmDelete
         open={removing !== null}
         layer="z-[130]"
@@ -318,7 +318,7 @@ export function ContextPanel({ organization, channel, version, me, manages, name
         }}
         onClose={() => setRemoving(null)}
       />
-    </div>
+    </DialogSheet>
   );
 }
 

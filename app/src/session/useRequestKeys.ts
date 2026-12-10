@@ -28,8 +28,8 @@ export function requestCommand(request: InboxRequest, key: string, approver: boo
 export function bareKey(event: KeyboardEvent, root: HTMLElement | null): boolean {
   // A held key must not answer the next request too.
   if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return false;
-  // Hidden sessions stay mounted.
-  if (root === null || root.offsetParent == null) return false;
+  // Hidden sessions stay mounted, and one under a channel is inert: a "y" typed there is not an answer.
+  if (root === null || root.offsetParent == null || root.closest("[inert]") !== null) return false;
   if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]") !== null) return false;
   return document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') === null;
 }
