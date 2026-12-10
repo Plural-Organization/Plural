@@ -12,6 +12,20 @@ Each case keeps the best of five rounds. `--check` scales `baseline.json` by a s
 run, so another machine compares fairly, and allows 2.5 times the baseline. Save a new baseline in
 the PR that makes something slower on purpose.
 
+## Retrieval
+
+How well a search over the team's context (ADR 0027) finds the page an agent needs. No model and
+no cost; CI runs it.
+
+    uv run python -m benchmarks.retrieval           # print the numbers
+    uv run python -m benchmarks.retrieval --check   # fail when a query in the page's own words misses
+
+Ten pages in English and Russian and 23 questions of three kinds: the page's own words, the same
+thing in other words, and asked in the other language. The fake hub's search by words finds every
+question of the first kind and few of the others; those numbers are what a search by meaning has
+to raise. To measure another search, pass `measure` a function from a question to the page keys
+it found.
+
 ## Evals
 
 How well the harness solves real tasks on a real model. Every run spends tokens, so CI does not
