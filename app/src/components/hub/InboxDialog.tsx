@@ -36,7 +36,7 @@ export interface NewSession {
 }
 
 /** One colleague's item, opened from the title bar's Work tab in a panel at the side, with the rules for senders below. */
-export function InboxPanel({ inbox, id, sessions, fresh, onChanged, onClose }: { inbox: Inbox; id: string; sessions: Card[]; fresh: NewSession; onChanged: () => void; onClose: () => void }) {
+export function InboxPanel({ inbox, id, sessions, fresh, onChanged, onClose }: { inbox: Inbox; /** Null shows the rules alone. */ id: string | null; sessions: Card[]; fresh: NewSession; onChanged: () => void; onClose: () => void }) {
   const item = waitingItems(inbox.items, Date.now()).find((found) => found.id === id);
   // Opening an item is seeing it; it starts nothing.
   useEffect(() => {
@@ -61,7 +61,7 @@ export function InboxPanel({ inbox, id, sessions, fresh, onChanged, onClose }: {
         </Button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-        {item === undefined ? (
+        {id === null ? null : item === undefined ? (
           <p className="py-6 text-center text-sm text-muted-foreground">{t("This is handled. Nothing else waits here.")}</p>
         ) : (
           <InboxCard key={item.id} item={item} members={inbox.members[item.organization_id] ?? []} sessions={sessions} fresh={fresh} onChanged={onChanged} />

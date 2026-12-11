@@ -11,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { hub, type Inbox } from "~/state/hub";
 import { unseenCount, waitingItems as colleagueItems } from "~/state/inbox";
 import { activeSessions, isWorking, type Card } from "~/state/mission";
+import { useInboxRules } from "~/state/inboxRules";
 import { waitingItems } from "~/state/missionBridge";
 import { PersonAvatar } from "./hub/people";
 import { Button } from "./ui/button";
@@ -34,8 +35,8 @@ export interface Bell {
   /** What colleagues sent; null where the hub has no inbox or nobody is signed in. */
   inbox: Inbox | null;
   onInboxChanged: () => void;
-  /** Opens a colleague's item in the side panel, where it can be put to work. */
-  onItem: (id: string) => void;
+  /** Opens a colleague's item in the side panel, where it can be put to work; null opens the rules for senders. */
+  onItem: (id: string | null) => void;
 }
 
 export function TitleActivity({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Card) => void; bell: Bell }) {
@@ -92,6 +93,7 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
   const blocking = waitingItems(cards);
   const sent = bell.inbox === null ? [] : colleagueItems(bell.inbox.items, now);
   const unseen = bell.inbox === null ? 0 : unseenCount(bell.inbox.items, now);
+  const rules = useInboxRules().length;
   const work = blocking.length + sent.length;
   const fresh = blocking.length + unseen;
   const label = fresh === 0 ? t("Nothing new for you") : t("{count} waiting for you", { count: String(fresh) });
@@ -159,6 +161,18 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
                   <SentRow key={item.id} item={item} inbox={bell.inbox!} onItem={() => { bell.onOpenChange(false); bell.onItem(item.id); }} onChanged={bell.onInboxChanged} />
                 ))}
               </Section>
+            ) : null}
+            {rules > 0 && bell.inbox !== null ? (
+              <button
+                type="button"
+                className="mt-1 flex w-full items-center rounded-lg border-t px-2 py-2 text-start text-2xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:bg-foreground/5"
+                onClick={() => {
+                  bell.onOpenChange(false);
+                  bell.onItem(null);
+                }}
+              >
+                {t("Your rules for questions ({count})", { count: String(rules) })}
+              </button>
             ) : null}
           </TabsPanel>
           <TabsPanel value="people" className="p-1">

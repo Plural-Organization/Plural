@@ -1760,6 +1760,7 @@ export const kk: Record<string, string> = {
   "Everyone in the session sees this page. The relay can read it too.": "Бұл бетті сессиядағылардың бәрі көреді. Релей де оқи алады.",
   "Check the code…": "Кодты тексеру…",
   // The bell in the title bar
+  "Your rules for questions ({count})": "Сұрақтарға арналған ережелеріңіз ({count})",
   "Nothing new for you": "Жаңа ештеңе жоқ",
   "Work": "Жұмыс",
   "Your sessions wait": "Сессияларыңыз күтуде",

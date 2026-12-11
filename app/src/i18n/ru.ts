@@ -1760,6 +1760,7 @@ export const ru: Record<string, string> = {
   "The host did not answer the encrypted greeting. It may run an older Plural.": "Хост не ответил на зашифрованное приветствие. Возможно, у него старая версия Plural.",
   "Check the code…": "Проверить код…",
   // The bell in the title bar
+  "Your rules for questions ({count})": "Ваши правила для вопросов ({count})",
   "Nothing new for you": "Ничего нового",
   "Work": "Работа",
   "Your sessions wait": "Ждут ваши сессии",

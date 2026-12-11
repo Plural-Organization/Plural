@@ -477,7 +477,8 @@ export function App() {
   // The bell at the right of the title bar holds all that waits; an alert opens it on Work.
   const [bellOpen, setBellOpen] = useState(false);
   const [bellTab, setBellTab] = useState<BellTab>("work");
-  const [inboxItem, setInboxItem] = useState<string | null>(null);
+  // The side panel: undefined is closed, null shows only the rules for senders.
+  const [inboxItem, setInboxItem] = useState<string | null | undefined>(undefined);
   const openWork = () => {
     setBellTab("work");
     setBellOpen(true);
@@ -1170,7 +1171,7 @@ export function App() {
           ) : null}
         </main>
       </div>
-      {inboxItem !== null && inbox.data !== null ? (
+      {inboxItem !== undefined && inbox.data !== null ? (
         <Suspense fallback={null}>
           <InboxPanel
             inbox={inbox.data}
@@ -1181,13 +1182,13 @@ export function App() {
               start: startForInbox,
               pick: pickFolder,
               open: (room) => {
-                setInboxItem(null);
+                setInboxItem(undefined);
                 setMission(false);
                 setActive(room);
               },
             }}
             onChanged={inbox.refresh}
-            onClose={() => setInboxItem(null)}
+            onClose={() => setInboxItem(undefined)}
           />
         </Suspense>
       ) : null}

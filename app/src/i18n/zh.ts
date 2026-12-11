@@ -1760,6 +1760,7 @@ export const zh: Record<string, string> = {
   "Everyone in the session sees this page. The relay can read it too.": "会话中的所有人都能看到此页面。中继也能读取它。",
   "Check the code…": "核对代码…",
   // The bell in the title bar
+  "Your rules for questions ({count})": "你的问题规则（{count}）",
   "Nothing new for you": "没有新消息",
   "Work": "工作",
   "Your sessions wait": "你的会话在等待",
