@@ -60,15 +60,15 @@ test.each(["participant", "viewer"] as const)("%s does not hear approval request
 
 test("a guest joining alerts the host, while the host's own join does not", async () => {
   const { close } = await deliver("host", [
-    { type: "participant.joined", participant: { id: "p_me", name: "Me", role: "host", connected: true } },
-    { type: "participant.joined", participant: { id: "p_guest", name: "Alia", role: "participant", connected: true } },
+    { type: "participant.joined", participant: { id: "p_me", name: "Me", role: "host", connected: true, sealed: false } },
+    { type: "participant.joined", participant: { id: "p_guest", name: "Alia", role: "participant", connected: true, sealed: false } },
   ]);
   close();
   expect(alertNotice).toHaveBeenCalledExactlyOnceWith("Alia joined");
 });
 
 test("a participant welcome counts one successful room join", async () => {
-  const welcome: Event = { type: "session.welcome", room: "r_1", token: "pass", participant: { id: "p_me", name: "Me", role: "participant", connected: true }, base_policy: [], agent: "demo" };
+  const welcome: Event = { type: "session.welcome", room: "r_1", token: "pass", participant: { id: "p_me", name: "Me", role: "participant", connected: true, sealed: false }, base_policy: [], agent: "demo" };
   const { close } = await deliver("participant", [welcome, welcome]);
   close();
   expect(track).toHaveBeenCalledExactlyOnceWith("room_joined", { role: "participant", via: "link" });
@@ -147,7 +147,7 @@ test("a picture the app already has is not fetched, before or after a reconnect"
 });
 
 test("a session opened again resumes from what the closed view knew", async () => {
-  const first = await deliver("host", [{ type: "participant.joined", participant: { id: "p_guest", name: "Alia", role: "participant", connected: true } }], "r_park");
+  const first = await deliver("host", [{ type: "participant.joined", participant: { id: "p_guest", name: "Alia", role: "participant", connected: true, sealed: false } }], "r_park");
   const projection = first.store.snapshot().projection;
   // The projection is ready once the host's snapshot has been applied; the stand-in sets it.
   projection.ready = true;

@@ -87,6 +87,8 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       // Someone who left cannot run a task, so they stop lending their agent.
       return { ...left, helpers: without(left.helpers, event.participant_id), peer_requests: withoutAsker(left.peer_requests, event.participant_id), briefing_requests: withoutAsker(left.briefing_requests, event.participant_id) };
     }
+    case "participant.sealed":
+      return patchParticipant(state, event.participant_id, { sealed: event.sealed });
     case "participant.role_changed": {
       const patched = patchParticipant(state, event.participant_id, { role: event.role });
       return {
@@ -333,8 +335,8 @@ function handedOver(state: SessionState, event: Extract<EventRecord["event"], { 
   const own = (person: string): string => (person === HOST_SEAT ? event.former_host_id : person === took ? HOST_SEAT : person);
   const skipped = new Set([HOST_SEAT, took, event.former_host_id]);
   const participants = Object.fromEntries(Object.entries(state.participants).filter(([id]) => !skipped.has(id)));
-  participants[event.former_host_id] = { id: event.former_host_id, name: event.former_host_name, role: "participant", connected: false };
-  participants[HOST_SEAT] = { id: HOST_SEAT, name: event.name, role: "host", connected: false };
+  participants[event.former_host_id] = { id: event.former_host_id, name: event.former_host_name, role: "participant", connected: false, sealed: false };
+  participants[HOST_SEAT] = { id: HOST_SEAT, name: event.name, role: "host", connected: false, sealed: false };
   return {
     ...state,
     participants,

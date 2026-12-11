@@ -54,7 +54,7 @@ test("muting joins silences the bell and the guest still shows among the people"
 
 test("guests do not receive the host's join alert", async () => {
   const { fake, setup } = await mount(false);
-  fake.emit({ type: "participant.joined", participant: { id: "p_new", name: "Newcomer", role: "viewer", connected: true } });
+  fake.emit({ type: "participant.joined", participant: { id: "p_new", name: "Newcomer", role: "viewer", connected: true, sealed: false } });
   await settle(setup);
   expect(ringing).not.toHaveBeenCalled();
   const frame = setup.captureCharFrame();

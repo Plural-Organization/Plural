@@ -11,7 +11,7 @@ function projection(state: Partial<SessionState>, meRole: "host" | "participant"
   view.meId = "p_me";
   view.state = {
     ...view.state,
-    participants: { p_me: { id: "p_me", name: "me", role: meRole, connected: true } },
+    participants: { p_me: { id: "p_me", name: "me", role: meRole, connected: true, sealed: false } },
     ...state,
   } as SessionState;
   return view;
