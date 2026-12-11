@@ -2,6 +2,7 @@ import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 from plural.core.errors import Unauthorized
 from plural.core.ports import Clock
@@ -16,10 +17,21 @@ class Invite:
     link: str
 
 
+@dataclass(frozen=True, slots=True)
+class RoomAddress:
+    """Where a room is, and the key its host proves to whoever comes (ADR 0037)."""
+
+    url: str
+    host_key: str
+
+    def link(self, **asked: str) -> str:
+        return f"{self.url}?{urlencode({**asked, 'key': self.host_key})}"
+
+
 class InviteBook:
-    def __init__(self, *, clock: Clock, link_base: str) -> None:
+    def __init__(self, *, clock: Clock, address: RoomAddress) -> None:
         self._clock = clock
-        self._link_base = link_base
+        self._address = address
         self._invites: dict[str, Invite] = {}
 
     def create(self, role: Role, ttl_s: int) -> Invite:
@@ -28,7 +40,7 @@ class InviteBook:
             code=code,
             role=role,
             expires_at=self._clock.now() + timedelta(seconds=ttl_s),
-            link=f"{self._link_base}?invite={code}",
+            link=self._address.link(invite=code),
         )
         self._invites[code] = invite
         return invite
@@ -41,9 +53,9 @@ class InviteBook:
 
 
 class RoomLink:
-    def __init__(self, *, code: str, link_base: str) -> None:
+    def __init__(self, *, code: str, address: RoomAddress) -> None:
         self._code = code
-        self._link_base = link_base
+        self._address = address
 
     @property
     def code(self) -> str:
@@ -51,7 +63,7 @@ class RoomLink:
 
     @property
     def link(self) -> str:
-        return f"{self._link_base}?join={self._code}"
+        return self._address.link(join=self._code)
 
     def matches(self, candidate: str) -> bool:
         return hmac.compare_digest(candidate.encode(), self._code.encode())

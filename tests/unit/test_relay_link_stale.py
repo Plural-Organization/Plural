@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from plural.host.inbox import Inbox
 from plural.host.transport.relay_link import RelayLink
+from plural.host.transport.sealing import HostSeal
 from plural.protocol.envelope import Envelope, Kind
 from plural.protocol.relay import RelayFrame
 from plural.security.tokens import TokenSigner
@@ -39,7 +40,8 @@ def frame(conn: str, kind: str) -> str:
 
 async def session(frames: list[str]) -> list[dict[str, Any]]:
     link = RelayLink(
-        url="wss://relay.example", room="r_1", signer=TokenSigner(Ed25519PrivateKey.generate())
+        url="wss://relay.example",
+        seal=HostSeal("r_1", TokenSigner(Ed25519PrivateKey.generate())),
     )
     socket = Socket(frames)
     await link._session(socket, Inbox())  # pyright: ignore[reportPrivateUsage, reportArgumentType]

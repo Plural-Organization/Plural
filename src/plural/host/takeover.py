@@ -20,6 +20,7 @@ from plural.host.bootstrap import Host
 from plural.host.config import HostSettings
 from plural.host.repo import git_head, repo_facts
 from plural.host.transport.relay_link import RelayLink
+from plural.host.transport.sealing import SUCCESSIONS
 from plural.protocol.commands import (
     ClientInfo,
     HostHandoverAnswer,
@@ -139,6 +140,8 @@ class Takeover:
         if self._grant is None:
             raise TakeoverError("the handover was called off")
         host.transport.succeed_with(self._grant.statement)
+        # Kept with the session: a client that knew the old host asks for it whenever it is back.
+        await host.store.set_meta(SUCCESSIONS, json.dumps(host.transport.successions))
         await self.close()
 
     async def close(self) -> None:
