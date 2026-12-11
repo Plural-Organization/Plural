@@ -7,13 +7,16 @@ from dataclasses import dataclass
 class RelayLimits:
     max_message_bytes: int = 4 * 1024 * 1024
     max_guests_per_room: int = 10
-    max_rooms: int = 50
+    max_rooms: int = 1000
     guest_queue: int = 512
     host_queue: int = 4096
     messages_per_second: float = 20.0
     burst: int = 40
     room_ttl_s: float = 900.0
+    # Hosts without an account are counted by address; signed-in hosts by account, so a team
+    # behind one office address is not held to five rooms.
     max_rooms_per_peer: int = 5
+    max_rooms_per_account: int = 20
     max_guests_per_peer: int = 30
     connects_per_second: float = 2.0
     connect_burst: int = 20
@@ -74,16 +77,15 @@ class PeerGate:
         self._peers: dict[str, _Peer] = {}
 
     def admit(self, peer: str, *, host: bool) -> bool:
-        if len(self._peers) >= _PRUNE_ABOVE:
-            self._peers = {key: value for key, value in self._peers.items() if not value.idle()}
-        entry = self._peers.get(peer)
-        if entry is None:
-            bucket = TokenBucket(
-                self._limits.connects_per_second, self._limits.connect_burst, self._clock
-            )
-            entry = self._peers[peer] = _Peer(bucket)
-        if not entry.bucket.take():
-            return False
+        return self.take(peer) and self.hold(peer, host=host)
+
+    def take(self, peer: str) -> bool:
+        """Spends one of the address's connections per second."""
+        return self._entry(peer).bucket.take()
+
+    def hold(self, peer: str, *, host: bool) -> bool:
+        """Counts one more host or guest for the address, within its limit."""
+        entry = self._entry(peer)
         if host:
             if entry.hosts >= self._limits.max_rooms_per_peer:
                 return False
@@ -93,6 +95,17 @@ class PeerGate:
                 return False
             entry.guests += 1
         return True
+
+    def _entry(self, peer: str) -> _Peer:
+        if len(self._peers) >= _PRUNE_ABOVE:
+            self._peers = {key: value for key, value in self._peers.items() if not value.idle()}
+        entry = self._peers.get(peer)
+        if entry is None:
+            bucket = TokenBucket(
+                self._limits.connects_per_second, self._limits.connect_burst, self._clock
+            )
+            entry = self._peers[peer] = _Peer(bucket)
+        return entry
 
     def release(self, peer: str, *, host: bool) -> None:
         entry = self._peers.get(peer)

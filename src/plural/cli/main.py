@@ -487,7 +487,9 @@ def relay(
     rooms_per_peer: Annotated[
         int,
         typer.Option(
-            min=1, help="Rooms one address may host.", envvar="PLURAL_RELAY_ROOMS_PER_PEER"
+            min=1,
+            help="Rooms one address may host without an account.",
+            envvar="PLURAL_RELAY_ROOMS_PER_PEER",
         ),
     ] = DEFAULT_LIMITS.max_rooms_per_peer,
     guests_per_peer: Annotated[
@@ -538,6 +540,23 @@ def relay(
             envvar="PLURAL_RELAY_JOURNAL",
         ),
     ] = None,
+    room_keys: Annotated[
+        Path | None,
+        typer.Option(
+            help="SQLite file of which key and account hold each room, so a signed-in host keeps "
+            "its room while it is away and across restarts. Without it this lasts while the "
+            "relay runs.",
+            envvar="PLURAL_RELAY_ROOM_KEYS",
+        ),
+    ] = None,
+    rooms_per_account: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            help="Rooms one signed-in account may host.",
+            envvar="PLURAL_RELAY_ROOMS_PER_ACCOUNT",
+        ),
+    ] = DEFAULT_LIMITS.max_rooms_per_account,
 ) -> None:
     import uvicorn
 
@@ -550,6 +569,7 @@ def relay(
     limits = RelayLimits(
         max_rooms=max_rooms,
         max_rooms_per_peer=rooms_per_peer,
+        max_rooms_per_account=rooms_per_account,
         max_guests_per_peer=guests_per_peer,
     )
     uvicorn.run(
@@ -561,6 +581,7 @@ def relay(
             accounts_url=accounts_url.strip() or None,
             require_account=require_account,
             journal=journal,
+            room_keys=room_keys,
         ),
         host=bind,
         port=port,

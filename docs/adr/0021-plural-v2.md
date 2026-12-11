@@ -125,6 +125,8 @@ carried over, and saved sessions are imported as rooms.
 ## Consequences
 
 - Teams, members and the room registry move from the relay's SQLite to the hub; the relay keeps no state.
+  (Since then the relay keeps one small table, optional: which key and account hold each room, so a
+  signed-in host keeps its room while away. See `docs/self-hosting.md`, "Rooms stay with their host".)
 - Inbox moves from a session's state to the hub; `peer.ask` and teammate delegation become inbox kinds.
 - `ContextBuilder` grows layers (`ORG`, `CHANNEL`, `PULLED`) and budgets, and needs an evaluation set
   before release, including one that pulled-in text cannot instruct the agent.

@@ -1,0 +1,192 @@
+"""A signed-in host's room stays its own while the host is away, and across relay restarts."""
+
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import uvicorn
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from test_relay_limits import Clock, alive, closed_with
+from tests.e2e.support import free_port
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed
+
+from plural.host.inbox import Inbox
+from plural.host.transport.relay_link import ROOM_TAKEN_REASON, RelayLink
+from plural.protocol.entitlement import EntitlementClaims
+from plural.protocol.relay import RelayOpen
+from plural.relay.app import create_app
+from plural.relay.entitlements import EntitlementWatch
+from plural.relay.limits import RelayLimits
+from plural.relay.rooms import CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
+from plural.security.entitlement import EntitlementVerifier
+from plural.security.tokens import TokenSigner, b64encode
+
+ACCOUNTS = Ed25519PrivateKey.generate()
+TTL = RelayLimits(room_ttl_s=60).room_ttl_s
+
+
+def certificate(account: str, host: TokenSigner) -> str:
+    now = datetime.now(UTC)
+    claims = EntitlementClaims(
+        account=account, key=host.verifier.public_b64(), iat=now, exp=now + timedelta(days=14)
+    )
+    body = claims.model_dump_json().encode()
+    return f"{b64encode(body)}.{b64encode(ACCOUNTS.sign(body))}"
+
+
+@dataclass(slots=True)
+class Relay:
+    url: str
+    clock: Clock
+
+    async def host(
+        self, room: str, signer: TokenSigner, account: str | None = None
+    ) -> ClientConnection:
+        socket = await connect(f"ws://{self.url}/host/{room}")
+        opening = RelayOpen(
+            room=room,
+            public_key=signer.verifier.public_b64(),
+            proof=signer.prove(room.encode()),
+            entitlement=None if account is None else certificate(account, signer),
+        )
+        with suppress(ConnectionClosed):
+            await socket.send(opening.model_dump_json())
+        return socket
+
+
+@asynccontextmanager
+async def relay(
+    room_keys: Path | None = None, limits: RelayLimits | None = None
+) -> AsyncGenerator[Relay]:
+    watch = EntitlementWatch(
+        "https://accounts.example", fetch=lambda _: EntitlementVerifier(ACCOUNTS.public_key())
+    )
+    clock = Clock()
+    port = free_port()
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_app(
+                limits or RelayLimits(room_ttl_s=60),
+                clock=clock,
+                entitlements=watch,
+                room_keys=room_keys,
+            ),
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    async with asyncio.timeout(10):
+        while not server.started or not watch.ready:
+            await asyncio.sleep(0.01)
+    try:
+        yield Relay(f"127.0.0.1:{port}", clock)
+    finally:
+        server.should_exit = True
+        await task
+
+
+async def leave(socket: ClientConnection) -> None:
+    await socket.close()
+    await asyncio.sleep(0.2)
+
+
+async def test_a_signed_in_hosts_room_is_kept_past_the_ttl() -> None:
+    owner = TokenSigner(Ed25519PrivateKey.generate())
+    async with relay() as running:
+        await leave(await running.host("r_a", owner, "a_owner"))
+        running.clock.advance(TTL + 1)
+
+        other_account = await running.host(
+            "r_a", TokenSigner(Ed25519PrivateKey.generate()), "a_other"
+        )
+        assert await closed_with(other_account) == CLOSE_ROOM_TAKEN
+        anonymous = await running.host("r_a", TokenSigner(Ed25519PrivateKey.generate()))
+        assert await closed_with(anonymous) == CLOSE_ROOM_TAKEN
+
+        back = await running.host("r_a", owner, "a_owner")
+        assert await alive(back)
+
+
+async def test_the_owner_comes_back_with_a_new_key() -> None:
+    async with relay() as running:
+        first = TokenSigner(Ed25519PrivateKey.generate())
+        await leave(await running.host("r_a", first, "a_owner"))
+        running.clock.advance(TTL + 1)
+        reinstalled = await running.host(
+            "r_a", TokenSigner(Ed25519PrivateKey.generate()), "a_owner"
+        )
+        assert await alive(reinstalled)
+        # The room is the new key's now.
+        assert await closed_with(await running.host("r_a", first)) == CLOSE_ROOM_TAKEN
+
+
+async def test_a_restart_does_not_free_a_signed_in_hosts_room(tmp_path: Path) -> None:
+    held = tmp_path / "rooms.db"
+    owner = TokenSigner(Ed25519PrivateKey.generate())
+    async with relay(held) as running:
+        await leave(await running.host("r_a", owner, "a_owner"))
+
+    async with relay(held) as restarted:
+        intruder = await restarted.host("r_a", TokenSigner(Ed25519PrivateKey.generate()))
+        assert await closed_with(intruder) == CLOSE_ROOM_TAKEN
+        assert await alive(await restarted.host("r_a", owner, "a_owner"))
+    assert held.stat().st_mode & 0o777 == 0o600
+
+
+async def test_a_room_left_to_a_host_without_an_account_is_not_kept() -> None:
+    signer = TokenSigner(Ed25519PrivateKey.generate())
+    async with relay() as running:
+        await leave(await running.host("r_a", signer, "a_owner"))
+        # The same key, signed out: it keeps its room, but only as long as an anonymous one does.
+        await leave(await running.host("r_a", signer))
+        running.clock.advance(TTL + 1)
+        newcomer = await running.host("r_a", TokenSigner(Ed25519PrivateKey.generate()))
+        assert await alive(newcomer)
+
+
+async def test_signed_in_hosts_are_counted_by_account_not_by_address() -> None:
+    limits = RelayLimits(room_ttl_s=60, max_rooms_per_peer=1, max_rooms_per_account=2)
+    async with relay(limits=limits) as running:
+        signer = TokenSigner(Ed25519PrivateKey.generate())
+        rooms = [await running.host(f"r_{index}", signer, "a_team") for index in range(2)]
+        assert all([await alive(room) for room in rooms])
+        third = await running.host("r_2", signer, "a_team")
+        assert await closed_with(third) == CLOSE_RATE_LIMITED
+        colleague = await running.host("r_3", TokenSigner(Ed25519PrivateKey.generate()), "a_mate")
+        assert await alive(colleague), "the same address, another account"
+
+
+async def test_a_host_shut_out_of_its_room_says_why() -> None:
+    async with relay() as running:
+        holder = await running.host("r_a", TokenSigner(Ed25519PrivateKey.generate()))
+        assert await alive(holder)
+        seen: list[tuple[bool, str | None]] = []
+        link = RelayLink(
+            url=f"ws://{running.url}",
+            room="r_a",
+            signer=TokenSigner(Ed25519PrivateKey.generate()),
+            on_status=lambda connected, reason, _retry: seen.append((connected, reason)),
+        )
+        serving = asyncio.create_task(link.serve(Inbox()))
+        try:
+            async with asyncio.timeout(5):
+                while not seen:
+                    await asyncio.sleep(0.02)
+        finally:
+            serving.cancel()
+            with suppress(asyncio.CancelledError):
+                await serving
+        assert seen[0] == (False, ROOM_TAKEN_REASON)
+
+
+async def test_a_file_that_cannot_be_opened_leaves_the_relay_running(tmp_path: Path) -> None:
+    blocked = tmp_path / "not-a-folder"
+    blocked.write_text("")
+    async with relay(blocked / "rooms.db") as running:
+        assert await alive(await running.host("r_a", TokenSigner(Ed25519PrivateKey.generate())))
