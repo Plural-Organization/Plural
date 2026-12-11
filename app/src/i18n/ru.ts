@@ -1222,6 +1222,7 @@ export const ru: Record<string, string> = {
   "Send voice message": "Отправить голосовое",
   "Tell this organization about yourself": "Расскажите о себе этой организации",
   "That voice message is too long.": "Голосовое слишком длинное.",
+  "The microphone heard nothing. Check which one is chosen in System Settings, Sound.": "Микрофон ничего не услышал. Проверьте, какой выбран в Системных настройках, раздел «Звук».",
   "Two colours the card is painted with.": "Два цвета, которыми окрашена карточка.",
   "Voice message": "Голосовое сообщение",
   "What you set here shows only in {organization}. Leave a field empty to show your main profile.": "То, что вы зададите здесь, видно только в {organization}. Оставьте поле пустым, чтобы показывался основной профиль.",

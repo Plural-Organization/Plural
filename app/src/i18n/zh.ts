@@ -1252,6 +1252,7 @@ export const zh: Record<string, string> = {
   "Send voice message": "发送语音消息",
   "Tell this organization about yourself": "向这个组织介绍一下自己",
   "That voice message is too long.": "语音消息太长了。",
+  "The microphone heard nothing. Check which one is chosen in System Settings, Sound.": "麦克风没有录到声音。请在“系统设置”的“声音”中检查所选的麦克风。",
   "Two colours the card is painted with.": "名片使用的两种颜色。",
   "Voice message": "语音消息",
   "What you set here shows only in {organization}. Leave a field empty to show your main profile.": "这里的设置只在 {organization} 中显示。留空则显示你的主资料。",
