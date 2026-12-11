@@ -75,5 +75,7 @@ what the channel's services found, for who mentioned it. In a direct chat it sea
 
 ## Not done yet
 
-- The app does not show where each fact came from.
-- The app has no control for saying which tool searches; the route exists.
+- The setting is typed by hand: the app does not list a connector's tools to choose from.
+- The app names the services a search found things in, not which result an answer rested on.
+- No run of `benchmarks/search_decision.py` on a real model is recorded.
+- Not tried against a real Slack, Jira, GitHub or Confluence.
