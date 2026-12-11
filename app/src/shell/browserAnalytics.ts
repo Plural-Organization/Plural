@@ -59,7 +59,9 @@ export function browserEntry(location: Pick<Location, "href" | "search">): Brows
   if (query.get("device")) return "device_link";
   if (query.get("join")) return "room_link";
   try {
-    return new URL(location.href).searchParams.has("team") ? "team_invite" : "direct";
+    const url = new URL(location.href);
+    if (new URLSearchParams(url.hash.slice(1)).get("join")) return "room_link";
+    return url.searchParams.has("team") ? "team_invite" : "direct";
   } catch {
     return "direct";
   }

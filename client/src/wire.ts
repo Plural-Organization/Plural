@@ -1,9 +1,13 @@
 import { decodeEnvelope } from "./decode";
 import type { Command, Envelope, ErrorInfo } from "./protocol";
 import { PROTOCOL_VERSION } from "./protocol";
+import type { Channel } from "./remote/channel";
+import { Greeting } from "./room-channel";
 
 export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+// Sealed and in base64 a message is a third longer, and the relay takes MAX_MESSAGE_BYTES.
+const MAX_PLAIN_BYTES = 3_100_000;
 
 export class CommandRejected extends Error {
   constructor(readonly error: ErrorInfo) {
@@ -32,17 +36,30 @@ export class Wire {
   private readonly pending = new Map<string, Pending>();
   private readonly queue: (Envelope | null)[] = [];
   private waiter: ((value: Envelope | null) => void) | null = null;
+  private seal: Seal | null = null;
 
   private constructor(
     private readonly socket: WebSocket,
     private readonly room: string,
   ) {
     socket.addEventListener("message", (message) => this.receive(message.data));
-    socket.addEventListener("close", () => this.finish());
-    socket.addEventListener("error", () => this.finish());
+    socket.addEventListener("close", () => this.ended());
+    socket.addEventListener("error", () => this.ended());
   }
 
-  static open(url: string, room: string): Promise<Wire> {
+  /** With the key of the room's host, everything is sealed for it, and nothing is sent before it proves that key. */
+  static async open(url: string, room: string, key: string | null): Promise<Wire> {
+    const wire = await Wire.connect(url, room);
+    if (key !== null) await wire.greet(key);
+    return wire;
+  }
+
+  /** The key to know the room's host by from now on; null on a connection that is not sealed. */
+  get hostKey(): string | null {
+    return this.seal?.hostKey ?? null;
+  }
+
+  private static connect(url: string, room: string): Promise<Wire> {
     return new Promise((resolve, reject) => {
       const socket = openSocket(url);
       const failed = () => reject(new ConnectionClosed("cannot connect"));
@@ -56,6 +73,19 @@ export class Wire {
         { once: true },
       );
     });
+  }
+
+  private async greet(key: string): Promise<void> {
+    this.seal = new Seal(this.socket, (text) => this.take(text), () => this.close());
+    const timer = setTimeout(() => this.close(), REQUEST_TIMEOUT_MS);
+    try {
+      await this.seal.greet(this.room, key);
+    } catch (error) {
+      this.close();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async request(command: Command, token: string | null): Promise<void> {
@@ -85,8 +115,8 @@ export class Wire {
       this.close();
     }, REQUEST_TIMEOUT_MS);
     try {
-      this.socket.send(JSON.stringify(envelope));
-      const ack = await reply;
+      const text = JSON.stringify(envelope);
+      const [ack] = await Promise.all([reply, this.seal === null ? this.socket.send(text) : this.seal.send(text)]);
       if (ack.ok !== true) {
         throw new CommandRejected(ack.error ?? { code: "internal", message: "rejected" });
       }
@@ -117,14 +147,26 @@ export class Wire {
 
   close(): void {
     this.socket.close();
+    this.seal?.fail();
     this.finish();
+  }
+
+  /** The other side closed. What it sealed before that is still being opened: why it closed, often. */
+  private ended(): void {
+    if (this.seal === null) this.finish();
+    else void this.seal.drained().then(() => this.finish());
   }
 
   private receive(data: unknown): void {
     if (typeof data !== "string" || data.length > MAX_MESSAGE_BYTES) {
       return;
     }
-    const envelope = decodeEnvelope(data);
+    if (this.seal === null) this.take(data);
+    else this.seal.receive(data);
+  }
+
+  private take(text: string): void {
+    const envelope = decodeEnvelope(text);
     if (envelope === null) {
       return;
     }
@@ -154,6 +196,90 @@ export class Wire {
 
   private settle(id: string, error: Error): void {
     this.pending.get(id)?.reject(error);
+  }
+}
+
+/** The sealed side of one connection (ADR 0037). Messages are counted, so both directions go one at a time, in order. */
+class Seal {
+  hostKey: string | null = null;
+  private channel: Channel | null = null;
+  private sending: Promise<unknown> = Promise.resolve();
+  private opening: Promise<unknown>;
+  private ready!: () => void;
+  private readonly welcome: Promise<string>;
+  private welcomed: { resolve: (text: string) => void; reject: (error: Error) => void } | null = null;
+
+  constructor(
+    private readonly socket: WebSocket,
+    private readonly take: (text: string) => void,
+    private readonly broken: () => void,
+  ) {
+    // What comes after the welcome waits until the key is checked.
+    this.opening = new Promise<void>((resolve) => (this.ready = resolve));
+    this.welcome = new Promise((resolve, reject) => (this.welcomed = { resolve, reject }));
+    this.welcome.catch(() => undefined);
+  }
+
+  async greet(room: string, key: string): Promise<void> {
+    const greeting = await Greeting.start(room, key);
+    this.socket.send(JSON.stringify(greeting.hello));
+    const met = await greeting.finish(parsed(await this.welcome));
+    this.channel = met.channel;
+    this.hostKey = met.hostKey;
+    this.ready();
+  }
+
+  receive(text: string): void {
+    if (this.welcomed !== null) {
+      this.welcomed.resolve(text);
+      this.welcomed = null;
+    } else {
+      this.opening = this.opening.then(() => this.unseal(text));
+    }
+  }
+
+  async send(text: string): Promise<void> {
+    if (text.length * 3 > MAX_PLAIN_BYTES && new TextEncoder().encode(text).length > MAX_PLAIN_BYTES) {
+      throw new CommandRejected({ code: "invalid", message: "That is too large to send." });
+    }
+    const channel = this.channel;
+    if (channel === null) throw new ConnectionClosed("connection closed");
+    const sent = this.sending.then(async () => this.socket.send(JSON.stringify({ type: "seal.data", data: await channel.seal(text) })));
+    this.sending = sent.catch(() => this.broken());
+    await sent;
+  }
+
+  /** Resolves once everything that came in has been read. */
+  async drained(): Promise<void> {
+    this.fail();
+    await this.opening;
+  }
+
+  fail(): void {
+    this.welcomed?.reject(new ConnectionClosed("connection closed"));
+    if (this.welcomed !== null) this.ready();
+    this.welcomed = null;
+  }
+
+  private async unseal(text: string): Promise<void> {
+    if (this.channel === null) return;
+    try {
+      const message = parsed(text) as { type?: unknown; data?: unknown } | null;
+      if (message?.type !== "seal.data" || typeof message.data !== "string") throw new Error("not sealed");
+      this.take(await this.channel.open(message.data));
+    } catch {
+      // Not the host's words, or not in their order: someone stands in between.
+      this.channel = null;
+      this.broken();
+    }
+  }
+}
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 

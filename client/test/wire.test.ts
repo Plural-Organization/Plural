@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { base64url, Channel, ephemeral, sign, UnexpectedHost } from "../src";
 import { Wire } from "../src/wire";
 
 // A link that is open but carries nothing back, as a socket left over from another network.
@@ -22,11 +23,124 @@ afterEach(() => {
 
 test("a request with no answer drops the link, so the session connects again", async () => {
   vi.stubGlobal("WebSocket", SilentSocket);
-  const wire = await Wire.open("ws://relay/r_1", "r_1");
+  const wire = await Wire.open("ws://relay/r_1", "r_1", null);
   vi.useFakeTimers();
   const sent = wire.request({ type: "chat.send", text: "hi", to: null, mentions: [] }, null);
   const failed = expect(sent).rejects.toThrow("request timed out");
   await vi.advanceTimersByTimeAsync(15_000);
   await failed;
   expect((await wire.envelopes().next()).done).toBe(true);
+});
+
+/** A room's host at the other end of the socket, which also lets a test say things in its place. */
+class HostSocket extends EventTarget {
+  static pair: CryptoKeyPair;
+  static key: string;
+  static last: HostSocket;
+  readonly raw: string[] = [];
+  readonly opened: { type: string; id: string }[] = [];
+  closed = false;
+  private channel: Channel | null = null;
+  private reading: Promise<void> = Promise.resolve();
+
+  static async keys(): Promise<void> {
+    HostSocket.pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    HostSocket.key = base64url(new Uint8Array(await crypto.subtle.exportKey("raw", HostSocket.pair.publicKey)));
+  }
+
+  constructor() {
+    super();
+    HostSocket.last = this;
+    queueMicrotask(() => this.dispatchEvent(new Event("open")));
+  }
+
+  say(...texts: string[]): void {
+    for (const data of texts) this.dispatchEvent(new MessageEvent("message", { data }));
+  }
+
+  async seal(type: string): Promise<string> {
+    const envelope = { v: 1, id: `e_${type}`, kind: "evt", type, room: "r_1", ts: "2026-01-01T00:00:00Z", payload: {} };
+    return JSON.stringify({ type: "seal.data", data: await this.channel!.seal(JSON.stringify(envelope)) });
+  }
+
+  send(text: string): void {
+    this.raw.push(text);
+    this.reading = this.reading.then(() => this.read(JSON.parse(text)));
+  }
+
+  private async read(message: { type: string; ephemeral: string; data: string }): Promise<void> {
+    if (message.type === "seal.data") {
+      this.opened.push(JSON.parse(await this.channel!.open(message.data)));
+      return;
+    }
+    const mine = await ephemeral();
+    const bytes = (value: string) => new TextEncoder().encode(value);
+    const transcript = ["plural-room:1", "r_1", HostSocket.key, message.ephemeral, mine.publicKey].join("\n");
+    const signature = await sign(HostSocket.pair.privateKey, bytes(`plural-room:1:host\n${transcript}`));
+    this.channel = await Channel.agree(mine.privateKey, message.ephemeral, bytes(transcript), { prefix: "plural-room:1", sends: "to-guest", receives: "to-host" });
+    this.say(JSON.stringify({ type: "seal.welcome", ephemeral: mine.publicKey, host_key: HostSocket.key, signature, successions: [] }));
+  }
+
+  close(): void {
+    this.closed = true;
+    this.dispatchEvent(new Event("close"));
+  }
+}
+
+async function sealedWire(): Promise<{ wire: Wire; host: HostSocket }> {
+  await HostSocket.keys();
+  vi.stubGlobal("WebSocket", HostSocket);
+  const wire = await Wire.open("ws://relay/r_1", "r_1", HostSocket.key);
+  return { wire, host: HostSocket.last };
+}
+
+const typesOf = async (wire: Wire): Promise<string[]> => {
+  const types: string[] = [];
+  for await (const envelope of wire.envelopes()) types.push(String(envelope.type));
+  return types;
+};
+
+test("messages that arrive together, and just before the end, are all read in order", async () => {
+  const { wire, host } = await sealedWire();
+  expect(wire.hostKey).toBe(HostSocket.key);
+  const names = ["one", "two", "three", "session.refused"];
+  const frames: string[] = [];
+  for (const name of names) frames.push(await host.seal(name));
+  host.say(...frames);
+  host.close();
+  expect(await typesOf(wire)).toEqual(names);
+});
+
+test("requests made together are sealed and sent in order, and none of them in plain text", async () => {
+  const { wire, host } = await sealedWire();
+  const asked = ["one", "two", "three"].map((text) => wire.request({ type: "chat.send", text, to: null, mentions: [] }, "the-token"));
+  await vi.waitFor(() => expect(host.opened).toHaveLength(3));
+  expect(host.opened.map((item) => (item as unknown as { payload: { text: string } }).payload.text)).toEqual(["one", "two", "three"]);
+  expect(host.raw.join()).not.toMatch(/the-token|chat\.send|three/);
+  wire.close();
+  for (const request of asked) await expect(request).rejects.toThrow("connection closed");
+});
+
+test("another host gets a greeting and nothing else", async () => {
+  await HostSocket.keys();
+  vi.stubGlobal("WebSocket", HostSocket);
+  await expect(Wire.open("ws://relay/r_1", "r_1", "k".repeat(43))).rejects.toBeInstanceOf(UnexpectedHost);
+  expect(HostSocket.last.raw.map((text) => Object.keys(JSON.parse(text)).sort())).toEqual([["ephemeral", "type", "v"]]);
+  expect(HostSocket.last.closed).toBe(true);
+});
+
+test.each(["plain", "repeated"])("a %s message on a sealed connection ends it", async (kind) => {
+  const { wire, host } = await sealedWire();
+  const good = await host.seal("one");
+  const plain = JSON.stringify({ v: 1, id: "e_x", kind: "evt", type: "forged", room: "r_1", ts: "2026-01-01T00:00:00Z", payload: {} });
+  host.say(good, kind === "plain" ? plain : good);
+  expect(await typesOf(wire)).toEqual(["one"]);
+  expect(host.closed).toBe(true);
+});
+
+test("a message too large for the relay is refused and the connection goes on", async () => {
+  const { wire, host } = await sealedWire();
+  await expect(wire.request({ type: "chat.send", text: "я".repeat(1_600_000), to: null, mentions: [] }, null)).rejects.toThrow("too large");
+  void wire.request({ type: "chat.send", text: "small", to: null, mentions: [] }, null).catch(() => undefined);
+  await vi.waitFor(() => expect(host.opened).toHaveLength(1));
 });

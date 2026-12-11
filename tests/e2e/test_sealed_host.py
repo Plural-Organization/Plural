@@ -53,8 +53,13 @@ def key_in(link: str) -> str:
     return key
 
 
+def plain_link(host: Host) -> str:
+    """An invite as hosts before ADR 0037 made them."""
+    return host.invites.create(Role.PARTICIPANT, 600).link.split("&key=")[0]
+
+
 class Sealed:
-    """A client on the channel, as bare as it can be: the apps get theirs in the next step."""
+    """A client on the channel, as bare as it can be, so a test can also do what no client does."""
 
     def __init__(self, socket: ClientConnection, room: str, met: Met) -> None:
         self.socket, self.room, self.met = socket, room, met
@@ -121,7 +126,7 @@ async def test_the_relay_reads_nothing_of_a_sealed_connection(
                 assert private not in everything, private
 
         # The same words of a client without the channel are there, so the relay does write.
-        plain = await session.guest("Cleo")
+        plain = await session.watch(plain_link(session.host), "Cleo")
         await plain.client.send(ChatSend(text=SECRET))
         await plain.next(ChatPosted)
         assert SECRET in "\n".join(written)
@@ -130,7 +135,7 @@ async def test_the_relay_reads_nothing_of_a_sealed_connection(
 @pytest.mark.parametrize("relayed", [True, False])
 async def test_sealed_and_plain_clients_share_a_room(tmp_path: Path, relayed: bool) -> None:
     async with running_session(tmp_path, relayed=relayed, provider=FakeProvider([])) as session:
-        cleo = await session.guest("Cleo")
+        cleo = await session.watch(plain_link(session.host), "Cleo")
         link = session.host.invites.create(Role.PARTICIPANT, 600).link
         async with sealed(link) as alia:
             token = await joined(alia, link, "Alia")
@@ -147,7 +152,7 @@ async def test_a_broken_channel_ends_that_connection_and_no_other(
     tmp_path: Path, relayed: bool, wrong: str
 ) -> None:
     async with running_session(tmp_path, relayed=relayed, provider=FakeProvider([])) as session:
-        cleo = await session.guest("Cleo")
+        cleo = await session.watch(plain_link(session.host), "Cleo")
         link = session.host.invites.create(Role.PARTICIPANT, 600).link
         async with sealed(link) as alia:
             await joined(alia, link, "Alia")

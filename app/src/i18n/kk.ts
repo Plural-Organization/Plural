@@ -1626,4 +1626,6 @@ export const kk: Record<string, string> = {
   "File changes wait for the host": "файл өзгерістері хосттың рұқсатын күтеді",
   "Reading waits for the host": "оқу хосттың рұқсатын күтеді",
   "This action waits for the host": "бұл әрекет хосттың рұқсатын күтеді",
+  "Another computer answered for this room, so nothing was sent to it. If the host moved to a new computer, leave this session and join it again.": "Бұл бөлмеге басқа компьютер жауап берді, сондықтан оған ештеңе жіберілмеді. Егер хост жаңа компьютерге көшсе, сессиядан шығып, қайта қосылыңыз.",
+  "The host could not prove who it is, so nothing was sent to it. Try again, or ask the host for a new link.": "Хост өзінің кім екенін дәлелдей алмады, сондықтан оған ештеңе жіберілмеді. Қайталап көріңіз немесе хосттан жаңа сілтеме сұраңыз.",
 };

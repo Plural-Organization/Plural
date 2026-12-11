@@ -2,7 +2,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { forgetRoom, linkOf, rememberName, rememberRoom, savedName, savedRooms } from "../src/lib/saved.ts";
 
-const link = (room: string) => ({ url: `wss://relay.example/${room}`, room, invite: null, token: null, join: null });
+const link = (room: string) => ({ url: `wss://relay.example/${room}`, room, invite: null, token: null, join: null, key: null as string | null });
 
 beforeEach(() => {
   const data = new Map<string, string>();
@@ -28,7 +28,7 @@ test("only the last eight rooms are kept", () => {
 test("a forgotten room is gone and the link is rebuilt from what was saved", () => {
   rememberRoom(link("a"), "t1", "Alia");
   const [saved] = savedRooms();
-  expect(linkOf(saved!)).toEqual({ url: "wss://relay.example/a", room: "a", invite: null, token: "t1", join: null });
+  expect(linkOf(saved!)).toEqual({ url: "wss://relay.example/a", room: "a", invite: null, token: "t1", join: null, key: null });
   forgetRoom("a");
   expect(savedRooms()).toEqual([]);
 });

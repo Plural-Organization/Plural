@@ -8,6 +8,8 @@ export interface JoinedRoom {
   token: string;
   name: string;
   savedAt: string;
+  /** The key this room's host proved, which is what the room is known by here (ADR 0037). */
+  key?: string | null;
 }
 
 const LIMIT = 20;
@@ -49,5 +51,5 @@ export function forgetJoined(room: string, path: string = joinedPath()): void {
 }
 
 export function rejoinLink(entry: JoinedRoom): string {
-  return `${entry.url}?token=${entry.token}`;
+  return `${entry.url}?token=${entry.token}${entry.key ? `&key=${entry.key}` : ""}`;
 }

@@ -9,12 +9,16 @@ const KEY = /^[A-Za-z0-9_-]{43}$/;
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 
 /** The other side did not prove that it is a room's host, or what it sent cannot be read. */
-export class HostNotProven extends Error {}
+export class HostNotProven extends Error {
+  constructor(readonly detail: string) {
+    super("The host could not prove who it is, so nothing was sent to it. Try again, or ask the host for a new link.");
+  }
+}
 
 /** The other side does hold `key`, but it is not the key this room is known by. */
 export class UnexpectedHost extends Error {
   constructor(readonly key: string) {
-    super("another computer answered for this room");
+    super("Another computer answered for this room, so nothing was sent to it. If the host moved to a new computer, leave this session and join it again.");
   }
 }
 

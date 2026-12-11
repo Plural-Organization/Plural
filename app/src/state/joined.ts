@@ -2,7 +2,7 @@
 // pass the host hands back on welcome lives in lib/saved, so a rejoin is the same person again.
 import { useSyncExternalStore } from "react";
 import type { JoinLink } from "@plural/client";
-import { forgetRoom, linkOf, savedRooms } from "~/lib/saved";
+import { forgetRoom, linkOf, savedRooms, trustKey } from "~/lib/saved";
 
 export interface Joined {
   room: string;
@@ -26,7 +26,7 @@ const LIMIT = 12;
 function load(): Joined[] {
   try {
     const value = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(value) ? value.filter((item): item is Joined => typeof item?.room === "string" && typeof item?.link?.url === "string").map((item) => ({ ...item, name: typeof item.name === "string" ? item.name : "" })) : [];
+    return Array.isArray(value) ? value.filter((item): item is Joined => typeof item?.room === "string" && typeof item?.link?.url === "string").map((item) => ({ ...item, link: { ...item.link, key: item.link.key ?? null }, name: typeof item.name === "string" ? item.name : "" })) : [];
   } catch {
     return [];
   }
@@ -55,7 +55,9 @@ export function addJoined(link: JoinLink, name: string, channel?: string, title?
   // Rejoining with the same pass keeps the link that works; a fresh invite, or a new address
   // (a tunnel's changes when its host starts again), replaces it.
   const keep = before !== undefined && before.link.url === link.url && !link.invite && !link.token && !link.join;
-  const entry: Joined = { room: link.room, link: keep ? before.link : link, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now };
+  // The hub's word for the key is taken only where none is known; a link from the host itself replaces it.
+  if (!keep && link.key !== null && (link.invite || link.token || link.join)) trustKey(link.room, link.key);
+  const entry: Joined = { room: link.room, link: keep ? { ...before.link, key: before.link.key ?? link.key } : link, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now };
   // A link with a pass of its own is a way in by itself; the channel remembered for the room does not ride along.
   const from = channel ?? (link.invite || link.token || link.join ? undefined : before?.channel);
   if (from !== undefined) entry.channel = from;
@@ -79,8 +81,10 @@ export function leaveJoined(room: string): void {
 /** How to connect now: with the pass from the last welcome if this computer has one. */
 export function connectLink(entry: Joined): JoinLink {
   const saved = savedRooms().find((item) => item.room === entry.room);
+  // The key this computer saw proven comes first: after a handover it is newer than the link's.
+  const key = saved?.key ?? entry.link.key;
   // A pass saved at another address belongs to a tunnel that has since closed.
-  return saved && saved.url === entry.link.url ? linkOf(saved) : entry.link;
+  return saved && saved.url === entry.link.url ? { ...linkOf(saved), key } : { ...entry.link, key };
 }
 
 export function useJoined(): Joined[] {

@@ -10,6 +10,8 @@
 | session `always` overriding deny | base deny rules are evaluated first and cannot be overridden |
 | a host passes as signed in with a certificate meant for another computer | a certificate names the host key it was issued for, and the relay counts one for another key as `other_key`, not `valid` (`relay/entitlements.py`) |
 | compromised relay | host signs tokens and checks permissions; relay only routes (`relay/`) |
+| the relay, or whoever runs it, reads a room | a client that knows the host's key seals everything for it, and the key comes with the link or the room's card (`security/room_channel.py`, `client/src/room-channel.ts`, ADR 0037). Still readable there: who connects and when, sizes, previews, and everything of a client that does not know the key, as one from before the channel |
+| someone answers for a room in its host's place | the host proves its key before the client sends a token, an invite or a name; a client that expects another key stops and says so (`client/src/wire.ts`, `client/connection.py`) |
 | token theft | 24h TTL, room binding, token bound to connection, revoked participants removed from state |
 | api key typed in the client reaches the wrong party | keys go only through the local stdin pipe between a client and the host it started, never over the protocol or a relay; the host registers them with the redactor (`host/control.py`) |
 | Claude OAuth token exposed to a participant | OAuth tokens stay in the host's owner-only local data file and are never sent over the room protocol or relay (`agent/providers/anthropic_oauth.py`) |

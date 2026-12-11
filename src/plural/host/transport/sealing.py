@@ -13,13 +13,11 @@ from pydantic import ValidationError
 from plural.protocol.envelope import Envelope
 from plural.protocol.sealed import FROM_GUEST, MAX_SUCCESSIONS, SealData, SealHello
 from plural.security.channel import Channel, ChannelError
-from plural.security.room_channel import answer
+from plural.security.room_channel import MAX_PLAIN_BYTES, answer
 from plural.security.tokens import TokenSigner
 
 log = structlog.get_logger(__name__)
 
-# Sealed and in base64 it is a third longer, and the relay and the clients take 4 MiB.
-MAX_PLAIN_BYTES: Final = 3_100_000
 # Where a session keeps `HostSeal.successions`. It moves with the session to the next host.
 SUCCESSIONS: Final = "successions"
 
