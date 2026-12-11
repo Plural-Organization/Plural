@@ -2013,6 +2013,7 @@ export interface SharedRoom {
    * What the person reading a room may do with it: the hub fills this per reader.
    */
   entry: "owner" | "allowed" | "asked" | "none";
+  host_key: string | null;
   host_machine: string;
   id: string;
   owner_account_id: string;
@@ -2045,6 +2046,7 @@ export interface SharedRoomPage {
  */
 export interface SharedRoomPublish {
   activity?: string | null;
+  host_key?: string | null;
   host_machine: string;
   people?: number;
   repo?: string | null;
@@ -2058,13 +2060,15 @@ export interface SharedRoomPublish {
  *
  * A host sends its heartbeat this way, so it cannot bring back a room that was made private.
  * Only the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.
- * `owner_account_id` hands the room over and is sent alone.
+ * `owner_account_id` hands the room over and is sent alone. `host_key` is kept until it is sent
+ * again, and goes when `host_machine` changes without it.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SharedRoomUpdate".
  */
 export interface SharedRoomUpdate {
   activity?: string | null;
+  host_key?: string | null;
   host_machine?: string | null;
   owner_account_id?: string | null;
   people?: number | null;

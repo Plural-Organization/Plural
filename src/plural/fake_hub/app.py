@@ -63,6 +63,7 @@ from plural.protocol.hub import (
     SharedRoomPublish,
     SharedRoomUpdate,
 )
+from plural.protocol.remote import machine_id
 from plural.security.entitlement import KEY_PATH, b64decode
 from plural.security.identity import (
     InvalidRequest,
@@ -659,6 +660,7 @@ class FakeHub:
             raise FakeHubError(
                 403, "wrong_machine", "the authenticated machine must publish the room"
             )
+        self._check_host_key(asked.host_key, machine)
         self._check_url(room_id, asked.url)
         existing = self.rooms.get(room_id)
         if existing is not None and (
@@ -689,6 +691,7 @@ class FakeHub:
             people=asked.people,
             visibility=asked.visibility
             or (existing.visibility if existing is not None else RoomVisibility.OPEN),
+            host_key=asked.host_key,
             allowed=existing.allowed if existing is not None else (),
             created_at=existing.created_at if existing is not None else now,
             updated_at=now,
@@ -735,6 +738,7 @@ class FakeHub:
                 raise FakeHubError(
                     403, "wrong_machine", "the authenticated machine must host the room"
                 )
+            self._check_host_key(asked.host_key, machine)
             # A host saying it stopped publishes nothing, so no seat and no limit stands in the way.
             if not (asked.status == RoomStatus.OFFLINE and sent == {"status"}):
                 if member.billing_role != BillingRole.CONTRIBUTOR:
@@ -747,11 +751,21 @@ class FakeHub:
                     self.members[(organization_id, account)] = member.model_copy(
                         update={"seat_status": SeatStatus.ACTIVE}
                     )
+        # The key belongs to a computer: on another one it would be the wrong key to expect.
+        moved = asked.host_machine not in (None, room.host_machine)
         changed = room.model_copy(
-            update={**asked.model_dump(include=sent), "updated_at": self.clock()}
+            update={
+                **({"host_key": None} if moved else {}),
+                **asked.model_dump(include=sent),
+                "updated_at": self.clock(),
+            }
         )
         self.rooms[room.id] = changed
         return self._json(self._seen(changed, account))
+
+    def _check_host_key(self, key: str | None, machine: str) -> None:
+        if key is not None and machine_id(key) != machine:
+            raise FakeHubError(403, "wrong_machine", "host_key is not this computer's key")
 
     async def remove_room(self, request: Request) -> Response:
         """The room leaves the hub: made private by its owner, or deleted by a manager."""

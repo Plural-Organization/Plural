@@ -4466,6 +4466,18 @@
           "$ref": "#/$defs/RoomEntry",
           "default": "allowed"
         },
+        "host_key": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "host_machine": {
           "maxLength": 64,
           "minLength": 3,
@@ -4547,6 +4559,7 @@
         "repo",
         "status",
         "url",
+        "host_key",
         "activity",
         "people",
         "visibility",
@@ -4593,6 +4606,18 @@
           "anyOf": [
             {
               "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "host_key": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "type": "string"
             },
             {
@@ -4672,12 +4697,24 @@
     },
     "SharedRoomUpdate": {
       "additionalProperties": false,
-      "description": "A change to a room that is already shared; it never creates one.\n\nA host sends its heartbeat this way, so it cannot bring back a room that was made private.\nOnly the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.\n`owner_account_id` hands the room over and is sent alone.",
+      "description": "A change to a room that is already shared; it never creates one.\n\nA host sends its heartbeat this way, so it cannot bring back a room that was made private.\nOnly the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.\n`owner_account_id` hands the room over and is sent alone. `host_key` is kept until it is sent\nagain, and goes when `host_machine` changes without it.",
       "properties": {
         "activity": {
           "anyOf": [
             {
               "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "host_key": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "type": "string"
             },
             {

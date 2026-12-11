@@ -56,6 +56,11 @@ Shared rooms:
   it. An owner or admin of the organization may archive or delete another member's room, nothing else.
 - `owner_account_id`, sent alone by the current owner, hands the room to a member with a contributor
   seat. The new owner then names their own computer in `host_machine`.
+- `host_key` is the public key of the hosting computer, from a host that offers the sealed channel of
+  ADR 0037. The hub takes only the key that `host_machine` is made from, sent by that computer
+  (`403 wrong_machine`). A `PUT` without it leaves the room without one; a `PATCH` keeps it, unless
+  `host_machine` changes. Handing the room over keeps the old key until the new owner's computer
+  reports.
 - `DELETE` removes the record: the owner making the room private again, or a manager deleting it.
   Sharing it again takes another `PUT`.
 - A seat becomes active when its holder shares a room or reports one `running`. A lone `offline` from
