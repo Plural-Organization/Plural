@@ -3,7 +3,7 @@ from pathlib import Path
 
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.core.policy.engine import PLAN_MODE
-from plural.host.bootstrap import build_host
+from plural.host.bootstrap import Host, build_host
 from plural.host.config import HostSettings
 from plural.protocol.commands import PermissionModeSet, PromptSubmit
 from plural.protocol.events import (
@@ -93,3 +93,36 @@ async def test_a_session_continued_by_its_host_keeps_its_mode(tmp_path: Path) ->
         serving.cancel()
         await asyncio.gather(serving, return_exceptions=True)
         await second.close()
+
+
+async def test_danger_is_not_kept_when_the_host_starts_again(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    async def opened() -> tuple[Watcher, asyncio.Task[None], Host]:
+        settings = HostSettings(
+            workspace=workspace, data_dir=tmp_path / "data", room="r_mode2", port=free_port()
+        )
+        host = await build_host(settings, provider=FakeProvider([]))
+        serving = asyncio.create_task(host.serve())
+        link = JoinLink.parse(host.host_link)
+        watcher = Watcher(SessionClient(link, name="host", client=CLIENT))
+        await watcher.next(SessionSnapshot)
+        return watcher, serving, host
+
+    async def closed(watcher: Watcher, serving: asyncio.Task[None], host: Host) -> None:
+        await watcher.stop()
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
+        await host.close()
+
+    first = await opened()
+    await first[0].client.send(PermissionModeSet(mode=PermissionMode.DANGER))
+    assert (await first[0].next(PermissionModeChanged)).mode is PermissionMode.DANGER
+    await closed(*first)
+
+    again = await opened()
+    try:
+        assert again[0].client.projection.state.permission_mode is PermissionMode.DEFAULT
+    finally:
+        await closed(*again)

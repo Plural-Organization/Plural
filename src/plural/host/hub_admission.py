@@ -118,37 +118,47 @@ class HubAdmission:
         return account in self._banned
 
     def writes(self, account: str) -> bool:
-        """The host let them write in one of its rooms: they write in every one."""
-        return account in self._read_writers()
+        """The host let them write in a room of this channel: they write in its other rooms too.
+        Never across channels, and so never across organizations."""
+        channel = self._channel()
+        return channel is not None and account in self._read_writers().get(channel, ())
 
     def let_write(self, account: str, writes: bool) -> None:
-        if self._writers is None:
+        channel = self._channel()
+        if self._writers is None or channel is None:
             return
         # shortcut: rooms of one computer write this file without a lock, so two decisions in
         # the same instant may lose one; a lock is worth it if that is ever seen.
-        accounts = self._read_writers()
+        channels = self._read_writers()
+        accounts = set(channels.get(channel, ()))
         changed = accounts | {account} if writes else accounts - {account}
         if changed == accounts:
             return
+        kept = {**channels, channel: sorted(changed)}
         self._writers.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", dir=self._writers.parent, delete=False
         ) as file:
             os.fchmod(file.fileno(), 0o600)
-            json.dump(sorted(changed), file)
+            json.dump({name: people for name, people in sorted(kept.items()) if people}, file)
         os.replace(file.name, self._writers)
 
-    def _read_writers(self) -> frozenset[str]:
-        """Read each time: another room of this computer may have decided since."""
+    def _read_writers(self) -> dict[str, tuple[str, ...]]:
+        """By channel. Read each time: another room of this computer may have decided since. The
+        list of 0.4.7, kept for the whole computer, says no channel, so it counts for none."""
         if self._writers is None:
-            return frozenset()
+            return {}
         try:
             stored: object = json.loads(self._writers.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return frozenset()
-        if not isinstance(stored, list):
-            return frozenset()
-        return frozenset(item for item in cast("list[object]", stored) if isinstance(item, str))
+            return {}
+        if not isinstance(stored, dict):
+            return {}
+        return {
+            channel: tuple(item for item in cast("list[object]", people) if isinstance(item, str))
+            for channel, people in cast("dict[object, object]", stored).items()
+            if isinstance(channel, str) and isinstance(people, list)
+        }
 
     def admit(self, proof: HubProof) -> HubMember:
         """Everything that can be checked without asking the hub."""

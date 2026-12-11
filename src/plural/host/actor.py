@@ -639,9 +639,10 @@ class SessionActor:
             changed = joins.set_admission(self._state, self._initial_admission)
             if changed is not None:
                 await self._emit(changed, actor_id=self._host.id)
-        if self._handed_over is not None:
-            # A host continuing its own session keeps the mode it left, danger included; one handed
-            # the room by another host starts in default, as the mode was that host's choice.
+        if self._handed_over is not None or self._state.permission_mode is PermissionMode.DANGER:
+            # A host continuing its own session keeps the mode it left, except danger: that one is
+            # turned on by name for the time the host watches, never left on across a restart. One
+            # handed the room by another host starts in default, as the mode was that host's choice.
             await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
         if self._imported is not None:
             with suppress(Conflict):
@@ -1378,8 +1379,13 @@ class SessionActor:
         if known is None and self._connected() >= self._max_participants:
             raise Forbidden("the room is full")
         known = known or admission.participant
-        if known.role is Role.VIEWER and self._writes(participant_id):
-            # The host let them write in another of its rooms.
+        if (
+            known.role is Role.VIEWER
+            and self._state.permission_mode is not PermissionMode.DANGER
+            and self._writes(participant_id)
+        ):
+            # The host let them write in another room of this channel. Never into danger, where a
+            # writer's commands run unasked: there the host lets them in itself.
             if participant_id in self._state.participants:
                 await self._emit(
                     ParticipantRoleChanged(participant_id=participant_id, role=Role.PARTICIPANT),
@@ -2952,7 +2958,7 @@ class SessionActor:
         return account is not None and self._hub is not None and self._hub.writes(account)
 
     def _remember_writer(self, participant_id: str, *, writes: bool) -> None:
-        """A host's say on who writes holds in all its rooms, for people from the hub."""
+        """A host's say on who writes holds in its rooms of this channel, for hub people."""
         account = account_of(participant_id)
         if account is not None and self._hub is not None:
             self._hub.let_write(account, writes)
