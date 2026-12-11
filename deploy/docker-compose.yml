@@ -4,6 +4,9 @@ services:
       context: ..
       dockerfile: deploy/relay.Dockerfile
     restart: unless-stopped
+    volumes:
+      # Which key holds each room, kept across restarts.
+      - relay_data:/data
   caddy:
     image: caddy:2.11
     restart: unless-stopped
@@ -14,4 +17,5 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
 volumes:
+  relay_data:
   caddy_data:

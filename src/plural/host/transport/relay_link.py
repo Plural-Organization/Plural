@@ -33,6 +33,12 @@ REPLY_CHUNK_BYTES = 512 * 1024
 ACCOUNT_REFUSED = frozenset({4402, 4403})
 # The relay closes a host with this when its own word gave the room to another host's key.
 HANDED_OVER = 4411
+# Another key holds the room on the relay: another computer, or another account. The host keeps
+# trying, slowly, and says so instead of looking like a dropped link.
+ROOM_TAKEN = 4409
+ROOM_TAKEN_REASON = (
+    "Another computer holds this room on the relay. Stop the session there, or start a new one."
+)
 # The relay says nothing when it takes a host in and closes at once when it does not: a host whose
 # socket stays open this long was taken in.
 SETTLE_S = 0.5
@@ -151,6 +157,12 @@ class RelayLink:
             if error is not None and (refused := _account_refusal(error)) is not None:
                 log.error("relay.account_required", reason=refused)
                 wait = max(delay, REFUSED_DELAY_S)
+            elif error is not None and _closed_with(error, ROOM_TAKEN):
+                log.warning("relay.room_taken")
+                wait = max(delay, REFUSED_DELAY_S)
+                # Said again as connected once the room is this host's.
+                limited = True
+                self._status(False, ROOM_TAKEN_REASON, wait)
             elif error is not None and _rate_limited(error):
                 wait = backoff_delay(failures)
                 failures += 1
@@ -225,12 +237,14 @@ class RelayLink:
                 await inbox.put_external(Disconnected(link))
 
 
-def _handed_over(error: BaseException) -> bool:
+def _closed_with(error: BaseException, code: int) -> bool:
     return (
-        isinstance(error, ConnectionClosed)
-        and error.rcvd is not None
-        and error.rcvd.code == HANDED_OVER
+        isinstance(error, ConnectionClosed) and error.rcvd is not None and error.rcvd.code == code
     )
+
+
+def _handed_over(error: BaseException) -> bool:
+    return _closed_with(error, HANDED_OVER)
 
 
 def _rate_limited(error: BaseException) -> bool:
