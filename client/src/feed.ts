@@ -222,6 +222,13 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       return note("dim", event.reason === "declined" ? "the host was not taken over: it was declined" : event.reason === "expired" ? "the host was not taken over: nobody took it in time" : "the handover was called off");
     case "host.handed_over":
       return note("warn", `${event.name} is the host now; ${event.former_host_name} is a participant`);
+    case "trusted.changed":
+      return note(
+        event.enabled ? "warn" : "accent",
+        event.enabled
+          ? `the host trusts ${nameOf(event.participant_id)}: what their prompts start writes and runs without asking`
+          : `${nameOf(event.participant_id)} is no longer trusted: their runs ask the host again`,
+      );
     case "approver.changed":
       return note(
         "accent",

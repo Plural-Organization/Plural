@@ -125,6 +125,10 @@ class OrgContext:
         """What the system prompt holds of the organization; the last answer the hub gave."""
         return self._text if self._for == self._channel() else None
 
+    def organization(self) -> str | None:
+        """The organization of the room's channel, once the hub has said it."""
+        return self._organization
+
     def _where(self) -> str:
         channel = self._channel()
         if not channel:

@@ -185,7 +185,7 @@ describe("one question, one answer", () => {
     await answer(fake, async () => {
       fake.emit({
         type: "approval.requested",
-        approval: { id: "ap_1", call: { id: "t1", name: "bash", risk: "exec", subject: "rm -rf build", args: {} }, provenance: { initiator_id: "p_host", initiator_role: "host", origin: "direct", read_only: false }, timeout_at: "2026-10-28T13:00:00Z", suggested_patterns: [] },
+        approval: { id: "ap_1", call: { id: "t1", name: "bash", risk: "exec", subject: "rm -rf build", args: {} }, provenance: { initiator_id: "p_host", initiator_role: "host", origin: "direct", read_only: false, mixed: false }, timeout_at: "2026-10-28T13:00:00Z", suggested_patterns: [] },
       } as never);
       await new Promise((resolve) => setTimeout(resolve, 30));
       fake.emit(STOP);

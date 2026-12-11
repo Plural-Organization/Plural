@@ -63,6 +63,7 @@ from plural.protocol.events import (
     ToolEnded,
     ToolsLoaded,
     ToolStarted,
+    TrustedChanged,
     UsageRecorded,
 )
 from plural.protocol.models import (
@@ -118,6 +119,8 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             left = left.model_copy(
                 update={
                     "helpers": _without(left.helpers, participant_id),
+                    # Trust lasts while they are here; back again, the host gives it anew.
+                    "trusted": _kept(left.trusted, participant_id, False),
                     # An ask from a session that went away has no one to answer.
                     "peer_requests": {
                         key: ask
@@ -135,6 +138,9 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                     "approvers": patched.approvers
                     if role is Role.PARTICIPANT
                     else _kept_approvers(patched, participant_id, False),
+                    "trusted": patched.trusted
+                    if role is Role.PARTICIPANT
+                    else _kept(patched.trusted, participant_id, False),
                 }
             )
         case ParticipantRevoked(participant_id=participant_id):
@@ -142,6 +148,7 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                 update={
                     "participants": _without(state.participants, participant_id),
                     "approvers": _kept_approvers(state, participant_id, False),
+                    "trusted": _kept(state.trusted, participant_id, False),
                     "access_requests": _without(state.access_requests, participant_id),
                     "briefing_requests": {
                         key: ask
@@ -241,6 +248,10 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             return state.model_copy(update={"handover": None})
         case HostHandedOver():
             return _handed_over(state, event)
+        case TrustedChanged(participant_id=participant_id, enabled=enabled):
+            return state.model_copy(
+                update={"trusted": _kept(state.trusted, participant_id, enabled)}
+            )
         case ApproverChanged(participant_id=participant_id, enabled=enabled):
             return state.model_copy(
                 update={"approvers": _kept_approvers(state, participant_id, enabled)}
@@ -452,6 +463,7 @@ def _handed_over(state: SessionState, event: HostHandedOver) -> SessionState:
             # Whom a host trusts with approvals and who may walk in are its own choice, about its
             # own computer: neither moves with the seat.
             "approvers": (),
+            "trusted": (),
             "admission": AdmissionMode.APPROVE,
             "access_requests": _without(state.access_requests, took),
             "briefing_requests": {
@@ -493,6 +505,11 @@ def _handed_over(state: SessionState, event: HostHandedOver) -> SessionState:
             ),
         }
     )
+
+
+def _kept(people: tuple[str, ...], participant_id: str, keep: bool) -> tuple[str, ...]:
+    others = tuple(person for person in people if person != participant_id)
+    return (*others, participant_id) if keep else others
 
 
 def _kept_approvers(state: SessionState, participant_id: str, approves: bool) -> tuple[str, ...]:

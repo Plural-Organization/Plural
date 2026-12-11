@@ -121,7 +121,7 @@ export function useOrganization(id: string | null): Polled<Organized> {
   return usePolled("organization", id, () => loadOrganization(id!));
 }
 
-export type MemberAction = "share" | "unshare" | "admin" | "member" | "owner" | "remove" | "leave";
+export type MemberAction = "share" | "unshare" | "admin" | "member" | "owner" | "remove" | "leave" | "agent_writes" | "agent_proposes";
 
 /** Whether `member` may share rooms: the hub calls that a contributor (docs/protocol.md). */
 export const canShare = (member: Pick<OrgMember, "billing_role">) => member.billing_role === "contributor";
@@ -141,6 +141,13 @@ export function memberActions(me: OrgMember, target: OrgMember): MemberAction[] 
   if (self) return me.role === "owner" ? sharing : [...sharing, "leave"];
   if (me.role === "owner") return [...sharing, target.role === "admin" ? "member" : "admin", "owner", "remove"];
   return me.role === "admin" && target.role === "member" ? [...sharing, "remove"] : [];
+}
+
+/** Whether `target`'s agents may write the channels' context without review; who decides follows sharing. */
+export function agentWriteAction(me: OrgMember, target: OrgMember): MemberAction | null {
+  const self = target.account_id === me.account_id;
+  const decides = me.role === "owner" || (me.role === "admin" && (self || target.role === "member"));
+  return decides ? (target.agent_writes_context ? "agent_proposes" : "agent_writes") : null;
 }
 
 /** What opening a shared room does for this person on this computer. */

@@ -61,6 +61,9 @@ class HostPolicyGate:
     def use_mode(self, mode: PermissionMode) -> None:
         self._policy = self._policy.with_mode(mode)
 
+    def use_trusted(self, trusted: frozenset[str]) -> None:
+        self._policy = self._policy.with_trusted(trusted)
+
     def begin_run(self) -> None:
         self._rejections.reset()
 
