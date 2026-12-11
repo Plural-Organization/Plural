@@ -52,6 +52,13 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "board_draw": {"*": "allow"},
         "board_move": {"*": "allow"},
         "board_erase": {"*": "allow"},
+        # The organization's own pages, read through the hub as the room's host (ADR 0027): the
+        # people in the room may read them anyway. A suggestion changes nothing until a person
+        # takes it in. Without a rule each of these asked the host, in auto mode too, since
+        # that mode answers for changes and commands, not for a reading no rule knows.
+        "context_search": {"*": "allow"},
+        "context_read": {"*": "allow"},
+        "context_propose": {"*": "allow"},
         # Asking the person a question changes nothing; handing a teammate a task sends it away.
         "ask_user": {"*": "allow"},
         # A server on the host's computer is shown like a file is read; a site on the internet
