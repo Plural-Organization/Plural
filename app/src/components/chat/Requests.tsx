@@ -181,7 +181,8 @@ function Request({ request, state, now, approver, send, onEdit }: { request: Inb
             </>
           }
         >
-          <p className="line-clamp-3 rounded-lg bg-background/60 px-2.5 py-1.5 text-xs leading-relaxed text-foreground/85">{request.request.text}</p>
+          {/* The whole request, never clipped: this is what the person lets in. */}
+          <p tabIndex={0} aria-label={t("Full request")} className="max-h-48 overflow-y-auto rounded-lg bg-background/60 px-2.5 py-1.5 text-xs leading-relaxed break-words whitespace-pre-wrap text-foreground/85 outline-none focus-visible:ring-2 focus-visible:ring-ring">{request.request.text}</p>
         </Card>
       );
     case "briefing":

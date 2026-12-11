@@ -66,7 +66,7 @@ from plural.host.inbox import (
     RelayStateChanged,
     SkillsUpdated,
 )
-from plural.host.invites import InviteBook, RoomLink
+from plural.host.invites import InviteBook, RoomAddress, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
 from plural.host.org_context import OrgContext
@@ -89,6 +89,7 @@ from plural.host.system import SystemClock, UlidGenerator
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
 from plural.host.transport.relay_switch import RelaySwitch
+from plural.host.transport.sealing import SUCCESSIONS, HostSeal
 from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
 from plural.protocol.events import HostHandedOver
@@ -126,8 +127,9 @@ class Host:
     invites: InviteBook
     room_link: RoomLink
     host_token: str
-    # Where the room is reached now: at the relay while that is on, else at `local_url`.
-    url: str
+    # Where the room is reached now: at the relay while that is on, else at `local_url`. Its links
+    # are made from the same object, so they move with it.
+    address: RoomAddress
     local_url: str
     handover: HandoverDesk
     mcp: McpHub | None = None
@@ -159,12 +161,16 @@ class Host:
 
     @property
     def host_link(self) -> str:
-        return f"{self.url}?token={self.host_token}"
+        return self.address.link(token=self.host_token)
+
+    @property
+    def url(self) -> str:
+        return self.address.url
 
     @property
     def local_link(self) -> str:
         """The host's own way in, which never leaves this computer."""
-        return f"{self.local_url}?token={self.host_token}"
+        return RoomAddress(self.local_url, self.address.host_key).link(token=self.host_token)
 
     async def go_online(self, relay_url: str) -> None:
         """Opens the room to other computers through the relay. The room goes on as it was; when the
@@ -202,7 +208,7 @@ class Host:
             raise Conflict("this room is being handed over")
 
     def _move(self, url: str) -> None:
-        self.url = self.invites.link_base = self.room_link.link_base = url
+        self.address.url = url
         if self.moved is not None:
             self.moved()
 
@@ -570,19 +576,23 @@ async def _assemble(
     pending = await _meta_json(store, "handover_pending")
     handed_over = HostHandedOver.model_validate(pending) if pending else None
     displaced = asyncio.Event()
+    seal = HostSeal(room=room, signer=signer, successions=await _meta_names(store, SUCCESSIONS))
     if settings.relay_url:
-        local = DirectTransport.on_loopback()
+        local = DirectTransport.on_loopback(seal)
         local_url = f"{local.url}/{room}"
     else:
-        local = DirectTransport(host=settings.bind_host, port=settings.port)
+        local = DirectTransport(host=settings.bind_host, port=settings.port, seal=seal)
         local_url = settings.room_url(room)
-    room_url = local_url if settings.relay_on_request else settings.room_url(room)
-    invites = InviteBook(clock=clock, link_base=room_url)
+    address = RoomAddress(
+        url=local_url if settings.relay_on_request else settings.room_url(room),
+        host_key=signer.verifier.public_b64(),
+    )
+    invites = InviteBook(clock=clock, address=address)
     link_code = await store.meta("room_link")
     if link_code is None:
         link_code = secrets.token_urlsafe(18)
         await store.set_meta("room_link", link_code)
-    room_link = RoomLink(code=link_code, link_base=room_url)
+    room_link = RoomLink(code=link_code, address=address)
     gateway = Gateway(
         room=room,
         signer=signer,
@@ -597,8 +607,7 @@ async def _assemble(
     relay = RelaySwitch(
         lambda url: RelayLink(
             url=url,
-            room=room,
-            signer=signer,
+            seal=seal,
             preview=actor.preview,
             entitlement=AccountStore(state_dir).certificate,
             on_displaced=lambda: inbox.put(HostDisplaced()),
@@ -616,7 +625,14 @@ async def _assemble(
         allowed=lambda: relay.link is not None,
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
-    shown = await open_hub_presence(settings, room, store, lambda: actor.state, client=hub_client)
+    shown = await open_hub_presence(
+        settings,
+        room,
+        store,
+        lambda: actor.state,
+        client=hub_client,
+        host_key=address.host_key,
+    )
     if org_context is not None and shown is not None:
         presence = shown
         org_context.follow(lambda: presence.channel)
@@ -718,7 +734,7 @@ async def _assemble(
         invites=invites,
         room_link=room_link,
         host_token=host_token,
-        url=room_url,
+        address=address,
         local_url=local_url,
         handover=handover_desk,
         mcp=mcp,

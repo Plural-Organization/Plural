@@ -26,9 +26,36 @@ test("a room served here is opened, someone's reachable room is joined, the rest
   expect(wayIn(room({ url: "https://relay.example/r_1" }), "a_me", [], [])).toEqual({ kind: "away" });
 });
 
+test("the key a room's host proved is not replaced by the hub, only by a link from the host", async () => {
+  const { wayIn } = await import("../src/state/hub.ts");
+  const { addJoined, connectLink, joined, trustHost } = await import("../src/state/joined.ts");
+  const { rememberRoom } = await import("../src/lib/saved.ts");
+  const [hubs, proven, swapped, given] = ["a", "b", "c", "d"].map((letter) => letter.repeat(43));
+  const fromHub = (host_key?: string) => {
+    const found = wayIn(room({ host_key }), "a_me", [], []);
+    if (found.kind !== "join") throw new Error("not joined");
+    return connectLink(addJoined(found.link, "Alia", "ch_1"));
+  };
+  expect(fromHub().key).toBeNull();
+  expect(fromHub(hubs).key).toBe(hubs);
+
+  // After a handover the client was led to another key, and remembers that one.
+  rememberRoom({ room: "r_1", url: "wss://relay.example/r_1", key: proven! }, "t1", "Alia");
+  expect(fromHub(swapped)).toMatchObject({ key: proven, token: "t1" });
+  expect(fromHub()).toMatchObject({ key: proven });
+
+  // Another key the person vouched for: the pass signed with the old one is not sent to it.
+  trustHost("r_1", swapped!);
+  expect(connectLink(joined()[0]!)).toMatchObject({ key: swapped, token: null });
+
+  const invite = { url: "wss://relay.example/r_1", room: "r_1", invite: "i", token: null, join: null, key: given! };
+  expect(connectLink(addJoined(invite, "Alia"))).toMatchObject({ key: given });
+  expect(fromHub(swapped)).toMatchObject({ key: given });
+});
+
 test("a room keeps its channel when it is opened again", async () => {
   const { addJoined, joined } = await import("../src/state/joined.ts");
-  const link = { url: "wss://relay.example/r_1", room: "r_1", invite: null, token: null, join: null };
+  const link = { url: "wss://relay.example/r_1", room: "r_1", invite: null, token: null, join: null, key: null };
   addJoined(link, "Mem", "ch_1");
   addJoined(link, "Mem");
   expect(joined().map((item) => [item.room, item.channel])).toEqual([["r_1", "ch_1"]]);

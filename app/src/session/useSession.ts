@@ -7,6 +7,7 @@ import {
   mentionsMe,
   Projection,
   SessionClient,
+  UnexpectedHost,
   withNotice,
   type Command,
   type ConnectionStatus,
@@ -57,6 +58,10 @@ export interface Invite {
 }
 
 export interface SessionView {
+  /** The host's key as this connection saw it proven; null when the connection is not sealed (ADR 0037). */
+  hostKey: string | null;
+  /** The key of a computer that answered in the host's place. The session stopped, and the person decides. */
+  stranger: string | null;
   projection: Projection;
   feed: Feed;
   connection: ConnectionStatus;
@@ -122,13 +127,15 @@ export interface Session extends SessionView {
 }
 
 export class SessionStore {
-  private view: SessionView = { projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
+  private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
   private readonly asked = new Set<string>();
   private replied = false;
   private joined = false;
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
   private token: string | null;
+  /** The key to know the host by: the link's, or the one a later host proved (ADR 0037). */
+  private key: string | null;
   private readonly previewRequests = new Map<string, { resolve: (url: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
   private clearPreviewRequests(): void {
@@ -145,6 +152,7 @@ export class SessionStore {
     private readonly onFatal: (reason: string) => void,
   ) {
     this.token = link.token;
+    this.key = link.key;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -155,7 +163,7 @@ export class SessionStore {
   readonly snapshot = (): SessionView => this.view;
 
   start(): () => void {
-    const link = { ...this.link, token: this.token, invite: this.token === null ? this.link.invite : null };
+    const link = { ...this.link, token: this.token, key: this.key, invite: this.token === null ? this.link.invite : null };
     const before = parked.get(this.link.room);
     parked.delete(this.link.room);
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
@@ -169,6 +177,8 @@ export class SessionStore {
       feed: before ? before.feed : emptyFeed(),
       connection: client.status,
       refusal: null,
+      hostKey: null,
+      stranger: null,
       invite: null,
       asks: [],
       ...(before ? { promptFiles: before.promptFiles, attachNotes: before.attachNotes } : {}),
@@ -191,7 +201,9 @@ export class SessionStore {
           }
           if (event.type === "session.welcome") {
             this.token = event.token;
-            rememberRoom(this.link, event.token, this.name);
+            this.key = client.hostKey ?? this.key;
+            this.update({ hostKey: client.hostKey });
+            rememberRoom({ ...this.link, key: this.key }, event.token, this.name);
             if (!this.joined && event.participant.role !== "host") {
               this.joined = true;
               track("room_joined", { role: event.participant.role, via: "link" });
@@ -419,6 +431,11 @@ export class SessionStore {
 
   private fail(error: unknown): void {
     this.fatal = true;
+    if (error instanceof UnexpectedHost) {
+      // The room stays, with the key it is known by: forgetting it here would take the next key on trust.
+      this.update({ stranger: error.key });
+      return;
+    }
     if (error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
       forgetRoom(this.link.room);
     }

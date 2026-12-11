@@ -13,8 +13,12 @@ from plural.protocol.codec import encode_command
 from plural.protocol.commands import Command
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo, Kind
 from plural.protocol.relay import USER_AGENT
+from plural.protocol.sealed import SealData, SealWelcome
+from plural.security.channel import ChannelError
+from plural.security.room_channel import MAX_PLAIN_BYTES, Greeting, Met
 
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
+GREETING_TIMEOUT_S = 15.0
 
 
 class CommandRejected(Exception):
@@ -24,17 +28,40 @@ class CommandRejected(Exception):
 
 
 class Wire:
-    def __init__(self, socket: ClientConnection, *, room: str) -> None:
+    def __init__(self, socket: ClientConnection, *, room: str, met: Met | None = None) -> None:
         self._socket = socket
         self._room = room
+        self._met = met
+        # Sealed messages are counted: the one sealed first has to be sent first.
+        self._sending = asyncio.Lock()
         self._pending: dict[str, asyncio.Future[Envelope]] = {}
         self._incoming: asyncio.Queue[Envelope | None] = asyncio.Queue()
         self._reader = asyncio.create_task(self._read())
 
     @classmethod
-    async def open(cls, url: str, *, room: str) -> Self:
+    async def open(cls, url: str, *, room: str, key: str | None) -> Self:
+        """With the key of the room's host, everything is sealed for it (ADR 0037), and nothing is
+        sent before it proves that key: `ChannelError` when it does not."""
         socket = await connect(url, max_size=MAX_MESSAGE_BYTES, user_agent_header=USER_AGENT)
-        return cls(socket, room=room)
+        if key is None:
+            return cls(socket, room=room)
+        try:
+            async with asyncio.timeout(GREETING_TIMEOUT_S):
+                greeting = Greeting(room, key)
+                await socket.send(greeting.hello.model_dump_json())
+                welcome = SealWelcome.model_validate_json(await socket.recv())
+            return cls(socket, room=room, met=greeting.finish(welcome))
+        except ValidationError as error:
+            await socket.close()
+            raise ChannelError("that is not a host's answer") from error
+        except BaseException:
+            await socket.close()
+            raise
+
+    @property
+    def host_key(self) -> str | None:
+        """The key to know the room's host by from now on; None when nothing is sealed."""
+        return None if self._met is None else self._met.host_key
 
     async def __aenter__(self) -> Self:
         return self
@@ -58,7 +85,7 @@ class Wire:
         future: asyncio.Future[Envelope] = asyncio.get_running_loop().create_future()
         self._pending[envelope.id] = future
         try:
-            await self._socket.send(envelope.model_dump_json())
+            await self._send(envelope.model_dump_json())
             ack = await asyncio.wait_for(future, timeout)
         finally:
             self._pending.pop(envelope.id, None)
@@ -70,6 +97,26 @@ class Wire:
             raise CommandRejected(
                 ack.error or ErrorInfo(code=ErrorCode.INTERNAL, message="rejected")
             )
+
+    async def _send(self, text: str) -> None:
+        if self._met is None:
+            await self._socket.send(text)
+            return
+        if len(text.encode()) > MAX_PLAIN_BYTES:
+            raise CommandRejected(
+                ErrorInfo(code=ErrorCode.INVALID, message="that is too large to send")
+            )
+        async with self._sending:
+            data = self._met.channel.seal(text)
+            await self._socket.send(SealData(data=data).model_dump_json())
+
+    def _plain(self, raw: str | bytes) -> str | bytes:
+        if self._met is None:
+            return raw
+        try:
+            return self._met.channel.open(SealData.model_validate_json(raw).data)
+        except ValidationError as error:
+            raise ChannelError("a message that is not sealed") from error
 
     async def envelopes(self) -> AsyncIterator[Envelope]:
         while (envelope := await self._incoming.get()) is not None:
@@ -83,7 +130,7 @@ class Wire:
         try:
             async for raw in self._socket:
                 try:
-                    envelope = Envelope.model_validate_json(raw)
+                    envelope = Envelope.model_validate_json(self._plain(raw))
                 except ValidationError:
                     continue
                 if envelope.kind is Kind.ACK and envelope.re is not None:
@@ -94,6 +141,9 @@ class Wire:
                     self._incoming.put_nowait(envelope)
         except ConnectionClosed:
             pass
+        except ChannelError:
+            # Not the host's words, or not in their order: someone stands in between.
+            await self._socket.close()
         finally:
             self._incoming.put_nowait(None)
             for future in self._pending.values():

@@ -4,6 +4,7 @@ from typing import Any
 
 from plural.host.inbox import Inbox
 from plural.host.transport.relay_link import RelayLink
+from plural.host.transport.sealing import HostSeal
 from plural.protocol.relay import RelayOpen
 from plural.security.keys import load_or_create_host_key
 from plural.security.tokens import TokenSigner, TokenVerifier
@@ -26,7 +27,9 @@ class Socket:
 
 async def opening(tmp_path: Any, entitlement: Any) -> dict[str, Any]:
     signer = TokenSigner(load_or_create_host_key(tmp_path / "host_key"))
-    link = RelayLink(url="wss://relay.example", room="r_1", signer=signer, entitlement=entitlement)
+    link = RelayLink(
+        url="wss://relay.example", seal=HostSeal("r_1", signer), entitlement=entitlement
+    )
     socket = Socket()
     await link._session(socket, Inbox())  # pyright: ignore[reportPrivateUsage, reportArgumentType]
     return json.loads(socket.sent[0])

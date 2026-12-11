@@ -90,6 +90,7 @@ describe("rooms I joined", () => {
     rememberJoined({ room: "r_a", url: "wss://r.example.com/r_a", token: "t1", name: "alia" }, path);
     const [room] = loadJoined(path);
     expect(rejoinLink(room!)).toBe("wss://r.example.com/r_a?token=t1");
+    expect(rejoinLink({ ...room!, key: "k1" })).toBe("wss://r.example.com/r_a?token=t1&key=k1");
     forgetJoined("r_a", path);
     expect(loadJoined(path)).toEqual([]);
   });

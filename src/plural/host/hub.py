@@ -242,9 +242,12 @@ class HubPresence:
         state: Callable[[], SessionState],
         channel: str,
         *,
+        host_key: str | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client = client
+        # What a colleague's client expects this host to prove (ADR 0037).
+        self._host_key = host_key
         self._settings = settings
         self._memory = memory
         self._state = state
@@ -306,6 +309,11 @@ class HubPresence:
                 self._url = None
                 note = f"Colleagues see this room but cannot join it from the hub: {error}"
                 return await self.step() or note
+            if error.code == "invalid_body" and self._host_key is not None:
+                # A hub from before the field refuses all of a body that has it. The room is
+                # joined there as before, without the sealed channel.
+                self._host_key = None
+                return await self.step()
             return await self._refused(error)
         self._sent, self._sent_at = card, self._clock()
         return None
@@ -351,6 +359,8 @@ class HubPresence:
             "activity": activity_of(state),
             "people": sum(1 for p in state.participants.values() if p.connected),
         }
+        if self._host_key is not None:
+            card["host_key"] = self._host_key
         # Named as this computer's session list names it, once it has a name: a resumed session
         # nobody has prompted yet keeps the title the hub has.
         if not self._title:
@@ -369,10 +379,11 @@ async def open_hub_presence(
     state: Callable[[], SessionState],
     *,
     client: RoomHub | None = None,
+    host_key: str | None = None,
 ) -> HubPresence | None:
     """None for a private room: one with no channel named now and none remembered."""
     channel = settings.channel or await memory.meta(HUB_CHANNEL)
     if not channel:
         return None
     client = client or HubClient(AccountStore(settings.state_dir))
-    return HubPresence(client, settings, room, memory, state, channel)
+    return HubPresence(client, settings, room, memory, state, channel, host_key=host_key)

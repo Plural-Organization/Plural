@@ -12,6 +12,7 @@ from websockets.exceptions import ConnectionClosed, WebSocketException
 
 from plural.host.inbox import Disconnected, Inbox, Incoming
 from plural.host.preview import PreviewProxy
+from plural.host.transport.sealing import HostSeal, Line
 from plural.protocol.envelope import Envelope
 from plural.protocol.relay import (
     RELAY_MESSAGES,
@@ -22,7 +23,7 @@ from plural.protocol.relay import (
     RelayHttpRequest,
     RelayOpen,
 )
-from plural.security.tokens import TokenSigner
+from plural.security.channel import ChannelError
 
 log = structlog.get_logger(__name__)
 
@@ -69,20 +70,31 @@ HELLO = "session.hello"
 
 
 class RelayConnection:
-    def __init__(self, connection_id: str, outbox: asyncio.Queue[str]) -> None:
+    def __init__(self, connection_id: str, outbox: asyncio.Queue[str], seal: HostSeal) -> None:
         self._id = connection_id
         self._outbox = outbox
+        self.line = Line(seal)
+        # The actor has heard of it: it said hello.
+        self.greeted = False
 
     @property
     def id(self) -> str:
         return self._id
 
+    @property
+    def sealed(self) -> bool:
+        return self.line.sealed
+
     def send(self, envelope: Envelope) -> None:
-        frame = RelayFrame(conn=self._id, data=envelope.model_dump_json())
-        try:
-            self._outbox.put_nowait(frame.model_dump_json())
-        except asyncio.QueueFull:
+        # Asked first: a message that was sealed and then not sent would break the count.
+        if self._outbox.full():
             log.warning("relay.outbox_full", connection=self._id)
+        elif (text := self.line.write(envelope)) is not None:
+            self.answer(text)
+
+    def answer(self, text: str) -> None:
+        with suppress(asyncio.QueueFull):
+            self._outbox.put_nowait(RelayFrame(conn=self._id, data=text).model_dump_json())
 
     def close(self, reason: str) -> None:
         with suppress(asyncio.QueueFull):
@@ -94,8 +106,7 @@ class RelayLink:
         self,
         *,
         url: str,
-        room: str,
-        signer: TokenSigner,
+        seal: HostSeal,
         queue_size: int = 4096,
         max_delay_s: float = 5,
         preview: PreviewProxy | None = None,
@@ -111,8 +122,9 @@ class RelayLink:
         # Why the relay does not take this host in, when it said.
         self.problem: str | None = None
         self._url = url.rstrip("/")
-        self._room = room
-        self._signer = signer
+        self._seal = seal
+        self._room = seal.room
+        self._signer = seal.signer
         self._queue_size = queue_size
         self._max_delay_s = max_delay_s
         self._preview = preview
@@ -125,6 +137,12 @@ class RelayLink:
     def succeed_with(self, statement: str) -> None:
         """The old host's signed word that this host's key now holds the room (ADR 0019)."""
         self._succession = statement
+        self._seal.successions.append(statement)
+
+    @property
+    def successions(self) -> list[str]:
+        """How the room came to this host's key, the oldest statement first."""
+        return list(self._seal.successions)
 
     async def serve(self, inbox: Inbox) -> None:
         loop = asyncio.get_running_loop()
@@ -209,24 +227,33 @@ class RelayLink:
                     continue
                 match message:
                     case RelayFrame(conn=connection_id, data=data):
-                        try:
-                            envelope = Envelope.model_validate_json(data)
-                        except ValidationError:
-                            continue
                         link = links.get(connection_id)
                         if link is None:
-                            if envelope.type != HELLO:
-                                # A guest this host has never greeted: it joined before the
-                                # relay socket dropped and the relay kept it. Closing it makes
-                                # the client reconnect and say hello again, instead of every
-                                # command failing on a connection no one is bound to.
-                                RelayConnection(connection_id, outbox).close("rejoin")
-                                continue
-                            link = links[connection_id] = RelayConnection(connection_id, outbox)
-                        await inbox.put_external(Incoming(link, envelope))
+                            link = links[connection_id] = RelayConnection(
+                                connection_id, outbox, self._seal
+                            )
+                        try:
+                            said = link.line.read(data)
+                        except ChannelError as error:
+                            log.warning("relay.channel_broken", reason=str(error))
+                            await _part(links, link, inbox)
+                            continue
+                        if isinstance(said, str):
+                            link.answer(said)
+                        elif said is None:
+                            continue
+                        elif not link.greeted and said.type != HELLO:
+                            # A guest this host has never greeted: it joined before the relay
+                            # socket dropped and the relay kept it. Closing it makes the client
+                            # reconnect and say hello again, instead of every command failing on
+                            # a connection no one is bound to.
+                            await _part(links, link, inbox)
+                        else:
+                            link.greeted = True
+                            await inbox.put_external(Incoming(link, said))
                     case RelayClosed(conn=connection_id):
                         closed = links.pop(connection_id, None)
-                        if closed is not None:
+                        if closed is not None and closed.greeted:
                             await inbox.put_external(Disconnected(closed))
                     case RelayHttpRequest() if self._preview is not None:
                         task = asyncio.create_task(_answer(self._preview, message, outbox))
@@ -240,7 +267,16 @@ class RelayLink:
             for task in requests:
                 task.cancel()
             for link in links.values():
-                await inbox.put_external(Disconnected(link))
+                if link.greeted:
+                    await inbox.put_external(Disconnected(link))
+
+
+async def _part(links: dict[str, RelayConnection], link: RelayConnection, inbox: Inbox) -> None:
+    """Ends one connection from this side. The relay does not say back that it closed."""
+    del links[link.id]
+    link.close("rejoin")
+    if link.greeted:
+        await inbox.put_external(Disconnected(link))
 
 
 def _closed_with(error: BaseException, code: int) -> bool:

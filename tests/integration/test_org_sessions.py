@@ -2,17 +2,22 @@
 hub as the room's owner."""
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_hub_host import Hub
 
 from plural.agent.tools.extra.sessions import NoAnswer
+from plural.client.reconnect import SessionClient
 from plural.host import org_sessions
 from plural.host.hub import HubRefused
 from plural.host.org_sessions import OrgSessions
 from plural.protocol.commands import HubProof
 from plural.protocol.hub import RoomPass
+from plural.protocol.remote import machine_id
+from plural.security.tokens import TokenSigner
 
 RELAY = "wss://relay.test"
 
@@ -221,3 +226,35 @@ async def test_a_hub_without_an_inbox_gets_the_ask_in_the_room_as_before() -> No
     )
     # Learnt once: the next ask goes straight to the room.
     assert sessions._inbox is False  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_a_session_is_asked_over_the_channel_its_card_names_the_key_of(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hub = Hub(relays=(RELAY,))
+    key = TokenSigner(Ed25519PrivateKey.generate()).verifier.public_b64()
+    machine = machine_id(key)
+    sent = {"host_machine": machine, "status": "idle", "url": f"{RELAY}/r_mine", "host_key": key}
+    hub.direct.put(
+        f"/v1/channels/{hub.channel}/rooms/r_mine",
+        headers=headers("a_dev", **{"x-plural-fake-machine": machine}),
+        json=sent,
+    )
+
+    class Passes(Direct):
+        async def room_pass(self, channel: str, room: str) -> RoomPass:
+            return RoomPass(room_pass="p", url=f"{RELAY}/{room}", expires_at=datetime.now(UTC))
+
+    sessions = OrgSessions(
+        Passes(hub, "a_dev"), room="r_here", repo=lambda: None, channel=lambda: hub.channel
+    )
+    (mine,) = await sessions.refresh()
+    met: list[str | None] = []
+
+    async def converse(client: SessionClient, *_: object) -> str:
+        met.append(client.host_key)
+        return "hello"
+
+    monkeypatch.setattr(org_sessions, "converse", converse)
+    assert await sessions.ask(mine, "hello?", lambda _: None, asyncio.Event()) == "hello"
+    assert met == [key]
