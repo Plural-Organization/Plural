@@ -4,7 +4,8 @@ import type { Hosted } from "~/platform";
 
 const stopCall = vi.fn(async (_room: string) => undefined);
 vi.mock("~/platform", () => ({ daemon: () => ({ stopRoom: stopCall }) }));
-const { MAX_ROOMS, roomsToEnd, startMakingRoom, touch } = await import("../src/state/rooms");
+const { MAX_ROOMS, roomsToEnd, startMakingRoom, stopRoom, touch } = await import("../src/state/rooms");
+const { DaemonError } = await import("@plural/client");
 
 const room = (id: string, external = false): Hosted => ({ room: id, folder: "/app", hostLink: "h", guestLink: "g", relayLink: null, note: null, external });
 const full = Array.from({ length: MAX_ROOMS }, (_, at) => room(`r_${at}`));
@@ -43,4 +44,11 @@ test("a session already gone still lets the new room start", async () => {
 test("the one looked at longest ago ends, never the one to keep or a terminal's", () => {
   touch("r_0");
   expect(roomsToEnd([room("r_term", true), ...full], "r_1").map((item) => item.room)).toEqual(["r_2"]);
+});
+
+test("a room the engine no longer runs counts as stopped; other failures still say so", async () => {
+  stopCall.mockRejectedValueOnce(new DaemonError(404, "no_room", "no such room"));
+  await expect(stopRoom(room("r_gone"))).resolves.toBeUndefined();
+  stopCall.mockRejectedValueOnce(new DaemonError(500, "internal", "broken"));
+  await expect(stopRoom(room("r_1"))).rejects.toThrow("broken");
 });

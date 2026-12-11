@@ -143,7 +143,13 @@ export async function startRoom(folder: string, resume: string | null, local = f
 
 /** A room this app can end: not one a terminal hosts. */
 export async function stopRoom(room: Hosted): Promise<void> {
-  if (!room.external) await daemon().stopRoom(room.room);
+  if (room.external) return;
+  try {
+    await daemon().stopRoom(room.room);
+  } catch (error) {
+    // One the engine does not run is stopped already, as after the engine restarted: "Start again" goes on to start it.
+    if (!(error instanceof DaemonError && error.code === "no_room")) throw error;
+  }
 }
 
 export function touch(room: string): void {
