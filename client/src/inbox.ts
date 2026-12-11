@@ -92,7 +92,11 @@ export function defaultApprovalChoice(approval: ApprovalView): number {
 /** The agent's questions this person may answer: their own, or every one for the host. */
 export function questionsFor(state: SessionState, meId: string | null): QuestionView[] {
   const me = meId ? state.participants[meId] : undefined;
-  return Object.values(state.questions ?? {}).filter((question) => question.asked_of === meId || me?.role === "host");
+  // Only the person whose prompt it is gets the question; the host steps in only when they have gone,
+  // so the run does not wait for nobody. Shown to everyone, two people answered over each other.
+  return Object.values(state.questions ?? {}).filter(
+    (question) => question.asked_of === meId || (me?.role === "host" && state.participants[question.asked_of]?.connected !== true),
+  );
 }
 
 /** Tasks the agent handed to this person's lent agent, oldest first. */

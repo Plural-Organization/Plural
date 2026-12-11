@@ -22,9 +22,18 @@ function room(): SessionState {
 }
 
 describe("people", () => {
-  it("shows a question to the person asked and to the host only", () => {
+  it("shows a question only to the person whose prompt it is", () => {
     const state = room();
     expect(questionsFor(state, "p_a").map((question) => question.id)).toEqual(["q_1"]);
+    expect(questionsFor(state, "p_host")).toEqual([]);
+    expect(questionsFor(state, "p_d")).toEqual([]);
+  });
+
+  it("hands the question to the host once the person asked has gone", () => {
+    const state = room();
+    state.participants.p_a = { ...state.participants.p_a!, connected: false };
+    expect(questionsFor(state, "p_host").map((question) => question.id)).toEqual(["q_1"]);
+    delete state.participants.p_a;
     expect(questionsFor(state, "p_host").map((question) => question.id)).toEqual(["q_1"]);
     expect(questionsFor(state, "p_d")).toEqual([]);
   });
