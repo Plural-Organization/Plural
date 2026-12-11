@@ -535,7 +535,8 @@ async function unmergedSides(folder: string, rel: string): Promise<{ ours: boole
 async function refuseConflicts(folder: string, rels: string[]): Promise<void> {
   const run = await git(folder, ["ls-files", "--unmerged", "-z", "--", ...rels]);
   const paths = new Set(run.out.split("\0").filter(Boolean).map((entry) => entry.slice(entry.indexOf("\t") + 1)));
-  const open = [...paths].filter((path) => conflictsOf(readBytes(folder, path)?.toString("latin1") ?? "").length > 0);
+  // One marker left behind is as wrong to commit as all of them. "=======" alone may be a heading's underline.
+  const open = [...paths].filter((path) => /^(<{7}|>{7})( |\r?$)/m.test(readBytes(folder, path)?.toString("latin1") ?? ""));
   if (open.length > 0) throw new Error(`resolve the conflicts first: ${open.slice(0, 3).join(", ")}${open.length > 3 ? ` and ${open.length - 3} more` : ""}`);
 }
 

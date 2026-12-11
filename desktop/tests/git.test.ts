@@ -460,3 +460,13 @@ test("discarding a file in a folder below the repository's top puts it back, and
   await discardFile(sub, "only-here.txt");
   assert.equal(readFileSync(join(sub, "only-here.txt"), "utf8"), "kept\n");
 });
+
+test("a file with one conflict marker left in it is not staged", async (t) => {
+  const folder = merging(t, "a\n", "b\n", "c\n");
+  const file = join(folder, "a.txt");
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^>{7}.*\n/m, ""));
+  await assert.rejects(stage(folder, ["a.txt"]), /resolve the conflicts first/);
+  await assert.rejects(commit(folder, "x", true), /resolve the conflicts first/);
+  writeFileSync(file, "Title\n=======\n");
+  await stage(folder, ["a.txt"]);
+});

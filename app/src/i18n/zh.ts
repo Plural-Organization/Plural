@@ -519,6 +519,7 @@ export const zh: Record<string, string> = {
   "Bring back {name}": "恢复 {name}",
   "Bring back and keep on the list": "恢复并保留在列表中",
   "Bring back {name} and keep it on the list": "恢复 {name} 并保留在列表中",
+  "Delete": "删除",
   "Delete {name}": "删除 {name}",
   "Delete this stash?": "删除此搁置？",
   "The changes put aside in it are gone for good: {name}": "其中搁置的更改将永久丢失：{name}",

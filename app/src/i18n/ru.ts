@@ -488,6 +488,7 @@ export const ru: Record<string, string> = {
   "Bring back {name}": "Вернуть {name}",
   "Bring back and keep on the list": "Вернуть и оставить в списке",
   "Bring back {name} and keep it on the list": "Вернуть {name} и оставить в списке",
+  "Delete": "Удалить",
   "Delete {name}": "Удалить {name}",
   "Delete this stash?": "Удалить отложенное?",
   "The changes put aside in it are gone for good: {name}": "Отложенные в нём изменения пропадут навсегда: {name}",

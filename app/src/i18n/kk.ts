@@ -519,6 +519,7 @@ export const kk: Record<string, string> = {
   "Bring back {name}": "{name} қайтару",
   "Bring back and keep on the list": "Қайтарып, тізімде қалдыру",
   "Bring back {name} and keep it on the list": "{name} қайтарып, тізімде қалдыру",
+  "Delete": "Жою",
   "Delete {name}": "{name} жою",
   "Delete this stash?": "Кейінге қалдырылғанды жою керек пе?",
   "The changes put aside in it are gone for good: {name}": "Ондағы өзгерістер біржола жойылады: {name}",
