@@ -63,7 +63,7 @@ from plural.host.inbox import (
     RelayStateChanged,
     SkillsUpdated,
 )
-from plural.host.invites import InviteBook, RoomLink
+from plural.host.invites import InviteBook, RoomAddress, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
 from plural.host.org_context import OrgContext
@@ -86,6 +86,7 @@ from plural.host.system import SystemClock, UlidGenerator
 from plural.host.transport.base import HostTransport
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
+from plural.host.transport.sealing import SUCCESSIONS, HostSeal
 from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
 from plural.protocol.events import HostHandedOver
@@ -487,12 +488,13 @@ async def _assemble(
     handed_over = HostHandedOver.model_validate(pending) if pending else None
     displaced = asyncio.Event()
     room_url = settings.room_url(room)
-    invites = InviteBook(clock=clock, link_base=room_url)
+    address = RoomAddress(url=room_url, host_key=signer.verifier.public_b64())
+    invites = InviteBook(clock=clock, address=address)
     link_code = await store.meta("room_link")
     if link_code is None:
         link_code = secrets.token_urlsafe(18)
         await store.set_meta("room_link", link_code)
-    room_link = RoomLink(code=link_code, link_base=room_url)
+    room_link = RoomLink(code=link_code, address=address)
     gateway = Gateway(
         room=room,
         signer=signer,
@@ -515,7 +517,14 @@ async def _assemble(
         allowed=bool(settings.relay_url),
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
-    shown = await open_hub_presence(settings, room, store, lambda: actor.state, client=hub_client)
+    shown = await open_hub_presence(
+        settings,
+        room,
+        store,
+        lambda: actor.state,
+        client=hub_client,
+        host_key=address.host_key,
+    )
     if org_context is not None and shown is not None:
         presence = shown
         org_context.follow(lambda: presence.channel)
@@ -600,18 +609,18 @@ async def _assemble(
     if room_questions is not None:
         actor.answer_hub_through(room_questions)
     await actor.start()
+    seal = HostSeal(room=room, signer=signer, successions=await _meta_names(store, SUCCESSIONS))
     transport: HostTransport = (
         RelayLink(
             url=settings.relay_url,
-            room=room,
-            signer=signer,
+            seal=seal,
             preview=actor.preview,
             entitlement=AccountStore(state_dir).certificate,
             on_displaced=lambda: inbox.put(HostDisplaced()),
             on_status=lambda ok, why, retry: inbox.put(RelayStateChanged(ok, why, retry)),
         )
         if settings.relay_url
-        else DirectTransport(host=settings.bind_host, port=settings.port)
+        else DirectTransport(host=settings.bind_host, port=settings.port, seal=seal)
     )
     host_token = gateway.issue(host)
     return Host(
@@ -624,7 +633,7 @@ async def _assemble(
         invites=invites,
         room_link=room_link,
         host_token=host_token,
-        host_link=f"{room_url}?token={host_token}",
+        host_link=address.link(token=host_token),
         mcp=mcp,
         code_mode=code_mode,
         web_search=web_search,
