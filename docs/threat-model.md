@@ -10,6 +10,7 @@
 | session `always` overriding deny | base deny rules are evaluated first and cannot be overridden |
 | a host passes as signed in with a certificate meant for another computer | a certificate names the host key it was issued for, and the relay counts one for another key as `other_key`, not `valid` (`relay/entitlements.py`) |
 | compromised relay | host signs tokens and checks permissions; relay only routes (`relay/`) |
+| another site shows the web app in a frame, so a click meant for that site approves a command | the hosted app is served with `frame-ancestors 'self'` (`app/vercel.json`); its page runs no script but its own files (`app/index.html`, `app/vite.config.ts`). A self-hosted copy needs the same header from its server |
 | token theft | 24h TTL, room binding, token bound to connection, revoked participants removed from state |
 | api key typed in the client reaches the wrong party | keys go only through the local stdin pipe between a client and the host it started, never over the protocol or a relay; the host registers them with the redactor (`host/control.py`) |
 | Claude OAuth token exposed to a participant | OAuth tokens stay in the host's owner-only local data file and are never sent over the room protocol or relay (`agent/providers/anthropic_oauth.py`) |
