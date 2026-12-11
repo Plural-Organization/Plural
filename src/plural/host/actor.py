@@ -247,6 +247,7 @@ from plural.protocol.events import (
     ParticipantLeft,
     ParticipantRevoked,
     ParticipantRoleChanged,
+    ParticipantSealed,
     ParticipantSelected,
     ParticipantTyping,
     PeerAnswered,
@@ -1390,8 +1391,9 @@ class SessionActor:
                 known = known.model_copy(update={"role": Role.PARTICIPANT})
         if self._gateway.remember(admission.token):
             await self._store.set_meta("issued_tokens", json.dumps(self._gateway.issued))
+        await self._sync_sealed(participant_id, joining=connection)
         if not known.connected:
-            joined = known.model_copy(update={"connected": True})
+            joined = known.model_copy(update={"connected": True, "sealed": connection.sealed})
             await self._emit(ParticipantJoined(participant=joined), actor_id=participant_id)
         self._publisher.bind(connection, participant_id)
         welcome = SessionWelcome(
@@ -2523,7 +2525,10 @@ class SessionActor:
                 )
             return
         participant_id = self._publisher.unbind(connection)
-        if participant_id is None or self._publisher.is_online(participant_id):
+        if participant_id is None:
+            return
+        if self._publisher.is_online(participant_id):
+            await self._sync_sealed(participant_id)
             return
         # Typing belongs to the connection that dropped; only the seat waits out the grace.
         await self._set_typing(participant_id, typing=False)
@@ -2539,6 +2544,20 @@ class SessionActor:
             self._inbox.put,
             DisconnectExpired(participant_id),
         )
+
+    async def _sync_sealed(self, participant_id: str, *, joining: Connection | None = None) -> None:
+        """Says so when a device of someone who is here changes whether all of theirs are sealed.
+        Said before the device is told the room, so nobody in it looks sealed when they are not."""
+        person = self._state.participants.get(participant_id)
+        open_now = self._publisher.connections_of(participant_id)
+        if joining is not None:
+            open_now.append(joining)
+        sealed = all(connection.sealed for connection in open_now)
+        if person is not None and person.connected and person.sealed != sealed:
+            await self._emit(
+                ParticipantSealed(participant_id=participant_id, sealed=sealed),
+                actor_id=participant_id,
+            )
 
     def _cancel_disconnect(self, participant_id: str) -> None:
         timer = self._disconnecting.pop(participant_id, None)

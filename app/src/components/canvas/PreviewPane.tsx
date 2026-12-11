@@ -293,7 +293,7 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
       {isHost ? (
         <div className="@container flex shrink-0 items-center gap-2 border-t px-3 py-1.5 text-2xs text-muted-foreground">
           {/* A site says so above the page already; a narrow pane keeps the buttons. */}
-          {external ? null : <span className="hidden truncate @lg:block">{t("Everyone in the session sees this page")}</span>}
+          {external ? null : <span className="hidden truncate @lg:block">{t("Everyone in the session sees this page. The relay can read it too.")}</span>}
           <span className="grow" />
           <Button size="xs" variant="ghost-muted" onClick={onChange}>
             {t("Change the address")}

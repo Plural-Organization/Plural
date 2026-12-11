@@ -40,6 +40,10 @@ class Line:
         self._channel: Channel | None = None
         self._started = False
 
+    @property
+    def sealed(self) -> bool:
+        return self._channel is not None
+
     def read(self, raw: str | bytes) -> Envelope | str | None:
         """The envelope that came in, or the text to send back at once, or nothing.
 
