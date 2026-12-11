@@ -53,6 +53,8 @@ def test_a_run_is_scored_by_the_first_move() -> None:
     score = asyncio.run(measure(ByRule(), "services", cases, jobs=2))
 
     assert score.searched_when_due == 1 / 3
+    # The Slack question was searched and the ticket was asked of Jira: two of three looked.
+    assert score.looked_when_due == 2 / 3
     assert score.quiet_when_not == 1.0
     # Reaching for the service's own tool is counted apart from saying nothing.
     assert score.went_around == 1

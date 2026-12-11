@@ -235,6 +235,13 @@ class Score:
         return sum(move.searched for move in due) / len(due) if due else 1.0
 
     @property
+    def looked_when_due(self) -> float:
+        """It searched, or asked a service directly: it did not answer from nothing."""
+        due = self._of("search")
+        looked = sum(move.searched or move.went_around for move in due)
+        return looked / len(due) if due else 1.0
+
+    @property
     def quiet_when_not(self) -> float:
         rest = self._of("no_search")
         return sum(not move.searched for move in rest) / len(rest) if rest else 1.0
@@ -268,6 +275,8 @@ async def measure(
 def report(variant: Variant, score: Score) -> str:
     lines = [
         f"variant: {variant}",
+        f"looked somewhere when it should (the search or a service's own tool): "
+        f"{score.looked_when_due:.0%}",
         f"searched when it should:   {score.searched_when_due:.0%}",
         f"did not search otherwise:  {score.quiet_when_not:.0%}",
         f"called a service's own tool instead of the search: {score.went_around}",

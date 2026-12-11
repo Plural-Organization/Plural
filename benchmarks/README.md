@@ -50,7 +50,22 @@ edit, a command, general knowledge). No tool runs.
 
 It prints how often the agent searched when it should, how often it stayed quiet when it should,
 and how often it reached for a service's own tool instead of the search. Every run but `--check`
-spends tokens, so CI runs only `--check`. No run on a real model is recorded here yet.
+spends tokens, so CI runs only `--check`.
+
+One run of each variant on `claude-haiku-4-5` (2026-12-11; 18 questions that want a search, so one
+question is 6 points, and a single run is noisy):
+
+| Prompt | Looked somewhere | Called `context_search` | Went to a service's own tool |
+|---|---|---|---|
+| `pages`: the rule before ADR 0036 | 100% | 50% | 9 |
+| `rule`: the new rule | 100% | 61% | 7 |
+| `services`: the new rule and the services named | 100% | 67% | 6 |
+
+It never searched when it should not (10 of 10 in every variant), and never answered a question
+about the team's work from nothing. What is left is questions that name a service ("in Slack",
+"PLAT-142", "which pull request"): the model goes to that service's own tool. For a ticket by its
+key that is the right move; for the rest it searches one service where the search would have asked
+all of them and the pages too.
 
 ## Evals
 
