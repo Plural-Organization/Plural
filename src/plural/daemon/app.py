@@ -323,6 +323,16 @@ class Daemon:
         label = await self._operations.set_agent(room, body.agent)
         return JSONResponse({"agent": label})
 
+    async def set_room_relay(self, request: Request) -> Response:
+        """PUT opens a running room to other computers, DELETE closes it to them."""
+        self.authorize(request)
+        room = str(request.path_params["room"])
+        on = request.method == "PUT"
+        running = self._operations.rooms.running(room)
+        if on and running is not None and running.local:
+            _require_local(request)
+        return JSONResponse(await self._operations.set_relay(room, on=on))
+
     async def agent_catalog(self, request: Request) -> Response:
         self.authorize(request)
         catalog = await self._agent.catalog()
@@ -646,6 +656,11 @@ def create_app(
             Route("/v1/rooms/takeover", _guarded(daemon.take_over_room), methods=["POST"]),
             Route("/v1/rooms/{room}", _guarded(daemon.stop_room), methods=["DELETE"]),
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),
+            Route(
+                "/v1/rooms/{room}/relay",
+                _guarded(daemon.set_room_relay),
+                methods=["PUT", "DELETE"],
+            ),
             Route("/v1/settings", _guarded(daemon.settings)),
             Route("/v1/hub/{path:path}", _guarded(daemon.hub), methods=hub_routes.METHODS),
             Route("/v1/bridges", _guarded(daemon.list_bridges)),

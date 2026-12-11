@@ -77,6 +77,7 @@ class Operations:
                     "room": entry.room,
                     "guest_link": entry.guest_link,
                     "host_link": entry.host_link,
+                    "local_link": entry.local_link,
                     "folder": Path(entry.workspace).name,
                     "title": None,
                     "agent": "",
@@ -281,6 +282,18 @@ class Operations:
         self._remember_room_agent(room, choice)
         self.agent.use(choice)
         return label
+
+    async def set_relay(self, room: str, *, on: bool) -> dict[str, object]:
+        """Open a running room to other computers through this computer's relay, or close it."""
+        try:
+            switched = await self.rooms.set_relay(
+                room, on=on, url=self.agent.store.relay() or None if on else None
+            )
+        except RoomError as error:
+            raise Problem(409, error.code, str(error)) from error
+        if switched is None:
+            raise Problem(404, "no_room", "no such room")
+        return switched.public()
 
     async def stop(self, room: str) -> None:
         if not await self.rooms.stop(room):

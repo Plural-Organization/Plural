@@ -19,7 +19,6 @@ from plural.client.reconnect import JoinLink, SessionClient
 from plural.host.bootstrap import Host
 from plural.host.config import HostSettings
 from plural.host.repo import git_head, repo_facts
-from plural.host.transport.relay_link import RelayLink
 from plural.protocol.commands import (
     ClientInfo,
     HostHandoverAnswer,
@@ -132,13 +131,14 @@ class Takeover:
 
     async def finish(self, host: Host) -> None:
         """Says the session is here, takes the old host's word and hands it to the relay."""
-        if not isinstance(host.transport, RelayLink):
+        relay = host.relay.link
+        if relay is None:
             raise TakeoverError("a room is handed over through a relay")
         await self._send(HostHandoverReady())
         await self._until(lambda: self._grant is not None or self._ended is not None)
         if self._grant is None:
             raise TakeoverError("the handover was called off")
-        host.transport.succeed_with(self._grant.statement)
+        relay.succeed_with(self._grant.statement)
         await self.close()
 
     async def close(self) -> None:

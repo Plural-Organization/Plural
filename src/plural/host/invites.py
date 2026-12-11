@@ -19,7 +19,8 @@ class Invite:
 class InviteBook:
     def __init__(self, *, clock: Clock, link_base: str) -> None:
         self._clock = clock
-        self._link_base = link_base
+        # Where the room is reached now: it changes when the relay is turned on or off.
+        self.link_base = link_base
         self._invites: dict[str, Invite] = {}
 
     def create(self, role: Role, ttl_s: int) -> Invite:
@@ -28,7 +29,7 @@ class InviteBook:
             code=code,
             role=role,
             expires_at=self._clock.now() + timedelta(seconds=ttl_s),
-            link=f"{self._link_base}?invite={code}",
+            link=f"{self.link_base}?invite={code}",
         )
         self._invites[code] = invite
         return invite
@@ -43,7 +44,7 @@ class InviteBook:
 class RoomLink:
     def __init__(self, *, code: str, link_base: str) -> None:
         self._code = code
-        self._link_base = link_base
+        self.link_base = link_base
 
     @property
     def code(self) -> str:
@@ -51,7 +52,7 @@ class RoomLink:
 
     @property
     def link(self) -> str:
-        return f"{self._link_base}?join={self._code}"
+        return f"{self.link_base}?join={self._code}"
 
     def matches(self, candidate: str) -> bool:
         return hmac.compare_digest(candidate.encode(), self._code.encode())
