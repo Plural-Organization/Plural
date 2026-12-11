@@ -484,6 +484,77 @@
       },
       "type": "object"
     },
+    "ChatHit": {
+      "description": "A stretch of a channel's chat a search found (ADR 0038): the lines as people said them,\neach with who said it, under the time of the first. Read as what people wrote in passing,\nnot as a page the organization keeps. Direct messages are never searched.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "channel": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "channel_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "message_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "score": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "text": {
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "topic": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "topic_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "channel_id",
+        "channel",
+        "topic_id",
+        "topic",
+        "message_id",
+        "at",
+        "text",
+        "score"
+      ],
+      "type": "object"
+    },
     "ChatMessage": {
       "description": "One message in a channel's chat, or in one of its topics (`topic_id`).",
       "properties": {
@@ -1798,6 +1869,14 @@
           "maxItems": 20,
           "type": "array"
         },
+        "said": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ChatHit"
+          },
+          "maxItems": 5,
+          "type": "array"
+        },
         "unreachable": {
           "default": [],
           "items": {
@@ -1811,6 +1890,7 @@
       },
       "required": [
         "items",
+        "said",
         "elsewhere",
         "unreachable"
       ],

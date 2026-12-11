@@ -1230,6 +1230,16 @@ export interface ContextSearchPage {
         ContextHit,
         ContextHit
       ];
+  /**
+   * @maxItems 5
+   */
+  said:
+    | []
+    | [ChatHit]
+    | [ChatHit, ChatHit]
+    | [ChatHit, ChatHit, ChatHit]
+    | [ChatHit, ChatHit, ChatHit, ChatHit]
+    | [ChatHit, ChatHit, ChatHit, ChatHit, ChatHit];
   unreachable: string[];
 }
 /**
@@ -1257,6 +1267,24 @@ export interface ContextHit {
   score: number;
   section: string | null;
   snippet: string;
+}
+/**
+ * A stretch of a channel's chat a search found (ADR 0038): the lines as people said them,
+ * each with who said it, under the time of the first. Read as what people wrote in passing,
+ * not as a page the organization keeps. Direct messages are never searched.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ChatHit".
+ */
+export interface ChatHit {
+  at: string;
+  channel: string;
+  channel_id: string;
+  message_id: string;
+  score: number;
+  text: string;
+  topic: string | null;
+  topic_id: string | null;
 }
 /**
  * Direct messages: one person with another, or a small group, outside the channels (plan

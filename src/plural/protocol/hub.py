@@ -974,8 +974,30 @@ class ConnectorHit(Model):
     link: str | None = Field(default=None, max_length=2048)
 
 
+CHAT_HITS_MAX = 5
+
+
+class ChatHit(Model):
+    """A stretch of a channel's chat a search found (ADR 0038): the lines as people said them,
+    each with who said it, under the time of the first. Read as what people wrote in passing,
+    not as a page the organization keeps. Direct messages are never searched."""
+
+    channel_id: ResourceId
+    channel: DisplayName
+    # The topic it was said in; none for the channel's own chat.
+    topic_id: ResourceId | None = None
+    topic: str | None = Field(default=None, max_length=100)
+    # The message the stretch starts at, to open the chat there.
+    message_id: ResourceId
+    at: AwareDatetime
+    text: str = Field(max_length=2000)
+    score: float = Field(ge=0)
+
+
 class ContextSearchPage(Model):
     items: tuple[ContextHit, ...] = Field(max_length=20)
+    # What was said in the chats of the scope searched, closest first.
+    said: tuple[ChatHit, ...] = Field(default=(), max_length=CHAT_HITS_MAX)
     # Asked for with `live`: what the channel's connectors found, each connector's best first,
     # and the connectors that did not answer in time.
     elsewhere: tuple[ConnectorHit, ...] = Field(default=(), max_length=40)
