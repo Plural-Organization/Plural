@@ -244,6 +244,7 @@ async def test_a_paired_device_starts_a_room_in_a_shared_project(computer: Compu
     )
     assert started["error"] is None
     assert started["result"]["host_link"].endswith("?token=t")
+    assert "local_link" not in started["result"]
     assert computer.started()[0][:4] == ["host", "--json", "--workspace", str(computer.project)]
     rooms = await device.ask("rooms.list")
     assert [r["room"] for r in rooms["result"]["rooms"]] == [started["result"]["room"]]

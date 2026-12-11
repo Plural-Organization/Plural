@@ -1,0 +1,28 @@
+# ADR 0038: a room has a door on its own computer, and the relay is turned on and off under it
+
+Status: accepted. The clients that use it come next.
+
+## Context
+
+A host was reached in one way, chosen when it started: through the relay, or directly. Almost every room went through the relay, so a person alone with their agent saw its answer travel from their computer to the relay and back.
+
+The same stream (20 pieces a second, three one-minute runs) was sent to a local room and a relayed one at once from one laptop. The local room had no gap over 150 ms. The relayed one had 160, of which 37 were over 300 ms. The relay itself answered in 4 ms: the delay is the person's connection. Such rooms also take the relay's places and show it text nobody else is meant to read.
+
+## Decision
+
+- **Every host listens on this computer.** A host on a relay also opens a loopback port the system picks. `local_link` is the host's link there. It is in the `ready` line, the daemon's answers and the room's file in `running/`, and is not sent to paired devices.
+- **`host_link` and `guest_link` keep their meaning:** where the room is reached now. That is the relay while it is on, else this computer. Clients that know only these work as before.
+- **The relay is a switch.** `relay_on` and `relay_off` on the host's control channel, and `PUT` and `DELETE /v1/rooms/{room}/relay` on the daemon, turn it on and off. The agent, the run and everyone on the local door go on.
+  - Links change only once the relay has taken the room in. If it does not within ten seconds, the room stays as it was and the caller is told why.
+  - Turning it off lets go everyone who came through it. Their tokens and the room link still work if it is turned on again. Withdrawing the link or removing a person is what shuts them out for good.
+- **Not while others depend on the relay.** A room shown in a channel and a room whose successor has accepted the host cannot be switched.
+- **The chat bridge uses the local door,** for the owner and the people in the chat, so the switch does not touch it.
+- **A room started to stay on this computer** (`local`) is opened to others only by an app here, not by a web page.
+
+## Consequences
+
+- New rooms still start on the relay. Starting them without it, and connecting the app to `local_link`, is the clients' next step.
+- Sharing a running room in a channel still restarts its host: the channel's admission, context, connectors and skills are put together when a host starts.
+- Any program or page on this computer can knock on the loopback port. It needs what the relay's address needs: a token, an invite or the room link's secret. Origins are not checked.
+- A preview of a dev server is still served only by the relay.
+- After a handover the old host's `local_link` is gone with its process. A client that came in there has to go on through the relay link.

@@ -214,3 +214,43 @@ async def test_a_takeover_nobody_offered_says_why_to_the_page(
         old.terminate()
         with suppress(subprocess.TimeoutExpired):
             old.wait(timeout=10)
+
+
+async def test_a_host_process_is_told_to_leave_the_relay_and_come_back(
+    tmp_path: Path, relay: RelayServer
+) -> None:
+    host = start(tmp_path, "Bob", "--room", ROOM, relay=relay.url)
+    file = tmp_path / "data_Bob" / "running" / f"{ROOM}.json"
+    owner: Watcher | None = None
+
+    async def ask(request: dict[str, str]) -> dict[str, Any]:
+        assert host.stdin is not None
+        host.stdin.write(json.dumps(request) + "\n")
+        host.stdin.flush()
+        return await line(host.stdout)
+
+    try:
+        ready = await line(host.stdout)
+        assert ready["local_link"].startswith("ws://127.0.0.1:")
+        owner = Watcher(
+            SessionClient(JoinLink.parse(ready["local_link"]), name="Bob", client=CLIENT)
+        )
+        await owner.next(SessionWelcome)
+
+        off = await ask({"id": "1", "type": "relay_off"})
+        assert (off["ok"], off["host_link"]) == (True, ready["local_link"])
+        written = json.loads(file.read_text())
+        assert written["host_link"] == written["local_link"] == ready["local_link"]
+
+        on = await ask({"id": "2", "type": "relay_on", "relay": relay.url})
+        assert (on["ok"], on["host_link"]) == (True, ready["host_link"])
+        assert on["guest_link"] == ready["guest_link"]
+        assert json.loads(file.read_text())["host_link"] == ready["host_link"]
+        assert sum(isinstance(event, SessionWelcome) for event in owner.events) == 1
+    finally:
+        if owner is not None:
+            await owner.stop()
+        if host.stdin is not None:
+            host.stdin.close()
+        assert await asyncio.to_thread(host.wait, 30) == 0
+    assert not file.exists()

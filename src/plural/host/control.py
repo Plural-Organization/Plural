@@ -20,8 +20,9 @@ from plural.agent.providers.catalog import PRESETS
 from plural.agent.providers.cli.codex import CodexCliProvider
 from plural.agent.providers.preset import Adapter, Preset
 from plural.core.errors import DomainError
+from plural.host.account_gate import AccountRequired, ensure_signed_in
 from plural.host.bootstrap import Host, build_web_search
-from plural.host.config import HostSettings, preset_values
+from plural.host.config import DEFAULT_RELAY_URL, HostSettings, preset_values
 from plural.host.extras import (
     EXTRAS,
     LABELS,
@@ -62,10 +63,12 @@ class Request(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     id: str
-    type: Literal["configure", "test", "catalog", "install"]
+    type: Literal["configure", "test", "catalog", "install", "relay_on", "relay_off"]
     config: AgentConfig | None = None
     extra: Extra | None = None
     tool: Tool | None = None
+    # For `relay_on`; None is the Plural relay.
+    relay: str | None = None
 
 
 Reply = Callable[[dict[str, object]], None]
@@ -176,6 +179,9 @@ class Control:
                     raise ConfigError("install needs an extra or a tool")
                 self._reply({"type": "result", "id": request.id, "ok": True})
                 return
+            if request.type in ("relay_on", "relay_off"):
+                await self._switch_relay(request)
+                return
             if request.config is None:
                 raise ConfigError(f"{request.type} needs a config")
             if request.type == "test":
@@ -185,13 +191,37 @@ class Control:
             else:
                 label = await self._configure(request.config)
                 self._reply({"type": "result", "id": request.id, "ok": True, "agent": label})
-        except (ConfigError, ProviderError, DomainError, InstallError, ToolInstallError) as error:
+        except (
+            AccountRequired,
+            ConfigError,
+            ProviderError,
+            DomainError,
+            InstallError,
+            ToolInstallError,
+        ) as error:
             self._reply({"type": "result", "id": request.id, "ok": False, "error": str(error)})
         except Exception:
             log.exception("control.failed", request=request.type)
             self._reply(
                 {"type": "result", "id": request.id, "ok": False, "error": "internal error"}
             )
+
+    async def _switch_relay(self, request: Request) -> None:
+        if request.type == "relay_on":
+            relay = request.relay or DEFAULT_RELAY_URL
+            await ensure_signed_in(self._base.model_copy(update={"relay_url": relay}))
+            await self._host.go_online(relay)
+        else:
+            await self._host.go_offline()
+        self._reply(
+            {
+                "type": "result",
+                "id": request.id,
+                "ok": True,
+                "host_link": self._host.host_link,
+                "guest_link": self._host.room_link.link,
+            }
+        )
 
     async def _switch_model(self, model: str, preset: str | None) -> str:
         """A plugin's model switch: the configuration the client last applied, with this model,

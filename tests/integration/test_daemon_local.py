@@ -245,6 +245,12 @@ async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
         # Each such room listens on a port of its own.
         assert int(arguments[arguments.index("--port") + 1]) > 0
         assert "--relay" not in arguments
+        # Nor can a page open it to other computers later; an app here can.
+        relay = f"/v1/rooms/{room['room']}/relay"
+        status, body, _ = await daemon.call("PUT", relay, ticket=daemon.ticket(nonce="r"))
+        assert (status, body["error"]["code"]) == (403, "local_only")
+        status, opened = await daemon.local("PUT", relay)
+        assert (status, opened["host_link"]) == (200, "wss://relay.example/r_x?token=t")
         await daemon.local("DELETE", f"/v1/rooms/{room['room']}")
 
 

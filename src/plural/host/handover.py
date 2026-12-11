@@ -9,6 +9,7 @@ no new work, so the log the successor holds is the whole of it."""
 
 import asyncio
 import base64
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -60,7 +61,7 @@ class HandoverDesk:
         workspace: Path,
         ids: IdGenerator,
         clock: Clock,
-        allowed: bool,
+        allowed: Callable[[], bool],
     ) -> None:
         self._room = room
         self._signer = signer
@@ -72,7 +73,7 @@ class HandoverDesk:
         self._transfer: Transfer | None = None
 
     def require_allowed(self) -> None:
-        if not self._allowed or self._data_dir is None:
+        if not self._allowed() or self._data_dir is None:
             raise Conflict("this session cannot be handed over: it needs a relay")
 
     @property

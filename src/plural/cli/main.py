@@ -320,6 +320,7 @@ def ready_line(
     host_link: str,
     import_url: str | None = None,
     notes: list[str] | None = None,
+    local_link: str = "",
 ) -> str:
     return json.dumps(
         {
@@ -327,6 +328,7 @@ def ready_line(
             "room": room,
             "guest_link": guest_link,
             "host_link": host_link,
+            "local_link": local_link,
             "import_url": import_url,
             "version": __version__,
             "protocol": PROTOCOL_VERSION,
@@ -391,6 +393,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
                     plural_host.host_link,
                     plural_host.import_url,
                     notes,
+                    plural_host.local_link,
                 ),
                 flush=True,
             )
@@ -413,7 +416,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         )
     else:
         print(plain_links(plural_host.room, room_link, plural_host.host_link), flush=True)
-    from plural.storage.running import announce, withdraw
+    from plural.storage.running import announce, readdress, withdraw
 
     reporting = asyncio.create_task(shown.run()) if shown is not None else None
 
@@ -422,7 +425,11 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         room=plural_host.room,
         host_link=plural_host.host_link,
         guest_link=room_link,
+        local_link=plural_host.local_link,
         workspace=settings.workspace,
+    )
+    plural_host.moved = lambda: readdress(
+        announced, host_link=plural_host.host_link, guest_link=plural_host.room_link.link
     )
     try:
         if machine:

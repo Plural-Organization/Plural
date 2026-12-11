@@ -63,6 +63,11 @@ def _reachable(room: Result) -> bool:
     return not _local(str(room["host_link"]))
 
 
+def _for_device(room: Result) -> Result:
+    """Without the way in that only works on this computer."""
+    return {key: value for key, value in room.items() if key != "local_link"}
+
+
 class RemoteCommands:
     def __init__(self, operations: Operations, store: RemoteStore) -> None:
         self._operations = operations
@@ -120,7 +125,7 @@ class RemoteCommands:
     async def _rooms(self, _: Nothing, state: RemoteState, __: str) -> Result:
         return {
             "rooms": [
-                item
+                _for_device(item)
                 for item in await self._operations.running()
                 if _reachable(item) and await self._shared(state, str(item["room"]))
             ]
@@ -136,20 +141,21 @@ class RemoteCommands:
         # This computer's relay may be a local one, which a phone cannot reach.
         if relay is not None and _local(relay):
             raise Problem(409, "local_only", "this computer's relay is reachable only from itself")
-        return await self._operations.start(
+        room = await self._operations.start(
             folder,
             asked.title,
             name=name,
             choice=self._choice(asked.agent),
             relay=relay,
         )
+        return _for_device(room)
 
     async def _resume(self, asked: InRoom, state: RemoteState, name: str) -> Result:
         await self._require_shared(state, asked.room)
         room, _ = await self._operations.resume(asked.room, name=name)
         if not _reachable(room):
             raise Problem(409, "local_only", "this session is kept to the computer itself")
-        return room
+        return _for_device(room)
 
     async def _stop(self, asked: InRoom, state: RemoteState, _: str) -> Result:
         await self._require_shared(state, asked.room)

@@ -108,6 +108,8 @@ class RelayLink:
         # A host that was handed this room carries the old host's word until the relay has taken it.
         self._succession: str | None = None
         self._settled = asyncio.Event()
+        # Why the relay does not take this host in, when it said.
+        self.problem: str | None = None
         self._url = url.rstrip("/")
         self._room = room
         self._signer = signer
@@ -156,6 +158,7 @@ class RelayLink:
             wait = delay
             if error is not None and (refused := _account_refusal(error)) is not None:
                 log.error("relay.account_required", reason=refused)
+                self.problem = refused
                 wait = max(delay, REFUSED_DELAY_S)
             elif error is not None and _closed_with(error, ROOM_TAKEN):
                 log.warning("relay.room_taken")
@@ -177,6 +180,7 @@ class RelayLink:
             await asyncio.sleep(wait)
 
     def _status(self, connected: bool, reason: str | None, retry_in_s: float | None) -> None:
+        self.problem = reason
         if self._on_status is not None:
             self._on_status(connected, reason, retry_in_s)
 

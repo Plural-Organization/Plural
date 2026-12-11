@@ -112,6 +112,7 @@ async def bridged(
     entry = RunningRoom(
         room=session.host.room,
         host_link=session.host.host_link,
+        local_link=session.host.local_link,
         workspace=str(tmp_path / "ws"),
         pid=os.getpid(),
         started_at=datetime.now(UTC),
@@ -158,6 +159,23 @@ async def test_an_owner_asks_in_the_group_and_the_answer_comes_back_as_a_reply(
     assert done.view.question == "what is in notes.txt?"
     assert done.place == GROUP
     assert done.reply_to == "41"
+
+
+async def test_the_chat_goes_on_with_the_relay_turned_off(tmp_path: Path) -> None:
+    provider = FakeProvider([reply("one"), reply("two")])
+    async with (
+        running_session(tmp_path, relayed=True, provider=provider) as session,
+        bridged(session, tmp_path) as (chat, _),
+    ):
+        await chat.inbox.put(said(GUEST, "first", "1"))
+        await chat.until(lambda: chat.last("run:", final=True))
+        await session.host.go_offline()
+        chat.shown.clear()
+        await chat.inbox.put(said(GUEST, "second", "2"))
+        done = await chat.until(lambda: chat.last("run:", final=True))
+
+    assert isinstance(done.view, Answer)
+    assert done.view.text == "two"
 
 
 async def test_a_guest_writes_as_themselves_and_the_owner_approves_from_the_chat(
