@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld("plural", {
   copy: (text: string) => ipcRenderer.invoke("plural:copy", text),
   paste: () => ipcRenderer.invoke("plural:paste"),
   reveal: (folder: string) => ipcRenderer.invoke("plural:reveal", folder),
+  editors: () => ipcRenderer.invoke("plural:editors"),
+  openInEditor: (id: string, folder: string, file: string | null, line: number | null) => ipcRenderer.invoke("plural:open-in-editor", id, folder, file, line),
   openUrl: (url: string) => ipcRenderer.invoke("plural:open-url", url),
   engine: () => ipcRenderer.invoke("plural:engine"),
   installEngine: () => ipcRenderer.invoke("plural:install-engine"),

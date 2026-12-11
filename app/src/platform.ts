@@ -242,6 +242,10 @@ export interface PluralDesktop {
   copy(text: string): Promise<void>;
   paste(): Promise<string>;
   reveal(folder: string): Promise<string>;
+  /** The code editors installed on this computer. */
+  editors(): Promise<{ id: string; name: string; icon?: string | null }[]>;
+  /** Opens a folder, or one file of it (at a line), in an installed editor; "" when it opened, else why not. */
+  openInEditor(id: string, folder: string, file: string | null, line: number | null): Promise<string>;
   /** A picture from the chat: saved where the person picks, answering the path or null; or opened in the system viewer. */
   saveImage(name: string, data: Uint8Array): Promise<string | null>;
   openImage(name: string, data: Uint8Array): Promise<string>;

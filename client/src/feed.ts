@@ -438,7 +438,8 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       // Removing a rule is the first half of changing one; the new rule says what changed.
       return feed;
     case "context.compacted":
-      return note("dim", `context compacted: ${shortTokens(event.tokens_before)} tokens summarized`);
+      // Coded, so a screen can draw it as a quiet divider in the transcript rather than as a line of the answer.
+      return withNotice(feed, "dim", `context compacted: ${shortTokens(event.tokens_before)} tokens summarized`, undefined, "compacted");
     case "attachment.added":
       return withNotice(feed, "dim", `${nameOf(event.attachment.owner_id)} attached ${event.attachment.name}`, undefined, ATTACHED_NOTICE);
     case "invite.created":
@@ -551,7 +552,7 @@ function fromEntry(entry: TranscriptEntry, state: SessionState, counter: number)
         live: "",
       };
     case "compaction":
-      return { kind: "notice", id: `h${counter}`, tone: "dim", text: entry.text };
+      return { kind: "notice", id: `h${counter}`, tone: "dim", text: entry.text, code: "compacted" };
   }
 }
 

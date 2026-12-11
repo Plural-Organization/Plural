@@ -1,6 +1,7 @@
 // Skills on the hub (plan stage 3.4, ADR 0031): SKILL.md files the organization, a channel or a room
 // keeps for its agents. A room gets all three; its owner turns off what it inherits.
 import { ArrowLeftIcon, BookMarkedIcon, Building2Icon, HashIcon, MonitorIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { ListSkeleton } from "../ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import type { HubChannel, RoomSkills, SharedRoom, HubSkill } from "@plural/client";
 import { t } from "~/i18n";
@@ -159,7 +160,7 @@ export function HubSkillsDialog({ at, onClose }: { at: SkillsAt; onClose: () => 
             />
           ) : (
             <>
-              {own === null && problem === null ? <Spinner /> : null}
+              {own === null && problem === null ? <ListSkeleton rows={3} /> : null}
               {at.level === "room" && inherited.length > 0 ? (
                 <section>
                   <h3 className="text-xs font-medium text-muted-foreground">{t("Inherited")}</h3>

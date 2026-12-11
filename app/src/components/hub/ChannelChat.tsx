@@ -1,6 +1,7 @@
 // A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
+import { ListSkeleton } from "../ui/skeleton";
 import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type Topic } from "@plural/client";
@@ -356,9 +357,7 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
       <div>
       <div ref={top} />
       {loaded === undefined || (loaded.loading && items.length === 0) ? (
-        <div className="flex justify-center py-8">
-          <Spinner />
-        </div>
+        <ListSkeleton rows={5} avatar className="px-3 pt-4" />
       ) : null}
       {loaded !== undefined && loaded.before === null && !loaded.loading ? intro : null}
       {loaded?.loading && items.length > 0 ? (

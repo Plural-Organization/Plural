@@ -1,6 +1,7 @@
 // What was already done in a folder, when it is opened: Plural's own sessions there and every
 // Claude Code, Codex or pi session that worked in it, to pick one up or start anew.
 import { AlertTriangleIcon, ArrowRightIcon, FolderIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ListSkeleton } from "./ui/skeleton";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { ForeignSession } from "@plural/client";
 import { t } from "~/i18n";
@@ -132,9 +133,7 @@ export function FolderSessions({ past, onNew, onOpen, onClose, agent = null, loa
               </button>
             ))}
             {loading ? (
-              <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground" role="status">
-                <Spinner size="xs" /> {t("Looking for sessions of other agents…")}
-              </p>
+              <ListSkeleton rows={3} label={t("Looking for sessions of other agents…")} />
             ) : null}
             {error ? (
               <p className="flex items-start gap-2 px-2 py-1.5 text-xs text-warning-foreground" role="alert">
