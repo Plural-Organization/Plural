@@ -1532,6 +1532,8 @@ export const zh: Record<string, string> = {
   "Searching the web": "正在网上搜索",
   "Searched the web": "在网上搜索了",
   "History from {agent}": "来自 {agent} 的历史",
+  "Which {name}?": "哪个 {name}？",
+  "Several files in this folder have that name. The last changed is first.": "此文件夹中有多个同名文件。最近更改的排在最前。",
   "The file could not be opened": "无法打开该文件",
   "continues with {agent}": "由 {agent} 继续",
   "Continues with {agent}": "由 {agent} 继续",

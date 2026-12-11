@@ -3,6 +3,7 @@
 import { t } from "~/i18n";
 import { notify, usePreferences } from "~/state/preferences";
 import {
+  DaemonError,
   activity as activityOf,
   AGENT_MENTION,
   contextMeter,
@@ -53,6 +54,7 @@ import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
 import { canvasDocs, langOf, type CanvasDoc } from "~/lib/canvas";
+import { FileChoice, type SeveralFiles } from "./chat/FileChoice";
 import { OpenFile } from "./chat/FileLink";
 import { siteFiles } from "~/lib/site";
 import { Requests, waitingRequests } from "./chat/Requests";
@@ -139,6 +141,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, []);
   // Files a reply names, opened from this computer's copy of the session's folder: only its host has one.
   const [files, setFiles] = useState<CanvasDoc[]>([]);
+  const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
   const notifyRef = useRef(session.notify);
   notifyRef.current = session.notify;
   const openFile = useMemo(
@@ -156,7 +159,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 setFiles((current) => [...current.filter((item) => item.id !== id), doc]);
                 openDoc(id);
               })
-              .catch((error: unknown) => notifyRef.current("dim", error instanceof Error ? error.message : t("The file could not be opened")));
+              .catch((error: unknown) => {
+                if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches });
+                else notifyRef.current("dim", error instanceof Error ? error.message : t("The file could not be opened"));
+              });
           },
     [hosted === null, room, openDoc],
   );
@@ -1005,6 +1011,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         </div>
       ) : null}
       <QuoteButton enabled={active && me != null && me.role !== "viewer"} onQuote={(text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 }))} />
+      <FileChoice
+        files={severalFiles}
+        onClose={() => setSeveralFiles(null)}
+        onPick={(path, line) => {
+          setSeveralFiles(null);
+          openFile?.(path, line);
+        }}
+      />
       <Lightbox state={lightbox} onIndex={(index) => setLightbox((current) => (current === null ? null : { ...current, index }))} onClose={() => setLightbox(null)} />
 
       {flash !== null ? (

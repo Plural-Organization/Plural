@@ -91,6 +91,8 @@ describe("what comes back", () => {
     const error = (await daemon.startRoom("f_1", "").catch((caught: unknown) => caught)) as DaemonError;
     expect(error).toBeInstanceOf(DaemonError);
     expect([error.status, error.code, error.linkedEmail]).toEqual([403, "wrong_account", "alia@example.com"]);
+    const several = recording(() => ({ status: 409, body: { error: { code: "several_files", message: "x", matches: ["a/go.mod", "b/go.mod"] } } }));
+    expect(((await several.daemon.sessionFile("r", "go.mod").catch((caught: unknown) => caught)) as DaemonError).matches).toEqual(["a/go.mod", "b/go.mod"]);
     const odd = recording(() => ({ status: 500, body: undefined }));
     expect(((await odd.daemon.stopRoom("r").catch((caught: unknown) => caught)) as DaemonError).code).toBe("failed");
   });

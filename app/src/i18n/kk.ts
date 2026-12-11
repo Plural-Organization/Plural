@@ -1532,6 +1532,8 @@ export const kk: Record<string, string> = {
   "Searching the web": "Желіден іздеп жатыр",
   "Searched the web": "Желіден іздеді",
   "History from {agent}": "{agent} тарихы",
+  "Which {name}?": "Қай {name}?",
+  "Several files in this folder have that name. The last changed is first.": "Бұл қалтада осындай атаулы бірнеше файл бар. Соңғы өзгертілгені бірінші тұр.",
   "The file could not be opened": "Файл ашылмады",
   "continues with {agent}": "{agent} жалғастырады",
   "Continues with {agent}": "{agent} жалғастырады",
