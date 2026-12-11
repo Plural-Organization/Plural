@@ -332,7 +332,10 @@ def fake_hub_search(pages: Sequence[Page] = PAGES) -> Search:
         )
         if reply.status_code != 200:
             return ()
-        return [keys[hit["entry"]["id"]] for hit in reply.json()["items"]]
+        return [
+            keys[hit["entry"]["id"]] + (f"#{hit['section']}" if hit.get("section") else "")
+            for hit in reply.json()["items"]
+        ]
 
     return search
 

@@ -7,6 +7,7 @@ relied on.
 """
 
 import asyncio
+import re
 from collections.abc import Sequence
 from typing import Annotated, Final, Protocol
 
@@ -40,12 +41,14 @@ class OrgContextDesk(Protocol):
     ) -> ContextEntry: ...
 
 
-def heading(entry: ContextEntry) -> str:
-    """How a page is named in a result: `## 🔑 Token refresh · page ctx_1 · channel`."""
+def heading(entry: ContextEntry, section: str | None = None) -> str:
+    """How a page is named in a result: `## 🔑 Token refresh · page ctx_1 · channel`, and with the
+    section that matched: `… · channel · section Roles > Scribe`."""
     title = entry.title.strip() or "Untitled"
     icon = f"{entry.icon} " if entry.icon else ""
     scope = "organization" if entry.channel_id is None else "channel"
-    return f"## {icon}{title} · page {entry.id} · {scope}"
+    where = f" · section {section}" if section else ""
+    return f"## {icon}{title} · page {entry.id} · {scope}{where}"
 
 
 class SearchArgs(ToolArgs):
@@ -84,6 +87,48 @@ class ReadArgs(ToolArgs):
     page: str = Field(
         min_length=3, max_length=64, pattern=r"^ctx_[A-Za-z0-9]+$", description="A page id: ctx_…"
     )
+    section: str | None = Field(
+        default=None,
+        max_length=400,
+        description=(
+            "Read only this section, as context_search named it ('Roles > Scribe'); leave out "
+            "for the whole page"
+        ),
+    )
+
+
+_HEADING: Final = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+_FENCE: Final = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+SECTION_SEPARATOR: Final = " > "
+
+
+def section_of(body: str, section: str) -> str | None:
+    """The part of a page under the headings `section` names, with the sections inside it; None
+    when the page has no such headings. A `#` inside a code fence is not a heading."""
+    wanted = [part.strip() for part in section.split(SECTION_SEPARATOR) if part.strip()]
+    if not wanted:
+        return None
+    path: list[tuple[int, str]] = []
+    taken: list[str] = []
+    inside: int | None = None
+    fence: str | None = None
+    for line in body.splitlines():
+        opened = _FENCE.match(line)
+        if opened is not None:
+            mark = opened.group(1)[0]
+            fence = mark if fence is None else None if mark == fence else fence
+        heading = _HEADING.match(line) if fence is None else None
+        if heading is not None:
+            level = len(heading.group(1))
+            if inside is not None and level <= inside:
+                break
+            path = [(depth, title) for depth, title in path if depth < level]
+            path.append((level, heading.group(2).strip()))
+            if inside is None and [title for _, title in path][-len(wanted) :] == wanted:
+                inside = level
+        if inside is not None:
+            taken.append(line)
+    return "\n".join(taken).strip() if taken else None
 
 
 class ContextSearchTool(TypedTool[SearchArgs]):
@@ -92,7 +137,8 @@ class ContextSearchTool(TypedTool[SearchArgs]):
         description=(
             "Search the pages the organization and this room's channel wrote for their agents: "
             "what the organization builds, its rules, its decisions. Returns the best pages with "
-            "the lines that matched; read a whole page with context_read. The search goes by "
+            "the lines that matched, and the section they are in when the page is long; read a "
+            "page or one section of it with context_read. The search may go by "
             "words, not meaning: put a second wording or a translation in `also`."
         ),
         risk=ToolRisk.READ,
@@ -126,7 +172,7 @@ class ContextSearchTool(TypedTool[SearchArgs]):
         if not hits:
             wording = " or ".join(repr(query) for query in asked)
             return ToolResult(f"No page of the organization's context matches {wording}.")
-        parts = [f"{heading(hit.entry)}\n{hit.snippet.strip()}" for hit in hits]
+        parts = [f"{heading(hit.entry, hit.section)}\n{hit.snippet.strip()}" for hit in hits]
         return ToolResult("\n\n".join(parts))
 
 
@@ -152,10 +198,18 @@ class ContextReadTool(TypedTool[ReadArgs]):
         except OrgContextUnavailable as error:
             raise ToolError(str(error)) from None
         body = entry.body.strip() or "(the page is empty)"
+        note = ""
+        if args.section:
+            part = section_of(entry.body, args.section)
+            if part is None:
+                # The page changed since the search, or the name was mistyped: the whole page.
+                note = f"\n(No section {args.section!r} on this page; here is all of it.)"
+            else:
+                body = part
         if len(body) > READ_CHARS:
             body = body[:READ_CHARS] + "\n[the page was cut here]"
         state = "" if entry.status == "active" else f"\n(This page is {entry.status}.)"
-        return ToolResult(f"{heading(entry)}{state}\n\n{body}")
+        return ToolResult(f"{heading(entry)}{state}{note}\n\n{body}")
 
 
 class ProposeArgs(ToolArgs):

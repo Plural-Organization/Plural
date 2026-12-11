@@ -1044,6 +1044,7 @@ export interface ContextSearchPage {
 export interface ContextHit {
   entry: ContextEntry;
   score: number;
+  section: string | null;
   snippet: string;
 }
 /**
