@@ -82,16 +82,24 @@ class Channel:
 
     @classmethod
     def derive(cls, shared: bytes, transcript: Transcript, side: Side) -> "Channel":
-        salt = hashlib.sha256(transcript.bytes()).digest()
+        up, down = "to-daemon", "to-device"
+        sends, receives = (up, down) if side == "device" else (down, up)
+        return cls.agreed(shared, transcript.bytes(), prefix=PREFIX, sends=sends, receives=receives)
+
+    @classmethod
+    def agreed(
+        cls, shared: bytes, transcript: bytes, *, prefix: str, sends: str, receives: str
+    ) -> "Channel":
+        """One key for each direction, tied to the whole handshake and to what it is for."""
+        salt = hashlib.sha256(transcript).digest()
 
         def key(direction: str) -> bytes:
-            info = f"{PREFIX}:{direction}".encode()
+            info = f"{prefix}:{direction}".encode()
             return HKDF(algorithm=hashes.SHA256(), length=KEY_BYTES, salt=salt, info=info).derive(
                 shared
             )
 
-        up, down = key("to-daemon"), key("to-device")
-        return cls(up, down) if side == "device" else cls(down, up)
+        return cls(key(sends), key(receives))
 
     def seal(self, text: str) -> str:
         sealed = self._send.encrypt(_nonce(self._sent), text.encode(), None)
