@@ -30,7 +30,7 @@ The host key also signs remote-control handshakes. Rooms therefore use a prefix 
 **Where the client learns the key.**
 
 - **Links** carry it: `key=` in the host, invite and room links. Clients already drop the query before they connect. Links to the web app move the room link from `?join=` to `#join=`, so the web server does not receive it.
-- **The hub** carries it: a room's card gets a `host_key` field, which only the room's owner can write.
+- **The hub** carries it: a room's card gets a `host_key` field. A computer's id on the hub is made from its key, so the hub accepts only the key of the computer that hosts the room, sent by that computer.
 - **A key is remembered for each room.** After a handover, the new host shows the statement in which the old one named it (ADR 0019), and the client follows it without a question. The new host has to keep these statements; today each is used once. Any other change of key stops the client and asks the person.
 - **The room shows a short code** made from the host key, the same for everyone in it. People who compare it aloud know that nobody swapped the key.
 
