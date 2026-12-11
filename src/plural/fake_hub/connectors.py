@@ -361,6 +361,14 @@ class Connectors:
             self.connectors[connector.id] = connector
         return self.hub._json(connector)
 
+    @staticmethod
+    def in_search(connector: Connector, tool: str) -> bool:
+        """Whether `context_search` already asks this tool. Then an agent is not given it apart:
+        offered both, it searches the one service and misses the others and the pages (ADR
+        0036). A personal connector's tools are all given: a search never asks it."""
+        search = connector.search
+        return connector.owner_account_id is None and search is not None and search.tool == tool
+
     def searched(self, channel_id: str) -> tuple[str, ...]:
         """The titles of the channel's connectors a search of the context asks."""
         return tuple(
@@ -502,6 +510,7 @@ class Connectors:
                     input_schema=tool.input_schema,
                 )
                 for tool in listing
+                if not self.in_search(connector, tool.name)
             ]
         return self.hub._json(ConnectorToolPage(items=tuple(items), unreachable=tuple(unreachable)))
 

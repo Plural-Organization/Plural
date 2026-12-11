@@ -461,6 +461,8 @@ class Assistant:
             except Exception:
                 continue
             for tool in listing:
+                if self.hub.connectors.in_search(connector, tool.name):
+                    continue
                 name = f"{connector.name}__{tool.name}"[:64]
                 reach[name] = (connector, tool.name)
                 schemas.append(
