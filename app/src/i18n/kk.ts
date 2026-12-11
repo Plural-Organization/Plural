@@ -1252,6 +1252,7 @@ export const kk: Record<string, string> = {
   "Send voice message": "Дауыстық хабарламаны жіберу",
   "Tell this organization about yourself": "Осы ұйымға өзіңіз туралы айтыңыз",
   "That voice message is too long.": "Дауыстық хабарлама тым ұзын.",
+  "The microphone heard nothing. Check which one is chosen in System Settings, Sound.": "Микрофон ештеңе естімеді. «Жүйе баптаулары» → «Дыбыс» бөлімінде қайсысы таңдалғанын тексеріңіз.",
   "Two colours the card is painted with.": "Карточка боялатын екі түс.",
   "Voice message": "Дауыстық хабарлама",
   "What you set here shows only in {organization}. Leave a field empty to show your main profile.": "Мұнда орнатқаныңыз тек {organization} ішінде көрінеді. Негізгі профиль көрінуі үшін өрісті бос қалдырыңыз.",

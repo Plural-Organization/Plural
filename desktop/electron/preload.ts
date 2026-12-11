@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld("plural", {
   daemon: (request: unknown) => ipcRenderer.invoke("plural:daemon", request),
   agentConfigured: (provider: string, model: string | null) => ipcRenderer.send("plural:agent-configured", provider, model),
   whoami: () => ipcRenderer.invoke("plural:whoami"),
+  microphone: () => ipcRenderer.invoke("plural:microphone"),
   pickFolder: () => ipcRenderer.invoke("plural:pick-folder"),
   mcpRegistry: (query: string, cursor: string | null) => ipcRenderer.invoke("plural:mcp-registry", query, cursor),
   gitRepositories: (room: string) => ipcRenderer.invoke("plural:git-repositories", room),
