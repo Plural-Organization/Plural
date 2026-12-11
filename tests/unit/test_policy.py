@@ -167,11 +167,26 @@ def test_the_organizations_pages_are_read_without_asking_in_every_mode() -> None
     """They had no rule, so each search asked the host, in auto mode too."""
     for mode in PermissionMode:
         policy = Policy().with_mode(mode)
-        for name in ("context_search", "context_read", "context_propose"):
+        for name in ("context_search", "context_read", "context_propose", "channel_read"):
             call = ToolInvocation(name=name, risk=ToolRisk.READ, subject="deploy freeze")
             assert evaluate(policy, call, HOST).action is PolicyAction.ALLOW, (mode, name)
-            # Reading is not what a guest's turn is held back from.
-            assert evaluate(policy, call, GUEST).action is PolicyAction.ALLOW, (mode, name)
+
+
+def test_a_guests_run_asks_before_it_reads_the_team() -> None:
+    """A room link reaches people outside the organization: what the team wrote is not theirs to
+    read through the host's agent unless the host says yes, or trusts them."""
+    trusting = Policy().with_trusted(frozenset({"p_alia"}))
+    for name in ("context_search", "context_read", "context_propose", "channel_read"):
+        call = ToolInvocation(name=name, risk=ToolRisk.READ, subject="deploy freeze")
+        for mode in (PermissionMode.DEFAULT, PermissionMode.AUTO):
+            decision = evaluate(Policy().with_mode(mode), call, GUEST)
+            assert (decision.action, decision.reason) == (
+                PolicyAction.ASK,
+                "guest-originated turn",
+            ), (mode, name)
+        danger = Policy().with_mode(PermissionMode.DANGER)
+        assert evaluate(danger, call, GUEST).action is PolicyAction.ALLOW, name
+        assert evaluate(trusting, call, GUEST).action is PolicyAction.ALLOW, name
 
 
 def test_every_built_in_tool_that_only_reads_has_a_rule() -> None:
