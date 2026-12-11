@@ -1533,6 +1533,8 @@ export const ru: Record<string, string> = {
   "Searching the web": "Ищет в сети",
   "Searched the web": "Искал в сети",
   "History from {agent}": "История из {agent}",
+  "Which {name}?": "Какой {name}?",
+  "Several files in this folder have that name. The last changed is first.": "В этой папке несколько файлов с таким именем. Последний изменённый — первый.",
   "The file could not be opened": "Файл не открылся",
   "continues with {agent}": "продолжит {agent}",
   "Continues with {agent}": "Продолжит {agent}",

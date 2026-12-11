@@ -382,3 +382,20 @@ async def test_the_app_gets_a_room_pass_through_its_computers_account(tmp_path: 
                 "POST", path, origin=WEB, ticket=daemon.ticket(), body={"key": device}
             )
             assert (status, body["error"]["code"]) == (403, "local_only")
+
+
+async def test_a_file_named_from_a_folder_below_opens_or_says_which_ones_it_could_be(
+    tmp_path: Path,
+) -> None:
+    state, project = tmp_path / "state", tmp_path / "market"
+    for name in ("cart-api", "group-api"):
+        (project / name).mkdir(parents=True)
+        (project / name / "go.mod").write_text(name)
+    (project / "cart-api" / "basket.go").write_text("package cart\n")
+    await keep_session(state, "r_kept1", workspace=project)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, one = await daemon.local("GET", "/v1/sessions/r_kept1/file?path=basket.go")
+        assert (status, one["path"]) == (200, "cart-api/basket.go")
+        status, several = await daemon.local("GET", "/v1/sessions/r_kept1/file?path=go.mod")
+        assert (status, several["error"]["code"]) == (409, "several_files")
+        assert sorted(several["error"]["matches"]) == ["cart-api/go.mod", "group-api/go.mod"]

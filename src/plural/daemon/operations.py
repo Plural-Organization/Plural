@@ -111,8 +111,9 @@ class Operations:
         try:
             shown = await asyncio.to_thread(read_in, Path(workspace), path)
         except NotShown as refused:
-            status = 404 if refused.code == "no_file" else 400
-            raise Problem(status, refused.code, str(refused)) from None
+            status = {"no_file": 404, "several_files": 409}.get(refused.code, 400)
+            extra = {"matches": list(refused.matches)} if refused.matches else {}
+            raise Problem(status, refused.code, str(refused), **extra) from None
         except OSError:
             raise Problem(404, "no_file", "the file could not be read") from None
         return {"path": shown.path, "text": shown.text, "truncated": shown.truncated}
