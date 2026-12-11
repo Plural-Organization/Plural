@@ -76,11 +76,6 @@ class RelayStateChanged:
 
 
 @dataclass(frozen=True, slots=True)
-class RoomMoved:
-    """The relay was turned on or off: the host's clients are given the room link as it is now."""
-
-
-@dataclass(frozen=True, slots=True)
 class JoinExpired:
     request_id: str
 
@@ -283,7 +278,6 @@ InboxMessage = (
     | HandoverLapsed
     | HostDisplaced
     | RelayStateChanged
-    | RoomMoved
     | TypingExpired
     | JoinExpired
     | Reconfigure

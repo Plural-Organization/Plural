@@ -67,7 +67,7 @@ class Request(BaseModel):
     config: AgentConfig | None = None
     extra: Extra | None = None
     tool: Tool | None = None
-    # For `relay_on`; None is the Plural relay.
+    # For `relay_on`; None is the one the host was started with, else the Plural relay.
     relay: str | None = None
 
 
@@ -208,7 +208,7 @@ class Control:
 
     async def _switch_relay(self, request: Request) -> None:
         if request.type == "relay_on":
-            relay = request.relay or DEFAULT_RELAY_URL
+            relay = request.relay or self._base.relay_url or DEFAULT_RELAY_URL
             await ensure_signed_in(self._base.model_copy(update={"relay_url": relay}))
             await self._host.go_online(relay)
         else:

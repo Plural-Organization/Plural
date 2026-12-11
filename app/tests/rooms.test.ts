@@ -1,12 +1,19 @@
 // A page is told a folder's id and name, never its path (ADR 0022): its sessions must still be listed and continued.
-import { expect, test, vi } from "vitest";
-import { listSessions, startRoom } from "../src/state/rooms";
+import { beforeEach, expect, test, vi } from "vitest";
+import { listSessions, setReach, startRoom } from "../src/state/rooms";
 
 const row = (room: string, id: string, name: string) => ({ room, title: "t", folder: name, available: true, prompts: 1, people: 1, team: null, updated_at: "2026-10-01T00:00:00Z", running: false, project: { id, name } });
 const started = { room: "r_new", guest_link: "g", host_link: "h", folder: "app", title: null, agent: "" };
 const startCall = vi.fn(async () => started);
 let rows = [row("r_1", "f_app", "app")];
-vi.mock("~/platform", () => ({ daemon: () => ({ sessions: async () => rows, startRoom: startCall }) }));
+let kind = "browser";
+const resumeCall = vi.fn(async () => started);
+const relayCall = vi.fn(async (_room: string, open: boolean) => ({ ...started, guest_link: open ? "wss://relay/r_new?join=j" : "ws://here/r_new?join=j", host_link: open ? "wss://relay/r_new?token=t" : "ws://here/r_new?token=t", local_link: "ws://here/r_new?token=t" }));
+vi.mock("~/platform", () => ({ shell: () => ({ kind }), daemon: () => ({ sessions: async () => rows, startRoom: startCall, resumeSession: resumeCall, setRoomRelay: relayCall }) }));
+beforeEach(() => {
+  kind = "browser";
+  vi.clearAllMocks();
+});
 
 test("a page lists its saved sessions under the folder's name and starts a new one there", async () => {
   expect((await listSessions()).map((session) => session.workspace)).toEqual(["app"]);
@@ -18,4 +25,37 @@ test("two folders of one name are not guessed between", async () => {
   rows = [row("r_1", "f_one", "app"), row("r_2", "f_two", "app")];
   await listSessions();
   await expect(startRoom("app", null)).rejects.toThrow("Choose the folder again.");
+});
+
+test("the desktop app starts its rooms off the relay; a shared one and a helper's say so themselves", async () => {
+  kind = "desktop";
+  rows = [row("r_1", "f_app", "app")];
+  await listSessions();
+  await startRoom("app", null);
+  await startRoom("app", null, false, "ch_1");
+  await startRoom("app", null, true);
+  expect(startCall.mock.calls.map((call: unknown[]) => call[2])).toEqual([{ relayOnRequest: true }, { channel: "ch_1" }, { local: true }]);
+  await startRoom("app", "r_1");
+  await startRoom("app", "r_1", false, "ch_1");
+  expect(resumeCall.mock.calls.map((call: unknown[]) => call[1])).toEqual([{ relayOnRequest: true }, { channel: "ch_1", relayOnRequest: false }]);
+});
+
+test("the app keeps its own way into a room when it is opened to others and closed again", async () => {
+  kind = "desktop";
+  startCall.mockResolvedValueOnce({ ...started, host_link: "ws://here/r_new?token=t", local_link: "ws://here/r_new?token=t" } as typeof started);
+  const alone = await startRoom("app", null);
+  expect(alone).toMatchObject({ hostLink: "ws://here/r_new?token=t", relayLink: null });
+  expect(await setReach(alone, false)).toBe(alone);
+  expect(relayCall).not.toHaveBeenCalled();
+
+  const open = await setReach(alone, true);
+  expect(open).toMatchObject({ hostLink: alone.hostLink, guestLink: "wss://relay/r_new?join=j", relayLink: "wss://relay/r_new?token=t" });
+  expect(await setReach(open, true)).toBe(open);
+  expect(relayCall).toHaveBeenCalledTimes(1);
+  expect(await setReach(open, false)).toMatchObject({ hostLink: alone.hostLink, relayLink: null });
+});
+
+test("a host from before local links is on the relay, and so is the app", async () => {
+  kind = "desktop";
+  expect(await startRoom("app", null)).toMatchObject({ hostLink: "h", relayLink: "h" });
 });

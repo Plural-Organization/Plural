@@ -103,7 +103,6 @@ from plural.host.inbox import (
     QuestionNeeded,
     Reconfigure,
     RelayStateChanged,
-    RoomMoved,
     SkillsReply,
     SkillsUpdated,
     TypingExpired,
@@ -289,7 +288,6 @@ from plural.protocol.events import (
 from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     BOARD_DECIMALS,
-    HOST_PARTICIPANT_ID,
     Actor,
     ActorKind,
     AdmissionMode,
@@ -902,8 +900,6 @@ class SessionActor:
                 await self._handover_lapsed(participant_id)
             case RelayStateChanged(connected=connected, reason=reason, retry_in_s=retry):
                 await self._emit(RelayStatus(connected=connected, reason=reason, retry_in_s=retry))
-            case RoomMoved():
-                self._publisher.deliver_to(HOST_PARTICIPANT_ID, self._room_link_event())
             case HostDisplaced():
                 log.warning("host.displaced", room=self._publisher.room)
                 if self._on_displaced is not None:

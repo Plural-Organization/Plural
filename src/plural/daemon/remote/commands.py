@@ -120,7 +120,7 @@ class RemoteCommands:
 
     async def _sessions(self, _: Nothing, state: RemoteState, __: str) -> Result:
         found = await self._operations.sessions(only=state.allows)
-        return {"sessions": found}
+        return {"sessions": [item for item in found if not self._kept_here(str(item["room"]))]}
 
     async def _rooms(self, _: Nothing, state: RemoteState, __: str) -> Result:
         return {
@@ -137,10 +137,7 @@ class RemoteCommands:
         # The folder may be gone, or have become a link to somewhere else since it was shared.
         if folder is None or not await asyncio.to_thread(_usable, state, folder):
             raise Problem(400, "unknown_project", "this computer does not share that project")
-        relay = self._operations.agent.store.relay() or None
-        # This computer's relay may be a local one, which a phone cannot reach.
-        if relay is not None and _local(relay):
-            raise Problem(409, "local_only", "this computer's relay is reachable only from itself")
+        relay = self._relay()
         room = await self._operations.start(
             folder,
             asked.title,
@@ -152,6 +149,11 @@ class RemoteCommands:
 
     async def _resume(self, asked: InRoom, state: RemoteState, name: str) -> Result:
         await self._require_shared(state, asked.room)
+        running = self._operations.rooms.running(asked.room)
+        if running is not None and not running.local and not _reachable(running.public()):
+            # Off the relay because nobody else needed it: the person is elsewhere now and does.
+            self._relay()
+            return _for_device(await self._operations.set_relay(asked.room, on=True))
         room, _ = await self._operations.resume(asked.room, name=name)
         if not _reachable(room):
             raise Problem(409, "local_only", "this session is kept to the computer itself")
@@ -166,6 +168,18 @@ class RemoteCommands:
         await self._require_shared(state, asked.room)
         label = await self._operations.set_agent(asked.room, self._choice(asked.agent))
         return {"agent": label}
+
+    def _relay(self) -> str | None:
+        """This computer's relay, None for Plural's own."""
+        relay = self._operations.agent.store.relay() or None
+        # It may be a local one, which a phone cannot reach.
+        if relay is not None and _local(relay):
+            raise Problem(409, "local_only", "this computer's relay is reachable only from itself")
+        return relay
+
+    def _kept_here(self, room: str) -> bool:
+        running = self._operations.rooms.running(room)
+        return running is not None and running.local
 
     async def _shared(self, state: RemoteState, room: str) -> bool:
         folder = await self._operations.workspace_of(room)

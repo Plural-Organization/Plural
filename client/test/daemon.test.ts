@@ -27,6 +27,10 @@ describe("what each call sends", () => {
     ["stop a room", (d) => d.stopRoom("r_1"), { method: "DELETE", path: "/v1/rooms/r_1" }],
     ["switch a room's agent", (d) => d.setRoomAgent("r_1", agent), { method: "PUT", path: "/v1/rooms/r_1/agent", body: { agent } }],
     ["continue a session", (d) => d.resumeSession("r_a b"), { method: "POST", path: "/v1/sessions/r_a%20b/resume" }],
+    ["continue a session off the relay", (d) => d.resumeSession("r_1", { relayOnRequest: true }), { method: "POST", path: "/v1/sessions/r_1/resume", body: { relay_on_request: true } }],
+    ["start a room off the relay", (d) => d.startRoom("f_1", "", { relayOnRequest: true }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, relay_on_request: true } }],
+    ["open a room to others", (d) => d.setRoomRelay("r_1", true), { method: "PUT", path: "/v1/rooms/r_1/relay" }],
+    ["close a room to others", (d) => d.setRoomRelay("r_1", false), { method: "DELETE", path: "/v1/rooms/r_1/relay" }],
     ["delete a session", (d) => d.deleteSession("r_1"), { method: "DELETE", path: "/v1/sessions/r_1" }],
     ["save the agent", (d) => d.saveAgent(agent), { method: "PUT", path: "/v1/agent", body: { agent } }],
     ["save a key", (d) => d.saveKey("anthropic", "sk-1"), { method: "PUT", path: "/v1/agent/key", body: { preset: "anthropic", key: "sk-1" } }],
@@ -193,7 +197,7 @@ describe("sharing a room in a channel", () => {
     await started.daemon.startRoom("f_1", "", { channel: "ch_1" });
     expect(started.sent.at(-1)).toEqual(shared);
     const continued = recording(answering("0.10.2"));
-    await continued.daemon.resumeSession("r_a", "ch_1");
+    await continued.daemon.resumeSession("r_a", { channel: "ch_1" });
     expect(continued.sent.at(-1)).toEqual(resumed);
   });
 
@@ -201,7 +205,7 @@ describe("sharing a room in a channel", () => {
     for (const version of ["0.3.1", "0.3.99", ""]) {
       const started = recording(answering(version));
       await expect(started.daemon.startRoom("f_1", "", { channel: "ch_1" })).rejects.toMatchObject({ code: "host_too_old" });
-      await expect(started.daemon.resumeSession("r_a", "ch_1")).rejects.toMatchObject({ code: "host_too_old" });
+      await expect(started.daemon.resumeSession("r_a", { channel: "ch_1" })).rejects.toMatchObject({ code: "host_too_old" });
       await expect(started.daemon.requireSharing()).rejects.toBeInstanceOf(DaemonError);
       expect(started.sent.every((request) => request.path === "/v1/status")).toBe(true);
     }

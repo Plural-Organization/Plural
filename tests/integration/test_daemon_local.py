@@ -382,3 +382,25 @@ async def test_the_app_gets_a_room_pass_through_its_computers_account(tmp_path: 
                 "POST", path, origin=WEB, ticket=daemon.ticket(), body={"key": device}
             )
             assert (status, body["error"]["code"]) == (403, "local_only")
+
+
+async def test_the_app_starts_a_room_off_the_relay_until_it_is_opened(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        daemon.picker.answer = project
+        _, picked = await daemon.local("POST", "/v1/folders/pick")
+        status, _ = await daemon.local(
+            "POST", "/v1/rooms", {"folder": picked["folder"], "relay_on_request": True}
+        )
+        assert status == 201
+        await keep_session(tmp_path / "state", "r_saved001", workspace=project)
+        status, _ = await daemon.local(
+            "POST", "/v1/sessions/r_saved001/resume", {"relay_on_request": True}
+        )
+        assert status == 201
+        # A client that does not ask for it gets a room on the relay.
+        assert (await daemon.local("POST", "/v1/rooms", {"folder": picked["folder"]}))[0] == 201
+        asked = ["--relay-on-request" in arguments for arguments in daemon.host_arguments()]
+        assert asked == [True, True, False]
+        assert not any("--local" in arguments for arguments in daemon.host_arguments())

@@ -2,7 +2,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
 const room = (change: Record<string, unknown> = {}) => ({ id: "r_1", channel_id: "ch_1", owner_account_id: "a_them", host_machine: "m_1", title: null, repo: null, status: "idle" as const, url: "wss://relay.example/r_1", created_at: "", updated_at: "", ...change });
-const hosted = { room: "r_1", folder: "/work/app", hostLink: "", guestLink: "", note: null, external: false };
+const hosted = { room: "r_1", folder: "/work/app", hostLink: "", guestLink: "", relayLink: null, note: null, external: false };
 const saved = { room: "r_1", title: "t", workspace: "/work/app", host_name: null, created_at: "", updated_at: "", prompts: 1, people: 1 };
 
 beforeEach(() => {

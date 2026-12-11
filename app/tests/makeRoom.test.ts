@@ -6,7 +6,7 @@ const stopCall = vi.fn(async (_room: string) => undefined);
 vi.mock("~/platform", () => ({ daemon: () => ({ stopRoom: stopCall }) }));
 const { startMakingRoom } = await import("../src/state/rooms");
 
-const room = (id: string, external = false): Hosted => ({ room: id, folder: "/app", hostLink: "h", guestLink: "g", note: null, external });
+const room = (id: string, external = false): Hosted => ({ room: id, folder: "/app", hostLink: "h", guestLink: "g", relayLink: null, note: null, external });
 const four = [room("r_1"), room("r_2"), room("r_3"), room("r_4")];
 const made = room("r_new");
 

@@ -17,6 +17,7 @@ import {
   PERMISSION_MODES,
   routeOf,
   type BriefingSharing,
+  type Command,
   type JoinLink,
   type Participant,
   type ProposalView,
@@ -31,7 +32,7 @@ import { usePhone, usePhoneBack } from "~/lib/device";
 import { daemon, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
-import { rememberFolderId, startRoom } from "~/state/rooms";
+import { rememberFolderId, setReach, startRoom } from "~/state/rooms";
 import { useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
 import { runTask, setLending, taskPrompt, useLending } from "~/session/lend";
@@ -90,6 +91,12 @@ interface SessionViewProps {
   onDelete: () => void;
   onOpenSettings: () => void;
   onClosed: (reason: string) => void;
+  /** A hosted session: it was opened to people on other computers or closed to them, and its links are these now. */
+  onReach?: (hosted: Hosted) => void;
+  /** A hosted session: shown in a hub channel, which needs the relay. */
+  inChannel?: boolean;
+  /** A hosted session: someone else's computer hosts it now. */
+  onHandedOver?: () => void;
   /** A joined session: leave it and forget it on this computer. */
   onLeave?: () => void;
   /** A joined session: the host's seat was offered here and this computer took it; the room is now hosted from it. */
@@ -117,12 +124,43 @@ export function SessionView(props: SessionViewProps) {
   return <Connected key={source.kind === "hosted" ? source.hosted.hostLink : source.room} link={link} {...props} />;
 }
 
-function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onLeave, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
+function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
   const hosted = source.kind === "hosted" ? source.hosted : null;
   const room = hosted?.room ?? link.room;
   const closed = useRef(onClosed);
   closed.current = onClosed;
-  const session = useSession(link, name, (reason) => closed.current(reason), active);
+  const live = useSession(link, name, (reason) => closed.current(reason), active);
+  // Opening the room to others, or closing it to them. The relay can take some seconds to answer.
+  const [reaching, setReaching] = useState(false);
+  const own = useRef({ hosted, onReach });
+  own.current = { hosted, onReach };
+  const reach = useCallback(
+    async (open: boolean): Promise<Hosted | null> => {
+      const { hosted, onReach } = own.current;
+      if (hosted === null) return null;
+      setReaching(true);
+      try {
+        const now = await setReach(hosted, open);
+        onReach?.(now);
+        return now;
+      } catch (error) {
+        live.notify("danger", hosted.external ? t("This session runs in a terminal, which says who can reach it.") : error instanceof Error ? error.message : String(error));
+        return null;
+      } finally {
+        setReaching(false);
+      }
+    },
+    [live.notify],
+  );
+  // Whatever asks for an invite, the menu or a command, gets one that works on other computers.
+  const sendOpen = useCallback(
+    (command: Command): void => {
+      if (command.type !== "invite.create" || own.current.hosted === null) return live.send(command);
+      void reach(true).then((now) => now !== null && live.send(command));
+    },
+    [live.send, reach],
+  );
+  const session = { ...live, send: sendOpen };
   const appearance = useAppearance();
   const [detailsWidth, setDetailsWidth] = useStoredWidth("plural.desktop.details.width", 320, 280, 560);
   const { projection, feed, connection, invite, send } = session;
@@ -298,6 +336,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         ))}
       </>
     ) : null;
+  // This computer's way in closes with its host, so the person goes on through the relay.
+  const gone = hosted !== null && connection === "offline" && state.handover?.accepted === true;
+  useEffect(() => {
+    if (gone) onHandedOver?.();
+  }, [gone]);
   const [flash, setFlash] = useState<string | null>(null);
   // The proposed prompt the host is rewording; it ends by itself once the proposal is gone.
   const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
@@ -568,6 +611,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     else if (tab === "board") openBoard();
     else setCanvas(tab);
   };
+  const [closing, setClosing] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [handing, setHanding] = useState<Participant | null>(null);
   // Matches the header's @xl/chat breakpoint (36rem), for the portaled more menu that container queries cannot reach.
@@ -754,7 +798,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             <Menu>
               <Tip label={t("Invite people")}>
                 <MenuTrigger render={<Button size="sm" variant="outline" className="me-1 max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Invite")} />}>
-                  <UsersIcon />
+                  {reaching ? <Spinner size="xs" /> : <UsersIcon />}
                   <span className="hidden @lg/chat:inline">{t("Invite")}</span>
                   <ChevronDownIcon className="hidden size-3 opacity-60 @lg/chat:block" />
                 </MenuTrigger>
@@ -762,6 +806,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               <MenuPopup align="end" className="min-w-60">
                 <MenuGroup>
                   <MenuGroupLabel>{t("Share this session")}</MenuGroupLabel>
+                  {hosted.relayLink === null ? <p className="max-w-60 px-2 pb-1.5 text-xs text-muted-foreground">{t("Only this computer reaches it now. Copying a link opens it to others.")}</p> : null}
                   <MenuItem onClick={() => { send({ type: "invite.create", role: "participant", ttl_s: 3600, reusable: true }); }}>
                     <LinkIcon /> {t("Copy an invite link (1 hour)")}
                   </MenuItem>
@@ -771,7 +816,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                   <MenuItem onClick={() => { send({ type: "invite.create", role: "viewer", ttl_s: 3600 }); }}>
                     <EyeIcon /> {t("Copy a watch-only invite")}
                   </MenuItem>
-                  <MenuItem onClick={() => { copy(hosted.guestLink, t("Room link")); }}>
+                  <MenuItem onClick={() => void reach(true).then((now) => now !== null && copy(now.guestLink, t("Room link")))}>
                     <CopyIcon /> {t("Copy the room link")}
                   </MenuItem>
                 </MenuGroup>
@@ -779,6 +824,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 <MenuItem variant="destructive" onClick={() => setRevoking(true)}>
                   <LinkIcon /> {t("Revoke the links given out…")}
                 </MenuItem>
+                {hosted.relayLink === null || hosted.hostLink === hosted.relayLink || hosted.external || inChannel ? null : (
+                  <MenuItem variant="destructive" onClick={() => setClosing(true)}>
+                    <WifiOffIcon /> {t("Close the session to others…")}
+                  </MenuItem>
+                )}
               </MenuPopup>
             </Menu>
           ) : null}
@@ -1090,6 +1140,28 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               }}
             >
               {t("Hand over the host")}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+      <Dialog open={closing} onOpenChange={setClosing}>
+        <DialogPopup className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("Close the session to others?")}</DialogTitle>
+            <DialogDescription>{t("Everyone on another computer is disconnected, and the agent goes on here. Their links work again if you share the session again; to end that, revoke the links or remove the person.")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setClosing(false)}>
+              {t("Cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setClosing(false);
+                void reach(false).then((now) => now !== null && setFlash(t("Only this computer reaches the session now")));
+              }}
+            >
+              {t("Close to others")}
             </Button>
           </DialogFooter>
         </DialogPopup>

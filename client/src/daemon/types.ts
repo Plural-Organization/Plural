@@ -18,6 +18,8 @@ export interface StartedRoom {
   room: string;
   guest_link: string;
   host_link: string;
+  /** The host's way in on this computer, the same whether the relay is on or off; `host_link` equals it while it is off. Empty or left out from an older host. */
+  local_link?: string;
   folder: string;
   title: string | null;
   agent: string;
@@ -83,6 +85,8 @@ export interface RoomOptions {
   agent?: AgentChoice;
   /** The relay to go through: empty for the Plural relay. Left out: the one this computer uses. */
   relay?: string;
+  /** Stay off the relay until `setRoomRelay` opens the room to others. An older daemon ignores it and starts on the relay. */
+  relayOnRequest?: boolean;
   /** A room that stays on this computer, with no relay: for the apps on this computer only. */
   local?: boolean;
   /** The hub channel to share the room in. Left out: the room is private and the hub never hears of it. */

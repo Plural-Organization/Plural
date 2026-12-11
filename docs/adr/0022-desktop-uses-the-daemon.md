@@ -239,7 +239,7 @@ desktop, which is the v2 line; v1 desktop releases still come from the `plural-c
 - **Sharing on the local network, through a tunnel, and hosting a team through a tunnel are removed** from the
   desktop app: the tunnel dialog and menu, the "Sharing" settings page, the Welcome row, the team window's "No
   server? Host the team here" and "Hosted on this computer", and `Hosts`, `tunnels.ts` and `team-hosting.ts` in
-  the main process. Every room goes through the relay, which is what the hub in ADR 0021 needs. The engine's
+  the main process. Every room goes through the relay, which is what the hub in ADR 0021 needs (since ADR 0038: every room others come to). The engine's
   `tunnel`, `team-host` and `share` modules stay for the terminal client until it goes.
 - **Rooms, saved sessions and the model picker go through the daemon.** `state/rooms.ts` gives the screens the
   lists as before, from the shared client; the folder ids the engine gave are kept by path there. The main

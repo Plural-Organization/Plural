@@ -377,6 +377,26 @@ async def test_a_room_kept_to_the_computer_is_not_offered(computer: Computer) ->
     assert computer.started() == []
 
 
+async def test_a_device_opens_a_room_that_is_off_the_relay(computer: Computer) -> None:
+    computer.store.allow(computer.project)
+    device = await paired(computer)
+    room = await computer.rooms.start(computer.project, None)
+    await computer.rooms.set_relay(room.room, on=False)
+    # Nothing to connect to yet, so it is not among the rooms the device can enter.
+    assert (await device.ask("rooms.list"))["result"] == {"rooms": []}
+    opened = await device.ask("rooms.resume", room=room.room)
+    assert opened["result"]["host_link"] == "wss://relay.example/r_x?token=t"
+    assert "local_link" not in opened["result"]
+    listed = (await device.ask("rooms.list"))["result"]["rooms"]
+    assert [item["room"] for item in listed] == [room.room]
+
+    # A helper's room stays here whatever a device asks.
+    kept = await computer.rooms.start(computer.project, None, local=True)
+    await computer.rooms.set_relay(kept.room, on=False)
+    refused = await device.ask("rooms.resume", room=kept.room)
+    assert refused["error"]["code"] == "local_only"
+
+
 async def test_a_revoked_device_is_cut_off_and_its_rooms_stop(computer: Computer) -> None:
     project = computer.store.allow(computer.project)
     device = await paired(computer)

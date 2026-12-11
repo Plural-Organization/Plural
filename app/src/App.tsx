@@ -219,6 +219,13 @@ export function App() {
     void refresh();
   };
 
+  // This computer gave the host's seat away: the room goes on at the relay, where this person is a participant now.
+  const handedOver = (entry: Hosted) => {
+    if (entry.relayLink === null) return;
+    addJoined(parseLink(entry.relayLink), me?.name || "host");
+    setHosted((current) => current.filter((item) => item.room !== entry.room));
+  };
+
   const refresh = useCallback(async () => {
     const [list, running] = await Promise.all([listSessions().catch(() => [] as SavedSession[]), listHosted().catch(() => [] as Hosted[])]);
     setSessions(list);
@@ -323,7 +330,7 @@ export function App() {
     return [...byFolder.values()].sort((a, b) => latest(b).localeCompare(latest(a)));
   }, [folders, sessions, foreign, hosted, starting, joinedList, parents, branchNotes, currentAgent]);
 
-  // The app is for working together, so its sessions go through the relay.
+  // A session runs on this computer alone until it is shared (ADR 0038).
   // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there;
   // `place` says who sees it, or which organization a private one belongs to.
   // Answers `false` when the person chose to keep their running sessions and nothing started.
@@ -1049,6 +1056,9 @@ export function App() {
                 <ErrorBoundary>
                   <SessionView
                     source={{ kind: "hosted", hosted: entry }}
+                    onReach={(now) => setHosted((current) => current.map((item) => (item.room === now.room ? now : item)))}
+                    inChannel={sessions.find((item) => item.room === room)?.shared === true}
+                    onHandedOver={() => handedOver(entry)}
                     title={titleOf(room)}
                     // `||`: a browser page has no OS user name, and a hello needs one.
                     name={me?.name || "host"}

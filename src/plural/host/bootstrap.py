@@ -62,7 +62,6 @@ from plural.host.inbox import (
     Inbox,
     McpUpdated,
     RelayStateChanged,
-    RoomMoved,
     SkillsUpdated,
 )
 from plural.host.invites import InviteBook, RoomLink
@@ -98,7 +97,7 @@ from plural.security.keys import load_or_create_host_key
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION
+from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION, RELAY
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -178,6 +177,7 @@ class Host:
             except BaseException:
                 await self.relay.turn_off()
                 raise
+            await self.store.set_meta(RELAY, "on")
             self._move(f"{relay_url.rstrip('/')}/{self.room}")
 
     async def go_offline(self) -> None:
@@ -186,6 +186,7 @@ class Host:
             if self.relay.link is None:
                 return
             self._require_movable()
+            await self.store.set_meta(RELAY, "off")
             self._move(self.local_url)
             await self.relay.turn_off()
 
@@ -197,7 +198,6 @@ class Host:
 
     def _move(self, url: str) -> None:
         self.url = self.invites.link_base = self.room_link.link_base = url
-        self.inbox.put(RoomMoved())
         if self.moved is not None:
             self.moved()
 
@@ -551,7 +551,13 @@ async def _assemble(
     pending = await _meta_json(store, "handover_pending")
     handed_over = HostHandedOver.model_validate(pending) if pending else None
     displaced = asyncio.Event()
-    room_url = settings.room_url(room)
+    if settings.relay_url:
+        local = DirectTransport.on_loopback()
+        local_url = f"{local.url}/{room}"
+    else:
+        local = DirectTransport(host=settings.bind_host, port=settings.port)
+        local_url = settings.room_url(room)
+    room_url = local_url if settings.relay_on_request else settings.room_url(room)
     invites = InviteBook(clock=clock, link_base=room_url)
     link_code = await store.meta("room_link")
     if link_code is None:
@@ -676,11 +682,9 @@ async def _assemble(
     if room_questions is not None:
         actor.answer_hub_through(room_questions)
     await actor.start()
-    if settings.relay_url:
+    if settings.relay_url and not settings.relay_on_request:
         relay.turn_on(settings.relay_url)
-        local = DirectTransport.on_loopback()
-    else:
-        local = DirectTransport(host=settings.bind_host, port=settings.port)
+    await store.set_meta(RELAY, "off" if relay.link is None else "on")
     host_token = gateway.issue(host)
     return Host(
         room=room,
@@ -694,7 +698,7 @@ async def _assemble(
         room_link=room_link,
         host_token=host_token,
         url=room_url,
-        local_url=f"{local.url}/{room}" if settings.relay_url else room_url,
+        local_url=local_url,
         handover=handover_desk,
         mcp=mcp,
         code_mode=code_mode,
