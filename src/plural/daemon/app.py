@@ -403,10 +403,10 @@ class Daemon:
         body = await _body(request, AgentSignIn)
         spec = next(spec for spec in tools.SPECS if spec.id == body.tool)
         try:
-            await self._terminal.run(spec.login)
+            await self._terminal.run(spec.sign_in)
         except TerminalUnavailable as error:
-            raise Problem(409, "no_terminal", str(error), command=spec.login) from error
-        return JSONResponse({"command": spec.login})
+            raise Problem(409, "no_terminal", str(error), command=spec.sign_in) from error
+        return JSONResponse({"command": spec.sign_in})
 
     async def list_bridges(self, request: Request) -> Response:
         self.authorize(request)

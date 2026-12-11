@@ -6,7 +6,7 @@ import { t } from "~/i18n";
 import { useMemo, useState } from "react";
 import { cn } from "~/lib/utils";
 import type { Catalog, Preset } from "~/platform";
-import { agent } from "~/state/agent";
+import { agent, signInCommand } from "~/state/agent";
 import { ProviderLogo } from "../ProviderLogo";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -225,13 +225,13 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
             {busy === "install" ? <Spinner size="xs" /> : <DownloadIcon />} {t("Install {name}", { name: tool.label })}
           </Button>
         ) : null}
-        {tool !== null && tool.installed ? (
-          <Button size="sm" variant="ghost-muted" disabled={busy !== null} aria-busy={busy === "sign"} onClick={() => void act("sign", () => agent.signIn(tool.id), false)}>
+        {tool !== null && tool.installed && signInCommand(tool) !== null ? (
+          <Button size="sm" variant="ghost-muted" disabled={busy !== null} aria-busy={busy === "sign"} title={tool.login} onClick={() => void act("sign", () => agent.signIn(tool.id), false)}>
             {busy === "sign" ? <Spinner size="xs" /> : <LogInIcon />} {t("Sign in again")}
           </Button>
         ) : null}
         {state === "needs_sdk" && preset.extra ? (
-          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "install"} onClick={() => void act("install", () => agent.install(preset.extra!))}>
+          <Button size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === "install"} onClick={() => void act("install", () => agent.installExtra(preset.extra!))}>
             {busy === "install" ? <Spinner size="xs" /> : <DownloadIcon />} {t("Install the {name} SDK", { name: preset.extra })}
           </Button>
         ) : null}
