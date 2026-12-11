@@ -137,7 +137,7 @@ Anyone who opens it waits on a screen that says the host has to let them in. You
 | `v` | let them in as a viewer |
 | `n` | refuse |
 
-Until you answer they see nothing of the room. A request that nobody answers lapses after two minutes, at most five people can wait at once, and a room holds twenty people. After you let someone in they come back on their own for 24 hours without asking again.
+Until you answer they see nothing of the room. A request that nobody answers lapses after two minutes, at most five people can wait at once, and a room holds twenty people, ten of them through the relay. After you let someone in they come back on their own for 24 hours without asking again.
 
 | Command | Does |
 |---|---|

@@ -18,7 +18,9 @@ from plural.protocol.hub import RoomVisibility
 
 log = structlog.get_logger(__name__)
 
-MAX_ROOMS = 5
+# A fuse against a runaway, not a quota: an idle host takes about 130 MB. What people share is
+# limited by the relay, per account. `MAX_ROOMS` in the app's `state/rooms.ts` says the same.
+MAX_ROOMS = 30
 READY_TIMEOUT_S = 60.0
 # Taking a room over waits for the old host's agent to be idle before the session can be packed.
 TAKEOVER_TIMEOUT_S = 15 * 60.0

@@ -65,8 +65,8 @@ People join with an invite from the terminal (`plural join "wss://…"`) or from
 A relay that anyone can reach needs limits, so it has them:
 
 - A room is forgotten 15 minutes after its host left and no one is in it. The host can come back within that time and the room is still its own. After it the room id is free, unless the host had an account (below).
-- One address can host 5 rooms without an account, and bring 30 guests at once, and can open at most 20 connections in a burst and 2 per second after that. A host with an account is counted by its account instead: 20 rooms, from any address, so a team behind one office address is not held to five. A host or a guest over a limit is refused with the close code 4429.
-- The relay holds at most 1000 rooms at once.
+- One address can host 5 rooms without an account, and bring 30 guests at once, and can open at most 20 connections in a burst and 2 per second after that. A host with an account is counted by its account instead: 20 rooms, from any address, so a team behind one office address is not held to five. A host or a guest over a limit is refused with the close code 4429, and a host is told which limit it was.
+- A room holds 10 guests on the relay. The relay holds at most 1000 rooms at once. Rooms that are off the relay count towards none of this.
 
 Behind a proxy every client looks like the proxy. Tell the relay how many proxies are in front of it with `PLURAL_RELAY_PROXY_HOPS` (the images set it to 1, which is right for Caddy, Railway and Render) and it takes the client address from the `X-Forwarded-For` header. Use 0 when the relay is reached directly. If the relay log shows the same `peer=` for different people, raise the number of hops, or raise the limits with `PLURAL_RELAY_MAX_ROOMS`, `PLURAL_RELAY_ROOMS_PER_PEER`, `PLURAL_RELAY_ROOMS_PER_ACCOUNT` and `PLURAL_RELAY_GUESTS_PER_PEER`.
 

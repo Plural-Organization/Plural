@@ -19,6 +19,7 @@ The same stream (20 pieces a second, three one-minute runs) was sent to a local 
   - A room others come to starts on the relay anyway: one shown in a channel, one being taken over, and one that was on the relay when it last ran. A session from before this was remembered counts as that if someone else was ever in it.
 - **The desktop app uses `local_link`,** also while the room is shared. Copying an invite or the room link turns the relay on first.
 - **A paired device brings a room onto the relay** by resuming it. A `local` room stays here whatever the device asks.
+- **Limits are on what is shared.** The relay counts the rooms on it: 20 for an account, 5 for an address without one, 10 guests in a room. A computer may run 30 rooms at once, which is a fuse and not a quota. The app asks which session to end only there.
 - **Not while others depend on the relay.** A room shown in a channel and a room whose successor has accepted the host cannot be switched.
 - **The chat bridge uses the local door,** for the owner and the people in the chat, so the switch does not touch it.
 - **A room started to stay on this computer** (`local`) is opened to others only by an app here, not by a web page.
