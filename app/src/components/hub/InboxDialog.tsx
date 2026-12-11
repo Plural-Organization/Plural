@@ -1,5 +1,6 @@
-// What colleagues sent, and what to do with each (ADR 0026). Nothing runs until the person picks a session.
+// One thing a colleague sent, and what to do with it (ADR 0026), in a panel at the side. Nothing runs until the person picks a session.
 import { useEffect, useState } from "react";
+import { XIcon } from "lucide-react";
 import type { HubInboxItem, InboxChoice, JoinLink, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
 import { reason } from "~/platform";
@@ -10,7 +11,7 @@ import { draftIn, sendOnce } from "~/state/inboxRun";
 import { setRule, useInboxRules } from "~/state/inboxRules";
 import { linkOf, sendTo, type Card } from "~/state/mission";
 import { Button } from "../ui/button";
-import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { DialogSheet } from "../ui/dialog";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
 import { PersonAvatar } from "./people";
@@ -34,30 +35,40 @@ export interface NewSession {
   open: (room: string) => void;
 }
 
-export function InboxDialog({ inbox, sessions, fresh, onChanged, onClose }: { inbox: Inbox; sessions: Card[]; fresh: NewSession; onChanged: () => void; onClose: () => void }) {
-  const items = waitingItems(inbox.items, Date.now());
-  const unseen = items.filter((item) => item.state === "new").map((item) => item.id).join(",");
-  // Looking at the inbox is seeing what is in it; it starts nothing.
+/** One colleague's item, opened from the title bar's Work tab in a panel at the side, with the rules for senders below. */
+export function InboxPanel({ inbox, id, sessions, fresh, onChanged, onClose }: { inbox: Inbox; id: string; sessions: Card[]; fresh: NewSession; onChanged: () => void; onClose: () => void }) {
+  const item = waitingItems(inbox.items, Date.now()).find((found) => found.id === id);
+  // Opening an item is seeing it; it starts nothing.
   useEffect(() => {
-    if (unseen === "") return;
-    void Promise.allSettled(unseen.split(",").map((id) => hub().actOnInboxItem(id, { verb: "seen" }, once()))).then(onChanged);
-  }, [unseen]);
+    if (item?.state !== "new") return;
+    void hub().actOnInboxItem(item.id, { verb: "seen" }, once()).then(onChanged, () => undefined);
+  }, [item?.id, item?.state]);
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogPopup className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{t("Inbox")}</DialogTitle>
-          <DialogDescription>{t("What colleagues sent you. Their work runs only when you start it, and every change still asks you.")}</DialogDescription>
-        </DialogHeader>
-        <DialogPanel className="flex flex-col gap-3">
-          {items.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t("Nothing waiting for you")}</p> : null}
-          {items.map((item) => (
-            <InboxCard key={item.id} item={item} members={inbox.members[item.organization_id] ?? []} sessions={sessions} fresh={fresh} onChanged={onChanged} />
-          ))}
-          <Rules inbox={inbox} />
-        </DialogPanel>
-      </DialogPopup>
-    </Dialog>
+    <DialogSheet
+      onClose={onClose}
+      label={t("Inbox")}
+      layout="fixed inset-0 z-50 flex justify-end pt-12 pe-2 pb-2 phone:p-0"
+      scrim="fixed inset-0 z-50 bg-black/20 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0"
+      className="dialog-glass flex h-full w-[min(30rem,100vw)] flex-col overflow-hidden rounded-2xl border transition-[translate,opacity] duration-200 data-ending-style:translate-x-6 data-ending-style:opacity-0 data-starting-style:translate-x-6 data-starting-style:opacity-0 motion-reduce:transition-none phone:rounded-none phone:border-0"
+    >
+      <header className="flex items-start gap-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold">{t("Inbox")}</h2>
+          <p className="text-xs text-muted-foreground">{t("What colleagues sent you. Their work runs only when you start it, and every change still asks you.")}</p>
+        </div>
+        <Button size="icon-sm" variant="ghost" aria-label={t("Close")} title={t("Close")} onClick={onClose}>
+          <XIcon />
+        </Button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+        {item === undefined ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">{t("This is handled. Nothing else waits here.")}</p>
+        ) : (
+          <InboxCard key={item.id} item={item} members={inbox.members[item.organization_id] ?? []} sessions={sessions} fresh={fresh} onChanged={onChanged} />
+        )}
+        <Rules inbox={inbox} />
+      </div>
+    </DialogSheet>
   );
 }
 

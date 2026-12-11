@@ -1759,4 +1759,14 @@ export const ru: Record<string, string> = {
   "This browser cannot open an encrypted session. Use a recent Chrome, Edge, Safari or Firefox over https, or the Plural app.": "Этот браузер не может открыть зашифрованную сессию. Используйте свежий Chrome, Edge, Safari или Firefox по https либо приложение Plural.",
   "The host did not answer the encrypted greeting. It may run an older Plural.": "Хост не ответил на зашифрованное приветствие. Возможно, у него старая версия Plural.",
   "Check the code…": "Проверить код…",
+  // The bell in the title bar
+  "Nothing new for you": "Ничего нового",
+  "Work": "Работа",
+  "Your sessions wait": "Ждут ваши сессии",
+  "From colleagues": "От коллег",
+  "Direct messages, mentions and friend requests will show up here.": "Здесь появятся личные сообщения, упоминания и заявки в друзья.",
+  "{count} min": "{count} мин",
+  "{count} h": "{count} ч",
+  "Later: in 3 hours": "Позже: через 3 часа",
+  "This is handled. Nothing else waits here.": "Это уже разобрано. Больше здесь ничего не ждёт.",
 };

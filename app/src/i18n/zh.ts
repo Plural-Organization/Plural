@@ -1759,4 +1759,14 @@ export const zh: Record<string, string> = {
   "not encrypted": "未加密",
   "Everyone in the session sees this page. The relay can read it too.": "会话中的所有人都能看到此页面。中继也能读取它。",
   "Check the code…": "核对代码…",
+  // The bell in the title bar
+  "Nothing new for you": "没有新消息",
+  "Work": "工作",
+  "Your sessions wait": "你的会话在等待",
+  "From colleagues": "来自同事",
+  "Direct messages, mentions and friend requests will show up here.": "私信、提及和好友请求会显示在这里。",
+  "{count} min": "{count} 分钟",
+  "{count} h": "{count} 小时",
+  "Later: in 3 hours": "稍后：3 小时后",
+  "This is handled. Nothing else waits here.": "这件事已处理，这里没有别的待办。",
 };
