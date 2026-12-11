@@ -1101,71 +1101,29 @@ body {
   .settings-scrim, .settings-panel, .settings-page { animation: none; }
 }
 
-/* First-run intro: the crew runs in, hops, bursts, and its pixels settle into the logo. */
+/* First-run intro: the name and the tagline rise into place on a soft glow. Opacity and position
+   only: no blur or shadow filters, which a modest GPU would redraw on every frame. */
 .intro {
-  transition: opacity 500ms cubic-bezier(0.32, 0.72, 0, 1), transform 500ms cubic-bezier(0.32, 0.72, 0, 1), filter 500ms;
+  transition: opacity 400ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .intro[data-leaving] {
   opacity: 0;
-  transform: scale(1.04);
-  filter: blur(6px);
 }
 .intro-glow {
   background: radial-gradient(circle, rgb(124 92 255 / 34%), rgb(56 110 255 / 14%) 45%, transparent 70%);
-  animation: intro-glow 2600ms cubic-bezier(0.32, 0.72, 0, 1) 1200ms both;
-}
-.intro-runner {
-  transform: translate(calc(-50% + var(--from-x)), calc(-50% + var(--from-y)));
-  animation: intro-run 1750ms cubic-bezier(0.22, 0.9, 0.25, 1) both;
-}
-.intro-hop {
-  animation: intro-hop 620ms cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-.intro-pixel {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: intro-pixel 760ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
-}
-.intro-logo {
-  animation: intro-shine 1400ms ease-out 2900ms both;
+  animation: settings-fade 900ms ease-out both;
 }
 .intro-word {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 3000ms both;
+  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 150ms both;
 }
 .intro-tag {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 3200ms both;
+  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 400ms both;
 }
 .intro-skip {
   animation: settings-fade 600ms ease-out 900ms both;
 }
-@keyframes intro-run {
-  0% { transform: translate(calc(-50% + var(--from-x)), calc(-50% + var(--from-y))); opacity: 0; }
-  8% { opacity: 1; }
-  58% { transform: translate(calc(-50% + var(--at-x)), calc(-50% + var(--at-y))) scale(1); }
-  86% { transform: translate(calc(-50% + var(--at-x)), calc(-50% + var(--at-y))) scale(1); opacity: 1; filter: blur(0); }
-  100% { transform: translate(calc(-50% + var(--at-x) * 0.4), calc(-50% + var(--at-y) * 0.4)) scale(1.6); opacity: 0; filter: blur(4px); }
-}
-@keyframes intro-hop {
-  0%, 100% { transform: translateY(0); }
-  30% { transform: translateY(-22px); }
-  55% { transform: translateY(0) scaleY(0.88); }
-  75% { transform: translateY(-9px); }
-}
-@keyframes intro-pixel {
-  from { transform: translate(var(--dx), var(--dy)) scale(0.3); opacity: 0; }
-  60% { opacity: 1; }
-  to { transform: none; opacity: 1; }
-}
-@keyframes intro-shine {
-  0% { filter: drop-shadow(0 0 0 rgb(160 140 255 / 0%)); }
-  40% { filter: drop-shadow(0 0 22px rgb(160 140 255 / 75%)); }
-  100% { filter: drop-shadow(0 0 10px rgb(160 140 255 / 35%)); }
-}
 @keyframes intro-rise {
-  from { opacity: 0; transform: translateY(14px); filter: blur(6px); }
-}
-@keyframes intro-glow {
-  from { opacity: 0; transform: scale(0.6); }
+  from { opacity: 0; transform: translateY(12px); }
 }
 
 /* Joining someone's session: the link's preview settles in when it reads, and a guest waiting at
