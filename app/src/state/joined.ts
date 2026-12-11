@@ -73,6 +73,13 @@ export function updateJoined(room: string, change: Partial<Pick<Joined, "host" |
   save(current.map((item) => (item.room === room ? { ...item, ...change } : item)));
 }
 
+/** The person compared the code with the host: the room is known by this key from now on. */
+export function trustHost(room: string, key: string): void {
+  // The pass was signed with the other key, so this computer would not take it: the link or the hub lets them in again.
+  forgetRoom(room);
+  save(current.map((item) => (item.room === room ? { ...item, link: { ...item.link, key } } : item)));
+}
+
 export function leaveJoined(room: string): void {
   forgetRoom(room);
   save(current.filter((item) => item.room !== room));

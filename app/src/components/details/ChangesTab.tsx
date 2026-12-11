@@ -1,25 +1,35 @@
 // What the agent (or anyone) changed in a hosted session's folder, read from git. The folder may hold
 // several repositories: the tab works in one at a time, and shows its branch, the changed files grouped
-// by kind with their line counts, and a commit box. A file's diff opens in the wide pane beside it.
-// Discarding always asks first; nothing here pushes, resets hard or cleans.
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CloudDownloadIcon, FolderGit2Icon, MinusIcon, RefreshCwIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
+// by kind with their line counts, and a commit box; or its commits; or its stashes. Any of them opens in the
+// wide pane beside it. Discarding always asks first; nothing here forces a push, resets hard or cleans.
+import { ArchiveIcon, ArrowDownIcon, ArrowUpIcon, CheckIcon, CloudDownloadIcon, FolderGit2Icon, MinusIcon, RefreshCwIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { shell, type ChangedFile, type ChangeGroup, type GitStatus, type Repository } from "~/platform";
-import type { Changes } from "~/session/useChanges";
+import { agoPhrase, shell, type ChangedFile, type ChangeGroup, type GitStatus, type Repository } from "~/platform";
+import type { Changes, ChangesView } from "~/session/useChanges";
 import { DiffStats } from "../chat/DiffView";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
+import { CommitList, StashList } from "./RepositoryHistory";
 import { BranchMenu, RepositoryMenu } from "./RepositoryMenus";
 
 const GROUPS: { id: ChangeGroup; label: string }[] = [
+  { id: "conflict", label: "Conflicts" },
   { id: "modified", label: "Modified" },
   { id: "added", label: "Added" },
   { id: "deleted", label: "Deleted" },
   { id: "untracked", label: "Untracked" },
 ];
+
+const VIEWS: { id: ChangesView["tab"]; label: string }[] = [
+  { id: "changes", label: "Changes" },
+  { id: "history", label: "History" },
+  { id: "stashes", label: "Stashes" },
+];
+
+const OPERATIONS = { merge: "A merge is under way.", rebase: "A rebase is under way.", "cherry-pick": "A cherry-pick is under way.", revert: "A revert is under way." };
 
 export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
@@ -45,7 +55,7 @@ function commonDir(files: ChangedFile[]): string | null {
  */
 export function suggestMessage(files: ChangedFile[]): string {
   if (files.length === 0) return "";
-  const verb = (group: ChangeGroup) => (group === "deleted" ? "Remove" : group === "modified" ? "Update" : "Add");
+  const verb = (group: ChangeGroup) => (group === "deleted" ? "Remove" : group === "modified" || group === "conflict" ? "Update" : "Add");
   const byVerb = new Map<string, ChangedFile[]>();
   for (const file of files) byVerb.set(verb(file.group), [...(byVerb.get(verb(file.group)) ?? []), file]);
   const order = ["Update", "Add", "Remove"].filter((item) => byVerb.has(item));
@@ -67,7 +77,7 @@ export function suggestMessage(files: ChangedFile[]): string {
 // Each repository's unsent message, kept while the window is open.
 const drafts = new Map<string, string>();
 
-export function ChangesTab({ changes, running, onOpen }: { changes: Changes; running: boolean; onOpen: (file: string) => void }) {
+export function ChangesTab({ changes, running, onOpen }: { changes: Changes; running: boolean; onOpen: (file: string | null, commit: string | null) => void }) {
   const { repositories, active, status, error } = changes;
   if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
@@ -103,8 +113,8 @@ function NoRepository({ onCheck }: { onCheck: () => Promise<void> }) {
   );
 }
 
-function RepositoryChanges({ changes, active, status, running, onOpen }: { changes: Changes; active: Repository; status: GitStatus & { repo: true }; running: boolean; onOpen: (file: string) => void }) {
-  const { room, error, failure, loading, busy, act } = changes;
+function RepositoryChanges({ changes, active, status, running, onOpen }: { changes: Changes; active: Repository; status: GitStatus & { repo: true }; running: boolean; onOpen: (file: string | null, commit: string | null) => void }) {
+  const { room, error, failure, loading, busy, act, view, setView } = changes;
   const repo = active.path;
   const draft = `${room}/${repo}`;
   const [message, setMessage] = useState(() => drafts.get(draft) ?? "");
@@ -119,7 +129,17 @@ function RepositoryChanges({ changes, active, status, running, onOpen }: { chang
     return () => window.clearTimeout(timer);
   }, [done]);
 
-  const { files } = status;
+  const { files, operation, last } = status;
+  // The message git prepared for the commit that ends a merge, unless something is written already.
+  const prepared = operation?.kind === "rebase" ? "" : (operation?.message ?? "");
+  useEffect(() => {
+    if (prepared !== "") setMessage((current) => (current.trim() === "" ? prepared : current));
+  }, [prepared]);
+  const conflicts = files.filter((file) => file.group === "conflict").length;
+  // A merge whose conflicts all went this branch's way changes no file, and is still a commit to make.
+  const canCommit = busy === null && message.trim() !== "" && conflicts === 0 && operation?.kind !== "rebase" && (files.length > 0 || operation !== null);
+  const unpublished = status.upstream === null && status.remote && status.hasHead;
+  const canPush = status.branch !== null && status.behind === 0 && (status.ahead > 0 || unpublished);
   const totals = useMemo(() => files.reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 }), [files]);
   const staged = files.filter((file) => file.staged);
   const unstagedOnly = files.some((file) => file.unstaged);
@@ -156,7 +176,7 @@ function RepositoryChanges({ changes, active, status, running, onOpen }: { chang
           onCreate={(name) => void act("branch", () => shell().gitCreateBranch(room, repo, name))}
         />
         {busy === "branch" ? <Spinner className="size-3" /> : null}
-        {status.ahead > 0 ? (
+        {status.ahead > 0 && !canPush ? (
           <span className="inline-flex items-center gap-0.5 font-mono text-2xs text-muted-foreground tabular-nums" title={t("{count} commits not pushed yet", { count: status.ahead })}>
             <ArrowUpIcon className="size-3" />
             {status.ahead}
@@ -168,9 +188,16 @@ function RepositoryChanges({ changes, active, status, running, onOpen }: { chang
               {busy === "pull" ? <Spinner /> : <ArrowDownIcon />} {t("Pull")} <span className="font-mono text-2xs tabular-nums">{status.behind}</span>
             </Button>
           ) : (
-            <Button size="xs" variant="ghost-muted" disabled={busy !== null} title={t("Ask the remote for new commits and branches")} onClick={() => void act("fetch", () => shell().gitFetch(room, repo))}>
-              {busy === "fetch" ? <Spinner /> : <CloudDownloadIcon />} {t("Fetch")}
-            </Button>
+            <>
+              {canPush ? (
+                <Button size="xs" variant="ghost-muted" disabled={busy !== null} title={unpublished ? t("Put this branch on the remote") : t("{count} commits not pushed yet", { count: status.ahead })} onClick={() => void act("push", () => shell().gitPush(room, repo))}>
+                  {busy === "push" ? <Spinner /> : <ArrowUpIcon />} {unpublished ? t("Publish") : t("Push")} {unpublished ? null : <span className="font-mono text-2xs tabular-nums">{status.ahead}</span>}
+                </Button>
+              ) : null}
+              <Button size={canPush ? "icon-xs" : "xs"} variant="ghost-muted" disabled={busy !== null} title={t("Ask the remote for new commits and branches")} aria-label={t("Fetch")} onClick={() => void act("fetch", () => shell().gitFetch(room, repo))}>
+                {busy === "fetch" ? <Spinner /> : <CloudDownloadIcon />} {canPush ? null : t("Fetch")}
+              </Button>
+            </>
           )}
           <Button size="icon-xs" variant="ghost-muted" title={t("Refresh")} aria-label={t("Refresh")} onClick={() => void changes.refresh()}>
             <RefreshCwIcon className={cn(loading && "animate-spin")} />
@@ -180,7 +207,40 @@ function RepositoryChanges({ changes, active, status, running, onOpen }: { chang
 
       {error ?? failure ? <Notice text={(error ?? failure)!} onDismiss={changes.dismiss} /> : null}
 
-      {files.length === 0 ? (
+      <div role="tablist" className="mb-2 flex rounded-lg bg-muted/60 p-0.5">
+        {VIEWS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={view.tab === item.id}
+            onClick={() => setView({ tab: item.id, path: null })}
+            className={cn(
+              "h-6 min-w-0 flex-1 truncate rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              view.tab === item.id && "bg-background text-foreground shadow-xs",
+            )}
+          >
+            {t(item.label)}
+          </button>
+        ))}
+      </div>
+
+      {operation !== null && view.tab === "changes" ? (
+        <p className="mb-2 rounded-lg bg-warning/10 px-2.5 py-2 text-xs text-pretty text-warning-foreground">
+          {t(OPERATIONS[operation.kind])}{" "}
+          {conflicts > 0
+            ? t("{count} {count:file has|files have} conflicts: open one and choose what stays.", { count: conflicts })
+            : operation.kind === "rebase"
+              ? t("Continue it in a terminal, or ask the agent to.")
+              : t("No conflicts are left. Commit to finish it.")}
+        </p>
+      ) : null}
+
+      {view.tab === "history" ? (
+        <CommitList changes={changes} repo={repo} status={status} onOpen={onOpen} />
+      ) : view.tab === "stashes" ? (
+        <StashList changes={changes} repo={repo} status={status} moveFiles={moveFiles} onOpen={onOpen} />
+      ) : files.length === 0 ? (
         <div className="flex flex-col items-center gap-1 px-4 py-10 text-center">
           <CheckIcon className="mb-1 size-5 text-muted-foreground" />
           <p className="text-sm font-medium">{t("No changes")}</p>
@@ -193,15 +253,20 @@ function RepositoryChanges({ changes, active, status, running, onOpen }: { chang
               <span>{files.length === 1 ? t("1 file changed") : t("{count} files changed", { count: files.length })}</span>
               <DiffStats added={totals.added} removed={totals.removed} />
             </p>
-            {unstagedOnly ? (
-              <Button size="xs" variant="ghost-muted" disabled={busy !== null} onClick={() => void act("stage-all", () => shell().gitStage(room, repo, files.map((file) => file.path)))}>
-                {t("Stage all")}
+            <span className="flex shrink-0 items-center">
+              <Button size="icon-xs" variant="ghost-muted" disabled={busy !== null || conflicts > 0} aria-label={t("Stash")} title={t("Put every change aside, under the commit message if there is one")} onClick={() => moveFiles("stash", () => shell().gitStash(room, repo, message))}>
+                {busy === "stash" ? <Spinner /> : <ArchiveIcon />}
               </Button>
-            ) : (
-              <Button size="xs" variant="ghost-muted" disabled={busy !== null} onClick={() => void act("unstage-all", () => shell().gitUnstage(room, repo, files.map((file) => file.path)))}>
-                {t("Unstage all")}
-              </Button>
-            )}
+              {unstagedOnly ? (
+                <Button size="xs" variant="ghost-muted" disabled={busy !== null} onClick={() => void act("stage-all", () => shell().gitStage(room, repo, files.map((file) => file.path)))}>
+                  {t("Stage all")}
+                </Button>
+              ) : (
+                <Button size="xs" variant="ghost-muted" disabled={busy !== null} onClick={() => void act("unstage-all", () => shell().gitUnstage(room, repo, files.map((file) => file.path)))}>
+                  {t("Unstage all")}
+                </Button>
+              )}
+            </span>
           </div>
           {GROUPS.map((group) => {
             const inGroup = files.filter((file) => file.group === group.id);
@@ -217,7 +282,7 @@ function RepositoryChanges({ changes, active, status, running, onOpen }: { chang
                     file={file}
                     busy={busy === file.path}
                     disabled={busy !== null}
-                    onOpen={() => onOpen(file.path)}
+                    onOpen={() => onOpen(file.path, null)}
                     onToggleStage={() => toggleStage(changes, file)}
                     onDiscard={() => changes.setDiscard({ file, hunk: null })}
                   />
@@ -228,43 +293,68 @@ function RepositoryChanges({ changes, active, status, running, onOpen }: { chang
         </>
       )}
 
-      <div className="sticky bottom-0 -mx-3 mt-auto -mb-3 border-t bg-card/95 px-3 pt-3 pb-3 backdrop-blur-sm @4xl:bg-sidebar/95">
-        <div className="rounded-xl bg-background ring-1 ring-input transition-[box-shadow] duration-200 focus-within:ring-2 focus-within:ring-ring">
-          <textarea
-            value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && message.trim() && files.length > 0) {
-                event.preventDefault();
-                commit(staged.length === 0);
-              }
-            }}
-            rows={3}
-            spellCheck
-            aria-label={t("Commit message")}
-            placeholder={t("Commit message")}
-            className="block max-h-40 min-h-16 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-xs leading-relaxed text-foreground outline-none [field-sizing:content] placeholder:text-placeholder"
-          />
-          <div className="flex items-center px-1.5 pb-1.5">
-            <Button size="xs" variant="ghost-muted" disabled={files.length === 0} onClick={() => setMessage(suggestMessage(commitFiles))} title={t("Writes a message from the changed files")}>
-              <WandSparklesIcon /> {t("Write it for me")}
+      {view.tab !== "changes" ? null : (
+        <div className="sticky bottom-0 -mx-3 mt-auto -mb-3 border-t bg-card/95 px-3 pt-3 pb-3 backdrop-blur-sm @4xl:bg-sidebar/95">
+          {last !== null && last.undo ? (
+            <div className="mb-2 flex items-center gap-1.5 text-2xs text-muted-foreground">
+              <button type="button" className="min-w-0 truncate rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" title={last.subject} onClick={() => onOpen(null, last.sha)}>
+                {last.subject || t("No message")}
+              </button>
+              <span className="shrink-0">{agoPhrase(last.at)}</span>
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                className="ms-auto h-5 px-1.5 text-2xs sm:h-5 sm:text-2xs"
+                disabled={busy !== null}
+                title={t("Takes the last commit back; its changes stay, staged")}
+                onClick={() =>
+                  void act("undo", async () => {
+                    const old = await shell().gitUndoCommit(room, repo, last.sha);
+                    setMessage((current) => (current.trim() === "" ? old : `${old}\n\n${current}`));
+                  })
+                }
+              >
+                {busy === "undo" ? <Spinner /> : null} {t("Undo commit")}
+              </Button>
+            </div>
+          ) : null}
+          <div className="rounded-xl bg-background ring-1 ring-input transition-[box-shadow] duration-200 focus-within:ring-2 focus-within:ring-ring">
+            <textarea
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && canCommit) {
+                  event.preventDefault();
+                  commit(staged.length === 0);
+                }
+              }}
+              rows={3}
+              spellCheck
+              aria-label={t("Commit message")}
+              placeholder={t("Commit message")}
+              className="block max-h-40 min-h-16 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-xs leading-relaxed text-foreground outline-none [field-sizing:content] placeholder:text-placeholder"
+            />
+            <div className="flex items-center px-1.5 pb-1.5">
+              <Button size="xs" variant="ghost-muted" disabled={files.length === 0} onClick={() => setMessage(suggestMessage(commitFiles))} title={t("Writes a message from the changed files")}>
+                <WandSparklesIcon /> {t("Write it for me")}
+              </Button>
+            </div>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+            {done ? <p className="min-w-0 truncate text-2xs text-success-foreground">{done}</p> : null}
+            <span className="ms-auto" />
+            {staged.length > 0 && unstagedOnly ? (
+              <Button size="sm" variant="ghost-muted" disabled={!canCommit} onClick={() => commit(true)}>
+                {t("Commit all")}
+              </Button>
+            ) : null}
+            <Button size="sm" disabled={!canCommit} onClick={() => commit(staged.length === 0)}>
+              {busy === "commit" ? <Spinner /> : null}
+              {staged.length > 0 ? t("Commit {count} staged", { count: staged.length }) : t("Commit all")}
             </Button>
           </div>
         </div>
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
-          {done ? <p className="min-w-0 truncate text-2xs text-success-foreground">{done}</p> : null}
-          <span className="ms-auto" />
-          {staged.length > 0 && unstagedOnly ? (
-            <Button size="sm" variant="ghost-muted" disabled={busy !== null || !message.trim()} onClick={() => commit(true)}>
-              {t("Commit all")}
-            </Button>
-          ) : null}
-          <Button size="sm" disabled={busy !== null || files.length === 0 || !message.trim()} onClick={() => commit(staged.length === 0)}>
-            {busy === "commit" ? <Spinner /> : null}
-            {staged.length > 0 ? t("Commit {count} staged", { count: staged.length }) : t("Commit all")}
-          </Button>
-        </div>
-      </div>
+      )}
 
       <Dialog open={warn !== null} onOpenChange={(open) => !open && setWarn(null)}>
         <DialogPopup className="max-w-sm">
@@ -349,8 +439,8 @@ export function StageBox({ file, busy, disabled, onToggle }: { file: ChangedFile
       type="button"
       role="checkbox"
       aria-checked={state}
-      aria-label={state === "true" ? t("Unstage {name}", { name: baseName(file.path) }) : t("Stage {name}", { name: baseName(file.path) })}
-      title={state === "true" ? t("Staged") : state === "mixed" ? t("Partly staged") : t("Stage")}
+      aria-label={file.group === "conflict" ? t("Mark {name} as resolved", { name: baseName(file.path) }) : state === "true" ? t("Unstage {name}", { name: baseName(file.path) }) : t("Stage {name}", { name: baseName(file.path) })}
+      title={file.group === "conflict" ? t("Mark as resolved") : state === "true" ? t("Staged") : state === "mixed" ? t("Partly staged") : t("Stage")}
       disabled={disabled}
       onClick={onToggle}
       className={cn(

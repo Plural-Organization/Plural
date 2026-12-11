@@ -49,6 +49,8 @@ interface CanvasPaneProps {
   /** Git in the session's folder; null when the folder is not on this computer. */
   changes: Changes | null;
   diffTarget: DiffTarget | null;
+  onOpenDiff: (file: string | null, commit: string | null) => void;
+  onFileHistory: (path: string) => void;
   /** How much of the right edge the docked details panel takes, as a CSS length. */
   beside: string;
 }
@@ -172,7 +174,7 @@ export function CanvasPane(props: CanvasPaneProps) {
         </div>
       </header>
       {tab === "changes" ? (
-        props.changes ? <ChangesPane changes={props.changes} target={props.diffTarget} /> : null
+        props.changes ? <ChangesPane changes={props.changes} target={props.diffTarget} onOpen={props.onOpenDiff} onHistory={props.onFileHistory} /> : null
       ) : tab === "doc" ? (
         doc ? (
           <DocPane

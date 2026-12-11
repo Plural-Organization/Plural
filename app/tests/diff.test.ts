@@ -1,6 +1,6 @@
 // What the wide diff draws: rows of one or two columns, hidden lines opened, words that changed, colours.
 import { expect, test } from "vitest";
-import { changedWords, fileLines, pairsOf, parseDiff, piecesOf, rowsOf, sidesOf, type DiffLine, type Opened, type Row } from "../src/lib/diff.ts";
+import { changedWords, fileLines, pairsOf, parseDiff, piecesOf, rowsOf, sidesOf, withConflicts, type DiffLine, type Opened, type Row } from "../src/lib/diff.ts";
 import { highlight, languageOf } from "../src/lib/highlight.ts";
 
 const DIFF = `diff --git a/a.go b/a.go
@@ -107,4 +107,16 @@ test("colours follow a comment over its lines, and cover each line exactly", () 
 
 test("a language is told by the file's name", () => {
   expect(["a.ts", "a.tsx", "go.mod", "api.proto", "Dockerfile", "Makefile", "a.yml", "LICENSE", "a.unknown"].map(languageOf)).toEqual(["ts", "tsx", "go", "protobuf", "dockerfile", "makefile", "yml", null, null]);
+});
+
+test("a conflict gets a row above its first marker, in one column and in two", () => {
+  const text = "@@ -1,3 +1,7 @@\n a\n+<<<<<<< HEAD\n b\n+=======\n+c\n+>>>>>>> side\n d\n";
+  const diff = parseDiff(text);
+  for (const split of [false, true]) {
+    const rows = withConflicts(rowsOf(diff, null, new Map(), split), [2]);
+    const at = rows.findIndex((row) => row.kind === "conflict");
+    const next = rows[at + 1]!;
+    expect(next.kind === "line" && next.cells.at(-1)?.text).toBe("<<<<<<< HEAD");
+    expect(rows.filter((row) => row.kind === "conflict")).toHaveLength(1);
+  }
 });

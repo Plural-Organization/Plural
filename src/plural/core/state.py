@@ -41,6 +41,7 @@ from plural.protocol.events import (
     ParticipantLeft,
     ParticipantRevoked,
     ParticipantRoleChanged,
+    ParticipantSealed,
     PeerAsked,
     PeerResolved,
     PermissionModeChanged,
@@ -130,6 +131,8 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
                 }
             )
             return _without_briefings(left, participant_id)
+        case ParticipantSealed(participant_id=participant_id, sealed=sealed):
+            return _patch_participant(state, participant_id, {"sealed": sealed})
         case ParticipantRoleChanged(participant_id=participant_id, role=role):
             patched = _patch_participant(state, participant_id, {"role": role})
             return patched.model_copy(

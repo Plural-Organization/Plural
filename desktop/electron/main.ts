@@ -14,6 +14,7 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { checkForUpdate, downloadUpdate, SWAP, type UpdateInfo } from "./update";
 import * as git from "./git";
+import * as gitHistory from "./gitHistory";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 
@@ -305,6 +306,24 @@ ipcMain.handle("plural:git-switch", async (_event, room: string, repo: string, r
 ipcMain.handle("plural:git-create-branch", async (_event, room: string, repo: string, name: string) => git.createBranch(await repository(room, repo), String(name)));
 ipcMain.handle("plural:git-fetch", async (_event, room: string, repo: string) => git.fetchRemote(await repository(room, repo)));
 ipcMain.handle("plural:git-pull", async (_event, room: string, repo: string) => git.pull(await repository(room, repo)));
+ipcMain.handle("plural:git-push", async (_event, room: string, repo: string) => git.push(await repository(room, repo)));
+ipcMain.handle("plural:git-undo-commit", async (_event, room: string, repo: string, sha: string) => git.undoCommit(await repository(room, repo), String(sha)));
+/** A side of a conflict as the page names it; anything else is refused, not guessed. */
+function oneOf<Side extends string>(sides: readonly Side[], side: unknown): Side {
+  const found = sides.find((item) => item === side);
+  if (found === undefined) throw new Error("that is not a side of a conflict");
+  return found;
+}
+ipcMain.handle("plural:git-resolve-conflict", async (_event, room: string, repo: string, path: string, index: number, text: string, take: string) => git.resolveConflict(await repository(room, repo), String(path), Number(index), String(text), oneOf(["ours", "theirs", "both"], take)));
+ipcMain.handle("plural:git-resolve-file", async (_event, room: string, repo: string, path: string, take: string) => git.resolveFile(await repository(room, repo), String(path), oneOf(["ours", "theirs"], take)));
+ipcMain.handle("plural:git-log", async (_event, room: string, repo: string, path: string | null, skip: number) => gitHistory.log(await repository(room, repo), path === null ? null : String(path), Number(skip)));
+ipcMain.handle("plural:git-commit-detail", async (_event, room: string, repo: string, sha: string) => gitHistory.commitDetail(await repository(room, repo), String(sha)));
+ipcMain.handle("plural:git-commit-diff", async (_event, room: string, repo: string, sha: string, path: string, from: string | null) => gitHistory.commitDiff(await repository(room, repo), String(sha), String(path), from === null ? null : String(from)));
+ipcMain.handle("plural:git-blame", async (_event, room: string, repo: string, path: string, before: string | null) => gitHistory.blame(await repository(room, repo), String(path), before === null ? null : String(before)));
+ipcMain.handle("plural:git-stashes", async (_event, room: string, repo: string) => gitHistory.stashes(await repository(room, repo)));
+ipcMain.handle("plural:git-stash", async (_event, room: string, repo: string, message: string) => gitHistory.stash(await repository(room, repo), String(message)));
+ipcMain.handle("plural:git-apply-stash", async (_event, room: string, repo: string, sha: string, drop: boolean) => gitHistory.applyStash(await repository(room, repo), String(sha), drop === true));
+ipcMain.handle("plural:git-drop-stash", async (_event, room: string, repo: string, sha: string) => gitHistory.dropStash(await repository(room, repo), String(sha)));
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));

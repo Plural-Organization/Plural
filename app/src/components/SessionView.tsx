@@ -24,7 +24,7 @@ import {
   type ProposalView,
   type StartedRoom,
 } from "@plural/client";
-import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
@@ -48,6 +48,7 @@ import { readBudget } from "~/lib/pricing";
 import { DropZone } from "./chat/DropZone";
 import { SpendBanners } from "./chat/SpendBanners";
 import { UsagePopover } from "./chat/UsagePopover";
+import { NewHostDialog, SealBadge } from "./SealBadge";
 import { Composer } from "./chat/Composer";
 import { WatchingBanner } from "./chat/WatchingBanner";
 import { ModelPicker } from "./chat/ModelPicker";
@@ -105,6 +106,8 @@ interface SessionViewProps {
   onHandedOver?: () => void;
   /** A joined session: leave it and forget it on this computer. */
   onLeave?: () => void;
+  /** A joined session: the person says that this key is the host's, after a computer with it answered. */
+  onTrustHost?: (key: string) => void;
   /** A joined session: the host's seat was offered here and this computer took it; the room is now hosted from it. */
   onTakenOver?: (room: StartedRoom) => void;
   /** A joined session in a browser without Plural on this computer: where to set it up when the host's seat is offered. */
@@ -130,7 +133,7 @@ export function SessionView(props: SessionViewProps) {
   return <Connected key={source.kind === "hosted" ? source.hosted.hostLink : source.room} link={link} {...props} />;
 }
 
-function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
+function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
   const hosted = source.kind === "hosted" ? source.hosted : null;
   const room = hosted?.room ?? link.room;
   const closed = useRef(onClosed);
@@ -168,6 +171,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   );
   const session = { ...live, send: sendOpen };
   const appearance = useAppearance();
+  // The question about another host's key; closed, it waits in the session.
+  const [checking, setChecking] = useState(true);
   const [detailsWidth, setDetailsWidth] = useStoredWidth("plural.desktop.details.width", 320, 280, 560);
   const { projection, feed, connection, invite, send } = session;
   // The preview or the board, beside the chat.
@@ -618,11 +623,15 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   // Git in the folder, where it is on this computer; read while the tab or the wide diff shows it.
   const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, details === "changes" || canvas === "changes");
   const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
-  const openDiff = (file: string) => {
-    setDiffTarget({ file });
+  const openDiff = (file: string | null, commit: string | null) => {
+    setDiffTarget({ repo: changes?.active?.path ?? "", file, commit });
     setCanvas("changes");
     // Below the wide layout (@4xl, 56rem) the details float over everything, the diff too.
     if ((root.current?.clientWidth ?? 0) < 896) showDetails(null);
+  };
+  const openFileHistory = (path: string) => {
+    changes?.setView({ tab: "history", path });
+    showDetails("changes");
   };
   const scroller = useRef<HTMLDivElement>(null);
   const toggleCanvas = (tab: CanvasTab) => {
@@ -804,6 +813,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {connection === "offline" ? t("Offline") : t("Connecting…")}
             </Badge>
           ) : null}
+          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} /> : null}
         </div>
         <div className="no-drag flex shrink-0 items-center gap-0.5">
           {others.length > 0 ? (
@@ -997,7 +1007,15 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         </div>
       </header>
 
-      {stuck ? (
+      {session.stranger !== null ? (
+        <div className="relative mx-auto mt-3 flex w-[calc(100%-2*var(--workspace-gutter))] max-w-(--chat-content-max-width) items-center gap-3 rounded-xl bg-card/90 p-3 text-sm ring-1 ring-warning/30 backdrop-blur-sm">
+          <LockOpenIcon className="size-4 shrink-0 text-warning" />
+          <p className="min-w-0 flex-1 font-medium">{t("Another computer answers for this session")}</p>
+          <Button size="sm" variant="outline" onClick={() => setChecking(true)}>
+            {t("Check the code…")}
+          </Button>
+        </div>
+      ) : stuck ? (
         <div className="relative mx-auto mt-3 flex w-[calc(100%-2*var(--workspace-gutter))] max-w-(--chat-content-max-width) items-start gap-3 rounded-xl bg-card/90 p-3 ring-1 ring-warning/30 backdrop-blur-sm">
           <WifiOffIcon className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="min-w-0 flex-1 text-sm">
@@ -1126,6 +1144,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           flash={(text) => setFlash(text)}
           changes={changes}
           diffTarget={diffTarget}
+          onOpenDiff={openDiff}
+          onFileHistory={openFileHistory}
           beside={details === null ? "0px" : `max(17.5rem, min(${detailsWidth}px, 45%))`}
         />
         </OpenFile>
@@ -1199,6 +1219,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           </DialogFooter>
         </DialogPopup>
       </Dialog>
+      {session.stranger !== null ? <NewHostDialog hostKey={session.stranger} open={active && checking} onClose={() => setChecking(false)} onTrust={onTrustHost ? () => onTrustHost(session.stranger!) : null} onLeave={onLeave ?? onStop} /> : null}
       <Dialog open={revoking} onOpenChange={setRevoking}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>

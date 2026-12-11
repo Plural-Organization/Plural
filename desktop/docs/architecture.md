@@ -32,6 +32,7 @@ flowchart LR
 | `rooms.ts` | The rooms this app started on the daemon, so it ends them when it quits |
 | `services.ts` | One-shot engine commands: `whoami`, `login`, `logout`, `team …` |
 | `git.ts` | Git for the Changes tab, limited to the repositories of a hosted session's folder |
+| `gitHistory.ts` | The same for commits, who wrote each line, and stashes |
 | `voice.ts` | Speech to text: the macOS helper first, Whisper (OpenAI or Groq) as a fallback |
 | `tray.ts` | The menu bar icon: a count of what waits, with approvals answerable from its menu |
 | `preload.ts` | The `window.plural` bridge, the only way the page reaches the computer |

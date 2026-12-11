@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { emptyState, Projection, contextMeter, label, ruleLine, status, type Participant } from "../src";
 
-const alia: Participant = { id: "p_alia1111", name: "Alia", role: "participant", connected: true };
-const twin: Participant = { id: "p_alia2222", name: "Alia", role: "viewer", connected: true };
+const alia: Participant = { id: "p_alia1111", name: "Alia", role: "participant", connected: true, sealed: false };
+const twin: Participant = { id: "p_alia2222", name: "Alia", role: "viewer", connected: true, sealed: false };
 
 test("a name shared by two participants gets an id suffix", () => {
   const state = { ...emptyState(), participants: { [alia.id]: alia } };

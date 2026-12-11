@@ -117,7 +117,22 @@ export interface LineRow {
   cells: (DiffLine | null)[];
 }
 
-export type Row = Bar | LineRow;
+/** Stands above the opening marker of a conflict. */
+export interface ConflictRow {
+  kind: "conflict";
+  index: number;
+}
+
+export type Row = Bar | LineRow | ConflictRow;
+
+/** Puts a row above each conflict's first line; `starts` are the numbers of those lines in the file. */
+export function withConflicts(rows: Row[], starts: number[]): Row[] {
+  if (starts.length === 0) return rows;
+  return rows.flatMap((row) => {
+    const index = row.kind === "line" ? starts.findIndex((start) => row.cells.some((cell) => cell !== null && cell.kind !== "del" && cell.new === start)) : -1;
+    return index < 0 ? [row] : [{ kind: "conflict", index }, row];
+  });
+}
 
 /** The lines of the file on disk, when they are the ones the diff was made from. */
 export function fileLines(diff: ParsedDiff, after: string | null): string[] | null {

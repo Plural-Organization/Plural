@@ -38,7 +38,7 @@ import { channelCovers, SessionSlot } from "./components/SessionSlot";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
-import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
+import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
 import { parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
@@ -189,6 +189,13 @@ export function App() {
   const clearShared = () => {
     if (shared !== "") window.history.replaceState(null, "", withoutShared(window.location));
   };
+  // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself.
+  useEffect(() => {
+    if (!browser) return;
+    const changed = () => sharedOnLoad(window.location) !== "" && window.location.reload();
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
   const isJoined = (room: string | null) => room !== null && joinedList.some((item) => item.room === room);
   const [mission, setMission] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
@@ -1029,6 +1036,9 @@ export function App() {
                 <SessionSlot key={room} shown={shown} covered={channelOpen}>
                   <ErrorBoundary>
                     <SessionView
+                      // Trusting another key of the host starts the session again, with that key.
+                      key={guest.link.key}
+                      onTrustHost={(key) => trustHost(room, key)}
                       source={{ kind: "joined", room, link: connectLink(guest) }}
                       title={joinedTitle(guest)}
                       name={guest.name || me?.name || "guest"}

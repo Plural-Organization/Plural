@@ -74,6 +74,15 @@ class ParticipantLeft(EventBase):
     participant_id: str
 
 
+class ParticipantSealed(EventBase):
+    """Someone who is here opened or closed a device, so whether all of theirs are on the sealed
+    channel changed. Whoever comes in says it with `participant.joined`."""
+
+    type: Literal["participant.sealed"] = "participant.sealed"
+    participant_id: str
+    sealed: bool
+
+
 class ParticipantRoleChanged(EventBase):
     type: Literal["participant.role_changed"] = "participant.role_changed"
     participant_id: str
@@ -713,6 +722,7 @@ class PeerAnswered(EventBase):
 Event = Annotated[
     ParticipantJoined
     | ParticipantLeft
+    | ParticipantSealed
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged
