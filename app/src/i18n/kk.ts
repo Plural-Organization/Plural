@@ -1646,6 +1646,7 @@ export const kk: Record<string, string> = {
   "Several files in this folder have that name. The last changed is first.": "Бұл қалтада осындай атаулы бірнеше файл бар. Соңғы өзгертілгені бірінші тұр.",
   "That file is not there yet. The agent may still be writing it.": "Бұл файл әлі жоқ. Агент оны әлі жазып жатқан болуы мүмкін.",
   "The folder has no such file.": "Қалтада мұндай файл жоқ.",
+  "Full request": "Толық сұрау",
   "The file could not be opened": "Файл ашылмады",
   "continues with {agent}": "{agent} жалғастырады",
   "Continues with {agent}": "{agent} жалғастырады",
