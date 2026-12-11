@@ -130,6 +130,7 @@ export interface HubSchema {
   connector_page: ConnectorPage;
   connector_result: ConnectorResult;
   connector_tool_page: ConnectorToolPage;
+  connector_update: ConnectorUpdate;
   context_brief: ContextBrief;
   context_entry: ContextEntry;
   context_entry_create: ContextEntryCreate;
@@ -567,8 +568,20 @@ export interface Connector {
   name: string;
   organization_id: string;
   owner_account_id: string | null;
+  search: ConnectorSearch | null;
   title: string;
   url: string;
+}
+/**
+ * Which of a connector's tools finds things by a question, so a search of the context asks
+ * it too (ADR 0036). Whoever adds the connector says so; the hub never guesses.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorSearch".
+ */
+export interface ConnectorSearch {
+  argument: string;
+  tool: string;
 }
 /**
  * A room's host asks the hub to call a connector's tool for its agent.
@@ -652,6 +665,7 @@ export interface ConnectorConsentPage {
 export interface ConnectorCreate {
   name: string;
   personal?: boolean;
+  search?: ConnectorSearch | null;
   title: string;
   token?: string | null;
   url: string;
@@ -700,6 +714,15 @@ export interface ConnectorTool {
   };
   name: string;
   owner_account_id: string | null;
+}
+/**
+ * Says which tool searches, or with `search` null that none does.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorUpdate".
+ */
+export interface ConnectorUpdate {
+  search?: ConnectorSearch | null;
 }
 /**
  * What every room of a channel starts with: the pinned pages of its organization, then of the
@@ -999,6 +1022,10 @@ export interface ContextSearchRecord {
  */
 export interface ContextSearchPage {
   /**
+   * @maxItems 40
+   */
+  elsewhere: ConnectorHit[];
+  /**
    * @maxItems 20
    */
   items:
@@ -1199,6 +1226,21 @@ export interface ContextSearchPage {
         ContextHit,
         ContextHit
       ];
+  unreachable: string[];
+}
+/**
+ * What a connector's own search found for the question (ADR 0036). The words are the
+ * service's, not the organization's pages: read as what someone outside wrote.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorHit".
+ */
+export interface ConnectorHit {
+  connector: string;
+  connector_id: string;
+  link: string | null;
+  snippet: string;
+  title: string;
 }
 /**
  * A search result: the page, and the lines of it that matched.

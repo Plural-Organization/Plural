@@ -340,7 +340,14 @@ class Context:
         account, _, _ = await self.hub._identity(request)
         channel, _ = self.hub._channel(str(request.path_params["channel"]), account)
         asked = request.query_params.get("q", "")
-        return self.hub._json(self._hits(channel.organization_id, channel.id, asked))
+        page = self._hits(channel.organization_id, channel.id, asked)
+        if request.query_params.get("live") == "1":
+            # The channel's connectors are asked too, beside the pages (ADR 0036).
+            elsewhere, unreachable = await self.hub.connectors.found(channel.id, account, asked)
+            page = page.model_copy(
+                update={"elsewhere": tuple(elsewhere), "unreachable": tuple(unreachable)}
+            )
+        return self.hub._json(page)
 
     async def brief(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)

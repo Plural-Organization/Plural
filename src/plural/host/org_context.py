@@ -140,7 +140,7 @@ class OrgContext:
         channel = self._where()
         try:
             reply = await self._client.forward(
-                "GET", f"/v1/channels/{channel}/context/search", query=f"q={quote(query)}"
+                "GET", f"/v1/channels/{channel}/context/search", query=f"q={quote(query)}&live=1"
             )
         except (HubUnreachable, HubRefused) as error:
             raise OrgContextUnavailable(f"the hub did not answer the search: {error}") from None
