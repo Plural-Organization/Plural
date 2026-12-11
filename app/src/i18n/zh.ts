@@ -501,6 +501,7 @@ export const zh: Record<string, string> = {
   "The preview did not open": "预览无法打开",
   "Nothing answers on {host} yet": "{host} 暂无响应",
   "Start the dev server, or point the preview at another port.": "启动开发服务器，或把预览指向其他端口。",
+  "It opens by itself when the server starts.": "服务器启动后会自动打开。",
   "Change the port": "更换端口",
   "Preview of {title}": "{title} 的预览",
   "Loading the page": "正在加载页面",

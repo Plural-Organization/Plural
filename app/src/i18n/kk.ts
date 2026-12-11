@@ -501,6 +501,7 @@ export const kk: Record<string, string> = {
   "The preview did not open": "Алдын ала қарау ашылмады",
   "Nothing answers on {host} yet": "{host} әзірге жауап бермейді",
   "Start the dev server, or point the preview at another port.": "Dev-серверді іске қосыңыз немесе басқа портты көрсетіңіз.",
+  "It opens by itself when the server starts.": "Сервер іске қосылғанда өздігінен ашылады.",
   "Change the port": "Портты өзгерту",
   "Preview of {title}": "{title} алдын ала қарауы",
   "Loading the page": "Бет жүктелуде",
