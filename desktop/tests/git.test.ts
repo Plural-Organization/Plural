@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { parseDiff } from "../../app/src/lib/diff.ts";
 import { branches, commit, createBranch, diff, discardHunk, fetchRemote, pull, repositories, repositoryFolder, stageHunk, status, switchBranch, unstageHunk } from "../electron/git.ts";
 
 // Nothing of the person's own git settings (signing, hooks) reaches the tests.
@@ -150,8 +151,8 @@ test("a remote's branches are offered once, followed when picked, and pulled onl
 
 const numbered = (count: number) => Array.from({ length: count }, (_, index) => `line ${index + 1}`);
 const text = (lines: string[]) => `${lines.join("\n")}\n`;
-/** The hunks of a diff, as the page sends one back. */
-const hunks = (from: string) => from.slice(from.search(/^@@ /m)).split(/^(?=@@ )/m);
+/** The hunks of a diff, as the page cuts them out and sends one back. */
+const hunks = (from: string) => parseDiff(from).hunks;
 
 /** A repository whose a.txt has `before` committed and `after` on disk. */
 function edited(t: TestContext, before: string[], after: string[], below = ""): string {
@@ -255,4 +256,37 @@ test("a file with a conflict has no hunks to stage", async (t) => {
   const { text: shown, staged } = await diff(folder, "a.txt");
   assert.deepEqual(staged, ["none"]);
   await assert.rejects(stageHunk(folder, "a.txt", hunks(shown)[0]!), /resolve the conflict/);
+});
+
+test("a hunk without a newline at its end, one that only deletes, and one with Windows line ends go both ways", async (t) => {
+  const cases: [string, string][] = [
+    ["one\ntwo", "one\n2"],
+    ["one\ntwo", "one\ntwo\n"],
+    ["one\ntwo\n", "one\ntwo"],
+    [text(numbered(20)), text(numbered(20).filter((line) => line !== "line 9" && line !== "line 10"))],
+    [text(numbered(5)), text(numbered(5).slice(1))],
+    [text(numbered(5)), text(numbered(5).slice(0, -1))],
+    [text(numbered(5)), ""],
+    [numbered(9).join("\r\n"), numbered(9).join("\r\n").replace("line 4", "four")],
+    ["-- a\n++ b\n@@ c\n", "-- a\n++ B\n"],
+  ];
+  for (const [before, after] of cases) {
+    const folder = repo(workspace(t), "");
+    const file = join(folder, "a.txt");
+    const index = () => execFileSync("git", ["show", ":a.txt"], { cwd: folder, encoding: "utf8" });
+    writeFileSync(file, before);
+    run(folder, "commit", "-qam", "before");
+    writeFileSync(file, after);
+    const all = hunks((await diff(folder, "a.txt")).text);
+    assert.equal(all.length, 1);
+    await stageHunk(folder, "a.txt", all[0]!);
+    assert.equal(index(), after);
+    assert.deepEqual((await diff(folder, "a.txt")).staged, ["all"]);
+    await unstageHunk(folder, "a.txt", all[0]!);
+    assert.equal(index(), before);
+    await stageHunk(folder, "a.txt", all[0]!);
+    await discardHunk(folder, "a.txt", all[0]!);
+    assert.equal(index(), before);
+    assert.equal(readFileSync(file, "utf8"), before);
+  }
 });
