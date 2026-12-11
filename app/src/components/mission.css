@@ -13,12 +13,6 @@
   }
 }
 
-@keyframes mission-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
 @keyframes quick-in {
   from {
     opacity: 0;
@@ -40,10 +34,6 @@
   animation: mission-card-in 320ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-.mission-pulse {
-  animation: mission-pulse 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-
 .quick-panel {
   animation: quick-in 200ms cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -55,7 +45,6 @@
 @media (prefers-reduced-motion: reduce) {
   .mission-in,
   .mission-card,
-  .mission-pulse,
   .quick-panel,
   .quick-scrim {
     animation: none;

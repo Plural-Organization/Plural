@@ -169,7 +169,6 @@
   --animate-skeleton: skeleton 2.4s infinite;
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */
-  --animate-status-pulse: status-pulse 2s infinite;
   --animate-status-ping: status-ping 2s infinite;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
@@ -277,21 +276,6 @@
     from,
     85.7% {
       color: var(--color-primary);
-    }
-  }
-  @keyframes status-pulse {
-    0%,
-    40% {
-      opacity: 1;
-      animation-timing-function: steps(6);
-    }
-    50%,
-    90% {
-      opacity: 0.5;
-      animation-timing-function: steps(6);
-    }
-    100% {
-      opacity: 1;
     }
   }
   @keyframes step-in {
@@ -804,39 +788,21 @@ code {
   font-family: var(--font-mono);
 }
 
-@keyframes live-tool-shine {
-  from {
-    background-position:
-      -4.5rem 0,
-      0 0;
-  }
-  to {
-    background-position:
-      calc(100% + 4.5rem) 0,
-      0 0;
-  }
+/* The working indicator: dots that take turns lighting up. Only opacity changes, so a frame is a
+   blend of what was drawn, never a repaint of the masked list the dots sit in. */
+@keyframes working-dot {
+  0%, 60%, 100% { opacity: 0.25; }
+  20% { opacity: 1; }
 }
-
-@utility live-tool-shine {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    color: transparent;
-    background-image:
-      linear-gradient(to right, transparent, var(--contrast-foreground), transparent),
-      linear-gradient(var(--contrast-secondary-label), var(--contrast-secondary-label));
-    background-size:
-      4.5rem 100%,
-      100% 100%;
-    background-repeat: no-repeat;
-    background-clip: text;
-    animation: live-tool-shine 2.2s steps(30) infinite;
-    animation-play-state: var(--visible-animation-state, paused);
-  }
-}
-
-@utility visible-animate-spin {
-  animation: var(--animate-spin);
+.working-dots circle {
+  animation: working-dot 1.2s steps(6) infinite;
   animation-play-state: var(--visible-animation-state, paused);
-  will-change: var(--visible-animation-will-change, auto);
+}
+.working-dots circle:nth-child(2) { animation-delay: 0.3s; }
+.working-dots circle:nth-child(3) { animation-delay: 0.6s; }
+.working-dots circle:nth-child(4) { animation-delay: 0.9s; }
+@media (prefers-reduced-motion: reduce) {
+  .working-dots circle { animation: none; opacity: 0.6; }
 }
 
 
@@ -876,20 +842,14 @@ body {
 :root {
   --visible-animation-state: running;
 }
+/* A window that is not in front plays no loop: no one is looking, and every frame costs the GPU. */
+:root[data-unfocused] {
+  --visible-animation-state: paused;
+}
 
-/* The agent's activity line, as in Plural's web client: a pulse of dots after the verb. */
-@keyframes activity-dots {
-  0% { content: ""; }
-  25% { content: "."; }
-  50% { content: ".."; }
-  75% { content: "..."; }
-}
+/* The agent's activity line: an ellipsis after the verb. It does not move; the working dots do. */
 .activity-dots::after {
-  content: "";
-  animation: activity-dots 1.2s steps(4) infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .activity-dots::after { animation: none; }
+  content: "…";
 }
 
 /* The first-run stage: a soft wash of the primary colour from the top, over the grain. */
@@ -1103,15 +1063,14 @@ body {
   transition: none;
 }
 
-/* The crew: pixel people that breathe, blink, work, hop and slump. Steps keep the pixel feel. */
+/* The crew: pixel people that work, hop and slump; at rest they keep still. Steps keep the pixel feel. */
 .critter-body { transform-box: fill-box; transform-origin: 50% 100%; }
-.critter-eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: critter-blink 4.2s steps(1) infinite; animation-delay: inherit; }
+.critter-eyes { transform-box: fill-box; transform-origin: 50% 50%; }
 .critter-arm { transform-box: fill-box; }
 .critter-arm-left { transform-origin: 100% 0%; }
 .critter-arm-right { transform-origin: 0% 0%; }
 .critter-shadow { opacity: 0.25; transform-box: fill-box; transform-origin: 50% 50%; }
 
-.critter-idle .critter-body { animation: critter-breathe 2.8s steps(4) infinite; }
 .critter-working .critter-body { animation: critter-bob 0.5s steps(2) infinite; }
 .critter-working .critter-arm-left { animation: critter-arm-left 0.5s steps(2) infinite; }
 .critter-working .critter-arm-right { animation: critter-arm-right 0.5s steps(2) infinite reverse; }
@@ -1123,8 +1082,6 @@ body {
 .critter-failed .critter-eyes { transform: scaleY(0.25); animation: none; }
 .critter-bubble { animation: critter-pop 260ms cubic-bezier(0.32, 0.72, 0, 1); }
 
-@keyframes critter-blink { 0%, 92%, 100% { transform: scaleY(1); } 94%, 97% { transform: scaleY(0.15); } }
-@keyframes critter-breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.96) translateY(0.2px); } }
 @keyframes critter-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
 @keyframes critter-arm-left { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-30deg); } }
 @keyframes critter-arm-right { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(30deg); } }
@@ -1158,71 +1115,29 @@ body {
   .settings-scrim, .settings-panel, .settings-page { animation: none; }
 }
 
-/* First-run intro: the crew runs in, hops, bursts, and its pixels settle into the logo. */
+/* First-run intro: the name and the tagline rise into place on a soft glow. Opacity and position
+   only: no blur or shadow filters, which a modest GPU would redraw on every frame. */
 .intro {
-  transition: opacity 500ms cubic-bezier(0.32, 0.72, 0, 1), transform 500ms cubic-bezier(0.32, 0.72, 0, 1), filter 500ms;
+  transition: opacity 400ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .intro[data-leaving] {
   opacity: 0;
-  transform: scale(1.04);
-  filter: blur(6px);
 }
 .intro-glow {
   background: radial-gradient(circle, rgb(124 92 255 / 34%), rgb(56 110 255 / 14%) 45%, transparent 70%);
-  animation: intro-glow 2600ms cubic-bezier(0.32, 0.72, 0, 1) 1200ms both;
-}
-.intro-runner {
-  transform: translate(calc(-50% + var(--from-x)), calc(-50% + var(--from-y)));
-  animation: intro-run 1750ms cubic-bezier(0.22, 0.9, 0.25, 1) both;
-}
-.intro-hop {
-  animation: intro-hop 620ms cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-.intro-pixel {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: intro-pixel 760ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
-}
-.intro-logo {
-  animation: intro-shine 1400ms ease-out 2900ms both;
+  animation: settings-fade 900ms ease-out both;
 }
 .intro-word {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 3000ms both;
+  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 150ms both;
 }
 .intro-tag {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 3200ms both;
+  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 400ms both;
 }
 .intro-skip {
   animation: settings-fade 600ms ease-out 900ms both;
 }
-@keyframes intro-run {
-  0% { transform: translate(calc(-50% + var(--from-x)), calc(-50% + var(--from-y))); opacity: 0; }
-  8% { opacity: 1; }
-  58% { transform: translate(calc(-50% + var(--at-x)), calc(-50% + var(--at-y))) scale(1); }
-  86% { transform: translate(calc(-50% + var(--at-x)), calc(-50% + var(--at-y))) scale(1); opacity: 1; filter: blur(0); }
-  100% { transform: translate(calc(-50% + var(--at-x) * 0.4), calc(-50% + var(--at-y) * 0.4)) scale(1.6); opacity: 0; filter: blur(4px); }
-}
-@keyframes intro-hop {
-  0%, 100% { transform: translateY(0); }
-  30% { transform: translateY(-22px); }
-  55% { transform: translateY(0) scaleY(0.88); }
-  75% { transform: translateY(-9px); }
-}
-@keyframes intro-pixel {
-  from { transform: translate(var(--dx), var(--dy)) scale(0.3); opacity: 0; }
-  60% { opacity: 1; }
-  to { transform: none; opacity: 1; }
-}
-@keyframes intro-shine {
-  0% { filter: drop-shadow(0 0 0 rgb(160 140 255 / 0%)); }
-  40% { filter: drop-shadow(0 0 22px rgb(160 140 255 / 75%)); }
-  100% { filter: drop-shadow(0 0 10px rgb(160 140 255 / 35%)); }
-}
 @keyframes intro-rise {
-  from { opacity: 0; transform: translateY(14px); filter: blur(6px); }
-}
-@keyframes intro-glow {
-  from { opacity: 0; transform: scale(0.6); }
+  from { opacity: 0; transform: translateY(12px); }
 }
 
 /* Joining someone's session: the link's preview settles in when it reads, and a guest waiting at
@@ -1244,7 +1159,7 @@ body {
   border-radius: 9999px;
   border: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
   opacity: 0;
-  animation: knock-ring 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: knock-ring 1.6s cubic-bezier(0.16, 1, 0.3, 1) 3;
 }
 .knock-rings span + span {
   animation-delay: 0.22s;

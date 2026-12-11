@@ -804,7 +804,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           )}
           {connection !== "online" ? (
             <Badge variant={connection === "offline" ? "error" : "warning"} className="gap-1.5">
-              <span className={cn("size-1.5 rounded-full", connection === "offline" ? "bg-destructive" : "bg-warning animate-status-pulse motion-reduce:animate-none")} aria-hidden />
+              <span className={cn("size-1.5 rounded-full", connection === "offline" ? "bg-destructive" : "bg-warning")} aria-hidden />
               {connection === "offline" ? t("Offline") : t("Connecting…")}
             </Badge>
           ) : null}
