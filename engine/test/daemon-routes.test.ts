@@ -180,6 +180,7 @@ describe("the shared client and the list agree", () => {
     () => hub.connectors("org_1"),
     () => hub.addConnector("org_1", { name: "github", title: "GitHub", url: "https://x.example/mcp" }),
     () => hub.removeConnector("conn_1"),
+    () => hub.setConnectorSearch("conn_1", { tool: "search", argument: "query" }),
     () => hub.channelConnectors("ch_1"),
     () => hub.turnOnConnector("ch_1", "conn_1"),
     () => hub.turnOffConnector("ch_1", "conn_1"),

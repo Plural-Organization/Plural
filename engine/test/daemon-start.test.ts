@@ -138,6 +138,12 @@ describe("a daemon that is up but has no socket", () => {
     for (let tries = 0; tries < 40 && alive(pid); tries++) await new Promise((resolve) => setTimeout(resolve, 50));
     expect(alive(pid)).toBe(false);
   });
+
+  test("a reason an earlier daemon left in the log is not given for this one", async () => {
+    writeFileSync(join(folder, "daemon.log"), "No socket for apps on this computer: /x/.plural is open to other users\n");
+    const problem = await run({}, { command: [process.execPath, "-e", "setTimeout(() => {}, 4000)"], waitMs: 400, spawn: undefined });
+    expect(problem).toBe("Plural's engine did not start in time.");
+  });
 });
 
 describe("a call that arrives when no daemon is there", () => {

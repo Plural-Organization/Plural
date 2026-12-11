@@ -98,6 +98,7 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/hub/orgs/{id}/connectors"),
   route("POST", "/v1/hub/orgs/{id}/connectors"),
   route("DELETE", "/v1/hub/connectors/{id}"),
+  route("PATCH", "/v1/hub/connectors/{id}"),
   route("GET", "/v1/hub/channels/{id}/connectors"),
   route("PUT", "/v1/hub/channels/{id}/connectors/{id2}"),
   route("DELETE", "/v1/hub/channels/{id}/connectors/{id2}"),

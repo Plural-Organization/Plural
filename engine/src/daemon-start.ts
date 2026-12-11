@@ -1,5 +1,5 @@
 import { spawn as spawnProcess, type ChildProcess } from "node:child_process";
-import { closeSync, openSync, readFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, join } from "node:path";
 import { hostAtLeast } from "@plural/client";
@@ -65,6 +65,7 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
   const log = options.log ?? join(dataDir(), "daemon.log");
   ensurePrivateDir(dirname(log));
   const output = openSync(log, "a", 0o600);
+  const logStart = statSync(log).size;
   let child: ChildProcess;
   let exited: number | null = null;
   try {
@@ -97,7 +98,7 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
   // It is up but does not answer on the socket (it could not make it): one that was not ended here
   // stays for good, and the next call would start one more beside it.
   if (exited === null) endDaemon(child);
-  const why = withoutSocket(log);
+  const why = withoutSocket(log, logStart);
   return why === null ? "Plural's engine did not start in time." : `Plural's engine started without a way for the app to reach it: ${why}`;
 }
 
@@ -115,11 +116,11 @@ function endDaemon(child: ChildProcess): void {
   }
 }
 
-/** The reason a daemon gave for having no socket, from its log. */
-function withoutSocket(log: string): string | null {
+/** The reason a daemon gave for having no socket, from what it wrote to its log after `from`: an earlier daemon's reason may be long fixed. */
+function withoutSocket(log: string, from: number): string | null {
   const marker = "No socket for apps on this computer:";
   try {
-    const line = readFileSync(log, "utf8").split("\n").reverse().find((entry) => entry.includes(marker));
+    const line = readFileSync(log).subarray(from).toString("utf8").split("\n").reverse().find((entry) => entry.includes(marker));
     return line === undefined ? null : line.slice(line.indexOf(marker) + marker.length).trim().replace(/\u001b\[[0-9;]*m/g, "");
   } catch {
     return null;
