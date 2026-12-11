@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { daemonAnswers, ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from "../src/daemon-start";
+import { daemonAnswers, ensureDaemon, forgetFailedStarts, forwardStarting, replaceStaleDaemon, sendStarting } from "../src/daemon-start";
 
 // A stand-in for `plural-host daemon`: it answers /v1/status on the socket it is told, and writes down
 // how it was called. A socket path is short (104 bytes on a Mac), so the folder is right under the temporary one.
@@ -12,10 +12,18 @@ const http = require("node:http");
 const fs = require("node:fs");
 fs.appendFileSync(process.env.FAKE_ARGS, JSON.stringify(process.argv.slice(2)) + "\\n");
 if (process.env.FAKE_FAIL) { console.error(process.env.FAKE_FAIL); process.exit(3); }
+// A daemon that is up but could not make its socket: it says why and goes on, as the real one does.
+if (process.env.FAKE_SILENT) {
+  console.log("\\u001b[33mNo socket for apps on this computer: /x/.plural is open to other users: run chmod 700 on it\\u001b[0m");
+  console.log("Ctrl+C stops it.");
+  fs.writeFileSync(process.env.FAKE_PID, String(process.pid));
+  setTimeout(() => process.exit(0), 20000);
+} else {
 const socket = process.argv[process.argv.indexOf("--socket") + 1];
 http.createServer((req, res) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(req.url === "/v1/rooms" ? { rooms: JSON.parse(process.env.FAKE_ROOMS || "[]") } : { daemon: true, version: process.env.FAKE_VERSION || "0", linked: false })); })
   .listen(socket, () => fs.chmodSync(socket, 0o600));
 setTimeout(() => process.exit(0), 20000);
+}
 `;
 
 let folder = "";
@@ -109,6 +117,29 @@ describe("making sure the daemon is there", () => {
   });
 });
 
+describe("a daemon that is up but has no socket", () => {
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  test("is ended, and the problem says why the socket was not made", async () => {
+    const pidFile = join(folder, "pid");
+    const problem = await run({ FAKE_SILENT: "1", FAKE_PID: pidFile }, { waitMs: 800 });
+    expect(problem).toContain("without a way for the app to reach it");
+    expect(problem).toContain("open to other users: run chmod 700 on it");
+    expect(problem).not.toContain("\u001b");
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    // The app does not leave it behind for the next call to start another beside it.
+    for (let tries = 0; tries < 40 && alive(pid); tries++) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(alive(pid)).toBe(false);
+  });
+});
+
 describe("a call that arrives when no daemon is there", () => {
   const options = () => ({
     socket,
@@ -152,6 +183,42 @@ describe("a call that arrives when no daemon is there", () => {
     const reply = await forwardStarting({ method: "GET", path: "/v1/status" }, failing);
     expect(reply.status).toBe(0);
     expect((reply.body as { error: { message: string } }).error.message).toContain("boom");
+  });
+});
+
+describe("calls that keep coming while the daemon cannot start", () => {
+  const failing = () => ({
+    socket,
+    command: [process.execPath, script],
+    log: join(folder, "daemon.log"),
+    portTaken: async () => false,
+    waitMs: 3000,
+    spawn: ((command: string, argv: string[], spawnOptions: Parameters<typeof spawn>[2]) => {
+      const child = spawn(command, argv, { ...spawnOptions, env: { ...process.env, FAKE_ARGS: args, FAKE_FAIL: "no way" } });
+      if (child.pid !== undefined) pids.push(child.pid);
+      return child;
+    }) as typeof spawn,
+  });
+  const ask = () => forwardStarting({ method: "GET", path: "/v1/status" }, failing());
+
+  test("start the daemon once, not once for each call", async () => {
+    forgetFailedStarts();
+    const first = await ask();
+    expect(calls()).toHaveLength(1);
+    // A page asks again every few seconds: the same answer, and nothing started.
+    for (let again = 0; again < 5; again++) {
+      const reply = await ask();
+      expect((reply.body as { error: { message: string } }).error.message).toBe((first.body as { error: { message: string } }).error.message);
+    }
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("may start it again once the person has had a chance to fix it", async () => {
+    forgetFailedStarts();
+    await ask();
+    forgetFailedStarts();
+    await ask();
+    expect(calls()).toHaveLength(2);
   });
 });
 

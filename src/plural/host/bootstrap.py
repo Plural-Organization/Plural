@@ -95,6 +95,7 @@ from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import HOST_PARTICIPANT_ID, Participant, Role
 from plural.security.accounts_key import AccountsKey
 from plural.security.keys import load_or_create_host_key
+from plural.security.private import private_dir
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
@@ -340,6 +341,9 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
     except FileNotFoundError as error:
         raise ConfigError(f"the workspace {settings.workspace} does not exist") from error
     imported = await _foreign(settings)
+    # The host key, the keys and every session live here: closed to other users on this computer,
+    # whatever made the folder before (an older version, a client, a restored backup).
+    await asyncio.to_thread(private_dir, settings.state_dir)
     database = settings.state_dir / "sessions" / f"{room}.db"
     try:
         lock = await asyncio.to_thread(SessionLock.take, database)

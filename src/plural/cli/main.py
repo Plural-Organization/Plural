@@ -634,8 +634,20 @@ def daemon(
     except AccountError as error:
         console.print(f"[red]{error}[/red]")
         raise typer.Exit(1) from error
+    from plural.daemon.lock import DaemonLock
     from plural.daemon.port import PortState, port_state
 
+    # One daemon per data directory, whatever port it was given: a program that does not find the
+    # daemon it expected must not start another beside it.
+    lock = DaemonLock.take(settings.state_dir)
+    if lock is None:
+        who = DaemonLock.holder(settings.state_dir)
+        console.print(
+            "Plural daemon is already running"
+            + (f" (process {who})" if who is not None else "")
+            + ". Nothing to do."
+        )
+        return
     taken = port_state(port)
     if taken is PortState.DAEMON:
         console.print(

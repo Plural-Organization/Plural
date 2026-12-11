@@ -8,6 +8,8 @@ import fcntl
 import os
 from pathlib import Path
 
+from plural.security.private import private_dir
+
 
 class SessionBusy(Exception):
     pass
@@ -20,7 +22,7 @@ class SessionLock:
     @classmethod
     def take(cls, database: Path) -> "SessionLock":
         """Locks the session kept in `database`, or raises `SessionBusy`."""
-        database.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(database.parent)
         descriptor = os.open(database.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)

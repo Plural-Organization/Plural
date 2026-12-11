@@ -45,8 +45,29 @@ def test_a_directory_that_does_not_exist_is_made_private(short_dir: Path) -> Non
         sock.close()
 
 
-def test_a_directory_open_to_others_is_refused(short_dir: Path) -> None:
+def test_a_directory_open_to_others_is_closed_not_refused(short_dir: Path) -> None:
+    # An older version, a client or a backup left the person's own folder at 0755. That used to
+    # leave the daemon with no socket (and the apps starting a daemon every half minute).
     short_dir.chmod(0o755)
+    sock = listen(short_dir / "daemon.sock")
+    try:
+        assert stat.S_IMODE(short_dir.stat().st_mode) == 0o700
+        assert stat.S_ISSOCK((short_dir / "daemon.sock").stat().st_mode)
+    finally:
+        sock.close()
+
+
+def test_a_directory_that_cannot_be_closed_is_still_refused(
+    short_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    short_dir.chmod(0o755)
+
+    def refuse(folder: Path) -> bool:
+        return False
+
+    # Neither the folder maker nor the check can close it (say, a folder we may not change).
+    monkeypatch.setattr("plural.security.private.close", refuse)
+    monkeypatch.setattr("plural.daemon.local.close", refuse)
     with pytest.raises(LocalSocketError, match="open to other users"):
         listen(short_dir / "daemon.sock")
     assert not (short_dir / "daemon.sock").exists()
