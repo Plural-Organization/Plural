@@ -87,7 +87,7 @@ export function createDaemon(transport: DaemonTransport) {
       if (options.channel !== undefined) await requireSharing();
       // An older daemon would drop the field and show the room to everyone: refused before it starts.
       if (options.audience !== undefined && options.audience !== "open" && (await status())?.audience !== true) throw new DaemonError(426, "host_too_old", "Plural on this computer is too old to limit who sees a room.");
-      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }) };
+      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
@@ -96,15 +96,19 @@ export function createDaemon(transport: DaemonTransport) {
 
     stopRoom: (id: string) => call<void>("DELETE", room(id)),
 
+    /** Opens a running room to people on other computers through the relay, or closes it to them. The agent and everyone on this computer go on. */
+    setRoomRelay: (id: string, on: boolean) => call<StartedRoom>(on ? "PUT" : "DELETE", `${room(id)}/relay`),
+
     setRoomAgent: (id: string, agent: AgentChoice) => call<{ agent: string }>("PUT", `${room(id)}/agent`, { agent }),
 
     /** The sessions this computer keeps, newest first; null from an older daemon. */
     sessions: () => orNull<{ sessions: SavedSession[] }>("GET", "/v1/sessions").then((found) => found?.sessions ?? null),
 
-    /** The same history, in the folder it worked in, on this computer's relay. */
-    async resumeSession(id: string, channel?: string): Promise<StartedRoom> {
+    /** The same history, in the folder it worked in. With `relayOnRequest` it is off the relay, unless others could reach it when it last ran. */
+    async resumeSession(id: string, { channel, relayOnRequest = false }: Pick<RoomOptions, "channel" | "relayOnRequest"> = {}): Promise<StartedRoom> {
       if (channel !== undefined) await requireSharing();
-      return call<StartedRoom>("POST", `${session(id)}/resume`, channel === undefined ? undefined : { visibility: "shared", channel });
+      const body = { ...(channel === undefined ? {} : { visibility: "shared", channel }), ...(relayOnRequest ? { relay_on_request: true } : {}) };
+      return call<StartedRoom>("POST", `${session(id)}/resume`, Object.keys(body).length === 0 ? undefined : body);
     },
 
     /** Other agents' sessions on this computer, newest first, or all of those in one folder (the app's socket only); null from an older daemon. */
@@ -112,7 +116,7 @@ export function createDaemon(transport: DaemonTransport) {
       orNull<{ sessions: ForeignSession[] }>("GET", folder === undefined ? "/v1/imports" : `/v1/imports?folder=${encodeURIComponent(folder)}`).then((found) => found?.sessions ?? null),
 
     /** Continues one of them as a Plural session in the folder it worked in. */
-    openImport: (id: string) => call<StartedRoom>("POST", `/v1/imports/${encodeURIComponent(id)}/open`),
+    openImport: (id: string, relayOnRequest = false) => call<StartedRoom>("POST", `/v1/imports/${encodeURIComponent(id)}/open`, relayOnRequest ? { relay_on_request: true } : undefined),
 
     /** Removes a saved session and its history (the app's socket only). */
     deleteSession: (id: string) => call<void>("DELETE", session(id)),

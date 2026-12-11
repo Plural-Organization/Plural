@@ -1,0 +1,27 @@
+name: frozen-host-smoke
+# The newest macOS the runners offer: the frozen host is built and smoke tested on it every week, so a
+# macOS that breaks it shows up before a release ships. Releases build on macos-15 only.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Freeze the host
+        run: sh scripts/build-host.sh stage
+      - name: Smoke test
+        run: |
+          ./stage/plural-host/plural-host --help
+          ./stage/plural-host/plural-host doctor
+          ./stage/plural-host/plural-host --frozen-selftest

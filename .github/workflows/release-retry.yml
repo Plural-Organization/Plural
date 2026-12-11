@@ -1,0 +1,30 @@
+name: release-retry
+# GitHub is sometimes short of macOS runners: a job waits in the queue, is cancelled, and the release
+# stops. A release that ended with cancelled jobs and none that failed is run again once.
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Run the cancelled jobs again
+        run: |
+          jobs=$(gh run view "$RUN" --repo "$GITHUB_REPOSITORY" --json jobs)
+          failed=$(jq '[.jobs[] | select(.conclusion == "failure")] | length' <<<"$jobs")
+          cancelled=$(jq '[.jobs[] | select(.conclusion == "cancelled" or .conclusion == "timed_out")] | length' <<<"$jobs")
+          if [ "$failed" -gt 0 ] || [ "$cancelled" -eq 0 ]; then
+            echo "Nothing to try again: $failed failed, $cancelled cancelled."
+            exit 0
+          fi
+          echo "Trying $cancelled cancelled jobs again."
+          gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"

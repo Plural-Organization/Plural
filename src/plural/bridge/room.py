@@ -17,7 +17,7 @@ import secrets
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import structlog
@@ -185,6 +185,9 @@ class RoomFeed:
         self._invite_lock = asyncio.Lock()
         self.online = asyncio.Event()
         self.workspace: str | None = None
+        # The room's address on this computer. Guests from the chat come in there too, so the relay
+        # can be turned on and off without losing them. None: an older host told only its link.
+        self._at: str | None = None
 
     async def run(self) -> None:
         """Follows the room for as long as the bridge runs, through host restarts."""
@@ -195,8 +198,11 @@ class RoomFeed:
                 continue
             self.workspace = entry.workspace
             host = SessionClient(
-                JoinLink.parse(entry.host_link), name="bridge", client=self._client
+                JoinLink.parse(entry.local_link or entry.host_link),
+                name="bridge",
+                client=self._client,
             )
+            self._at = JoinLink.parse(entry.local_link).url if entry.local_link else None
             reading = asyncio.create_task(self._read(host), name=f"feed:{self.room}")
             try:
                 while not reading.done():
@@ -528,7 +534,10 @@ class RoomFeed:
         link = await self._new_invite()
         # Again: the events before the invite, a removal among them, are handled by now.
         self._refuse_revoked(person)
-        client = SessionClient(JoinLink.parse(link), name=person.name[:40], client=self._client)
+        way_in = JoinLink.parse(link)
+        if self._at is not None:
+            way_in = replace(way_in, url=self._at)
+        client = SessionClient(way_in, name=person.name[:40], client=self._client)
         welcomed = asyncio.Event()
         task = asyncio.create_task(self._drain(client, welcomed, person), name=f"guest:{person.id}")
         self._guests[person.id] = _Guest(client, task)

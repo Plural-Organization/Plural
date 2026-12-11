@@ -18,6 +18,8 @@ UNTITLED: Final = "(no prompt yet)"
 HUB_CHANNEL: Final = "hub_channel"
 # The organization a private session was started in, kept on this computer: the hub never hears it.
 ORGANIZATION: Final = "organization"
+# Whether the session was last on the relay, "on" or "off", so it comes back the way it was.
+RELAY: Final = "relay"
 
 
 class SessionInfo(BaseModel):
@@ -37,6 +39,8 @@ class SessionInfo(BaseModel):
     forked_before: str | None = None
     # Shown in a hub channel, as far as its host knows.
     shared: bool = False
+    # Open to people on other computers when it last ran.
+    open: bool = False
     organization: str | None = None
     # What the session takes on disk: its database and the write-ahead log beside it.
     bytes: int = 0
@@ -113,6 +117,10 @@ def read_session(path: Path) -> SessionInfo | None:
             forked_from=meta.get("forked_from") or None,
             forked_before=meta.get("forked_before") or None,
             shared=bool(meta.get(HUB_CHANNEL)),
+            # A session from before this was kept was always on the relay: others may have its link.
+            open=meta[RELAY] == "on"
+            if RELAY in meta
+            else isinstance(people, int) and people > 1 and "forked_from" not in meta,
             organization=meta.get(ORGANIZATION) or None,
             bytes=_disk_size(path),
         )
@@ -160,6 +168,7 @@ _NOT_FORKED: Final = (
     "forked_from",
     "forked_before",
     HUB_CHANNEL,
+    RELAY,
 )
 
 

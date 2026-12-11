@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 const requests: Event[] = [
-  { type: "approval.requested", approval: { id: "ap_1", call: { id: "t1", name: "bash", risk: "exec", subject: "ls", args: {} }, provenance: { initiator_id: "p_guest", initiator_role: "participant", origin: "direct", read_only: false }, timeout_at: "2026-10-28T23:00:00Z", suggested_patterns: [], warnings: [], folder: null } },
+  { type: "approval.requested", approval: { id: "ap_1", call: { id: "t1", name: "bash", risk: "exec", subject: "ls", args: {} }, provenance: { initiator_id: "p_guest", initiator_role: "participant", origin: "direct", read_only: false, mixed: false }, timeout_at: "2026-10-28T23:00:00Z", suggested_patterns: [], warnings: [], folder: null } },
   { type: "proposal.created", proposal: { id: "pr_1", author_id: "p_guest", text: "Review this", delivery: "now", attachments: [], client_request_id: null } },
   { type: "join.requested", request: { id: "j_1", name: "Newcomer", client: "web", requested_at: "2026-10-28T22:00:00Z" } },
 ];

@@ -1,7 +1,8 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MAX_HISTORY } from "@plural/client";
 import { dataDir } from "@plural/engine/paths";
+import { ensurePrivateDir } from "@plural/engine/private-dir";
 
 // The prompts this person sent, kept on this computer for the up key in the next session, as a shell keeps its history.
 // One list for every room, newest first; readable by its owner only, since a prompt can hold anything.
@@ -23,7 +24,7 @@ export function loadHistory(path: string = historyPath()): string[] {
 
 export function saveHistory(entries: string[], path: string = historyPath()): void {
   try {
-    mkdirSync(dirname(path), { recursive: true });
+    ensurePrivateDir(dirname(path));
     const temporary = `${path}.tmp`;
     const kept = entries.filter((entry) => entry.length <= MAX_SAVED_CHARS).slice(0, MAX_HISTORY);
     writeFileSync(temporary, `${JSON.stringify(kept)}\n`, { encoding: "utf8", mode: 0o600 });

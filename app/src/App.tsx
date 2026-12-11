@@ -220,6 +220,13 @@ export function App() {
     void refresh();
   };
 
+  // This computer gave the host's seat away: the room goes on at the relay, where this person is a participant now.
+  const handedOver = (entry: Hosted) => {
+    if (entry.relayLink === null) return;
+    addJoined(parseLink(entry.relayLink), me?.name || "host");
+    setHosted((current) => current.filter((item) => item.room !== entry.room));
+  };
+
   const refresh = useCallback(async () => {
     const [list, running] = await Promise.all([listSessions().catch(() => [] as SavedSession[]), listHosted().catch(() => [] as Hosted[])]);
     setSessions(list);
@@ -324,7 +331,7 @@ export function App() {
     return [...byFolder.values()].sort((a, b) => latest(b).localeCompare(latest(a)));
   }, [folders, sessions, foreign, hosted, starting, joinedList, parents, branchNotes, currentAgent]);
 
-  // The app is for working together, so its sessions go through the relay.
+  // A session runs on this computer alone until it is shared (ADR 0038).
   // `quiet` leaves the error to the caller; it is answered either way. `channel` shares a new room there;
   // `place` says who sees it, or which organization a private one belongs to.
   // Answers `false` when the person chose to keep their running sessions and nothing started.
@@ -347,8 +354,8 @@ export function App() {
     }
     setStarting({ folder, room: resume });
     try {
-      // The relay lets a computer open five rooms at once. When they are taken, the person says which
-      // one ends, or keeps them all: someone may be working in it. A room being continued under another
+      // The engine runs so many rooms at once. When the places are taken, the person says whether one
+      // ends, or keeps them all: someone may be working in it. A room being continued under another
       // setting no longer takes a place.
       const entry = await startMakingRoom(hosted.filter((item) => item.room !== resume), resume, askToEnd, () => startRoom(folder, resume, false, channel, place));
       if (entry === null) return false;
@@ -497,11 +504,10 @@ export function App() {
       // Only remembers the choice.
     }
   };
-  // The person moving to another organization, or to their own sessions, leaves the session on screen
-  // behind: a private one must not stay open under a team's name. "My sessions" always lands on the start screen.
+  // The session on screen stays open across organizations; what belongs to the one left (its settings,
+  // mission control) closes.
   const switchOrganization = (id: string | null) => {
     if (id === null || id !== orgId) {
-      setActive(null);
       setSettings(null);
       setMission(false);
       setProblem(null);
@@ -1050,6 +1056,9 @@ export function App() {
                 <ErrorBoundary>
                   <SessionView
                     source={{ kind: "hosted", hosted: entry }}
+                    onReach={(now) => setHosted((current) => current.map((item) => (item.room === now.room ? now : item)))}
+                    inChannel={sessions.find((item) => item.room === room)?.shared === true}
+                    onHandedOver={() => handedOver(entry)}
                     title={titleOf(room)}
                     // `||`: a browser page has no OS user name, and a hello needs one.
                     name={me?.name || "host"}
@@ -1226,6 +1235,8 @@ export function App() {
           organizations.refresh();
         }}
         onLeft={() => {
+          // A room of the organization left is no longer one's to stay in.
+          setActive(null);
           switchOrganization(null);
           organizations.refresh();
         }}

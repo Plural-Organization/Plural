@@ -88,20 +88,14 @@ jobs:
   hosts:
     # PyInstaller cannot cross-compile, so every platform builds on its own runner. The frozen host
     # carries Python and the model SDKs, which is what lets the installer skip uv and the resolve.
+    # The macOS hosts are built in the `mac` job, beside the app that carries them.
     strategy:
       fail-fast: true
       matrix:
         include:
-          - { os: darwin, arch: arm64, runner: macos-15, ship: true }
-          - { os: darwin, arch: x64, runner: macos-15-intel, ship: true }
-          # The newest macOS the runners offer: built and smoke tested on every release, so a macOS that breaks the frozen host shows
-          # up here first. Only the macos-15 build ships, so users get one darwin host.
-          - { os: darwin, arch: arm64, runner: macos-latest, ship: false }
-          - { os: linux, arch: x64, runner: ubuntu-22.04, ship: true }
-          - { os: linux, arch: arm64, runner: ubuntu-22.04-arm, ship: true }
+          - { arch: x64, runner: ubuntu-22.04 }
+          - { arch: arm64, runner: ubuntu-22.04-arm }
     runs-on: ${{ matrix.runner }}
-    # A host that only gets tested must not stop the release.
-    continue-on-error: ${{ !matrix.ship }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -116,28 +110,25 @@ jobs:
           ./stage/plural-host/plural-host doctor
           ./stage/plural-host/plural-host --frozen-selftest
       - name: Package
-        if: matrix.ship
         run: |
-          base=plural-host-${{ matrix.os }}-${{ matrix.arch }}
+          base=plural-host-linux-${{ matrix.arch }}
           tar -cf - -C stage plural-host | xz -9e -T0 > "$base.tar.xz"
           tar -czf "$base.tar.gz" -C stage plural-host
-          if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
-          $sum "$base.tar.xz" > "$base.tar.xz.sha256"
-          $sum "$base.tar.gz" > "$base.tar.gz.sha256"
+          sha256sum "$base.tar.xz" > "$base.tar.xz.sha256"
+          sha256sum "$base.tar.gz" > "$base.tar.gz.sha256"
       - uses: actions/upload-artifact@v7
-        if: matrix.ship
         with:
-          name: host-${{ matrix.os }}-${{ matrix.arch }}
+          name: host-linux-${{ matrix.arch }}
           path: |
             plural-host-*.tar.xz
             plural-host-*.tar.xz.sha256
             plural-host-*.tar.gz
             plural-host-*.tar.gz.sha256
 
-  desktop:
-    # The app carries the frozen host of its own architecture, so each app is built on a runner of that architecture
-    # from the host the matching hosts job made.
-    needs: hosts
+  mac:
+    # One runner per architecture freezes the host and builds the app that carries it: macOS runners
+    # are the ones GitHub is short of, so a release asks for two of them, not four. The newest macOS
+    # is smoke tested every week by frozen-host-smoke.yml instead.
     strategy:
       fail-fast: true
       matrix:
@@ -147,19 +138,41 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Freeze the host
+        run: sh scripts/build-host.sh stage
+      - name: Smoke test
+        run: |
+          ./stage/plural-host/plural-host --help
+          ./stage/plural-host/plural-host doctor
+          ./stage/plural-host/plural-host --frozen-selftest
+      - name: Package the host
+        run: |
+          base=plural-host-darwin-${{ matrix.arch }}
+          tar -cf - -C stage plural-host | xz -9e -T0 > "$base.tar.xz"
+          tar -czf "$base.tar.gz" -C stage plural-host
+          shasum -a 256 "$base.tar.xz" > "$base.tar.xz.sha256"
+          shasum -a 256 "$base.tar.gz" > "$base.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-darwin-${{ matrix.arch }}
+          path: |
+            plural-host-*.tar.xz
+            plural-host-*.tar.xz.sha256
+            plural-host-*.tar.gz
+            plural-host-*.tar.gz.sha256
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - uses: actions/download-artifact@v8
-        with:
-          name: host-darwin-${{ matrix.arch }}
-          path: host-download
       - name: Put the frozen host into the app
         run: |
           mkdir -p desktop/host
-          tar -xf host-download/plural-host-darwin-${{ matrix.arch }}.tar.xz -C desktop/host
+          tar -xf plural-host-darwin-${{ matrix.arch }}.tar.xz -C desktop/host
       - name: Build the app
         run: |
           npm run build --workspace desktop
@@ -197,7 +210,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    needs: [publish, binaries, hosts, desktop]
+    needs: [publish, binaries, hosts, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write

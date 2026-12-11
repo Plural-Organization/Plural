@@ -178,7 +178,7 @@ function SessionCard({ card, index, onOpen }: { card: Card; index: number; onOpe
       )}
     >
       <div className="flex items-center gap-2 text-2xs">
-        <span className={cn("size-1.5 shrink-0 rounded-full", status.dot, card.status === "running" && "mission-pulse")} />
+        <span className={cn("size-1.5 shrink-0 rounded-full", status.dot)} />
         <span className={cn("font-medium", needsYou ? "text-foreground" : "text-muted-foreground")}>{t(status.label)}</span>
         <span className="ms-auto text-muted-foreground tabular-nums">{when}</span>
       </div>

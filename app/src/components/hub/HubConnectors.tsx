@@ -1,9 +1,9 @@
 // Connectors (plan stage 3, ADR 0030): services the organization's agents reach through the hub.
 // Keys stay on the hub; a room's agent gets tools, never keys. The organization's are added by its
 // owners and admins and turned on per channel; a personal one is its owner's alone.
-import { ArrowLeftIcon, CheckIcon, GlobeIcon, HashIcon, KeyRoundIcon, PlugIcon, PlusIcon, ScrollTextIcon, Trash2Icon, UserIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, GlobeIcon, HashIcon, KeyRoundIcon, PlugIcon, PlusIcon, ScrollTextIcon, SearchIcon, Trash2Icon, UserIcon, XIcon } from "lucide-react";
 import { ListSkeleton } from "../ui/skeleton";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import type { ChannelConnectors, Connector, ConnectorCallRecord, ConnectorConsent, HubChannel, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
 import { CONNECTORS, serverName, type Connector as CatalogEntry } from "~/lib/connectors";
@@ -168,6 +168,51 @@ function Row({ connector, extra, onRemove }: { connector: Connector; extra?: Rea
   );
 }
 
+/** Says which of a connector's tools a search of the context asks too (ADR 0036). The hub never
+ * guesses it: a tool that looks like a search may cost money or write something. */
+function SearchSetting({ connector, onSaved }: { connector: Connector; onSaved: () => void }) {
+  const [tool, setTool] = useState(connector.search?.tool ?? "");
+  const [argument, setArgument] = useState(connector.search?.argument ?? "query");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const save = async (search: { tool: string; argument: string } | null) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await hub().setConnectorSearch(connector.id, search);
+      onSaved();
+    } catch (error) {
+      setProblem(reason(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="flex flex-col gap-2 pb-3 ps-11">
+      <p className="text-2xs text-muted-foreground">{t("Name the tool of this service that finds things by a question. A search of the team's context will ask it too, in the channels that turned this connector on.")}</p>
+      <div className="flex items-end gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-2xs font-medium">
+          {t("Search tool")}
+          <Input value={tool} maxLength={128} onChange={(event) => setTool(event.target.value)} placeholder="search" />
+        </label>
+        <label className="flex w-28 flex-col gap-1 text-2xs font-medium">
+          {t("Its argument for the question")}
+          <Input value={argument} maxLength={64} onChange={(event) => setArgument(event.target.value)} placeholder="query" />
+        </label>
+        <Button size="sm" disabled={busy || !tool.trim() || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(argument.trim())} onClick={() => void save({ tool: tool.trim(), argument: argument.trim() })}>
+          {busy ? <Spinner size="sm" /> : <CheckIcon />} {t("Save")}
+        </Button>
+        {connector.search ? (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save(null)}>
+            {t("Do not search it")}
+          </Button>
+        ) : null}
+      </div>
+      {problem !== null ? <p role="alert" className="text-xs text-destructive-foreground">{problem}</p> : null}
+    </li>
+  );
+}
+
 type Tab = "organization" | "mine" | "log";
 
 /** The organization's connectors, this person's own, and the call log for admins. */
@@ -176,6 +221,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
   const organization = view.organization.id;
   const [tab, setTab] = useState<Tab>("organization");
   const [adding, setAdding] = useState(false);
+  const [searching, setSearching] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const list = useLoad(() => hub().connectors(organization));
   const log = useLoad<ConnectorCallRecord[]>(() => (admin ? hub().connectorCalls(organization).then((page) => [...page.items]) : Promise.resolve([])));
@@ -257,9 +303,42 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
             <>
               {list.data === null && list.problem === null ? <ListSkeleton rows={3} /> : null}
               <ul className="divide-y">
-                {shown.map((connector) => (
-                  <Row key={connector.id} connector={connector} onRemove={tab === "mine" || admin ? () => void remove(connector) : undefined} />
-                ))}
+                {shown.map((connector) => {
+                  const may = tab === "mine" || admin;
+                  // A search never asks a personal connector, so only the organization's say so.
+                  const searchable = tab === "organization";
+                  return (
+                    <Fragment key={connector.id}>
+                      <Row
+                        connector={connector}
+                        extra={
+                          searchable && (may || connector.search) ? (
+                            <Button
+                              size="xs"
+                              variant={connector.search ? "outline" : "ghost"}
+                              disabled={!may}
+                              aria-expanded={searching === connector.id}
+                              title={connector.search ? t("A search of the context asks it: {tool}", { tool: connector.search.tool }) : t("A search of the context does not ask it")}
+                              onClick={() => setSearching(searching === connector.id ? null : connector.id)}
+                            >
+                              <SearchIcon /> {connector.search ? t("In search") : t("Add to search")}
+                            </Button>
+                          ) : undefined
+                        }
+                        onRemove={may ? () => void remove(connector) : undefined}
+                      />
+                      {searchable && may && searching === connector.id ? (
+                        <SearchSetting
+                          connector={connector}
+                          onSaved={() => {
+                            setSearching(null);
+                            list.reload();
+                          }}
+                        />
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
               </ul>
               {list.data !== null && shown.length === 0 ? (
                 <p className="rounded-lg border border-dashed py-4 text-center text-xs text-muted-foreground">{tab === "mine" ? t("You have not connected your own accounts") : t("The organization has no connectors yet")}</p>

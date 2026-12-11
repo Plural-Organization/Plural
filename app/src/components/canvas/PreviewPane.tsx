@@ -9,6 +9,7 @@ import { BotIcon, ExternalLinkIcon, GlobeIcon, MonitorIcon, RotateCwIcon, Server
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { BRIDGE_CODE, bridgeScript } from "~/lib/bridge";
+import { nextRetry, RETRY_FIRST_MS } from "~/lib/previewRetry";
 import { cn } from "~/lib/utils";
 import { shell } from "~/platform";
 import { Button } from "../ui/button";
@@ -117,6 +118,32 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
       alive = false;
     };
   }, [address, reload, isHost, external]);
+
+  // The server may only not be up yet (the agent opened the page, then started it, or it is still building):
+  // ask again until it answers, and then load the page, with nobody pressing anything.
+  useEffect(() => {
+    const target = own ?? address;
+    if (!down || !isHost || external || target === null) return;
+    let alive = true;
+    let wait = RETRY_FIRST_MS;
+    let timer: ReturnType<typeof setTimeout>;
+    const ask = () => {
+      fetch(target, { mode: "no-cors", cache: "reload" })
+        .then(() => {
+          if (alive) setReload((value) => value + 1);
+        })
+        .catch(() => {
+          if (!alive) return;
+          wait = nextRetry(wait);
+          timer = setTimeout(ask, wait);
+        });
+    };
+    timer = setTimeout(ask, wait);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [down, isHost, external, own, address]);
 
   // Every file the agent changes, and every command it runs, may change the page.
   const edits = useMemo(
@@ -237,7 +264,7 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
         ) : down ? (
           <Notice
             title={t("Nothing answers on {host} yet", { host })}
-            detail={t("Start the dev server, or point the preview at another port.")}
+            detail={isHost ? `${t("Start the dev server, or point the preview at another port.")} ${t("It opens by itself when the server starts.")}` : t("Start the dev server, or point the preview at another port.")}
             action={
               <div className="flex gap-1.5">
                 <Button size="xs" variant="outline" onClick={() => setReload((value) => value + 1)}>

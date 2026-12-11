@@ -1,5 +1,6 @@
 import asyncio
 import secrets
+import socket
 from contextlib import suppress
 from dataclasses import dataclass
 
@@ -67,15 +68,34 @@ class DirectTransport:
     ) -> None:
         self._host = host
         self._port = port
+        self._listening: socket.socket | None = None
         self._max_message_bytes = max_message_bytes
         self._queue_size = queue_size
+
+    @classmethod
+    def on_loopback(cls) -> "DirectTransport":
+        """Listens at once on a free port here, so the address is known before serving."""
+        listening = socket.create_server(("127.0.0.1", 0))
+        transport = cls(host="127.0.0.1", port=int(listening.getsockname()[1]))
+        transport._listening = listening
+        return transport
+
+    @property
+    def url(self) -> str:
+        return f"ws://{self._host}:{self._port}"
+
+    def close(self) -> None:
+        if self._listening is not None:
+            self._listening.close()
 
     async def serve(self, inbox: Inbox) -> None:
         async def handler(socket: ServerConnection) -> None:
             await self._handle(inbox, socket)
 
+        listening = self._listening
+        host, port = (self._host, self._port) if listening is None else (None, None)
         async with serve(
-            handler, self._host, self._port, max_size=self._max_message_bytes
+            handler, host, port, sock=listening, max_size=self._max_message_bytes
         ) as server:
             await server.serve_forever()
 

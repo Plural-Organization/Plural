@@ -51,6 +51,7 @@ if "--room" in sys.argv:
 ready = {
     "type": "ready", "room": room, "guest_link": "wss://relay.example/r_x",
     "host_link": "wss://relay.example/r_x?token=t", "import_url": None,
+    "local_link": "ws://127.0.0.1:1/r_x?token=t",
     "version": "0", "protocol": 1,
 }
 if "--takeover" in sys.argv:
@@ -67,6 +68,12 @@ for line in sys.stdin:
     config = request.get("config", {})
     if config.get("model") == "refuse":
         reply = {"type": "result", "id": request["id"], "ok": False, "error": "not installed"}
+    elif request["type"] == "relay_off" and os.path.exists(os.path.join(here, "refuse_relay")):
+        reply = {"type": "result", "id": request["id"], "ok": False, "error": "shared in a channel"}
+    elif request["type"] in ("relay_on", "relay_off"):
+        base = "wss://relay.example/r_x" if request["type"] == "relay_on" else "ws://127.0.0.1:1/r_x"
+        reply = {"type": "result", "id": request["id"], "ok": True,
+                 "host_link": base + "?token=t", "guest_link": base + "?join=j"}
     else:
         label = f"{config.get('provider_name')} · {config.get('model') or 'default'}"
         reply = {"type": "result", "id": request["id"], "ok": True, "agent": label}
@@ -455,6 +462,39 @@ async def test_a_room_starts_in_a_folder_the_person_picked_and_stops_on_request(
         assert (status, body["error"]["code"]) == (404, "no_room")
 
 
+async def test_a_running_room_is_closed_to_other_computers_and_opened_again(
+    tmp_path: Path,
+) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        daemon.picker.answer = tmp_path
+        _, picked, _ = await daemon.call(
+            "POST", "/v1/folders/pick", ticket=daemon.ticket(nonce="a")
+        )
+        _, room, _ = await daemon.call(
+            "POST", "/v1/rooms", ticket=daemon.ticket(nonce="b"), body={"folder": picked["folder"]}
+        )
+        assert room["local_link"] == "ws://127.0.0.1:1/r_x?token=t"
+        path = f"/v1/rooms/{room['room']}/relay"
+        status, closed, _ = await daemon.call("DELETE", path, ticket=daemon.ticket(nonce="c"))
+        assert (status, closed["host_link"]) == (200, room["local_link"])
+        _, listing, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="d"))
+        assert listing["rooms"][0]["guest_link"] == "ws://127.0.0.1:1/r_x?join=j"
+        status, opened, _ = await daemon.call("PUT", path, ticket=daemon.ticket(nonce="e"))
+        assert (status, opened["host_link"]) == (200, "wss://relay.example/r_x?token=t")
+        assert opened["local_link"] == room["local_link"]
+
+        (tmp_path / "refuse_relay").touch()
+        status, body, _ = await daemon.call("DELETE", path, ticket=daemon.ticket(nonce="f"))
+        assert (status, body["error"]["code"]) == (409, "relay_failed")
+        assert "shared in a channel" in body["error"]["message"]
+        status, body, _ = await daemon.call(
+            "PUT", "/v1/rooms/r_none/relay", ticket=daemon.ticket(nonce="g")
+        )
+        assert (status, body["error"]["code"]) == (404, "no_room")
+        status, _, _ = await daemon.call("PUT", path)
+        assert status == 401
+
+
 async def test_a_path_from_the_browser_is_not_a_folder(tmp_path: Path) -> None:
     async with running_daemon(tmp_path) as daemon:
         for named in (str(tmp_path), "/etc", "f_unknown"):
@@ -790,6 +830,12 @@ async def test_signing_in_opens_a_terminal_with_a_command_the_daemon_chose(tmp_p
             "POST", "/v1/agent/sign-in", ticket=daemon.ticket(nonce="b"), body={"tool": "codex"}
         )
         assert daemon.terminal.ran == ["claude auth login", "codex login"]
+        # A CLI that signs in on its first run is run itself; its instruction is never a command.
+        status, body, _ = await daemon.call(
+            "POST", "/v1/agent/sign-in", ticket=daemon.ticket(nonce="g"), body={"tool": "gemini"}
+        )
+        assert (status, body["command"]) == (200, "gemini")
+        assert daemon.terminal.ran[-1] == "gemini"
         status, body, _ = await daemon.call(
             "POST", "/v1/agent/sign-in", ticket=daemon.ticket(nonce="c"), body={"tool": "rm -rf"}
         )

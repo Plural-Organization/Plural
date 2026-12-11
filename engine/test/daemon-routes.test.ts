@@ -126,6 +126,7 @@ describe("the shared client and the list agree", () => {
     () => daemon.takeOverRoom("f", "l"),
     () => daemon.stopRoom("r"),
     () => daemon.setRoomAgent("r", agent),
+    () => daemon.setRoomRelay("r", true),
     () => daemon.sessions(),
     () => daemon.resumeSession("r"),
     () => daemon.deleteSession("r"),
@@ -180,6 +181,7 @@ describe("the shared client and the list agree", () => {
     () => hub.connectors("org_1"),
     () => hub.addConnector("org_1", { name: "github", title: "GitHub", url: "https://x.example/mcp" }),
     () => hub.removeConnector("conn_1"),
+    () => hub.setConnectorSearch("conn_1", { tool: "search", argument: "query" }),
     () => hub.channelConnectors("ch_1"),
     () => hub.turnOnConnector("ch_1", "conn_1"),
     () => hub.turnOffConnector("ch_1", "conn_1"),
@@ -233,8 +235,9 @@ describe("the shared client and the list agree", () => {
     () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-10"),
     () => hub.actOnInboxItem("itm_1", { verb: "accept" }, "idempotency-11"),
   ];
-  // The same operations again, on the other route they reach: a channel's context besides the organization's.
+  // The same operations again, on the other route they reach: closing a room besides opening it, a channel's context besides the organization's.
   const otherRoutes: (() => Promise<unknown>)[] = [
+    () => daemon.setRoomRelay("r", false),
     () => hub.context({ channel: "ch_1" }, "proposed"),
     () => hub.addContext({ channel: "ch_1" }, { title: "Rule", body: "Review" }, "idempotency-9"),
   ];

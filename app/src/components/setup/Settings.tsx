@@ -12,7 +12,7 @@ import { MyAvatar } from "../MyAvatar";
 import { Kbd } from "../ui/kbd";
 import { DialogSheet } from "../ui/dialog";
 import { cn } from "~/lib/utils";
-import { agent } from "~/state/agent";
+import { agent, signInCommand } from "~/state/agent";
 import type { Setup } from "~/state/setup";
 import { shell } from "~/platform";
 import { AppearanceSettings } from "./AppearanceSettings";
@@ -493,7 +493,9 @@ function AgentApps({ setup }: { setup: Setup }) {
           {tools.map((tool) => {
             const preset = presetOf(tool.id);
             const note = notes[tool.id];
-            const command = tool.installed ? tool.login : tool.command;
+            // Installed: what signs it in. A daemon that cannot run it shows how, as it says it.
+            const signIn = signInCommand(tool);
+            const command = tool.installed ? (signIn ?? tool.login) : tool.command;
             // The app is ready when a provider that runs on it is; "needs_sign_in" says it is not.
             const signedIn = tool.installed && (setup.catalog?.presets ?? []).some((item) => item.tool === tool.id && item.readiness.state === "ready");
             return (
@@ -538,9 +540,10 @@ function AgentApps({ setup }: { setup: Setup }) {
                 }
                 footer={note ? <Outcome tone={note.ok ? "success" : "danger"}>{note.message || (note.ok ? t("Done.") : t("That did not work."))}</Outcome> : null}
               >
-                {tool.installed ? (
+                {tool.installed && signIn === null ? null : tool.installed ? (
                   <Button
                     size="sm"
+                    title={tool.login}
                     variant={signedIn ? "ghost-muted" : "outline"}
                     disabled={busy !== null}
                     aria-busy={busy === tool.id}

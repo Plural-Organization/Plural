@@ -1,8 +1,7 @@
 // The session's details beside the chat, as T3 Code's thread details panel sits beside a thread:
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
-import { shell } from "~/platform";
-import { canBeApprover, canHandOver, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
+import { canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
   ArrowLeftRightIcon,
@@ -21,6 +20,7 @@ import {
   ScrollTextIcon,
   SearchIcon,
   ShieldCheckIcon,
+  ZapIcon,
   SparklesIcon,
   Trash2Icon,
   UsersIcon,
@@ -41,6 +41,7 @@ import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
 import { ChangesTab } from "./ChangesTab";
 import { CallGraphView } from "./CallGraph";
+import type { Changes } from "~/session/useChanges";
 import type { Trace, TraceTab } from "~/session/useSession";
 import { t } from "~/i18n";
 
@@ -71,17 +72,17 @@ interface DetailsProps {
   items: FeedItem[];
   width: number;
   onWidth: (width: number) => void;
-  /** The room of a session this app hosts; the Changes tab reads git in its folder. */
-  hostedRoom?: string | null;
+  /** Git in the folder of a session this app hosts; null when the folder is not on this computer. */
+  changes: Changes | null;
+  onOpenDiff: (file: string | null, commit: string | null) => void;
   /** The host chose to hand its seat to this person: the session confirms before it offers. */
   onHandover?: (person: Participant) => void;
 }
 
 export function DetailsPanel(props: DetailsProps) {
   const { onTab } = props;
-  const hosted = props.hostedRoom ?? null;
   // A joined session has no folder here, so it has no Changes tab.
-  const tabs = hosted === null || !shell().can.git ? TABS.filter((item) => item.id !== "changes") : TABS;
+  const tabs = props.changes === null ? TABS.filter((item) => item.id !== "changes") : TABS;
   const tab = tabs.some((item) => item.id === props.tab) ? props.tab : "people";
   return (
     <aside aria-label={t("Session details")} className="absolute inset-y-0 end-0 z-30 flex animate-panel-in max-w-[min(22rem,calc(100%-2rem))] min-w-[min(17.5rem,100%)] shrink flex-col border-s bg-card shadow-[0_24px_64px_-24px_rgb(0_0_0/45%)] @4xl:relative @4xl:max-w-[45%] @4xl:bg-sidebar/40 @4xl:shadow-none phone:w-full! phone:max-w-full phone:border-s-0" style={{ width: props.width }}>
@@ -115,7 +116,7 @@ export function DetailsPanel(props: DetailsProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
         {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && hosted !== null ? <ChangesTab key={hosted} room={hosted} items={props.items} running={props.projection.state.run !== null} /> : null}
+        {tab === "changes" && props.changes !== null ? <ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} /> : null}
         {tab === "skills" ? <Skills {...props} /> : null}
         {tab === "plugins" ? <Plugins {...props} /> : null}
         {tab === "mcp" ? <Mcp {...props} /> : null}
@@ -168,6 +169,7 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
       <Heading title={t("{count} in this session", { count: people.length })} />
       {people.map((person) => {
         const approver = state.approvers.includes(person.id);
+        const trusted = isTrusted(state, person.id);
         return (
           <Row
             key={person.id}
@@ -176,6 +178,11 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
               <>
                 {label(state, person)}
                 {person.id === projection.meId ? <span className="text-muted-foreground"> {t("(you)")}</span> : null}
+                {trusted ? (
+                  <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-destructive/10 px-1.5 py-px align-middle text-[10px] font-medium text-destructive-foreground" title={t("Trusted: what their prompts start writes and runs without asking the host")}>
+                    <ZapIcon className="size-2.5" /> {t("trusted")}
+                  </span>
+                ) : null}
               </>
             }
             detail={[t(person.role), projection.typing.has(person.id) && person.id !== projection.meId ? t("typing…") : null, approver && person.role === "participant" ? t("approves for the host") : null, person.connected ? null : t("offline"), state.helpers?.[person.id] ? t("lends their {agent}", { agent: state.helpers[person.id]!.agent }) : null].filter(Boolean).join(" · ")}
@@ -194,6 +201,18 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
                     {canBeApprover(person) ? (
                       <MenuItem onClick={() => send({ type: "approver.set", participant_id: person.id, enabled: !approver })}>
                         <ShieldCheckIcon /> {approver ? t("Stop approving for me") : t("Let them approve for me")}
+                      </MenuItem>
+                    ) : null}
+                    {canBeTrusted(person) || trusted ? (
+                      <MenuItem
+                        variant={trusted ? undefined : "destructive"}
+                        onClick={() => {
+                          if (trusted || window.confirm(t("Trust {name}? What their prompts start will edit files and run commands on your computer without asking you, until they leave or the session restarts. Folders outside the project and protected files still ask.", { name: person.name }))) {
+                            send({ type: "trusted.set", participant_id: person.id, enabled: !trusted });
+                          }
+                        }}
+                      >
+                        <ZapIcon /> {trusted ? t("Ask me again for their runs") : t("Trust: run their prompts without asking")}
                       </MenuItem>
                     ) : null}
                     <MenuItem onClick={() => send({ type: "participant.set_role", participant_id: person.id, role: person.role === "viewer" ? "participant" : "viewer" })}>
@@ -735,7 +754,7 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
           <section key={run.id} className="overflow-hidden rounded-xl bg-foreground/[0.03] ring-1 ring-foreground/8">
             <button type="button" onClick={() => toggle(run.id)} className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-foreground/[0.04]">
               <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200", !isFolded && "rotate-90")} />
-              <span className={cn("size-1.5 shrink-0 rounded-full", run.status === "error" ? "bg-destructive" : run.status === "running" ? "animate-status-pulse bg-success motion-reduce:animate-none" : "bg-muted-foreground/50")} />
+              <span className={cn("size-1.5 shrink-0 rounded-full", run.status === "error" ? "bg-destructive" : run.status === "running" ? "bg-success" : "bg-muted-foreground/50")} />
               <span className="min-w-0 truncate text-xs font-medium">{run.detail || run.name}</span>
               <span className="shrink-0 text-3xs text-muted-foreground">{nodes.length} steps</span>
               <span className="ms-auto font-mono text-2xs text-muted-foreground tabular-nums">{duration(run)}</span>
@@ -761,7 +780,7 @@ function TracePane({ trace, onTrace, send, projection }: DetailsProps) {
                         <span className="relative h-4">
                           <span className="absolute inset-y-[7px] start-0 end-0 rounded-full bg-foreground/[0.05]" />
                           <span
-                            className={cn("absolute inset-y-1 rounded-full shadow-[inset_0_1px_0_rgb(255_255_255/25%)]", span.status === "error" ? "bg-destructive/80" : look.bar, span.ended_ms === null && "animate-status-pulse")}
+                            className={cn("absolute inset-y-1 rounded-full shadow-[inset_0_1px_0_rgb(255_255_255/25%)]", span.status === "error" ? "bg-destructive/80" : look.bar)}
                             style={{ left: `${Math.min(left, 99)}%`, width: `${Math.min(width, 100 - Math.min(left, 99))}%` }}
                           />
                         </span>

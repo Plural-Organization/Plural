@@ -28,6 +28,7 @@ from plural.protocol.commands import (
     HubProof,
     ParticipantRevoke,
     ParticipantSetRole,
+    PermissionModeSet,
     PreviewOpen,
     PreviewSet,
     SessionHello,
@@ -41,7 +42,7 @@ from plural.protocol.events import (
     SessionWelcome,
 )
 from plural.protocol.hub import RoomStatus, SharedRoomPublish
-from plural.protocol.models import BriefingSharing, Role
+from plural.protocol.models import BriefingSharing, PermissionMode, Role
 from plural.security.identity import Identity, build_hub_proof
 
 RELAY = "wss://relay.test"
@@ -480,19 +481,41 @@ async def test_a_room_on_a_relay_the_hub_does_not_know_is_shown_without_an_addre
     assert shared.hub.rooms()[0]["url"] == URL
 
 
-async def test_who_the_host_lets_write_writes_in_all_its_rooms(shared: Shared) -> None:
+async def test_who_the_host_lets_write_writes_in_its_other_rooms_of_the_channel(
+    shared: Shared,
+) -> None:
     owner = await shared.owner()
     await shared.member()
     writers = shared.tmp_path / "data" / "hub_writers.json"
+    channel = shared.hub.channel
     to_writer = ParticipantSetRole(participant_id=MEMBER, role=Role.PARTICIPANT)
     assert await shared.do(owner, to_writer) is None
-    assert json.loads(writers.read_text()) == ["a_mem"]
+    assert json.loads(writers.read_text()) == {channel: ["a_mem"]}
     to_viewer = ParticipantSetRole(participant_id=MEMBER, role=Role.VIEWER)
     assert await shared.do(owner, to_viewer) is None
-    assert json.loads(writers.read_text()) == []
+    assert json.loads(writers.read_text()) == {}
 
-    # Another room of this computer let them write: here they write from their next arrival.
+    async def role_on_arrival() -> Role:
+        welcome = (await shared.member()).first(SessionWelcome)
+        assert welcome is not None
+        return welcome.participant.role
+
+    # Let in to write in another channel, or by 0.4.7's list for the whole computer: not here.
+    writers.write_text(json.dumps({"ch_other": ["a_mem"]}))
+    assert await role_on_arrival() is Role.VIEWER
     writers.write_text('["a_mem"]')
+    assert await role_on_arrival() is Role.VIEWER
+
+    # Another room of this channel let them write: here they write from their next arrival.
+    writers.write_text(json.dumps({channel: ["a_mem"]}))
+    assert await role_on_arrival() is Role.PARTICIPANT
+
+
+async def test_nobody_is_let_write_on_their_own_into_a_room_in_danger(shared: Shared) -> None:
+    owner = await shared.owner()
+    assert await shared.do(owner, PermissionModeSet(mode=PermissionMode.DANGER)) is None
+    writers = shared.tmp_path / "data" / "hub_writers.json"
+    writers.write_text(json.dumps({shared.hub.channel: ["a_mem"]}))
     welcome = (await shared.member()).first(SessionWelcome)
     assert welcome is not None
-    assert welcome.participant.role is Role.PARTICIPANT
+    assert welcome.participant.role is Role.VIEWER

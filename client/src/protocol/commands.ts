@@ -112,6 +112,7 @@ export interface CommandsSchema {
     | SessionFork
     | PromptModeSet
     | ApproverSet
+    | TrustedSet
     | HostHandoverOffer
     | HostHandoverAnswer
     | HostHandoverFetch
@@ -403,6 +404,17 @@ export interface ApproverSet {
   enabled: boolean;
   participant_id: string;
   type?: "approver.set";
+}
+/**
+ * The host trusts a participant: what their own prompts start runs as in danger mode.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "TrustedSet".
+ */
+export interface TrustedSet {
+  enabled: boolean;
+  participant_id: string;
+  type?: "trusted.set";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

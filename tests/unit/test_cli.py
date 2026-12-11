@@ -116,7 +116,11 @@ def test_host_passes_the_chat_mode_flag(
 
 def test_ready_line_is_one_json_object() -> None:
     line = main.ready_line(
-        "r_1", "ws://h/r_1?invite=a", "ws://h/r_1?token=t", "https://h/mcp/r_1/s"
+        "r_1",
+        "ws://h/r_1?invite=a",
+        "ws://h/r_1?token=t",
+        "https://h/mcp/r_1/s",
+        local_link="ws://127.0.0.1:1/r_1?token=t",
     )
     assert "\n" not in line
     assert json.loads(line) == {
@@ -124,6 +128,7 @@ def test_ready_line_is_one_json_object() -> None:
         "room": "r_1",
         "guest_link": "ws://h/r_1?invite=a",
         "host_link": "ws://h/r_1?token=t",
+        "local_link": "ws://127.0.0.1:1/r_1?token=t",
         "import_url": "https://h/mcp/r_1/s",
         "version": __version__,
         "protocol": PROTOCOL_VERSION,

@@ -101,6 +101,12 @@ class ApproverChanged(EventBase):
     enabled: bool
 
 
+class TrustedChanged(EventBase):
+    type: Literal["trusted.changed"] = "trusted.changed"
+    participant_id: str
+    enabled: bool
+
+
 class HostHandoverOffered(EventBase):
     type: Literal["host.handover_offered"] = "host.handover_offered"
     participant_id: str
@@ -711,6 +717,7 @@ Event = Annotated[
     | ParticipantRevoked
     | PromptModeChanged
     | ApproverChanged
+    | TrustedChanged
     | HostHandoverOffered
     | HostHandoverAccepted
     | HostHandoverEnded

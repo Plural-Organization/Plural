@@ -46,7 +46,9 @@ on request. It starts nothing by itself and holds no state a host does not alrea
 - **Rooms.** `POST /v1/rooms {folder, title?}` starts `plural-host host --json --workspace <folder>`
   as a child, waits for its `ready` line and returns `{room, guest_link, host_link}`. `GET /v1/rooms`
   lists the rooms the daemon started; `DELETE /v1/rooms/{room}` closes the child's stdin. When the
-  daemon stops, its hosts stop. At most 5 rooms at once.
+  daemon stops, its hosts stop. At most 30 rooms at once, a fuse and not a quota (ADR 0038).
+  `PUT` and `DELETE /v1/rooms/{room}/relay` open a running room to other computers and close it (ADR 0038).
+  With `relay_on_request` in the body of a start, a resume or an import, the room is off the relay until then.
 - **Sessions.** A session outlives its host: its history stays in the computer's session store. `GET
   /v1/sessions` lists them (id, title, the folder's *name*, whether the folder still exists, prompts,
   team, last use, whether it runs now) and `POST /v1/sessions/{room}/resume` starts `plural-host host

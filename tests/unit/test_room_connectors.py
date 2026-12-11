@@ -40,6 +40,7 @@ class FakeHub:
         *,
         query: str = "",
         idempotency_key: str | None = None,
+        timeout: float | None = None,
     ) -> bytes:
         self.asked.append((method, path, query, data))
         if method == "GET":

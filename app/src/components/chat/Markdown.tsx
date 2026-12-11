@@ -163,7 +163,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
             );
         }
       })}
-      {streaming ? <span aria-hidden className="inline-block h-4 w-1.5 translate-y-0.5 rounded-sm bg-foreground/60 motion-safe:animate-pulse" /> : null}
+      {streaming ? <span aria-hidden className="inline-block h-4 w-1.5 translate-y-0.5 rounded-sm bg-foreground/60" /> : null}
     </div>
   );
 });

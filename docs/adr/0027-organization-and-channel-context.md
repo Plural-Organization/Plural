@@ -46,6 +46,13 @@ suggest an entry for either (`proposed: true`); it waits as `proposed` until som
 written it takes it in. Only an entry's author or an admin archives it. An archived channel's context
 is read-only.
 
+An owner or admin may let one member's agents write the channels' context at once
+(`agent_writes_context` on the member, set with `PATCH /v1/orgs/{organization}/members/{account}`,
+by whoever may change that member's sharing). The host still sends an agent's page as a suggestion
+with `source.by: agent`; the hub makes it active when its author has the flag and the page is a
+channel's. The organization's own context always waits for a person. The page keeps its source, so
+everyone sees an agent wrote it, and its history, so it can be undone.
+
 ### Seen as it changes
 
 Each change is a `context` event in the organization's event stream, so an open context page and a
@@ -69,7 +76,7 @@ free text, limited in length and to printable characters.
 - A page is deleted for good only once put away (or while still a suggestion), with the pages
   under it and all its versions, by its author or an admin; the organization's pages by owners
   and admins. Deleting sends a `removed` event.
-- A suggestion from an agent never reaches the context without a person, so the context stays what
-  the team agreed.
+- A suggestion from an agent reaches the context without a person only in a channel, and only for
+  members an owner or admin chose; otherwise the context stays what the team agreed.
 - Pictures and files in the organization's own pages need an upload of their own; until then they
   live in channel pages.

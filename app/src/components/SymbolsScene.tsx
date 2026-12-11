@@ -81,7 +81,7 @@ function rgb(probe: CanvasRenderingContext2D, colour: string): [number, number, 
 
 const mix = (a: [number, number, number], b: [number, number, number], k: number) => a.map((value, index) => value + ((b[index] ?? 0) - value) * k);
 
-export function SymbolsScene() {
+export function SymbolsScene({ still = false }: { still?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -141,7 +141,7 @@ export function SymbolsScene() {
     let frame = 0;
     let last = 0;
     let lost = false;
-    const now = () => (motion.matches ? 8 : (performance.now() - began) / 1000 + 8);
+    const now = () => (motion.matches || still ? 8 : (performance.now() - began) / 1000 + 8);
     const loop = (stamp: number) => {
       frame = requestAnimationFrame(loop);
       // The picture moves slowly and in cells: twenty frames a second is all it shows.
@@ -155,20 +155,18 @@ export function SymbolsScene() {
       if (lost) return;
       colours();
       draw(now());
-      if (!motion.matches && !document.hidden) frame = requestAnimationFrame(loop);
+      // Nothing moves behind a chat, or while the window is not in front.
+      if (!motion.matches && !still && !document.hidden && !document.documentElement.hasAttribute("data-unfocused")) frame = requestAnimationFrame(loop);
     };
     const resize = new ResizeObserver(() => {
       size();
       if (!lost) draw(now());
     });
     resize.observe(canvas);
-    // The theme writes its colours on the root element; repaint with them when they change.
-    const theme = new MutationObserver(() => {
-      if (lost) return;
-      colours();
-      draw(now());
-    });
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    // The theme writes its colours on the root element, and the window marks it when it is not in
+    // front: repaint, and start or stop, when either changes.
+    const theme = new MutationObserver(sync);
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-unfocused"] });
     const onLost = (event: Event) => {
       event.preventDefault();
       lost = true;
@@ -190,6 +188,6 @@ export function SymbolsScene() {
       gl.deleteBuffer(quad);
       gl.deleteProgram(program);
     };
-  }, []);
+  }, [still]);
   return <canvas ref={ref} className="absolute inset-0 size-full" />;
 }

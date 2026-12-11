@@ -2,12 +2,12 @@
 // the shared client (ADR 0022). The screens name a folder by its path; the engine names it by an id that the
 // person's own dialog or the engine's lists gave, which is kept here.
 import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type StartedRoom } from "@plural/client";
-import { daemon, type Hosted, type SavedSession } from "~/platform";
+import { daemon, shell, type Hosted, type SavedSession } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
 
-/** The relay lets a computer open five rooms at once; one is left for the terminal. */
-export const MAX_HOSTED = 4;
+/** The rooms the engine runs at once on one computer (`MAX_ROOMS` in its `daemon/rooms.py`), not counting a terminal's. */
+export const MAX_ROOMS = 30;
 
 // The folder ids the engine gave, by path. They last while the engine's daemon runs.
 const ids = new Map<string, string>();
@@ -32,12 +32,27 @@ export function toHosted(room: StartedRoom, fallbackFolder = ""): Hosted {
   return {
     room: room.room,
     folder: path ?? (fallbackFolder === "" ? room.folder : fallbackFolder),
-    hostLink: room.host_link,
-    guestLink: room.guest_link,
+    ...linksOf(room),
     note: room.notes && room.notes.length > 0 ? room.notes.join(" ") : null,
     external: room.external === true,
     ...(room.organization === undefined ? {} : { organization: room.organization }),
   };
+}
+
+// A browser page stays on the relay: not every browser lets an https page open a socket to this computer.
+const desktop = (): boolean => shell().kind === "desktop";
+
+function linksOf(room: StartedRoom): Pick<Hosted, "hostLink" | "guestLink" | "relayLink"> {
+  const here = room.local_link ?? "";
+  return { hostLink: here !== "" && desktop() ? here : room.host_link, guestLink: room.guest_link, relayLink: room.host_link === here ? null : room.host_link };
+}
+
+/** Opens a running room to people on other computers, or closes it to them. Answers the room with its links as they are now. */
+export async function setReach(room: Hosted, open: boolean): Promise<Hosted> {
+  if ((room.relayLink !== null) === open) return room;
+  const { guestLink, relayLink } = linksOf(await daemon().setRoomRelay(room.room, open));
+  // The way this app came in still works, so the open session is not connected anew.
+  return { ...room, guestLink, relayLink };
 }
 
 export async function listHosted(): Promise<Hosted[]> {
@@ -113,20 +128,28 @@ export const takesAudience = async (): Promise<boolean> => (await daemon().statu
 /**
  * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this
  * computer, which a helper's private work needs; with `channel` it is shared there, a saved session
- * with its past. A new room's folder must be one the engine named. `place` says who sees a new shared
- * room, or which organization a new private one belongs to.
+ * with its past. Any other room started from the desktop app is off the relay until it is shared. A new
+ * room's folder must be one the engine named. `place` says who sees a new shared room, or which
+ * organization a new private one belongs to.
  */
 export async function startRoom(folder: string, resume: string | null, local = false, channel?: string, place: Pick<RoomOptions, "audience" | "organization"> = {}): Promise<Hosted> {
-  if (resume !== null && isForeign(resume)) return toHosted(await daemon().openImport(resume), folder);
-  if (resume !== null) return toHosted(await daemon().resumeSession(resume, channel), folder);
+  const relayOnRequest = desktop() && !local && channel === undefined;
+  if (resume !== null && isForeign(resume)) return toHosted(await daemon().openImport(resume, relayOnRequest), folder);
+  if (resume !== null) return toHosted(await daemon().resumeSession(resume, { ...(channel === undefined ? {} : { channel }), relayOnRequest }), folder);
   const id = ids.get(folder);
   if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
-  return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);
+  return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(relayOnRequest ? { relayOnRequest } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);
 }
 
 /** A room this app can end: not one a terminal hosts. */
 export async function stopRoom(room: Hosted): Promise<void> {
-  if (!room.external) await daemon().stopRoom(room.room);
+  if (room.external) return;
+  try {
+    await daemon().stopRoom(room.room);
+  } catch (error) {
+    // One the engine does not run is stopped already, as after the engine restarted: "Start again" goes on to start it.
+    if (!(error instanceof DaemonError && error.code === "no_room")) throw error;
+  }
 }
 
 export function touch(room: string): void {
@@ -134,23 +157,12 @@ export function touch(room: string): void {
 }
 
 /** The rooms to end so one more fits, the ones looked at longest ago first; never `keep`, never a terminal's. */
-export function toMakeRoom(hosted: readonly Hosted[], keep: string | null, limit = MAX_HOSTED): Hosted[] {
-  const mine = hosted.filter((room) => !room.external && room.room !== keep);
-  const surplus = hosted.length - limit + 1;
-  if (surplus <= 0) return [];
-  return [...mine].sort((a, b) => (used.get(a.room) ?? 0) - (used.get(b.room) ?? 0)).slice(0, surplus);
-}
-
-/** The daemon's own limit for one computer, a terminal's rooms included. */
-export const DAEMON_ROOMS = 5;
-
-/**
- * The sessions to end so one more room fits. A terminal's room already holds the place kept for it:
- * then only the daemon's own limit counts.
- */
 export function roomsToEnd(hosted: readonly Hosted[], keep: string | null): Hosted[] {
-  const terminals = hosted.filter((room) => room.external).length;
-  return toMakeRoom(hosted, keep, Math.min(MAX_HOSTED + terminals, DAEMON_ROOMS));
+  const mine = hosted.filter((room) => !room.external);
+  return mine
+    .filter((room) => room.room !== keep)
+    .sort((a, b) => (used.get(a.room) ?? 0) - (used.get(b.room) ?? 0))
+    .slice(0, Math.max(0, mine.length - MAX_ROOMS + 1));
 }
 
 // A session that ended while the person was deciding is already out of the way; one that would not
@@ -162,20 +174,14 @@ async function endRooms(rooms: readonly Hosted[]): Promise<void> {
 /**
  * Starts a room, ending another only when the person says so: a session someone may be working in is
  * never stopped behind their back. `ask` names the sessions that would end and answers yes or no; a no
- * starts nothing and returns null. While the computer still has a place, the new room starts first, so a
- * start that fails ends nothing.
+ * starts nothing and returns null. The engine has no place until they have ended, so they end first.
  */
 export async function startMakingRoom(hosted: readonly Hosted[], keep: string | null, ask: (ending: Hosted[]) => Promise<boolean>, begin: () => Promise<Hosted>): Promise<Hosted | null> {
   const ending = roomsToEnd(hosted, keep);
-  if (ending.length === 0) return begin();
-  if (!(await ask(ending))) return null;
-  if (hosted.length < DAEMON_ROOMS) {
-    const entry = await begin();
+  if (ending.length > 0) {
+    if (!(await ask(ending))) return null;
     await endRooms(ending);
-    return entry;
   }
-  // Full even with the terminal's place taken: the person agreed to end these first.
-  await endRooms(ending);
   return begin();
 }
 

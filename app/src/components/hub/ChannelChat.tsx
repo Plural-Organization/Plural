@@ -9,6 +9,7 @@ import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
 import { prepare, record, type Pending, type Recording } from "~/state/attachments";
+import { changeDraft, sendDraft, useChatDraft } from "~/state/chatDrafts";
 import { threadOf, typers, useChat, type ChatSnapshot, type OrgChat } from "~/state/chat";
 import { hub } from "~/state/hub";
 import { Attachments, PendingTray, RecordingBar } from "./Attachments";
@@ -405,13 +406,15 @@ function Typing({ names }: { names: string[] }) {
   );
 }
 
-function Composer({ placeholder, people, replying, onCancelReply, onSend, onTyping, disabled, dropped }: { placeholder: string; people: ChatPeople; replying: ChatMessage | null; onCancelReply: () => void; onSend: (body: string, mentions: string[], pending: Pending[]) => Promise<void>; onTyping: () => void; disabled?: string | null; dropped: File[] }) {
-  const [text, setText] = useState("");
-  const [pending, setPending] = useState<Pending[]>([]);
+const takenDrops = new WeakSet<File[]>();
+
+function Composer({ thread, placeholder, people, replying, onCancelReply, onSend, onTyping, disabled, dropped }: { thread: string; placeholder: string; people: ChatPeople; replying: ChatMessage | null; onCancelReply: () => void; onSend: (body: string, mentions: string[], pending: Pending[]) => Promise<void>; onTyping: () => void; disabled?: string | null; dropped: File[] }) {
+  const { text, pending, busy, problem } = useChatDraft(thread);
+  const setText = (next: string) => changeDraft(thread, (draft) => ({ ...draft, text: next }));
+  const setPending = (change: (now: Pending[]) => Pending[]) => changeDraft(thread, (draft) => ({ ...draft, pending: change(draft.pending) }));
+  const setProblem = (next: string | null) => changeDraft(thread, (draft) => ({ ...draft, problem: next }));
   const [recording, setRecording] = useState<Recording | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
   const [caret, setCaret] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null);
   const asking = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
@@ -434,7 +437,11 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
   };
 
   useEffect(() => {
-    if (dropped.length > 0) void add(dropped);
+    // Once: the composer comes back with the same drop when the chat is opened again.
+    if (dropped.length > 0 && !takenDrops.has(dropped)) {
+      takenDrops.add(dropped);
+      void add(dropped);
+    }
   }, [dropped]);
 
   const startRecording = async () => {
@@ -460,17 +467,9 @@ function Composer({ placeholder, people, replying, onCancelReply, onSend, onTypi
     const files = [...pending, ...extra];
     if ((body === "" && files.length === 0) || busy) return;
     const mentions = mentionable(people).filter((member) => new RegExp(`@${member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![^\\s@,.!?:;])`, "i").test(body)).map((member) => member.account_id);
-    setBusy(true);
-    setProblem(null);
     try {
-      await onSend(body, mentions, files);
-      setText("");
-      for (const item of files) if (item.preview) URL.revokeObjectURL(item.preview);
-      setPending([]);
-    } catch (error) {
-      setProblem(reason(error));
+      await sendDraft(thread, body, files, extra, () => onSend(body, mentions, files), reason);
     } finally {
-      setBusy(false);
       field.current?.focus();
     }
   };
@@ -654,6 +653,8 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
       ) : null}
       <Messages chat={chat} state={state} thread={thread} people={people} topicOf={topicOf} actions={actions} intro={intro} />
       <Composer
+        key={thread}
+        thread={thread}
         placeholder={placeholder}
         people={people}
         replying={replying}

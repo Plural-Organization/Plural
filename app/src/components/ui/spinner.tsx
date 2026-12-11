@@ -1,12 +1,12 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code), MIT License.
+// Four dots that take turns lighting up. Only their opacity changes: a turning icon inside the
+// chat's masked scroll area made the whole area repaint on every frame.
 import { useGT } from "~/lib/shims";
-import { LoaderCircleIcon } from "lucide-react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { observeVisibleAnimation } from "~/lib/shims";
 import { cn } from "~/lib/utils";
 
 // No default size: inside a Button the parent's svg rule sizes the glyph.
-const spinnerVariants = cva("motion-safe:visible-animate-spin", {
+const spinnerVariants = cva("working-dots", {
   variants: {
     size: {
       xs: "size-3",
@@ -22,21 +22,24 @@ const spinnerVariants = cva("motion-safe:visible-animate-spin", {
   defaultVariants: { tone: "current" },
 });
 
-function Spinner({
-  className,
-  size,
-  tone,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof LoaderCircleIcon> & VariantProps<typeof spinnerVariants>) {
+function Spinner({ className, size, tone, ...props }: React.ComponentPropsWithoutRef<"svg"> & VariantProps<typeof spinnerVariants>) {
   const gt = useGT();
   return (
-    <LoaderCircleIcon
+    <svg
+      viewBox="0 0 16 16"
+      width="24"
+      height="24"
+      fill="currentColor"
       aria-label={gt("Loading")}
-      ref={observeVisibleAnimation}
-      className={cn(spinnerVariants({ size, tone }), className)}
       role="status"
+      className={cn(spinnerVariants({ size, tone }), className)}
       {...props}
-    />
+    >
+      <circle cx="8" cy="3" r="2" />
+      <circle cx="13" cy="8" r="2" />
+      <circle cx="8" cy="13" r="2" />
+      <circle cx="3" cy="8" r="2" />
+    </svg>
   );
 }
 

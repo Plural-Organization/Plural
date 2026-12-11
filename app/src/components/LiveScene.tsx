@@ -2,6 +2,7 @@
 // Each layer is blurred once and then only moved, so the compositor carries the motion; the colours
 // come from CSS (see .live-* in index.css) and differ for light and dark.
 import type { LiveKind } from "~/lib/wallpapers";
+import { cn } from "~/lib/utils";
 import { SymbolsScene } from "./SymbolsScene";
 
 /** Light swooshes across the sky, the way a 2000s desktop drew them. */
@@ -27,11 +28,12 @@ function Ribbons() {
   );
 }
 
-export function LiveScene({ kind }: { kind: LiveKind }) {
-  if (kind === "symbols") return <SymbolsScene />;
+/** `still` holds the scene in place: behind a chat it is a picture, not a film. */
+export function LiveScene({ kind, still = false }: { kind: LiveKind; still?: boolean }) {
+  if (kind === "symbols") return <SymbolsScene still={still} />;
   if (kind === "aero") {
     return (
-      <div className="live-scene live-aero absolute inset-0">
+      <div className={cn("live-scene live-aero absolute inset-0", still && "live-still")}>
         <div className="live-flare absolute" />
         <Ribbons />
       </div>
@@ -39,7 +41,7 @@ export function LiveScene({ kind }: { kind: LiveKind }) {
   }
   if (kind === "chrome") {
     return (
-      <div className="live-scene live-chrome absolute inset-0">
+      <div className={cn("live-scene live-chrome absolute inset-0", still && "live-still")}>
         <span className="live-metal live-metal-a absolute" />
         <span className="live-metal live-metal-b absolute" />
         <span className="live-metal live-metal-c absolute" />
@@ -48,7 +50,7 @@ export function LiveScene({ kind }: { kind: LiveKind }) {
     );
   }
   return (
-    <div className="live-scene live-iris absolute inset-0">
+    <div className={cn("live-scene live-iris absolute inset-0", still && "live-still")}>
       <span className="live-pearl live-pearl-a absolute" />
       <span className="live-pearl live-pearl-b absolute" />
       <span className="live-pearl live-pearl-c absolute" />

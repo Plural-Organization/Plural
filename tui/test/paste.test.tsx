@@ -21,12 +21,14 @@ afterEach(() => {
 
 async function until(setup: Setup, check: () => boolean, timeout = 3000): Promise<void> {
   const deadline = Date.now() + timeout;
+  // Render before each look: a frame read while a key's render is still going fails with OutputBusy.
+  await setup.renderOnce();
   while (!check()) {
     if (Date.now() > deadline) {
       throw new Error(`timed out in:\n${setup.captureCharFrame()}`);
     }
-    await setup.renderOnce();
     await new Promise((resolve) => setTimeout(resolve, 25));
+    await setup.renderOnce();
   }
 }
 

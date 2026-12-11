@@ -1,0 +1,143 @@
+{
+  "room": "r_01M9VECT0R5",
+  "host_key": "gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q",
+  "earlier_host_key": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+  "guest_ephemeral_private": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+  "hello": {
+    "type": "seal.hello",
+    "v": 1,
+    "ephemeral": "eaYx7t4b-cmPEgMs3q3Q56B5OY_HhriMyEbsia-FpRo"
+  },
+  "welcome": {
+    "type": "seal.welcome",
+    "ephemeral": "Z13VdO13iTELPS52gfN5C0ZsdzsVIf7PNld5WDcepS8",
+    "host_key": "gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q",
+    "signature": "KmbWjz_OC8jWEg8cjv8J1IJjcvznGwLVrRk2nKgUbnD8XzL_RSzDQEqGLp7uUzi4tZWU-VyyzLtU0z0S8_mnCQ",
+    "successions": [
+      "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsInRvX2tleSI6ImdUbDNEcWg5RjE5V28xUm13MHgtek11TmlwRzA3amVpWGZZUFc0X0pzNVEiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.tjtPCVFR-WXlsXeA6xDe53xff52TFN63u12LI-1wnUarZFWm6ZZjMVg-VNV738-oRYLZqbMDqELua5Qa4xoWCg"
+    ]
+  },
+  "to_host": [
+    {
+      "plain": "{\"type\":\"session.hello\",\"payload\":{\"token\":\"secret\"}}",
+      "sealed": "pHlSmQsraLHkGFzH-NQCzCvlSZ899NYQFm00LF74z7xY6laGkcoLdPMKYe5FrQvuxVMZdH9VYAvJv_2QY696O9_p-2EQ"
+    },
+    {
+      "plain": "второе сообщение",
+      "sealed": "3U5u-ucfRRWhU9OisZRTZe-1hwisDwAekNGiMrbENgUqRkaErU648WPSG653oMs"
+    }
+  ],
+  "to_guest": [
+    {
+      "plain": "{\"type\":\"session.welcome\"}",
+      "sealed": "8Pou1VoaoNyF9e8WZi0HsclY2uOW4KUD6iy2D7_J-GIoywc9v3Z6kLH8"
+    },
+    {
+      "plain": "ответ 😀",
+      "sealed": "ax948nRF88m0ZS4Ofr2kdt43pCRqyLZ90WrK15Ofig"
+    }
+  ],
+  "trust": [
+    {
+      "name": "the key it knows",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "successions": [],
+      "follows": true
+    },
+    {
+      "name": "another key",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg",
+      "successions": [],
+      "follows": false
+    },
+    {
+      "name": "handed over twice",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E",
+      "successions": [
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsInRvX2tleSI6ImdUbDNEcWg5RjE5V28xUm13MHgtek11TmlwRzA3amVpWGZZUFc0X0pzNVEiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.tjtPCVFR-WXlsXeA6xDe53xff52TFN63u12LI-1wnUarZFWm6ZZjMVg-VNV738-oRYLZqbMDqELua5Qa4xoWCg",
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsInRvX2tleSI6IjdVa294aWpSd3NicTZRTTRrRm1WWVNsWkp6cGNZX2syTnNGR0ZLeUhOOUUiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.ht9dqotGGuo6vTopuIgFNahlY-QVLSrBlTc_S9rxdJUUvLWaKJGaJDX7A3K4JYv0vhQ6n9398v_M_vt8s2R_BQ"
+      ],
+      "follows": true
+    },
+    {
+      "name": "known since the second host",
+      "expected": "gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q",
+      "key": "7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E",
+      "successions": [
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsInRvX2tleSI6ImdUbDNEcWg5RjE5V28xUm13MHgtek11TmlwRzA3amVpWGZZUFc0X0pzNVEiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.tjtPCVFR-WXlsXeA6xDe53xff52TFN63u12LI-1wnUarZFWm6ZZjMVg-VNV738-oRYLZqbMDqELua5Qa4xoWCg",
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsInRvX2tleSI6IjdVa294aWpSd3NicTZRTTRrRm1WWVNsWkp6cGNZX2syTnNGR0ZLeUhOOUUiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.ht9dqotGGuo6vTopuIgFNahlY-QVLSrBlTc_S9rxdJUUvLWaKJGaJDX7A3K4JYv0vhQ6n9398v_M_vt8s2R_BQ"
+      ],
+      "follows": true
+    },
+    {
+      "name": "back at the first host",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "successions": [
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsInRvX2tleSI6ImdUbDNEcWg5RjE5V28xUm13MHgtek11TmlwRzA3amVpWGZZUFc0X0pzNVEiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.tjtPCVFR-WXlsXeA6xDe53xff52TFN63u12LI-1wnUarZFWm6ZZjMVg-VNV738-oRYLZqbMDqELua5Qa4xoWCg",
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsInRvX2tleSI6IjdVa294aWpSd3NicTZRTTRrRm1WWVNsWkp6cGNZX2syTnNGR0ZLeUhOOUUiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.ht9dqotGGuo6vTopuIgFNahlY-QVLSrBlTc_S9rxdJUUvLWaKJGaJDX7A3K4JYv0vhQ6n9398v_M_vt8s2R_BQ",
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiN1Vrb3hpalJ3c2JxNlFNNGtGbVZZU2xaSnpwY1lfazJOc0ZHRkt5SE45RSIsInRvX2tleSI6ImlvamozWFFKOFpYOVV0c3RQTHBkY3NwbkNiOGRsQkliODNTSUFiUVBiMXciLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.ycczVxk-NJFiNxsylch7YsQtUODVHy2D_Hj81G3yKaylav0vPz19C0AIDgb61LeVzAcva-GuXWm_aEXX9-IiDA"
+      ],
+      "follows": true
+    },
+    {
+      "name": "a step is missing",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E",
+      "successions": [
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsInRvX2tleSI6IjdVa294aWpSd3NicTZRTTRrRm1WWVNsWkp6cGNZX2syTnNGR0ZLeUhOOUUiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.ht9dqotGGuo6vTopuIgFNahlY-QVLSrBlTc_S9rxdJUUvLWaKJGaJDX7A3K4JYv0vhQ6n9398v_M_vt8s2R_BQ"
+      ],
+      "follows": false
+    },
+    {
+      "name": "the chain leads to someone else",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg",
+      "successions": [
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsInRvX2tleSI6ImdUbDNEcWg5RjE5V28xUm13MHgtek11TmlwRzA3amVpWGZZUFc0X0pzNVEiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.tjtPCVFR-WXlsXeA6xDe53xff52TFN63u12LI-1wnUarZFWm6ZZjMVg-VNV738-oRYLZqbMDqELua5Qa4xoWCg",
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsInRvX2tleSI6IjdVa294aWpSd3NicTZRTTRrRm1WWVNsWkp6cGNZX2syTnNGR0ZLeUhOOUUiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.ht9dqotGGuo6vTopuIgFNahlY-QVLSrBlTc_S9rxdJUUvLWaKJGaJDX7A3K4JYv0vhQ6n9398v_M_vt8s2R_BQ"
+      ],
+      "follows": false
+    },
+    {
+      "name": "the new host is an older one",
+      "expected": "7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E",
+      "key": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "successions": [
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsInRvX2tleSI6ImdUbDNEcWg5RjE5V28xUm13MHgtek11TmlwRzA3amVpWGZZUFc0X0pzNVEiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.tjtPCVFR-WXlsXeA6xDe53xff52TFN63u12LI-1wnUarZFWm6ZZjMVg-VNV738-oRYLZqbMDqELua5Qa4xoWCg",
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiZ1RsM0RxaDlGMTlXbzFSbXcweC16TXVOaXBHMDdqZWlYZllQVzRfSnM1USIsInRvX2tleSI6IjdVa294aWpSd3NicTZRTTRrRm1WWVNsWkp6cGNZX2syTnNGR0ZLeUhOOUUiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.ht9dqotGGuo6vTopuIgFNahlY-QVLSrBlTc_S9rxdJUUvLWaKJGaJDX7A3K4JYv0vhQ6n9398v_M_vt8s2R_BQ"
+      ],
+      "follows": false
+    },
+    {
+      "name": "for another room",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q",
+      "successions": [
+        "eyJyb29tIjoicl8wMU05QU4wVEhFUiIsImZyb21fa2V5IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsInRvX2tleSI6ImdUbDNEcWg5RjE5V28xUm13MHgtek11TmlwRzA3amVpWGZZUFc0X0pzNVEiLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.TvLoxP6Vq5VROUxvWwTPjxE0spznCyEDIRjv1Tfy2AbhTG7FcsxKZE1tzsD3THD-C5Y5UvzsTAUwo42bvJfPDQ"
+      ],
+      "follows": false
+    },
+    {
+      "name": "signed by the new host",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg",
+      "successions": [
+        "eyJyb29tIjoicl8wMU05VkVDVDBSNSIsImZyb21fa2V5IjoiaW9qajNYUUo4Wlg5VXRzdFBMcGRjc3BuQ2I4ZGxCSWI4M1NJQWJRUGIxdyIsInRvX2tleSI6Il9SY2tPRnFneDF0ay0zak5ZQy1oMlpIOTZfZHJFOFdPMXdMcXlEWHA5aGciLCJsYXN0X3NlcSI6NywiaWF0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJleHAiOiIyMDI2LTAxLTAyVDAzOjA2OjA1WiJ9.JgJUN2v5PzOnw9s3m1HZ8pt5QWGCV0SUTn-6-qX-qehTlcByQjN7BGbtZMulAHpIlzfbGMlEytrDUv68Ma8bAA"
+      ],
+      "follows": false
+    },
+    {
+      "name": "not a statement",
+      "expected": "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "key": "gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q",
+      "successions": [
+        "nonsense"
+      ],
+      "follows": false
+    }
+  ]
+}

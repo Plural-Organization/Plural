@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_CHOICE, type AgentChoice, type PresetId } from "./presets";
 
@@ -9,6 +9,7 @@ function isPresetName(value: unknown): value is PresetId {
 import { isShareMode, type ShareMode } from "./share";
 import { THEME_NAMES, type ThemeName } from "./theme";
 import { dataDir } from "./paths";
+import { ensurePrivateDir } from "./private-dir";
 
 export interface Settings {
   theme: ThemeName;
@@ -102,7 +103,7 @@ export function loadSettings(path: string = settingsPath()): Settings {
 
 export function saveSettings(settings: Settings, path: string = settingsPath()): void {
   try {
-    mkdirSync(dirname(path), { recursive: true });
+    ensurePrivateDir(dirname(path));
     const temporary = `${path}.tmp`;
     writeFileSync(temporary, `${JSON.stringify(settings, null, 2)}\n`, "utf8");
     renameSync(temporary, path);

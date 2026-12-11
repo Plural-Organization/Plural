@@ -74,7 +74,7 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
         )}
         {folder !== null && doc.path ? <OpenInEditor folder={folder} file={doc.path} line={doc.line ?? null} compact /> : null}
         <span aria-live="polite" className="shrink-0 text-2xs text-muted-foreground">
-          {doc.live ? <span className="live-tool-shine">{t("agent is writing")}</span> : doc.kind === "site" ? t("live preview") : t("{count} lines", { count: String(lineCount(doc.text)) })}
+          {doc.live ? t("agent is writing") : doc.kind === "site" ? t("live preview") : t("{count} lines", { count: String(lineCount(doc.text)) })}
         </span>
         <span className="grow" />
         {doc.kind === "site" ? null : (

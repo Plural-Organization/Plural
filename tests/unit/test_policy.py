@@ -161,3 +161,50 @@ def test_guest_run_budget() -> None:
 def test_cache_reads_do_not_count_against_the_budget() -> None:
     policy = Policy(guest_run_tokens=1000)
     assert run_limit(policy, Usage(input_tokens=10, cache_read_tokens=50_000), GUEST) is None
+
+
+def test_the_organizations_pages_are_read_without_asking_in_every_mode() -> None:
+    """They had no rule, so each search asked the host, in auto mode too."""
+    for mode in PermissionMode:
+        policy = Policy().with_mode(mode)
+        for name in ("context_search", "context_read", "context_propose", "channel_read"):
+            call = ToolInvocation(name=name, risk=ToolRisk.READ, subject="deploy freeze")
+            assert evaluate(policy, call, HOST).action is PolicyAction.ALLOW, (mode, name)
+
+
+def test_a_guests_run_asks_before_it_reads_the_team() -> None:
+    """A room link reaches people outside the organization: what the team wrote is not theirs to
+    read through the host's agent unless the host says yes, or trusts them."""
+    trusting = Policy().with_trusted(frozenset({"p_alia"}))
+    for name in ("context_search", "context_read", "context_propose", "channel_read"):
+        call = ToolInvocation(name=name, risk=ToolRisk.READ, subject="deploy freeze")
+        for mode in (PermissionMode.DEFAULT, PermissionMode.AUTO):
+            decision = evaluate(Policy().with_mode(mode), call, GUEST)
+            assert (decision.action, decision.reason) == (
+                PolicyAction.ASK,
+                "guest-originated turn",
+            ), (mode, name)
+        danger = Policy().with_mode(PermissionMode.DANGER)
+        assert evaluate(danger, call, GUEST).action is PolicyAction.ALLOW, name
+        assert evaluate(trusting, call, GUEST).action is PolicyAction.ALLOW, name
+
+
+def test_every_built_in_tool_that_only_reads_has_a_rule() -> None:
+    """A reading tool without a rule falls to "ask", which no mode but danger answers."""
+    import importlib
+    import inspect
+    import pkgutil
+
+    import plural.agent.tools as tools
+    from plural.agent.tools.base import ToolSpec
+    from plural.core.policy.rules import DEFAULT_RULES
+
+    reading: set[str] = set()
+    for found in pkgutil.walk_packages(tools.__path__, tools.__name__ + "."):
+        module = importlib.import_module(found.name)
+        for _, member in inspect.getmembers(module, inspect.isclass):
+            spec = getattr(member, "spec", None)
+            if isinstance(spec, ToolSpec) and spec.risk is ToolRisk.READ:
+                reading.add(spec.name)
+    assert {"read", "grep", "context_search"} <= reading
+    assert [name for name in sorted(reading) if DEFAULT_RULES.resolve(name, "x") is None] == []

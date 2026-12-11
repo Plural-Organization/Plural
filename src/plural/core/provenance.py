@@ -32,6 +32,21 @@ def merge(current: Provenance, incoming: Provenance) -> Provenance:
 
 
 def _merge(current: Provenance, incoming: Provenance) -> Provenance:
+    merged = _pick(current, incoming)
+    # Trust is one person's: once someone else's prompt joins a guest's run, it no longer covers it.
+    mixed = (
+        current.mixed
+        or incoming.mixed
+        or (
+            is_guest_originated(current)
+            and is_guest_originated(incoming)
+            and current.initiator_id != incoming.initiator_id
+        )
+    )
+    return merged.model_copy(update={"mixed": True}) if mixed and not merged.mixed else merged
+
+
+def _pick(current: Provenance, incoming: Provenance) -> Provenance:
     # An inbox item outranks other guests: danger mode may trust them, never it.
     if current.origin is not Origin.INBOX and incoming.origin is Origin.INBOX:
         return incoming

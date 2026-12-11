@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from plural.storage.running import announce, running_dir, running_rooms, withdraw
+from plural.storage.running import announce, readdress, running_dir, running_rooms, withdraw
 
 
 def test_a_room_is_listed_while_its_host_lives_and_gone_after(tmp_path: Path) -> None:
@@ -19,3 +19,15 @@ def test_a_file_left_by_a_dead_host_is_cleaned_up(tmp_path: Path) -> None:
 
     assert running_rooms(tmp_path) == []
     assert list(running_dir(tmp_path).iterdir()) == []
+
+
+def test_new_links_are_written_only_over_the_hosts_own_file(tmp_path: Path) -> None:
+    path = announce(tmp_path, room="r_c", host_link="ws://h/r_c", workspace=Path("/w"))
+    readdress(path, host_link="wss://r/r_c", guest_link="wss://r/r_c?join=j")
+    (entry,) = running_rooms(tmp_path)
+    assert (entry.host_link, entry.guest_link) == ("wss://r/r_c", "wss://r/r_c?join=j")
+
+    # Another host took the room over since.
+    path.write_text(path.read_text().replace(f'"pid":{os.getpid()}', f'"pid":{os.getppid()}'))
+    readdress(path, host_link="ws://old", guest_link="ws://old")
+    assert running_rooms(tmp_path)[0].host_link == "wss://r/r_c"

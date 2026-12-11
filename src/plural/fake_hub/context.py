@@ -170,6 +170,15 @@ class Context:
                 403, "forbidden", "only owners and admins write the organization's context"
             )
         channel_id = channel.id if channel else None
+        # An agent's suggestion for a channel goes straight in when an admin lets its owner's
+        # agents write there; the organization's context always waits for a person.
+        straight_in = (
+            asked.proposed
+            and channel is not None
+            and asked.source is not None
+            and asked.source.by == "agent"
+            and member.agent_writes_context
+        )
         if asked.parent_id is not None:
             self._parent(organization_id, channel_id, asked.parent_id)
         now = self.hub.clock()
@@ -185,7 +194,9 @@ class Context:
             title=asked.title,
             body=asked.body,
             pinned=asked.pinned,
-            status=ContextStatus.PROPOSED if asked.proposed else ContextStatus.ACTIVE,
+            status=ContextStatus.PROPOSED
+            if asked.proposed and not straight_in
+            else ContextStatus.ACTIVE,
             source=asked.source,
             created_by=account,
             created_at=now,
@@ -340,7 +351,14 @@ class Context:
         account, _, _ = await self.hub._identity(request)
         channel, _ = self.hub._channel(str(request.path_params["channel"]), account)
         asked = request.query_params.get("q", "")
-        return self.hub._json(self._hits(channel.organization_id, channel.id, asked))
+        page = self._hits(channel.organization_id, channel.id, asked)
+        if request.query_params.get("live") == "1":
+            # The channel's connectors are asked too, beside the pages (ADR 0036).
+            elsewhere, unreachable = await self.hub.connectors.found(channel.id, account, asked)
+            page = page.model_copy(
+                update={"elsewhere": tuple(elsewhere), "unreachable": tuple(unreachable)}
+            )
+        return self.hub._json(page)
 
     async def brief(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -366,6 +384,7 @@ class Context:
                 channel_id=channel.id,
                 organization=pinned(None),
                 channel=pinned(channel.id),
+                searched=self.hub.connectors.searched(channel.id),
             )
         )
 

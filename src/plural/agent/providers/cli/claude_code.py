@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Final, cast
 from uuid import uuid4
 
 from pydantic import JsonValue
@@ -165,6 +165,12 @@ def _native_calls(message: dict[str, object], names: set[str]) -> tuple[str, lis
                 )
             )
     return "".join(text).strip(), calls
+
+
+# What Claude Code said of each model's window, kept for the sessions that start after.
+_WINDOWS: dict[str, int] = {}
+# No model Claude Code runs takes less; the real window replaces it with the first full answer.
+LEAST_WINDOW: Final = 200_000
 
 
 def _window(result: dict[str, object]) -> int | None:
@@ -344,8 +350,15 @@ class ClaudeCodeProvider(CliProvider):
         await session.close()
 
     async def context_window(self) -> int | None:
-        """The window Claude Code reported with its last answer."""
-        return self._window
+        """The window Claude Code reported with an answer for this model, in this session or an
+        earlier one of this process; until any did, the least a Claude model takes.
+
+        Claude Code names the window only in a finished answer. A turn that calls one of
+        Plural's own tools is cut short before that, so a session that starts with such calls
+        would otherwise sit on the loop's fallback for unknown models, far under the real
+        window, and read as full after one prompt with files.
+        """
+        return self._window or _WINDOWS.get(self._model) or LEAST_WINDOW
 
     async def stream(
         self, request: LlmRequest, *, cancel: asyncio.Event
@@ -533,6 +546,8 @@ class ClaudeCodeProvider(CliProvider):
         session.images += sum(len(message.images) for message in fresh)
         session.sent = request.messages
         self._window = _window(result) or self._window
+        if self._window is not None:
+            _WINDOWS[self._model] = self._window
         self.cache_ttl_s = _cache_ttl(result.get("usage")) or self.cache_ttl_s
         # A result sums every request Claude Code made for this answer; the last one holds the
         # conversation as it now stands.

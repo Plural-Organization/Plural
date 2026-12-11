@@ -2,9 +2,12 @@
 turns it on, and the agent of a room there uses it through the hub without the key. A personal
 connector answers only its owner, and only after they allow it in the room."""
 
+import asyncio
+import json
 from collections.abc import Mapping
 from typing import Any, cast
 
+import pytest
 from pydantic import JsonValue
 from starlette.applications import Starlette
 from tests.integration.test_fake_hub_orgs import Hub, code
@@ -180,3 +183,166 @@ def test_a_connector_must_be_at_a_public_address() -> None:
             "private_address"
         ), url
     assert add(hub, "a_mem", org, "tracker", personal=True).status_code == 201
+
+
+class Searchable(FakeUpstream):
+    """Services with a search of their own, each answering in its shape; one may hang."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.slow: set[str] = set()
+
+    async def tools(self, url: str, token: str | None) -> list[UpstreamTool]:
+        return [*await super().tools(url, token), UpstreamTool("find", "Find", {"type": "object"})]
+
+    async def call(
+        self, url: str, token: str | None, tool: str, arguments: Mapping[str, JsonValue]
+    ) -> tuple[str, bool]:
+        if url in self.slow:
+            await asyncio.sleep(60)
+        if tool != "find":
+            return await super().call(url, token, tool, arguments)
+        if url in self.down:
+            raise UpstreamError("connection refused")
+        self.seen.append((url, token, tool))
+        kind = url.split("//")[1].split(".")[0]
+        asked = arguments.get("query") or arguments.get("jql")
+        rows = [
+            {"title": f"{kind} on {asked}", "url": f"https://{kind}.example/1", "text": "why"},
+            {"title": f"{kind} second", "url": f"https://{kind}.example/2"},
+        ]
+        return json.dumps({"results": rows}), False
+
+
+def searchable(hub: Hub, who: str, org: str, channel: str, name: str, **search: str) -> str:
+    made = add(hub, who, org, name).json()
+    hub.send(who, "PUT", f"/v1/channels/{channel}/connectors/{made['id']}")
+    if search:
+        said = hub.send(who, "PATCH", f"/v1/connectors/{made['id']}", {"search": search})
+        assert said.json()["search"]["tool"] == search["tool"]
+    return str(made["id"])
+
+
+def page(hub: Hub, channel: str, title: str, body: str) -> None:
+    made = hub.send(
+        "a_own", "POST", f"/v1/channels/{channel}/context", {"title": title, "body": body}
+    )
+    assert made.status_code == 201
+
+
+def test_a_search_of_the_context_asks_the_channels_connectors_too() -> None:
+    hub, org, channel, _ = team()
+    fake = Searchable()
+    cast("FakeHub", cast("Starlette", hub.client.app).state.hub).connectors.upstream = fake
+    page(hub, channel, "Deploy freeze", "No deploy on Friday.")
+    jira = searchable(hub, "a_own", org, channel, "jira", tool="find", argument="jql")
+    github = searchable(hub, "a_own", org, channel, "github", tool="find")
+    # On in the channel, but nobody said it can search: it is never asked.
+    searchable(hub, "a_own", org, channel, "notion")
+    # A personal one is never asked by a search.
+    mine = add(hub, "a_mem", org, "linear", personal=True).json()
+    hub.send("a_mem", "PATCH", f"/v1/connectors/{mine['id']}", {"search": {"tool": "find"}})
+
+    search = f"/v1/channels/{channel}/context/search?q=deploy"
+    # Without `live`, only the pages, and no service is called.
+    plain = hub.send("a_mem", "GET", search).json()
+    assert [hit["entry"]["title"] for hit in plain["items"]] == ["Deploy freeze"]
+    assert plain["elsewhere"] == []
+    assert fake.seen == []
+
+    found = hub.send("a_mem", "GET", f"{search}&live=1").json()
+    assert [hit["entry"]["title"] for hit in found["items"]] == ["Deploy freeze"]
+    assert [(hit["connector"], hit["title"], hit["link"]) for hit in found["elsewhere"]] == [
+        ("jira", "jira on deploy", "https://jira.example/1"),
+        ("jira", "jira second", "https://jira.example/2"),
+        ("github", "github on deploy", "https://github.example/1"),
+        ("github", "github second", "https://github.example/2"),
+    ]
+    assert found["unreachable"] == []
+    assert {url for url, _, _ in fake.seen} == {
+        "https://jira.example/mcp",
+        "https://github.example/mcp",
+    }
+    # Each asking is in the call log, with who searched.
+    log = hub.send("a_own", "GET", f"/v1/orgs/{org}/connector-calls").json()["items"]
+    assert sorted((r["connector"], r["tool"], r["room_id"], r["account_id"]) for r in log) == [
+        ("github", "find", None, "a_mem"),
+        ("jira", "find", None, "a_mem"),
+    ]
+
+    # Only whoever may change a connector says which tool searches.
+    said = hub.send("a_mem", "PATCH", f"/v1/connectors/{jira}", {"search": None})
+    assert said.status_code == 403
+    assert (
+        hub.send("a_own", "PATCH", f"/v1/connectors/{github}", {"search": None}).json()["search"]
+        is None
+    )
+    again = hub.send("a_mem", "GET", f"{search}&live=1").json()
+    assert {hit["connector"] for hit in again["elsewhere"]} == {"jira"}
+
+
+def test_a_connector_that_is_down_or_slow_does_not_break_the_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hub, org, channel, _ = team()
+    fake = Searchable()
+    cast("FakeHub", cast("Starlette", hub.client.app).state.hub).connectors.upstream = fake
+    monkeypatch.setattr("plural.fake_hub.connectors.SEARCH_TIMEOUT_S", 0.05)
+    page(hub, channel, "Deploy freeze", "No deploy on Friday.")
+    jira = searchable(hub, "a_own", org, channel, "jira", tool="find")
+    github = searchable(hub, "a_own", org, channel, "github", tool="find")
+    slack = searchable(hub, "a_own", org, channel, "slack", tool="find")
+    fake.down.add("https://jira.example/mcp")
+    fake.slow.add("https://slack.example/mcp")
+
+    found = hub.send("a_mem", "GET", f"/v1/channels/{channel}/context/search?q=deploy&live=1")
+
+    assert found.status_code == 200
+    body = found.json()
+    assert [hit["entry"]["title"] for hit in body["items"]] == ["Deploy freeze"]
+    assert {hit["connector"] for hit in body["elsewhere"]} == {"github"}
+    assert sorted(body["unreachable"]) == sorted([jira, slack])
+    assert github not in body["unreachable"]
+
+
+def test_someone_outside_the_channels_organization_searches_nothing() -> None:
+    hub, org, channel, _ = team()
+    fake = Searchable()
+    cast("FakeHub", cast("Starlette", hub.client.app).state.hub).connectors.upstream = fake
+    searchable(hub, "a_own", org, channel, "jira", tool="find")
+
+    found = hub.send("a_out", "GET", f"/v1/channels/{channel}/context/search?q=deploy&live=1")
+
+    assert found.status_code in (403, 404)
+    assert fake.seen == []
+
+
+def test_a_rooms_brief_names_the_services_its_search_covers() -> None:
+    hub, org, channel, _ = team()
+    upstream(hub)
+    searchable(hub, "a_own", org, channel, "slack", tool="find")
+    searchable(hub, "a_own", org, channel, "notion")
+
+    brief = hub.send("a_mem", "GET", f"/v1/channels/{channel}/context/brief").json()
+
+    assert brief["searched"] == ["Slack"]
+
+
+def test_a_tool_the_search_already_asks_is_not_given_to_the_agent_apart() -> None:
+    hub, org, channel, path = team()
+    cast("FakeHub", cast("Starlette", hub.client.app).state.hub).connectors.upstream = Searchable()
+    searchable(hub, "a_own", org, channel, "slack", tool="find")
+    searchable(hub, "a_own", org, channel, "github")
+    # A personal connector keeps every tool: a search never asks it.
+    mine = add(hub, "a_own", org, "linear", personal=True).json()
+    hub.send("a_own", "PATCH", f"/v1/connectors/{mine['id']}", {"search": {"tool": "find"}})
+
+    listed = tools(hub, path).json()["items"]
+
+    assert sorted((t["connector"], t["name"]) for t in listed) == [
+        ("github", "find"),
+        ("github", "github_read"),
+        ("linear", "find"),
+        ("linear", "linear_read"),
+        ("slack", "slack_read"),
+    ]

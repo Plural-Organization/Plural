@@ -60,7 +60,17 @@ class Sharing(BaseModel):
         return self
 
 
-class StartRoom(Sharing):
+class RelayUse(BaseModel):
+    # Off the relay until somebody opens the room to others; one that was open comes back open.
+    # A client that does not know this leaves it out and gets a room on the relay, as ever.
+    relay_on_request: bool = False
+
+
+class Resume(Sharing, RelayUse):
+    pass
+
+
+class StartRoom(Sharing, RelayUse):
     folder: str
     title: str | None = None
     agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
@@ -279,6 +289,7 @@ class Daemon:
             name=name,
             choice=choice,
             relay=relay,
+            relay_on_request=body.relay_on_request,
             local=body.local,
             channel=body.channel,
         )
@@ -322,6 +333,16 @@ class Daemon:
         room = str(request.path_params["room"])
         label = await self._operations.set_agent(room, body.agent)
         return JSONResponse({"agent": label})
+
+    async def set_room_relay(self, request: Request) -> Response:
+        """PUT opens a running room to other computers, DELETE closes it to them."""
+        self.authorize(request)
+        room = str(request.path_params["room"])
+        on = request.method == "PUT"
+        running = self._operations.rooms.running(room)
+        if on and running is not None and running.local:
+            _require_local(request)
+        return JSONResponse(await self._operations.set_relay(room, on=on))
 
     async def agent_catalog(self, request: Request) -> Response:
         self.authorize(request)
@@ -382,10 +403,10 @@ class Daemon:
         body = await _body(request, AgentSignIn)
         spec = next(spec for spec in tools.SPECS if spec.id == body.tool)
         try:
-            await self._terminal.run(spec.login)
+            await self._terminal.run(spec.sign_in)
         except TerminalUnavailable as error:
-            raise Problem(409, "no_terminal", str(error), command=spec.login) from error
-        return JSONResponse({"command": spec.login})
+            raise Problem(409, "no_terminal", str(error), command=spec.sign_in) from error
+        return JSONResponse({"command": spec.sign_in})
 
     async def list_bridges(self, request: Request) -> Response:
         self.authorize(request)
@@ -463,9 +484,12 @@ class Daemon:
         """Continue a saved session: the same history, in the folder it worked in. A body may
         share it in a channel from now on, its past included."""
         name = self.person(request)
-        sharing = await _body(request, Sharing) if await request.body() else Sharing()
+        asked = await _body(request, Resume) if await request.body() else Resume()
         room, started = await self._operations.resume(
-            str(request.path_params["room"]), name=name, channel=sharing.channel
+            str(request.path_params["room"]),
+            name=name,
+            channel=asked.channel,
+            relay_on_request=asked.relay_on_request,
         )
         return JSONResponse(room, 201 if started else 200)
 
@@ -485,8 +509,11 @@ class Daemon:
         """Continue one of them as a Plural session in the folder it worked in."""
         _require_local(request)
         name = self.person(request)
+        asked = await _body(request, RelayUse) if await request.body() else RelayUse()
         room, started = await self._operations.open_import(
-            str(request.path_params["session"]), name=name
+            str(request.path_params["session"]),
+            name=name,
+            relay_on_request=asked.relay_on_request,
         )
         return JSONResponse(room, 201 if started else 200)
 
@@ -646,6 +673,11 @@ def create_app(
             Route("/v1/rooms/takeover", _guarded(daemon.take_over_room), methods=["POST"]),
             Route("/v1/rooms/{room}", _guarded(daemon.stop_room), methods=["DELETE"]),
             Route("/v1/rooms/{room}/agent", _guarded(daemon.set_room_agent), methods=["PUT"]),
+            Route(
+                "/v1/rooms/{room}/relay",
+                _guarded(daemon.set_room_relay),
+                methods=["PUT", "DELETE"],
+            ),
             Route("/v1/settings", _guarded(daemon.settings)),
             Route("/v1/hub/{path:path}", _guarded(daemon.hub), methods=hub_routes.METHODS),
             Route("/v1/bridges", _guarded(daemon.list_bridges)),

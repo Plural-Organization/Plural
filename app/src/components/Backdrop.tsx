@@ -13,7 +13,7 @@ export function Backdrop({ strength = "full" }: { strength?: "full" | "quiet" })
     // wash of the page colour from below, so the list under the heading stays readable.
     return (
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-        <LiveScene kind={live} />
+        <LiveScene kind={live} still={strength === "quiet"} />
         {strength === "quiet" ? <div className="absolute inset-0" style={{ background: "color-mix(in srgb, var(--background) 78%, transparent)" }} /> : null}
         <div className={cn("absolute inset-x-0 bottom-0", strength === "quiet" ? "h-full" : "h-2/5")} style={{ background: "linear-gradient(to bottom, transparent, color-mix(in srgb, var(--background) 82%, transparent))" }} />
       </div>

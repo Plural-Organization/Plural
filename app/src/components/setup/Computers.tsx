@@ -368,13 +368,14 @@ function RemoteComputer({ computer, onOpen }: { computer: PairedComputer; onOpen
             </>
           )}
           {found.sessions
-            .filter((session) => !session.running)
+            // One that runs there off the relay is not among the rooms: opening it here brings it onto the relay.
+            .filter((session) => !found.rooms.some((room) => room.room === session.room))
             .slice(0, 8)
             .map((session) => (
               <Row key={session.room} title={session.title} note={[session.folder, agoPhrase(session.updated_at)].filter(Boolean).join(" · ")} dim={!session.available}>
                 <Button size="sm" variant="outline" disabled={busy !== null || !session.available} onClick={() => start(session.room, "rooms.resume", { room: session.room })}>
                   {busy === session.room ? <Spinner size="xs" /> : null}
-                  {t("Continue")}
+                  {session.running ? t("Open") : t("Continue")}
                 </Button>
               </Row>
             ))}

@@ -33,6 +33,12 @@ REPLY_CHUNK_BYTES = 512 * 1024
 ACCOUNT_REFUSED = frozenset({4402, 4403})
 # The relay closes a host with this when its own word gave the room to another host's key.
 HANDED_OVER = 4411
+# Another key holds the room on the relay: another computer, or another account. The host keeps
+# trying, slowly, and says so instead of looking like a dropped link.
+ROOM_TAKEN = 4409
+ROOM_TAKEN_REASON = (
+    "Another computer holds this room on the relay. Stop the session there, or start a new one."
+)
 # The relay says nothing when it takes a host in and closes at once when it does not: a host whose
 # socket stays open this long was taken in.
 SETTLE_S = 0.5
@@ -44,7 +50,7 @@ RATE_LIMITED = 4429
 BACKOFF_START_S = 1.0
 BACKOFF_CAP_S = 60.0
 RATE_LIMIT_REASON = (
-    "relay: too many sessions from this computer (limit 5); close a session or use a local share"
+    "the relay takes no more sessions from here now: close one to others, or try again later"
 )
 
 
@@ -102,6 +108,8 @@ class RelayLink:
         # A host that was handed this room carries the old host's word until the relay has taken it.
         self._succession: str | None = None
         self._settled = asyncio.Event()
+        # Why the relay does not take this host in, when it said.
+        self.problem: str | None = None
         self._url = url.rstrip("/")
         self._room = room
         self._signer = signer
@@ -150,14 +158,23 @@ class RelayLink:
             wait = delay
             if error is not None and (refused := _account_refusal(error)) is not None:
                 log.error("relay.account_required", reason=refused)
+                self.problem = refused
                 wait = max(delay, REFUSED_DELAY_S)
+            elif error is not None and _closed_with(error, ROOM_TAKEN):
+                log.warning("relay.room_taken")
+                wait = max(delay, REFUSED_DELAY_S)
+                # Said again as connected once the room is this host's.
+                limited = True
+                self._status(False, ROOM_TAKEN_REASON, wait)
             elif error is not None and _rate_limited(error):
                 wait = backoff_delay(failures)
                 failures += 1
+                # A relay says which of its limits it was; an older one only closes.
+                reason = _close_reason(error) or RATE_LIMIT_REASON
                 if not limited:
                     limited = True
-                    log.warning("relay.rate_limited", reason=RATE_LIMIT_REASON)
-                self._status(False, RATE_LIMIT_REASON, wait)
+                    log.warning("relay.rate_limited", reason=reason)
+                self._status(False, reason, wait)
             else:
                 if error is not None:
                     log.warning("relay.disconnected", error=str(error))
@@ -165,6 +182,7 @@ class RelayLink:
             await asyncio.sleep(wait)
 
     def _status(self, connected: bool, reason: str | None, retry_in_s: float | None) -> None:
+        self.problem = reason
         if self._on_status is not None:
             self._on_status(connected, reason, retry_in_s)
 
@@ -225,12 +243,14 @@ class RelayLink:
                 await inbox.put_external(Disconnected(link))
 
 
-def _handed_over(error: BaseException) -> bool:
+def _closed_with(error: BaseException, code: int) -> bool:
     return (
-        isinstance(error, ConnectionClosed)
-        and error.rcvd is not None
-        and error.rcvd.code == HANDED_OVER
+        isinstance(error, ConnectionClosed) and error.rcvd is not None and error.rcvd.code == code
     )
+
+
+def _handed_over(error: BaseException) -> bool:
+    return _closed_with(error, HANDED_OVER)
 
 
 def _rate_limited(error: BaseException) -> bool:
@@ -239,6 +259,11 @@ def _rate_limited(error: BaseException) -> bool:
         and error.rcvd is not None
         and error.rcvd.code == RATE_LIMITED
     )
+
+
+def _close_reason(error: BaseException) -> str | None:
+    rcvd = error.rcvd if isinstance(error, ConnectionClosed) else None
+    return (rcvd.reason or None) if rcvd is not None else None
 
 
 def _account_refusal(error: BaseException) -> str | None:

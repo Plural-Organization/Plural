@@ -2,7 +2,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
 const room = (change: Record<string, unknown> = {}) => ({ id: "r_1", channel_id: "ch_1", owner_account_id: "a_them", host_machine: "m_1", title: null, repo: null, status: "idle" as const, url: "wss://relay.example/r_1", created_at: "", updated_at: "", ...change });
-const hosted = { room: "r_1", folder: "/work/app", hostLink: "", guestLink: "", note: null, external: false };
+const hosted = { room: "r_1", folder: "/work/app", hostLink: "", guestLink: "", relayLink: null, note: null, external: false };
 const saved = { room: "r_1", title: "t", workspace: "/work/app", host_name: null, created_at: "", updated_at: "", prompts: 1, people: 1 };
 
 beforeEach(() => {
@@ -52,6 +52,19 @@ test("what a person may do about a member follows their role", async () => {
   expect(memberActions(admin, member("a_other", "admin"))).toEqual([]);
   expect(memberActions(plain, admin)).toEqual([]);
   expect(memberActions(plain, plain)).toEqual(["leave"]);
+});
+
+test("owners and admins decide whose agents write channel notes, as they decide sharing", async () => {
+  const { agentWriteAction } = await import("../src/state/hub.ts");
+  const member = (account_id: string, role: "owner" | "admin" | "member", agent_writes_context = false) => ({ account_id, role, agent_writes_context }) as Parameters<typeof agentWriteAction>[0];
+  const owner = member("a_owner", "owner");
+  const admin = member("a_admin", "admin");
+  expect(agentWriteAction(owner, member("a_plain", "member"))).toBe("agent_writes");
+  expect(agentWriteAction(owner, member("a_plain", "member", true))).toBe("agent_proposes");
+  expect(agentWriteAction(admin, member("a_plain", "member"))).toBe("agent_writes");
+  expect(agentWriteAction(admin, admin)).toBe("agent_writes");
+  expect(agentWriteAction(admin, member("a_other", "admin"))).toBeNull();
+  expect(agentWriteAction(member("a_plain", "member"), member("a_plain", "member"))).toBeNull();
 });
 
 test("a plan that counts who shares runs out of places; one that does not never does", async () => {

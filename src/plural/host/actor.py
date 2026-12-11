@@ -201,6 +201,7 @@ from plural.protocol.commands import (
     SkillsSearch,
     SkillsSwitch,
     TraceGet,
+    TrustedSet,
     TypingSet,
 )
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo
@@ -283,6 +284,7 @@ from plural.protocol.events import (
     ToolsLoaded,
     ToolStarted,
     TraceFound,
+    TrustedChanged,
     UsageRecorded,
 )
 from plural.protocol.hub import RoomQuestion
@@ -639,10 +641,16 @@ class SessionActor:
             changed = joins.set_admission(self._state, self._initial_admission)
             if changed is not None:
                 await self._emit(changed, actor_id=self._host.id)
-        if self._handed_over is not None:
-            # A host continuing its own session keeps the mode it left, danger included; one handed
-            # the room by another host starts in default, as the mode was that host's choice.
+        if self._handed_over is not None or self._state.permission_mode is PermissionMode.DANGER:
+            # A host continuing its own session keeps the mode it left, except danger: that one is
+            # turned on by name for the time the host watches, never left on across a restart. One
+            # handed the room by another host starts in default, as the mode was that host's choice.
             await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
+        # Like danger mode, trust never survives a restart.
+        for person in self._state.trusted:
+            await self._emit(
+                TrustedChanged(participant_id=person, enabled=False), actor_id=self._host.id
+            )
         if self._imported is not None:
             with suppress(Conflict):
                 await self._import_briefing(self._host, self._imported)
@@ -1007,6 +1015,8 @@ class SessionActor:
                 await self._set_prompt_mode(command.mode, actor_id=participant.id)
             case ApproverSet():
                 await self._set_approver(command, actor_id=participant.id)
+            case TrustedSet():
+                await self._set_trusted(command, actor_id=participant.id)
             case HostHandoverOffer() | HostHandoverAnswer() | HostHandoverCancel():
                 await self._handover_step(participant, command)
             case HostHandoverFetch() | HostHandoverReady():
@@ -1378,8 +1388,13 @@ class SessionActor:
         if known is None and self._connected() >= self._max_participants:
             raise Forbidden("the room is full")
         known = known or admission.participant
-        if known.role is Role.VIEWER and self._writes(participant_id):
-            # The host let them write in another of its rooms.
+        if (
+            known.role is Role.VIEWER
+            and self._state.permission_mode is not PermissionMode.DANGER
+            and self._writes(participant_id)
+        ):
+            # The host let them write in another room of this channel. Never into danger, where a
+            # writer's commands run unasked: there the host lets them in itself.
             if participant_id in self._state.participants:
                 await self._emit(
                     ParticipantRoleChanged(participant_id=participant_id, role=Role.PARTICIPANT),
@@ -1825,6 +1840,20 @@ class SessionActor:
         if (person.id in self._state.approvers) is not command.enabled:
             await self._emit(
                 ApproverChanged(participant_id=person.id, enabled=command.enabled),
+                actor_id=actor_id,
+            )
+
+    async def _set_trusted(self, command: TrustedSet, *, actor_id: str) -> None:
+        person = self._state.participants.get(command.participant_id)
+        if person is None:
+            raise NotFound(f"participant {command.participant_id}")
+        if command.enabled and person.role is not Role.PARTICIPANT:
+            raise Invalid("only a participant who can write can be trusted")
+        if command.enabled and not person.connected:
+            raise Invalid("only someone in the room can be trusted")
+        if (person.id in self._state.trusted) is not command.enabled:
+            await self._emit(
+                TrustedChanged(participant_id=person.id, enabled=command.enabled),
                 actor_id=actor_id,
             )
 
@@ -2952,7 +2981,7 @@ class SessionActor:
         return account is not None and self._hub is not None and self._hub.writes(account)
 
     def _remember_writer(self, participant_id: str, *, writes: bool) -> None:
-        """A host's say on who writes holds in all its rooms, for people from the hub."""
+        """A host's say on who writes holds in its rooms of this channel, for hub people."""
         account = account_of(participant_id)
         if account is not None and self._hub is not None:
             self._hub.let_write(account, writes)
@@ -3026,13 +3055,24 @@ class SessionActor:
             self._ledger.observe(event)
         if self._run_changes is not None:
             self._run_changes.observe(event)
-        if isinstance(event, PolicyRuleAdded | PolicyRuleRemoved | PermissionModeChanged):
+        if isinstance(
+            event,
+            PolicyRuleAdded
+            | PolicyRuleRemoved
+            | PermissionModeChanged
+            | TrustedChanged
+            | ParticipantLeft
+            | ParticipantRoleChanged
+            | ParticipantRevoked
+            | HostHandedOver,
+        ):
             self._sync_policy()
         self._publisher.publish(record)
 
     def _sync_policy(self) -> None:
         self._gate.use_session_rules(policies.to_rules(self._state.policy))
         self._gate.use_mode(self._state.permission_mode)
+        self._gate.use_trusted(frozenset(self._state.trusted))
 
 
 class _PluginSessions:

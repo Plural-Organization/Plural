@@ -17,6 +17,7 @@ from plural.daemon.rooms import RoomError, Rooms
 from plural.protocol.commands import HostHandoverOffer, PromptSubmit
 from plural.protocol.events import HostHandoverOffered, RunEnded, SessionWelcome
 from plural.protocol.models import HOST_PARTICIPANT_ID, Role
+from plural.storage.sessions import SessionInfo, read_session, session_path
 
 ROOM = "r_process_handover"
 HOST = str(Path(sys.executable).parent / "plural-host")
@@ -214,3 +215,96 @@ async def test_a_takeover_nobody_offered_says_why_to_the_page(
         old.terminate()
         with suppress(subprocess.TimeoutExpired):
             old.wait(timeout=10)
+
+
+async def test_a_host_process_is_told_to_leave_the_relay_and_come_back(
+    tmp_path: Path, relay: RelayServer
+) -> None:
+    host = start(tmp_path, "Bob", "--room", ROOM, relay=relay.url)
+    file = tmp_path / "data_Bob" / "running" / f"{ROOM}.json"
+    owner: Watcher | None = None
+
+    async def ask(request: dict[str, str]) -> dict[str, Any]:
+        assert host.stdin is not None
+        host.stdin.write(json.dumps(request) + "\n")
+        host.stdin.flush()
+        return await line(host.stdout)
+
+    try:
+        ready = await line(host.stdout)
+        assert ready["local_link"].startswith("ws://127.0.0.1:")
+        owner = Watcher(
+            SessionClient(JoinLink.parse(ready["local_link"]), name="Bob", client=CLIENT)
+        )
+        await owner.next(SessionWelcome)
+
+        off = await ask({"id": "1", "type": "relay_off"})
+        assert (off["ok"], off["host_link"]) == (True, ready["local_link"])
+        written = json.loads(file.read_text())
+        assert written["host_link"] == written["local_link"] == ready["local_link"]
+
+        on = await ask({"id": "2", "type": "relay_on", "relay": relay.url})
+        assert (on["ok"], on["host_link"]) == (True, ready["host_link"])
+        assert on["guest_link"] == ready["guest_link"]
+        assert json.loads(file.read_text())["host_link"] == ready["host_link"]
+        assert sum(isinstance(event, SessionWelcome) for event in owner.events) == 1
+    finally:
+        if owner is not None:
+            await owner.stop()
+        if host.stdin is not None:
+            host.stdin.close()
+        assert await asyncio.to_thread(host.wait, 30) == 0
+    assert not file.exists()
+
+
+async def test_a_room_stays_off_the_relay_until_it_is_opened_and_comes_back_the_way_it_was(
+    tmp_path: Path, relay: RelayServer
+) -> None:
+    async def run(*requests: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """One life of the room: its ready line, then the host's answer to each request."""
+        host = start(tmp_path, "Bob", "--room", ROOM, "--relay-on-request", relay=relay.url)
+        try:
+            ready = await line(host.stdout)
+            # Somebody has to have been there for the session to be kept.
+            owner = Watcher(
+                SessionClient(JoinLink.parse(ready["local_link"]), name="Bob", client=CLIENT)
+            )
+            try:
+                await owner.next(SessionWelcome)
+                answers: list[dict[str, Any]] = []
+                for request in requests:
+                    assert host.stdin is not None
+                    host.stdin.write(json.dumps({"id": "1", "type": request}) + "\n")
+                    host.stdin.flush()
+                    answers.append(await line(host.stdout))
+            finally:
+                await owner.stop()
+            return ready, answers
+        finally:
+            if host.stdin is not None:
+                host.stdin.close()
+            assert await asyncio.to_thread(host.wait, 30) == 0
+
+    def info() -> SessionInfo:
+        found = read_session(session_path(tmp_path / "data_Bob", ROOM))
+        assert found is not None
+        return found
+
+    ready, _ = await run()
+    assert ready["host_link"] == ready["local_link"]
+    assert ready["guest_link"].startswith("ws://127.0.0.1:")
+    # The host alone is one person: nobody else ever had the link.
+    assert (info().open, info().people) == (False, 1)
+
+    host = start(tmp_path, "Bob", "--room", ROOM, relay=relay.url)
+    await line(host.stdout)
+    assert host.stdin is not None
+    host.stdin.close()
+    assert await asyncio.to_thread(host.wait, 30) == 0
+    assert info().open
+
+    ready, (off,) = await run("relay_off")
+    assert ready["host_link"].startswith(f"{relay.url}/{ROOM}?token=")
+    assert off["ok"] is True
+    ready, _ = await run()
+    assert ready["host_link"] == ready["local_link"]
