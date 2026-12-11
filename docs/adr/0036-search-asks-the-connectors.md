@@ -52,8 +52,12 @@ Nothing of its code is taken here, only the split.
   allowed, and a search has no room and may be read by everyone in it.
 - The service sees the question. It is sent only to services the channel chose to connect.
 - A service answers with its own key's rights, which are the organization's, not the asker's.
-  This is what a connector of the organization already means. Rights per person inside a service
-  come with its own index (ADR 0035, step 4).
+  This is what a connector of the organization already means. So a service with private areas
+  (private channels of Slack, restricted spaces of a wiki) must be connected with a key that
+  cannot read them: whatever the key reads, every member of the channel may find. Rights per
+  person inside a service come with its own index (ADR 0035, step 4).
+- No service is preferred. Every searchable connector of the channel is asked at once, and their
+  results take turns in the answer.
 - Each asking is written to the connector call log like any call: connector, tool, channel, who
   searched. What was asked and found is not kept.
 
@@ -66,8 +70,10 @@ Nothing of its code is taken here, only the split.
 - A search costs one call to each searchable connector of the channel, for each wording.
 - The app's own page search stays without `live`: it must be fast, and it shows pages.
 
+Plural in the chat (ADR 0033) uses the same search: its `context_search` returns the pages and
+what the channel's services found, for who mentioned it. In a direct chat it searches pages only.
+
 ## Not done yet
 
-- Plural in the chat (ADR 0033) still searches the pages only.
 - The app does not show where each fact came from.
 - The app has no control for saying which tool searches; the route exists.
