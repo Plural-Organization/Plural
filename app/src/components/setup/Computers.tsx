@@ -5,6 +5,7 @@ import { connectComputer, pairingFragment, parseLink, parsePairing, RemoteError,
 import { MonitorIcon, ShareIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { t } from "~/i18n";
+import { webLink } from "~/lib/joinLink";
 import { agoPhrase, daemon, shell } from "~/platform";
 import { deviceFingerprint, deviceKey, deviceName, forgetComputer, forgetPairing, pairedComputers, pendingPairing, rememberComputer } from "~/shell/computers";
 import type { Setup } from "~/state/setup";
@@ -309,7 +310,7 @@ function RemoteComputer({ computer, onOpen }: { computer: PairedComputer; onOpen
   );
 
   const share = (room: StartedRoom) => {
-    const url = `${window.location.origin}${window.location.pathname}?join=${encodeURIComponent(room.guest_link)}`;
+    const url = webLink(window.location, room.guest_link);
     if (typeof navigator.share === "function") void navigator.share({ title: t("Join my Plural room"), url }).catch(() => undefined);
     else void shell().copy(url).then(() => setShared(room.room));
   };

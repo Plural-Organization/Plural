@@ -3,7 +3,7 @@ import { decodeEvent, decodeRecord, ProtocolError } from "./decode";
 import type { JoinLink } from "./link";
 import { Projection } from "./projection";
 import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof } from "./protocol";
-import { CommandRejected, ConnectionClosed, Wire } from "./wire";
+import { CommandRejected, ConnectionClosed, HostSilent, Wire } from "./wire";
 
 const INITIAL_DELAY_MS = 250;
 const MAX_DELAY_MS = 2000;
@@ -14,7 +14,8 @@ export type ConnectionStatus = "connecting" | "online" | "offline";
 export interface SessionOptions {
   name: string;
   client: ClientInfo;
-  onWelcome?: (welcome: { room: string; token: string }) => void;
+  /** `key` is the one to know the room's host by from now on: after a handover it is another one. */
+  onWelcome?: (welcome: { room: string; token: string; key: string | null }) => void;
   /** Joins a shared room as a member of its organization (ADR 0025): asked only while there is no token, each time with a fresh pass. */
   hub?: (room: string, url: string) => Promise<HubProof>;
   /** What an earlier connection to this room knew: the client continues from its last event instead of replaying the history. */
@@ -26,6 +27,8 @@ export interface Session {
   readonly status: ConnectionStatus;
   /** The room's address with this person's own token, for starting a host that takes the room over; null before they are in. */
   readonly address?: string | null;
+  /** The host's key, proven on a sealed connection (ADR 0037); null before that, and in a room that is not sealed. */
+  readonly hostKey?: string | null;
   onStatus(listener: (status: ConnectionStatus) => void): () => void;
   events(): AsyncIterable<Event>;
   send(command: Command): Promise<void>;
@@ -35,6 +38,8 @@ export interface Session {
 export class SessionClient implements Session {
   readonly projection: Projection;
   private token: string | null;
+  private key: string | null;
+  private proven = false;
   private wire: Wire | null = null;
   private closed = false;
   private current: ConnectionStatus = "connecting";
@@ -46,11 +51,17 @@ export class SessionClient implements Session {
     private readonly options: SessionOptions,
   ) {
     this.token = link.token;
+    this.key = link.key;
     this.projection = options.projection ?? new Projection();
   }
 
   get address(): string | null {
-    return this.token === null ? null : `${this.link.url}?token=${this.token}`;
+    if (this.token === null) return null;
+    return `${this.link.url}?token=${this.token}${this.key === null ? "" : `&key=${this.key}`}`;
+  }
+
+  get hostKey(): string | null {
+    return this.proven ? this.key : null;
   }
 
   get status(): ConnectionStatus {
@@ -90,8 +101,12 @@ export class SessionClient implements Session {
     let delay = INITIAL_DELAY_MS;
     while (!this.closed) {
       try {
-        const wire = await Wire.open(this.link.url, this.link.room);
+        const wire = await Wire.open(this.link.url, this.link.room, this.key);
         try {
+          if (wire.hostKey !== null) {
+            this.key = wire.hostKey;
+            this.proven = true;
+          }
           try {
             await wire.request(await this.hello(), null);
           } catch (error) {
@@ -115,6 +130,7 @@ export class SessionClient implements Session {
           wire.close();
         }
       } catch (error) {
+        if (error instanceof HostSilent) this.refused = error.message;
         this.setStatus("offline");
         if (error instanceof CommandRejected && FATAL.has(error.error.code)) {
           throw error;
@@ -171,7 +187,7 @@ export class SessionClient implements Session {
       case "session.welcome":
         this.projection.waiting = false;
         this.token = event.token;
-        this.options.onWelcome?.({ room: event.room, token: event.token });
+        this.options.onWelcome?.({ room: event.room, token: event.token, key: this.key });
         this.projection.meId = event.participant.id;
         this.projection.basePolicy = event.base_policy;
         this.projection.agent = event.agent;

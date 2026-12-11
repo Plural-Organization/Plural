@@ -129,6 +129,8 @@ export class SessionStore {
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
   private token: string | null;
+  /** The key to know the host by: the link's, or the one a later host proved (ADR 0037). */
+  private key: string | null;
   private readonly previewRequests = new Map<string, { resolve: (url: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
   private clearPreviewRequests(): void {
@@ -145,6 +147,7 @@ export class SessionStore {
     private readonly onFatal: (reason: string) => void,
   ) {
     this.token = link.token;
+    this.key = link.key;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -155,7 +158,7 @@ export class SessionStore {
   readonly snapshot = (): SessionView => this.view;
 
   start(): () => void {
-    const link = { ...this.link, token: this.token, invite: this.token === null ? this.link.invite : null };
+    const link = { ...this.link, token: this.token, key: this.key, invite: this.token === null ? this.link.invite : null };
     const before = parked.get(this.link.room);
     parked.delete(this.link.room);
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
@@ -191,7 +194,8 @@ export class SessionStore {
           }
           if (event.type === "session.welcome") {
             this.token = event.token;
-            rememberRoom(this.link, event.token, this.name);
+            this.key = client.hostKey ?? this.key;
+            rememberRoom({ ...this.link, key: this.key }, event.token, this.name);
             if (!this.joined && event.participant.role !== "host") {
               this.joined = true;
               track("room_joined", { role: event.participant.role, via: "link" });
