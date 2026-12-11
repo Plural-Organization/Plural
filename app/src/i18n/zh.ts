@@ -1471,6 +1471,8 @@ export const zh: Record<string, string> = {
   "You are not in an organization yet": "您还没有加入组织",
   "Not sent: {reason}": "未发送：{reason}",
   "{count} new in your inbox": "收件箱有 {count} 条新内容",
+  "{name} mentioned you in #{channel}": "{name} 在 #{channel} 中提到了你",
+  "{name} mentioned you": "{name} 提到了你",
   "Get the team going": "让团队用起来",
   "{done} of {all}": "{done}/{all}",
   "A channel to talk in": "交流的频道",

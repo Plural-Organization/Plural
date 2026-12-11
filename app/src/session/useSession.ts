@@ -18,6 +18,7 @@ import {
   type Tone,
 } from "@plural/client";
 import { alertMention, alertNotice } from "../lib/alert";
+import { notify } from "../state/preferences";
 import { clientInfo } from "../platform";
 import { forgetRoom, rememberRoom } from "../lib/saved";
 import { passFor } from "../state/hub";
@@ -203,7 +204,10 @@ export class SessionStore {
           }
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
-            alertMention(author ? label(client.projection.state, author) : "someone", event.to !== null);
+            const who = author ? label(client.projection.state, author) : "someone";
+            alertMention(who, event.to !== null);
+            // A system alert too, so a mention is seen with the window behind others; the sound is alertMention's.
+            notify(event.to !== null ? `${who} wrote to you` : `${who} mentioned you`, event.text.slice(0, 200), undefined, true);
           }
           if (event.type === "host.handover_offered" && event.participant_id === client.projection.meId) {
             // The host's seat is offered to this person: a notice they cannot miss, in the room and in the tab.

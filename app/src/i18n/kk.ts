@@ -1471,6 +1471,8 @@ export const kk: Record<string, string> = {
   "You are not in an organization yet": "Сіз әзірге ұйымда емессіз",
   "Not sent: {reason}": "Жіберілмеді: {reason}",
   "{count} new in your inbox": "Кірісте жаңасы: {count}",
+  "{name} mentioned you in #{channel}": "{name} сізді #{channel} арнасында атады",
+  "{name} mentioned you": "{name} сізді атады",
   "Get the team going": "Команданы бастау",
   "{done} of {all}": "{all} ішінен {done}",
   "A channel to talk in": "Сөйлесетін арна",

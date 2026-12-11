@@ -1471,6 +1471,8 @@ export const ru: Record<string, string> = {
   "You are not in an organization yet": "Вы пока не состоите в организации",
   "Not sent: {reason}": "Не отправлено: {reason}",
   "{count} new in your inbox": "Новых во входящих: {count}",
+  "{name} mentioned you in #{channel}": "Вас упомянул(а) {name} в #{channel}",
+  "{name} mentioned you": "Вас упомянул(а) {name}",
   "Get the team going": "Запуск команды",
   "{done} of {all}": "{done} из {all}",
   "A channel to talk in": "Канал для разговоров",

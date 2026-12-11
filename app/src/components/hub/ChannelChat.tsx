@@ -20,6 +20,7 @@ import { ConfirmDelete } from "../ConfirmDelete";
 import { BackButton } from "../PhoneBack";
 import { handheld, usePhone, usePhoneBack } from "~/lib/device";
 import { ToEnd, useFollowEnd } from "../chat/FollowEnd";
+import { Mentioned } from "../chat/Mentioned";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "✅", "🙏", "😮", "😢", "🚀", "💯"];
@@ -85,21 +86,8 @@ function Grounds({ items }: { items: readonly Ground[] }) {
 function Body({ text, people, mentions }: { text: string; people: ChatPeople; mentions: readonly string[] }) {
   // @Plural is marked where the message reached it, whether or not it answers now; typed while it was off, it is text.
   const marked = mentions.includes(PLURAL_ACCOUNT) ? [PLURAL, ...people.members] : people.members;
-  const names = new Map(marked.map((member) => [member.name.toLowerCase(), member.account_id]));
-  const parts = text.split(/(@[^\s@,.!?:;]+)/g);
-  return (
-    <>
-      {parts.map((part, index) => {
-        const account = part.startsWith("@") ? names.get(part.slice(1).toLowerCase()) : undefined;
-        if (account === undefined) return <Fragment key={index}>{part}</Fragment>;
-        return (
-          <span key={index} className={cn("rounded px-0.5 font-medium", account === people.me ? "bg-warning/25 text-foreground" : "bg-primary/15 text-primary")}>
-            {part}
-          </span>
-        );
-      })}
-    </>
-  );
+  // A name of several words is marked whole, the same way as in rooms.
+  return <Mentioned text={text} names={marked.map((member) => ({ name: member.name, me: member.account_id === people.me }))} />;
 }
 
 function EmojiPicker({ onPick, children }: { onPick: (emoji: string) => void; children: React.ReactElement }) {

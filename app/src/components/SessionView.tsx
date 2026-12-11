@@ -315,6 +315,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const usageAnchor = useRef<HTMLDivElement>(null);
   const typing = useTyping(me != null && me.role !== "viewer", send);
   const [quote, setQuote] = useState<{ text: string; key: number } | null>(null);
+  const [reply, setReply] = useState<{ name: string; text: string; key: number } | null>(null);
   useShareSelection(projection.ready && active, connection, session.sendPresence);
   const selectionKey = JSON.stringify([...projection.selections]);
   const selectors: Selector[] = useMemo(
@@ -338,6 +339,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const canAttach = connection === "online" && me !== null && me?.role !== "viewer";
   const commands = useMemo(() => [...pluginHints(state.commands), ...skillHints(state.skills)], [state.commands, state.skills]);
   const people = useMemo(() => [AGENT_MENTION, ...mentionable(state, projection.meId)], [state.participants, projection.meId]);
+  // Every name a message can tag here, this person's own included, so tags show in colour in the timeline.
+  const mentionNames = useMemo(() => [...people.map((person) => ({ name: person.label, me: false })), ...(projection.me ? [{ name: label(state, projection.me), me: true }] : [])], [people, projection.me]);
   const activity = activityOf(projection, feed);
   const running = state.run !== null;
   const prefs = usePreferences();
@@ -511,6 +514,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       filesOf,
       fetch: session.fetchPicture,
       hidden: hiddenNotes,
+      names: mentionNames,
+      reply: me != null && me.role !== "viewer" ? (name, text) => setReply((current) => ({ name, text, key: (current?.key ?? 0) + 1 })) : null,
       openDoc,
       openPictures: (pictures, index) => setLightbox({ pictures, index }),
       versionsOf: versionStep,
@@ -532,7 +537,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           }
         : null,
     }),
-    [filesOf, hiddenNotes, versionStep, canEdit, editingId, editPending, running, state.run, connection],
+    [filesOf, hiddenNotes, versionStep, canEdit, editingId, editPending, running, state.run, connection, me?.role, mentionNames],
   );
   const meter = contextMeter(state);
   const others = Object.values(state.participants).filter((person) => person.id !== projection.meId);
@@ -674,6 +679,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           onStop={() => send({ type: "run.abort" })}
           onTyping={typing.activity}
           quote={quote}
+          reply={reply}
           banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
           footer={
             <>
@@ -745,7 +751,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           {others.length > 0 ? (
             <button type="button" className="me-1.5 hidden -space-x-1.5 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @2xl/chat:flex" title={others.map((person) => `${label(state, person)} (${person.role})`).join("\n")} aria-label={t("People")} onClick={() => showDetails("people")}>
               {others.slice(0, 4).map((person) => (
-                <Avatar key={person.id} name={label(state, person)} className={cn("ring-2 ring-background", !person.connected && "opacity-40")} />
+                <Avatar key={person.id} name={label(state, person)} participant={person.id} className={cn("ring-2 ring-background", !person.connected && "opacity-40")} />
               ))}
               {others.length > 4 ? <span className="flex size-5 items-center justify-center rounded-full bg-muted text-3xs text-muted-foreground ring-2 ring-background tabular-nums">+{others.length - 4}</span> : null}
             </button>
