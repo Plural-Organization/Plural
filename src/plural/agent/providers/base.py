@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from typing import Final, Literal, Protocol
 
 from pydantic import Field, JsonValue
@@ -116,7 +116,27 @@ class ContextOverflow(ProviderError):
 
 
 class ProviderBusy(ProviderError):
-    pass
+    """The provider is overloaded or limits the rate; `retry_after_s` is the wait it asked for."""
+
+    def __init__(self, message: str, *, retry_after_s: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+
+
+def retry_after_s(headers: Mapping[str, str]) -> float | None:
+    """The wait a provider asked for in `retry-after-ms` or `retry-after`, in seconds. A date, as
+    HTTP also allows there, is not read: no provider here sends one."""
+    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        raw = headers.get(name)
+        if raw is None:
+            continue
+        try:
+            wait = float(raw) * scale
+        except ValueError:
+            continue
+        if wait >= 0:
+            return wait
+    return None
 
 
 RETRYABLE_STATUS: Final = frozenset({408, 409, 429})
