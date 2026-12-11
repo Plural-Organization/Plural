@@ -1,23 +1,48 @@
-// The right end of the title bar: what waits for this person, and the sessions at work or with someone
-// else in them, from wherever one is. Nothing is answered here: an approval is allowed where the whole
-// command can be read.
-import { InboxIcon, UsersIcon } from "lucide-react";
+// The right end of the title bar: the sessions at work or with someone else in them, and one place for all
+// that waits for this person, from wherever one is. "Work" holds what blocks an agent (approvals, questions,
+// knocks) and what colleagues sent (ADR 0026); "People" will hold direct messages, mentions and message
+// requests from people who are not contacts (ADR 0039). Nothing that changes a computer is answered here: an approval is allowed where the
+// whole command can be read, and a colleague's task opens in a panel of its own.
+import { useEffect, useState, type ReactNode } from "react";
+import { BellIcon, CheckIcon, ClockIcon, InboxIcon, UsersIcon } from "lucide-react";
+import type { HubInboxItem, InboxChoice } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { hub, type Inbox } from "~/state/hub";
+import { unseenCount, waitingItems as colleagueItems } from "~/state/inbox";
 import { activeSessions, isWorking, type Card } from "~/state/mission";
+import { useInboxRules } from "~/state/inboxRules";
 import { waitingItems } from "~/state/missionBridge";
+import { PersonAvatar } from "./hub/people";
 import { Button } from "./ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "./ui/tabs";
 import "./mission.css";
 
 const ROW = "flex-col items-start gap-0.5 py-1.5 sm:text-xs";
+const KIND = { message: "Message", ask: "Question", task: "Task", review: "Review" } as const;
+const once = () => crypto.randomUUID();
 
-export function TitleActivity({ cards, onOpen }: { cards: Card[]; onOpen: (card: Card) => void }) {
+export type BellTab = "work" | "people";
+
+/** The bell's state, held by the app so an alert can open it on the right tab. */
+export interface Bell {
+  open: boolean;
+  tab: BellTab;
+  onOpenChange: (open: boolean) => void;
+  onTab: (tab: BellTab) => void;
+  /** What colleagues sent; null where the hub has no inbox or nobody is signed in. */
+  inbox: Inbox | null;
+  onInboxChanged: () => void;
+  /** Opens a colleague's item in the side panel, where it can be put to work; null opens the rules for senders. */
+  onItem: (id: string | null) => void;
+}
+
+export function TitleActivity({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Card) => void; bell: Bell }) {
   const active = activeSessions(cards);
   const running = active.filter(({ card }) => isWorking(card)).length;
   const connected = active.reduce((sum, { guests }) => sum + guests.length, 0);
-  const waiting = waitingItems(cards);
-  const waitingLabel = waiting.length === 0 ? t("Nothing waiting for you") : t("{count} waiting for you", { count: String(waiting.length) });
   return (
     <div className="flex items-center gap-1">
       {active.length > 0 ? (
@@ -25,7 +50,7 @@ export function TitleActivity({ cards, onOpen }: { cards: Card[]; onOpen: (card:
           <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
             {running > 0 ? (
               <>
-                <span aria-hidden className="size-1.5 rounded-full bg-success" />
+                <span aria-hidden className="mission-pulse size-1.5 rounded-full bg-success" />
                 {t("{count} running", { count: String(running) })}
               </>
             ) : null}
@@ -58,33 +83,177 @@ export function TitleActivity({ cards, onOpen }: { cards: Card[]; onOpen: (card:
           </MenuPopup>
         </Menu>
       ) : null}
-      <Menu>
-        <MenuTrigger
-          render={<Button size="xs" variant="ghost-muted" className={cn(waiting.length > 0 && "bg-warning/15 text-warning-foreground")} />}
-          title={waitingLabel}
-          aria-label={waitingLabel}
-        >
-          <InboxIcon />
-          {waiting.length > 0 ? waitingLabel : null}
-        </MenuTrigger>
-        <MenuPopup align="end" className="w-80">
-          <MenuGroup>
-            <MenuGroupLabel>{waiting.length === 0 ? waitingLabel : t("Waiting for you")}</MenuGroupLabel>
-            {waiting.map((item) => (
-              <MenuItem
-                key={item.id}
-                className={ROW}
+      <BellButton cards={cards} onOpen={onOpen} bell={bell} />
+    </div>
+  );
+}
+
+function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Card) => void; bell: Bell }) {
+  const now = Date.now();
+  const blocking = waitingItems(cards);
+  const sent = bell.inbox === null ? [] : colleagueItems(bell.inbox.items, now);
+  const unseen = bell.inbox === null ? 0 : unseenCount(bell.inbox.items, now);
+  const rules = useInboxRules().length;
+  const work = blocking.length + sent.length;
+  const fresh = blocking.length + unseen;
+  const label = fresh === 0 ? t("Nothing new for you") : t("{count} waiting for you", { count: String(fresh) });
+
+  // Seeing the Work tab is seeing what colleagues sent; it starts nothing (ADR 0026).
+  const unseenIds = sent.filter((item) => item.state === "new").map((item) => item.id).join(",");
+  useEffect(() => {
+    if (!bell.open || bell.tab !== "work" || unseenIds === "") return;
+    void Promise.allSettled(unseenIds.split(",").map((id) => hub().actOnInboxItem(id, { verb: "seen" }, once()))).then(bell.onInboxChanged);
+  }, [bell.open, bell.tab, unseenIds]);
+
+  return (
+    <Popover
+      open={bell.open}
+      onOpenChange={(open) => {
+        // Opened by hand, it shows what blocks work first; an alert opens it on Work itself.
+        if (open && work > 0) bell.onTab("work");
+        bell.onOpenChange(open);
+      }}
+    >
+      <PopoverTrigger
+        render={<Button size="xs" variant="ghost-muted" className={cn("relative", blocking.length > 0 && "bg-warning/15 text-warning-foreground")} />}
+        title={label}
+        aria-label={label}
+      >
+        <InboxIcon />
+        {blocking.length > 0 ? <span className="tabular-nums">{fresh}</span> : null}
+        {blocking.length === 0 && fresh > 0 ? <span aria-hidden className="absolute end-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar" /> : null}
+      </PopoverTrigger>
+      <PopoverPopup className="w-96 phone:w-[calc(100vw-1rem)]" aria-label={t("Notifications")}>
+        <Tabs value={bell.tab} onValueChange={(value) => bell.onTab(value as BellTab)} className="flex min-h-0 flex-col">
+          <div className="flex items-center gap-2 border-b px-2 py-1.5">
+            <TabsList>
+              <TabsTab value="work">
+                {t("Work")}
+                {work > 0 ? <Count n={work} warn={blocking.length > 0} /> : null}
+              </TabsTab>
+              <TabsTab value="people">{t("People")}</TabsTab>
+            </TabsList>
+          </div>
+          <TabsPanel value="work" className="max-h-[min(32rem,70vh)] overflow-y-auto p-1">
+            {work === 0 ? <Empty icon={<InboxIcon />} text={t("Nothing waiting for you")} /> : null}
+            {blocking.length > 0 ? (
+              <Section title={t("Your sessions wait")}>
+                {blocking.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-start text-xs hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none phone:text-sm"
+                    onClick={() => {
+                      const card = cards.find((entry) => entry.room === item.room);
+                      bell.onOpenChange(false);
+                      if (card) onOpen(card);
+                    }}
+                  >
+                    <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" />
+                    <span className="line-clamp-3 min-w-0 flex-1 break-words">{item.label}</span>
+                  </button>
+                ))}
+              </Section>
+            ) : null}
+            {sent.length > 0 && bell.inbox !== null ? (
+              <Section title={t("From colleagues")}>
+                {sent.map((item) => (
+                  <SentRow key={item.id} item={item} inbox={bell.inbox!} onItem={() => { bell.onOpenChange(false); bell.onItem(item.id); }} onChanged={bell.onInboxChanged} />
+                ))}
+              </Section>
+            ) : null}
+            {rules > 0 && bell.inbox !== null ? (
+              <button
+                type="button"
+                className="mt-1 flex w-full items-center rounded-lg border-t px-2 py-2 text-start text-2xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:bg-foreground/5"
                 onClick={() => {
-                  const card = cards.find((entry) => entry.room === item.room);
-                  if (card) onOpen(card);
+                  bell.onOpenChange(false);
+                  bell.onItem(null);
                 }}
               >
-                <span className="line-clamp-3 w-full break-words">{item.label}</span>
-              </MenuItem>
-            ))}
-          </MenuGroup>
-        </MenuPopup>
-      </Menu>
+                {t("Your rules for questions ({count})", { count: String(rules) })}
+              </button>
+            ) : null}
+          </TabsPanel>
+          <TabsPanel value="people" className="p-1">
+            <Empty icon={<BellIcon />} text={t("Direct messages, mentions and message requests will show up here.")} />
+          </TabsPanel>
+        </Tabs>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function Count({ n, warn }: { n: number; warn: boolean }) {
+  return <span className={cn("flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-semibold tabular-nums", warn ? "bg-warning text-black" : "bg-foreground/15")}>{n}</span>;
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="py-1">
+      <h3 className="px-2 py-1 text-2xs font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Empty({ icon, text }: { icon: ReactNode; text: string }) {
+  return (
+    <div className="flex flex-col items-center gap-2 px-6 py-8 text-center text-xs text-muted-foreground [&_svg]:size-5 [&_svg]:opacity-60">
+      {icon}
+      <p>{text}</p>
+    </div>
+  );
+}
+
+function ago(at: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60_000));
+  if (minutes < 1) return t("now");
+  if (minutes < 60) return t("{count} min", { count: String(minutes) });
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return t("{count} h", { count: String(hours) });
+  return new Date(at).toLocaleDateString();
+}
+
+/** One thing a colleague sent: who, what kind, its first lines. A message is put away here; work opens in the panel. */
+function SentRow({ item, inbox, onItem, onChanged }: { item: HubInboxItem; inbox: Inbox; onItem: () => void; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const from = inbox.members[item.organization_id]?.find((member) => member.account_id === item.from_account)?.name ?? item.from_account;
+  const act = (choice: InboxChoice) => {
+    setBusy(true);
+    void hub()
+      .actOnInboxItem(item.id, choice, once())
+      .catch(() => undefined)
+      .finally(() => {
+        setBusy(false);
+        onChanged();
+      });
+  };
+  return (
+    <div className="group relative flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-foreground/5 focus-within:bg-foreground/5">
+      <PersonAvatar profile={undefined} account={item.from_account} name={from} size={24} />
+      <button type="button" onClick={onItem} className="min-w-0 flex-1 text-start text-xs outline-none phone:text-sm after:absolute after:inset-0">
+        <span className="flex items-center gap-1.5">
+          <span className="truncate font-medium">{from}</span>
+          <span className="shrink-0 text-muted-foreground">{t(KIND[item.kind])}</span>
+          {item.state === "accepted" ? <span className="shrink-0 text-muted-foreground">· {t("In work")}</span> : null}
+          <time className="ms-auto shrink-0 text-2xs text-muted-foreground" dateTime={item.created_at}>{ago(item.created_at)}</time>
+          {item.state === "new" ? <span aria-label={t("New")} className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
+        </span>
+        <span className="mt-0.5 line-clamp-2 break-words text-muted-foreground">{item.text}</span>
+      </button>
+      {item.state !== "accepted" ? (
+        <span className="relative z-10 flex shrink-0 gap-0.5 self-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 phone:opacity-100">
+          {item.kind === "message" ? (
+            <Button size="icon-xs" variant="ghost" disabled={busy} title={t("Got it")} aria-label={t("Got it")} onClick={() => act({ verb: "done" })}>
+              <CheckIcon />
+            </Button>
+          ) : null}
+          <Button size="icon-xs" variant="ghost" disabled={busy} title={t("Later: in 3 hours")} aria-label={t("Later: in 3 hours")} onClick={() => act({ verb: "snooze", snoozeUntil: new Date(Date.now() + 3 * 3_600_000).toISOString() })}>
+            <ClockIcon />
+          </Button>
+        </span>
+      ) : null}
     </div>
   );
 }

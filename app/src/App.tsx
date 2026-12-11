@@ -17,9 +17,8 @@ import { placeOf, useViewHistory, type Place } from "./lib/viewHistory";
 import { usePhone, usePhoneBack } from "./lib/device";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
-import { TitleActivity } from "./components/TitleActivity";
+import { TitleActivity, type BellTab } from "./components/TitleActivity";
 import { canShare, hub, useInbox, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
-import { unseenCount } from "./state/inbox";
 import { useInboxAlerts } from "./state/useInboxAlerts";
 import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
@@ -73,7 +72,7 @@ const Settings = lazy(() => import("./components/setup/Settings").then((module) 
 // Panels that open on demand. ContextPanel alone carries the whole page editor.
 const MissionControl = lazy(() => import("./components/MissionControl").then((module) => ({ default: module.MissionControl })));
 const HubDialogs = lazy(() => import("./components/HubDialogs").then((module) => ({ default: module.HubDialogs })));
-const InboxDialog = lazy(() => import("./components/hub/InboxDialog").then((module) => ({ default: module.InboxDialog })));
+const InboxPanel = lazy(() => import("./components/hub/InboxDialog").then((module) => ({ default: module.InboxPanel })));
 const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
 const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
@@ -475,10 +474,17 @@ export function App() {
   useEffect(() => {
     if (inboxAt) inbox.refresh();
   }, [inboxAt]);
-  const [inboxOpen, setInboxOpen] = useState(false);
-  useInboxAlerts(inbox.data, () => setInboxOpen(true));
-  useRuleRunner(inbox.data, () => setInboxOpen(true));
-  const inboxEntry = inbox.data === null ? undefined : { waiting: unseenCount(inbox.data.items, Date.now()), onOpen: () => setInboxOpen(true) };
+  // The bell at the right of the title bar holds all that waits; an alert opens it on Work.
+  const [bellOpen, setBellOpen] = useState(false);
+  const [bellTab, setBellTab] = useState<BellTab>("work");
+  // The side panel: undefined is closed, null shows only the rules for senders.
+  const [inboxItem, setInboxItem] = useState<string | null | undefined>(undefined);
+  const openWork = () => {
+    setBellTab("work");
+    setBellOpen(true);
+  };
+  useInboxAlerts(inbox.data, openWork);
+  useRuleRunner(inbox.data, openWork);
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
     if (chat === null || channelIds === "") return;
@@ -869,7 +875,13 @@ export function App() {
         onSearch={() => setSearching(true)}
         // The keys of the computer the page is on, which need not be the one the engine runs on.
         searchKeys={/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
-        end={<TitleActivity cards={cards} onOpen={openCard} />}
+        end={
+          <TitleActivity
+            cards={cards}
+            onOpen={openCard}
+            bell={{ open: bellOpen, tab: bellTab, onOpenChange: setBellOpen, onTab: setBellTab, inbox: inbox.data, onInboxChanged: inbox.refresh, onItem: setInboxItem }}
+          />
+        }
       />
       <div className="flex min-h-0 flex-1">
         <div
@@ -920,7 +932,6 @@ export function App() {
                     onAsk={setAsking}
                     onJoinLink={() => setJoining(true)}
                     mission={missionToggle}
-                    inbox={inboxEntry}
                     chatAt={chatAt}
                     chat={chat}
                     conversations={chatConversations}
@@ -954,7 +965,6 @@ export function App() {
                   pending={starting !== null && starting.room === null ? starting.folder : null}
                   active={active}
                   mission={missionToggle}
-                  inbox={inboxEntry}
                   // Rooms opened from a channel are listed there, while the channels can be shown.
                   joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
                   onJoin={() => setJoining(true)}
@@ -1161,23 +1171,24 @@ export function App() {
           ) : null}
         </main>
       </div>
-      {inboxOpen && inbox.data !== null ? (
+      {inboxItem !== undefined && inbox.data !== null ? (
         <Suspense fallback={null}>
-          <InboxDialog
+          <InboxPanel
             inbox={inbox.data}
+            id={inboxItem}
             sessions={cards.filter((card) => card.isHost && card.status !== "offline" && card.status !== "connecting")}
             fresh={{
               folders: folders.slice(0, 8),
               start: startForInbox,
               pick: pickFolder,
               open: (room) => {
-                setInboxOpen(false);
+                setInboxItem(undefined);
                 setMission(false);
                 setActive(room);
               },
             }}
             onChanged={inbox.refresh}
-            onClose={() => setInboxOpen(false)}
+            onClose={() => setInboxItem(undefined)}
           />
         </Suspense>
       ) : null}

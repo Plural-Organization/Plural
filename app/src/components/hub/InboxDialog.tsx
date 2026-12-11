@@ -1,5 +1,6 @@
-// What colleagues sent, and what to do with each (ADR 0026). Nothing runs until the person picks a session.
+// One thing a colleague sent, and what to do with it (ADR 0026), in a panel at the side. Nothing runs until the person picks a session.
 import { useEffect, useState } from "react";
+import { XIcon } from "lucide-react";
 import type { HubInboxItem, InboxChoice, JoinLink, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
 import { reason } from "~/platform";
@@ -10,7 +11,7 @@ import { draftIn, sendOnce } from "~/state/inboxRun";
 import { setRule, useInboxRules } from "~/state/inboxRules";
 import { linkOf, sendTo, type Card } from "~/state/mission";
 import { Button } from "../ui/button";
-import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { DialogSheet } from "../ui/dialog";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
 import { PersonAvatar } from "./people";
@@ -34,30 +35,40 @@ export interface NewSession {
   open: (room: string) => void;
 }
 
-export function InboxDialog({ inbox, sessions, fresh, onChanged, onClose }: { inbox: Inbox; sessions: Card[]; fresh: NewSession; onChanged: () => void; onClose: () => void }) {
-  const items = waitingItems(inbox.items, Date.now());
-  const unseen = items.filter((item) => item.state === "new").map((item) => item.id).join(",");
-  // Looking at the inbox is seeing what is in it; it starts nothing.
+/** One colleague's item, opened from the title bar's Work tab in a panel at the side, with the rules for senders below. */
+export function InboxPanel({ inbox, id, sessions, fresh, onChanged, onClose }: { inbox: Inbox; /** Null shows the rules alone. */ id: string | null; sessions: Card[]; fresh: NewSession; onChanged: () => void; onClose: () => void }) {
+  const item = waitingItems(inbox.items, Date.now()).find((found) => found.id === id);
+  // Opening an item is seeing it; it starts nothing.
   useEffect(() => {
-    if (unseen === "") return;
-    void Promise.allSettled(unseen.split(",").map((id) => hub().actOnInboxItem(id, { verb: "seen" }, once()))).then(onChanged);
-  }, [unseen]);
+    if (item?.state !== "new") return;
+    void hub().actOnInboxItem(item.id, { verb: "seen" }, once()).then(onChanged, () => undefined);
+  }, [item?.id, item?.state]);
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogPopup className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{t("Inbox")}</DialogTitle>
-          <DialogDescription>{t("What colleagues sent you. Their work runs only when you start it, and every change still asks you.")}</DialogDescription>
-        </DialogHeader>
-        <DialogPanel className="flex flex-col gap-3">
-          {items.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t("Nothing waiting for you")}</p> : null}
-          {items.map((item) => (
-            <InboxCard key={item.id} item={item} members={inbox.members[item.organization_id] ?? []} sessions={sessions} fresh={fresh} onChanged={onChanged} />
-          ))}
-          <Rules inbox={inbox} />
-        </DialogPanel>
-      </DialogPopup>
-    </Dialog>
+    <DialogSheet
+      onClose={onClose}
+      label={t("Inbox")}
+      layout="fixed inset-0 z-50 flex items-start justify-end pt-12 pe-2 pb-2 phone:items-end phone:p-0"
+      scrim="fixed inset-0 z-50 bg-black/20 transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0"
+      className="dialog-glass flex max-h-full w-[min(26rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-xl border shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] transition-[translate,opacity] duration-200 data-ending-style:-translate-y-2 data-ending-style:opacity-0 data-starting-style:-translate-y-2 data-starting-style:opacity-0 motion-reduce:transition-none phone:max-h-[85dvh] phone:w-full phone:rounded-b-none"
+    >
+      <header className="flex items-start gap-2 border-b px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold">{t("Inbox")}</h2>
+          <p className="text-2xs text-muted-foreground">{t("What colleagues sent you. Their work runs only when you start it, and every change still asks you.")}</p>
+        </div>
+        <Button size="icon-xs" variant="ghost" aria-label={t("Close")} title={t("Close")} onClick={onClose}>
+          <XIcon />
+        </Button>
+      </header>
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-3">
+        {id === null ? null : item === undefined ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">{t("This is handled. Nothing else waits here.")}</p>
+        ) : (
+          <InboxCard key={item.id} item={item} members={inbox.members[item.organization_id] ?? []} sessions={sessions} fresh={fresh} onChanged={onChanged} />
+        )}
+        <Rules inbox={inbox} />
+      </div>
+    </DialogSheet>
   );
 }
 
@@ -184,12 +195,12 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
   const sessionLabel = (session: Card) => `${session.title} · ${session.place}`;
 
   return (
-    <article className="rounded-xl border bg-card p-3">
+    <article className="rounded-lg border bg-card p-2.5">
       <header className="flex items-center gap-2 text-xs text-muted-foreground">
         <PersonAvatar profile={undefined} account={item.from_account} name={from} size={20} />
         <span className="font-medium text-foreground">{from}</span>
         <span>{t(KIND[item.kind])}</span>
-        <time className="ms-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+        <time className="ms-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</time>
       </header>
       <p className="mt-2 max-h-48 overflow-y-auto text-sm break-words whitespace-pre-wrap">{item.text}</p>
       {item.attachments?.map((attachment, index) => (
@@ -208,7 +219,7 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
         <div className="mt-2 rounded-lg border border-dashed p-2">
           <p className="text-2xs text-muted-foreground">{t("Draft reply from your agent. Nothing is sent until you send it.")}</p>
           <p className="mt-1 max-h-32 overflow-y-auto text-sm break-words whitespace-pre-wrap">{draft}</p>
-          <Button size="sm" className="mt-2" disabled={busy} onClick={() => { setText(draft); setWriting("answer"); }}>{t("Edit and send")}</Button>
+          <Button size="xs" className="mt-2" disabled={busy} onClick={() => { setText(draft); setWriting("answer"); }}>{t("Edit and send")}</Button>
         </div>
       ) : null}
       {problem !== null ? <p role="alert" className="mt-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{problem}</p> : null}
@@ -216,15 +227,15 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
         <div className="mt-2 flex flex-col gap-2">
           <Textarea autoFocus value={text} maxLength={8000} aria-label={t(WRITE_LABEL[writing])} placeholder={t(WRITE_LABEL[writing])} onChange={(event) => setText(event.target.value)} />
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setWriting(null)}>{t("Cancel")}</Button>
-            <Button size="sm" disabled={busy || (writing === "answer" && text.trim() === "")} onClick={() => void act({ verb: writing, ...(text.trim() === "" ? {} : { text: text.trim() }) })}>{t("Send")}</Button>
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => setWriting(null)}>{t("Cancel")}</Button>
+            <Button size="xs" disabled={busy || (writing === "answer" && text.trim() === "")} onClick={() => void act({ verb: writing, ...(text.trim() === "" ? {} : { text: text.trim() }) })}>{t("Send")}</Button>
           </div>
         </div>
       ) : (
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="mt-2 flex flex-wrap gap-1.5">
           {work ? (
             <Menu>
-              <MenuTrigger render={<Button size="sm" disabled={busy} />}>{t("Start in a session")}</MenuTrigger>
+              <MenuTrigger render={<Button size="xs" disabled={busy} />}>{t("Start in a session")}</MenuTrigger>
               <MenuPopup align="start" className="min-w-64">
                 {sessions.length === 0 ? <MenuItem disabled>{t("No session of yours is open")}</MenuItem> : null}
                 {sessions.flatMap((session) =>
@@ -243,12 +254,12 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
               </MenuPopup>
             </Menu>
           ) : (
-            <Button size="sm" disabled={busy} onClick={() => void act({ verb: "done" })}>{t("Got it")}</Button>
+            <Button size="xs" disabled={busy} onClick={() => void act({ verb: "done" })}>{t("Got it")}</Button>
           )}
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("answer")}>{t("Answer")}</Button>
+          <Button size="xs" variant="outline" disabled={busy} onClick={() => setWriting("answer")}>{t("Answer")}</Button>
           {work ? (
             <Menu>
-              <MenuTrigger render={<Button size="sm" variant="outline" disabled={busy || drafting !== null} />}>{t("Check and answer")}</MenuTrigger>
+              <MenuTrigger render={<Button size="xs" variant="outline" disabled={busy || drafting !== null} />}>{t("Check and answer")}</MenuTrigger>
               <MenuPopup align="start" className="min-w-64">
                 <MenuGroup>
                   <MenuGroupLabel>{t("Your agent only reads, then drafts a reply")}</MenuGroupLabel>
@@ -266,11 +277,11 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
             </Menu>
           ) : null}
           {item.state === "accepted" ? (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("done")}>{t("Done")}</Button>
+            <Button size="xs" variant="outline" disabled={busy} onClick={() => setWriting("done")}>{t("Done")}</Button>
           ) : (
             <>
               <Menu>
-                <MenuTrigger render={<Button size="sm" variant="ghost" disabled={busy} />}>{t("Later")}</MenuTrigger>
+                <MenuTrigger render={<Button size="xs" variant="ghost" disabled={busy} />}>{t("Later")}</MenuTrigger>
                 <MenuPopup align="start">
                   <MenuItem onClick={() => void act({ verb: "snooze", snoozeUntil: new Date(Date.now() + 3 * 3_600_000).toISOString() })}>{t("In 3 hours")}</MenuItem>
                   <MenuItem onClick={() => void act({ verb: "snooze", snoozeUntil: tomorrowMorning().toISOString() })}>{t("Tomorrow morning")}</MenuItem>
@@ -278,7 +289,7 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
               </Menu>
               {work && others.length > 0 ? (
                 <Menu>
-                  <MenuTrigger render={<Button size="sm" variant="ghost" disabled={busy} />}>{t("Pass on")}</MenuTrigger>
+                  <MenuTrigger render={<Button size="xs" variant="ghost" disabled={busy} />}>{t("Pass on")}</MenuTrigger>
                   <MenuPopup align="start" className="max-h-64">
                     {others.map((member) => (
                       <MenuItem key={member.account_id} onClick={() => void act({ verb: "pass_on", passToAccount: member.account_id })}>{member.name}</MenuItem>
@@ -286,10 +297,10 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
                   </MenuPopup>
                 </Menu>
               ) : null}
-              {work ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => setWriting("decline")}>{t("Decline")}</Button> : null}
+              {work ? <Button size="xs" variant="ghost" disabled={busy} onClick={() => setWriting("decline")}>{t("Decline")}</Button> : null}
               {item.kind === "ask" ? (
                 <Menu>
-                  <MenuTrigger render={<Button size="sm" variant="ghost" disabled={busy} />}>{rule === undefined ? t("Rule…") : t("Rule: on")}</MenuTrigger>
+                  <MenuTrigger render={<Button size="xs" variant="ghost" disabled={busy} />}>{rule === undefined ? t("Rule…") : t("Rule: on")}</MenuTrigger>
                   <MenuPopup align="start" className="min-w-72">
                     <MenuGroup>
                       <MenuGroupLabel>{t("For {name}'s next questions", { name: from })}</MenuGroupLabel>

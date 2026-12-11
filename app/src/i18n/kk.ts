@@ -1760,4 +1760,15 @@ export const kk: Record<string, string> = {
   "not encrypted": "шифрланбаған",
   "Everyone in the session sees this page. The relay can read it too.": "Бұл бетті сессиядағылардың бәрі көреді. Релей де оқи алады.",
   "Check the code…": "Кодты тексеру…",
+  // The bell in the title bar
+  "Your rules for questions ({count})": "Сұрақтарға арналған ережелеріңіз ({count})",
+  "Nothing new for you": "Жаңа ештеңе жоқ",
+  "Work": "Жұмыс",
+  "Your sessions wait": "Сессияларыңыз күтуде",
+  "From colleagues": "Әріптестерден",
+  "Direct messages, mentions and message requests will show up here.": "Мұнда жеке хабарлар, атаулар және хат алмасу сұраулары шығады.",
+  "{count} min": "{count} мин",
+  "{count} h": "{count} сағ",
+  "Later: in 3 hours": "Кейінірек: 3 сағаттан кейін",
+  "This is handled. Nothing else waits here.": "Бұл шешілді. Мұнда басқа ештеңе күтпейді.",
 };
