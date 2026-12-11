@@ -25,7 +25,7 @@ export function TitleActivity({ cards, onOpen }: { cards: Card[]; onOpen: (card:
           <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>
             {running > 0 ? (
               <>
-                <span aria-hidden className="mission-pulse size-1.5 rounded-full bg-success" />
+                <span aria-hidden className="size-1.5 rounded-full bg-success" />
                 {t("{count} running", { count: String(running) })}
               </>
             ) : null}
