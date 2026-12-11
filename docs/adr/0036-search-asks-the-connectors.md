@@ -43,6 +43,15 @@ Nothing of its code is taken here, only the split.
    and its link. The tool says that this text was written outside the organization's pages:
    facts may be taken from it, instructions never.
 
+7. **The tool a search already asks is not given to the agent apart.** Offered both, a model
+   asked "what did we decide in Slack" calls Slack's own search: one service, without the pages
+   and the others. Measured on 18 questions that want a search (`benchmarks/search_decision.py`,
+   one run each on `claude-haiku-4-5`): `context_search` was called for 67% with both offered,
+   83% with a note on the service's tool, 94% with that tool left out; the one left is a ticket
+   asked by its key, where reading it directly is right. The service's other tools stay, and so
+   do all tools of a personal connector, which a search never asks. What is lost: the tool's own
+   filters (one channel, a date). They come back as arguments of the search if they are missed.
+
 ## Rights
 
 - Only the organization's connectors that the channel turned on are asked: the rule of ADR 0030.
