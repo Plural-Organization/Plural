@@ -18,6 +18,15 @@ export class UnexpectedHost extends Error {
   }
 }
 
+/**
+ * The host proved itself. From now on the client knows the room by `hostKey` and no other: after a
+ * handover, the key it knew before belongs to someone who no longer hosts the room.
+ */
+export interface Met {
+  channel: Channel;
+  hostKey: string;
+}
+
 interface Ephemeral {
   privateKey: CryptoKey;
   publicKey: string;
@@ -56,7 +65,7 @@ export class Greeting {
   }
 
   /** The channel, once the host proved it holds the key this room is known by. */
-  async finish(answer: unknown): Promise<Channel> {
+  async finish(answer: unknown): Promise<Met> {
     const welcome = readWelcome(answer);
     const transcript = [PREFIX, this.room, welcome.host_key, this.mine.publicKey, welcome.ephemeral].join("\n");
     if (!(await verify(welcome.host_key, bytes(`${PREFIX}:host\n${transcript}`), welcome.signature))) {
@@ -65,7 +74,8 @@ export class Greeting {
     // Only now: an address that cannot sign for a key must not make a client ask about it.
     if (!(await follows(this.expectedKey, welcome.host_key, this.room, welcome.successions))) throw new UnexpectedHost(welcome.host_key);
     try {
-      return await Channel.agree(this.mine.privateKey, welcome.ephemeral, bytes(transcript), { prefix: PREFIX, sends: "to-host", receives: "to-guest" });
+      const channel = await Channel.agree(this.mine.privateKey, welcome.ephemeral, bytes(transcript), { prefix: PREFIX, sends: "to-host", receives: "to-guest" });
+      return { channel, hostKey: welcome.host_key };
     } catch {
       throw new HostNotProven("the host sent a key that cannot be used");
     }

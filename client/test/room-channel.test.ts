@@ -14,7 +14,7 @@ describe("the sealed channel to a room matches the host", () => {
   test("what each side seals, the other opens, once and in order", async () => {
     const start = await greeting();
     expect(start.hello).toEqual(vectors.hello);
-    const channel = await start.finish(vectors.welcome);
+    const { channel } = await start.finish(vectors.welcome);
     for (const message of vectors.to_host) expect(await channel.seal(message.plain)).toBe(message.sealed);
     const [first, second] = vectors.to_guest;
     await expect(channel.open(second!.sealed)).rejects.toThrow();
@@ -23,8 +23,10 @@ describe("the sealed channel to a room matches the host", () => {
     expect(await channel.open(second!.sealed)).toBe(second!.plain);
   });
 
-  test("a client that knew the host before a handover follows it", async () => {
-    const channel = await (await greeting(vectors.room, vectors.earlier_host_key)).finish(vectors.welcome);
+  test("a client that knew the host before a handover follows it, and knows the room by the new key", async () => {
+    const { channel, hostKey } = await (await greeting(vectors.room, vectors.earlier_host_key)).finish(vectors.welcome);
+    expect(hostKey).toBe(vectors.host_key);
+    expect(await follows(hostKey, vectors.earlier_host_key, vectors.room, vectors.welcome.successions)).toBe(false);
     expect(await channel.open(vectors.to_guest[0]!.sealed)).toBe(vectors.to_guest[0]!.plain);
   });
 

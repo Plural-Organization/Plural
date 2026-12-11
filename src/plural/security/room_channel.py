@@ -76,6 +76,15 @@ def answer(
     return welcome, channel
 
 
+@dataclass(frozen=True, slots=True)
+class Met:
+    """The host proved itself. From now on the client knows the room by `host_key` and no other:
+    after a handover, the key it knew before belongs to someone who no longer hosts the room."""
+
+    channel: Channel
+    host_key: str
+
+
 class Greeting:
     """The client's side, for one connection: `hello` is sent, `finish` reads the answer."""
 
@@ -88,8 +97,10 @@ class Greeting:
     def hello(self) -> SealHello:
         return SealHello(ephemeral=self._mine.public_b64)
 
-    def finish(self, welcome: SealWelcome) -> Channel:
-        """The channel, once the host proved it holds the key this room is known by."""
+    def finish(self, welcome: SealWelcome) -> Met:
+        """The channel, once the host proved it holds the key this room is known by.
+
+        `UnexpectedHost` is for the person to answer. Any other `ChannelError` is not."""
         transcript = RoomTranscript(
             self._room, welcome.host_key, self._mine.public_b64, welcome.ephemeral
         )
@@ -102,13 +113,14 @@ class Greeting:
         # Only now: an address that cannot sign for a key must not make a client ask about it.
         if not follows(self._expected, welcome.host_key, self._room, welcome.successions):
             raise UnexpectedHost(welcome.host_key)
-        return Channel.agreed(
+        channel = Channel.agreed(
             self._mine.shared(welcome.ephemeral),
             transcript.bytes(),
             prefix=PREFIX,
             sends=TO_HOST,
             receives=TO_GUEST,
         )
+        return Met(channel, welcome.host_key)
 
 
 def follows(expected: str, key: str, room: str, successions: Iterable[str]) -> bool:

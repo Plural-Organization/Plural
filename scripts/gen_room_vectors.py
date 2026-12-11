@@ -102,7 +102,7 @@ def render() -> str:
         successions=(handed(signer(1), host),),
         ephemeral=Ephemeral(X25519PrivateKey.from_private_bytes(HOST_EPHEMERAL)),
     )
-    at_guest = greeting.finish(welcome)
+    at_guest = greeting.finish(welcome).channel
     document: dict[str, Any] = {
         "room": ROOM,
         "host_key": key(host),

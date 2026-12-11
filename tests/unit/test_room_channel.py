@@ -1,6 +1,7 @@
 """The sealed channel to a room's host (ADR 0037), and what a relay in the middle cannot do."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -8,9 +9,11 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import ValidationError
 
+from plural.protocol.capability import SuccessionClaims
 from plural.protocol.sealed import FROM_GUEST, SealHello, SealWelcome
 from plural.security.channel import Channel, ChannelError, Ephemeral, Transcript
 from plural.security.room_channel import Greeting, RoomTranscript, UnexpectedHost, answer, follows
+from plural.security.succession import sign_succession
 from plural.security.tokens import TokenSigner, b64encode
 
 ROOM = "r_one"
@@ -26,7 +29,7 @@ def host() -> TokenSigner:
 def met(signer: TokenSigner) -> tuple[Channel, Channel]:
     greeting = Greeting(ROOM, signer.verifier.public_b64())
     welcome, at_host = answer(greeting.hello, room=ROOM, signer=signer)
-    return greeting.finish(welcome), at_host
+    return greeting.finish(welcome).channel, at_host
 
 
 def test_each_side_opens_what_the_other_sealed_once_and_in_order() -> None:
@@ -66,6 +69,31 @@ def test_another_host_is_named_to_the_client_and_gets_no_channel() -> None:
     with pytest.raises(UnexpectedHost) as caught:
         greeting.finish(welcome)
     assert caught.value.key == other.verifier.public_b64()
+
+
+def test_once_a_client_met_the_new_host_the_former_one_is_refused() -> None:
+    former, new = host(), host()
+    now = datetime.now(UTC)
+    claims = SuccessionClaims(
+        room=ROOM,
+        from_key=former.verifier.public_b64(),
+        to_key=new.verifier.public_b64(),
+        last_seq=1,
+        iat=now,
+        exp=now,
+    )
+    word = (sign_succession(former, claims),)
+
+    first = Greeting(ROOM, former.verifier.public_b64())
+    welcome, _ = answer(first.hello, room=ROOM, signer=new, successions=word)
+    known = first.finish(welcome).host_key
+    assert known == new.verifier.public_b64()
+
+    later = Greeting(ROOM, known)
+    for words in ((), word):
+        stale, _ = answer(later.hello, room=ROOM, signer=former, successions=words)
+        with pytest.raises(UnexpectedHost):
+            later.finish(stale)
 
 
 def test_a_key_shown_without_its_signature_is_not_even_asked_about() -> None:
