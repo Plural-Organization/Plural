@@ -49,7 +49,9 @@ REFUSED_DELAY_S = 60.0
 RATE_LIMITED = 4429
 BACKOFF_START_S = 1.0
 BACKOFF_CAP_S = 60.0
-RATE_LIMIT_REASON = "relay: too many sessions open at once; close a session or use a local share"
+RATE_LIMIT_REASON = (
+    "the relay takes no more sessions from here now: close one to others, or try again later"
+)
 
 
 def backoff_delay(attempt: int, *, jitter: float | None = None) -> float:
@@ -167,10 +169,12 @@ class RelayLink:
             elif error is not None and _rate_limited(error):
                 wait = backoff_delay(failures)
                 failures += 1
+                # A relay says which of its limits it was; an older one only closes.
+                reason = _close_reason(error) or RATE_LIMIT_REASON
                 if not limited:
                     limited = True
-                    log.warning("relay.rate_limited", reason=RATE_LIMIT_REASON)
-                self._status(False, RATE_LIMIT_REASON, wait)
+                    log.warning("relay.rate_limited", reason=reason)
+                self._status(False, reason, wait)
             else:
                 if error is not None:
                     log.warning("relay.disconnected", error=str(error))
@@ -255,6 +259,11 @@ def _rate_limited(error: BaseException) -> bool:
         and error.rcvd is not None
         and error.rcvd.code == RATE_LIMITED
     )
+
+
+def _close_reason(error: BaseException) -> str | None:
+    rcvd = error.rcvd if isinstance(error, ConnectionClosed) else None
+    return (rcvd.reason or None) if rcvd is not None else None
 
 
 def _account_refusal(error: BaseException) -> str | None:

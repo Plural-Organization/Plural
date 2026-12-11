@@ -6,8 +6,8 @@ import { daemon, shell, type Hosted, type SavedSession } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
 
-/** The relay lets a computer open five rooms at once; one is left for the terminal. */
-export const MAX_HOSTED = 4;
+/** The rooms the engine runs at once on one computer (`MAX_ROOMS` in its `daemon/rooms.py`), not counting a terminal's. */
+export const MAX_ROOMS = 30;
 
 // The folder ids the engine gave, by path. They last while the engine's daemon runs.
 const ids = new Map<string, string>();
@@ -151,23 +151,12 @@ export function touch(room: string): void {
 }
 
 /** The rooms to end so one more fits, the ones looked at longest ago first; never `keep`, never a terminal's. */
-export function toMakeRoom(hosted: readonly Hosted[], keep: string | null, limit = MAX_HOSTED): Hosted[] {
-  const mine = hosted.filter((room) => !room.external && room.room !== keep);
-  const surplus = hosted.length - limit + 1;
-  if (surplus <= 0) return [];
-  return [...mine].sort((a, b) => (used.get(a.room) ?? 0) - (used.get(b.room) ?? 0)).slice(0, surplus);
-}
-
-/** The daemon's own limit for one computer, a terminal's rooms included. */
-export const DAEMON_ROOMS = 5;
-
-/**
- * The sessions to end so one more room fits. A terminal's room already holds the place kept for it:
- * then only the daemon's own limit counts.
- */
 export function roomsToEnd(hosted: readonly Hosted[], keep: string | null): Hosted[] {
-  const terminals = hosted.filter((room) => room.external).length;
-  return toMakeRoom(hosted, keep, Math.min(MAX_HOSTED + terminals, DAEMON_ROOMS));
+  const mine = hosted.filter((room) => !room.external);
+  return mine
+    .filter((room) => room.room !== keep)
+    .sort((a, b) => (used.get(a.room) ?? 0) - (used.get(b.room) ?? 0))
+    .slice(0, Math.max(0, mine.length - MAX_ROOMS + 1));
 }
 
 // A session that ended while the person was deciding is already out of the way; one that would not
@@ -179,20 +168,14 @@ async function endRooms(rooms: readonly Hosted[]): Promise<void> {
 /**
  * Starts a room, ending another only when the person says so: a session someone may be working in is
  * never stopped behind their back. `ask` names the sessions that would end and answers yes or no; a no
- * starts nothing and returns null. While the computer still has a place, the new room starts first, so a
- * start that fails ends nothing.
+ * starts nothing and returns null. The engine has no place until they have ended, so they end first.
  */
 export async function startMakingRoom(hosted: readonly Hosted[], keep: string | null, ask: (ending: Hosted[]) => Promise<boolean>, begin: () => Promise<Hosted>): Promise<Hosted | null> {
   const ending = roomsToEnd(hosted, keep);
-  if (ending.length === 0) return begin();
-  if (!(await ask(ending))) return null;
-  if (hosted.length < DAEMON_ROOMS) {
-    const entry = await begin();
+  if (ending.length > 0) {
+    if (!(await ask(ending))) return null;
     await endRooms(ending);
-    return entry;
   }
-  // Full even with the terminal's place taken: the person agreed to end these first.
-  await endRooms(ending);
   return begin();
 }
 

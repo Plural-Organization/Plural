@@ -236,7 +236,7 @@ class Rooms:
             await socket.close(*refusal)
             return
         if not self._hold(peer, account):
-            await socket.close(CLOSE_RATE_LIMITED)
+            await socket.close(CLOSE_RATE_LIMITED, self._too_many(account))
             return
         try:
             await self._host(socket, room_id, peer, opening, account)
@@ -251,6 +251,13 @@ class Rooms:
             return False
         self._account_hosts[account] += 1
         return True
+
+    def _too_many(self, account: str | None) -> str:
+        if account is None:
+            most = self._limits.max_rooms_per_peer
+            return f"one address shares {most} sessions at once without an account: close one first"
+        most = self._limits.max_rooms_per_account
+        return f"your account shares {most} sessions, the most at once: close one to others first"
 
     def _release(self, peer: str, account: str | None) -> None:
         if account is None:

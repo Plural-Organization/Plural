@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_relay_limits import Clock, alive, closed_with
@@ -189,18 +190,29 @@ async def test_signed_in_hosts_are_counted_by_account_not_by_address() -> None:
         assert all([await alive(room) for room in rooms])
         third = await running.host("r_2", signer, "a_team")
         assert await closed_with(third) == CLOSE_RATE_LIMITED
+        assert third.close_reason == (
+            "your account shares 2 sessions, the most at once: close one to others first"
+        )
         colleague = await running.host("r_3", TokenSigner(Ed25519PrivateKey.generate()), "a_mate")
         assert await alive(colleague), "the same address, another account"
 
 
-async def test_a_host_shut_out_of_its_room_says_why() -> None:
-    async with relay() as running:
+@pytest.mark.parametrize(
+    ("room", "reason"),
+    [
+        ("r_a", ROOM_TAKEN_REASON),
+        ("r_b", "one address shares 1 sessions at once without an account: close one first"),
+    ],
+)
+async def test_a_host_the_relay_does_not_take_says_why(room: str, reason: str) -> None:
+    limits = RelayLimits(max_rooms_per_peer=2 if room == "r_a" else 1)
+    async with relay(limits=limits) as running:
         holder = await running.host("r_a", TokenSigner(Ed25519PrivateKey.generate()))
         assert await alive(holder)
         seen: list[tuple[bool, str | None]] = []
         link = RelayLink(
             url=f"ws://{running.url}",
-            room="r_a",
+            room=room,
             signer=TokenSigner(Ed25519PrivateKey.generate()),
             on_status=lambda connected, reason, _retry: seen.append((connected, reason)),
         )
@@ -213,7 +225,7 @@ async def test_a_host_shut_out_of_its_room_says_why() -> None:
             serving.cancel()
             with suppress(asyncio.CancelledError):
                 await serving
-        assert seen[0] == (False, ROOM_TAKEN_REASON)
+        assert seen[0] == (False, reason)
 
 
 async def test_a_file_that_cannot_be_opened_leaves_the_relay_running(tmp_path: Path) -> None:

@@ -1,56 +1,46 @@
-// A start never ends a running session behind the person's back, and a failed start ends nothing.
+// A start never ends a running session behind the person's back.
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Hosted } from "~/platform";
 
 const stopCall = vi.fn(async (_room: string) => undefined);
 vi.mock("~/platform", () => ({ daemon: () => ({ stopRoom: stopCall }) }));
-const { startMakingRoom } = await import("../src/state/rooms");
+const { MAX_ROOMS, roomsToEnd, startMakingRoom, touch } = await import("../src/state/rooms");
 
 const room = (id: string, external = false): Hosted => ({ room: id, folder: "/app", hostLink: "h", guestLink: "g", relayLink: null, note: null, external });
-const four = [room("r_1"), room("r_2"), room("r_3"), room("r_4")];
+const full = Array.from({ length: MAX_ROOMS }, (_, at) => room(`r_${at}`));
 const made = room("r_new");
 
 beforeEach(() => stopCall.mockClear());
 
-test("with four hosted, a start the person does not agree to ends nothing and starts nothing", async () => {
+test("with room to spare nothing is asked and nothing ends; a terminal's rooms take no place", async () => {
+  const ask = vi.fn(async () => true);
+  expect(await startMakingRoom([...full.slice(1), room("r_term", true)], null, ask, async () => made)).toBe(made);
+  expect(ask).not.toHaveBeenCalled();
+  expect(stopCall).not.toHaveBeenCalled();
+});
+
+test("when full, a start the person does not agree to ends nothing and starts nothing", async () => {
   const begin = vi.fn(async () => made);
   const ask = vi.fn(async () => false);
-  expect(await startMakingRoom(four, null, ask, begin)).toBeNull();
-  expect(ask).toHaveBeenCalledWith([expect.objectContaining({ room: "r_1" })]);
+  expect(await startMakingRoom(full, null, ask, begin)).toBeNull();
+  expect(ask).toHaveBeenCalledWith([expect.objectContaining({ room: "r_0" })]);
   expect(begin).not.toHaveBeenCalled();
-  expect(stopCall).toHaveBeenCalledTimes(0);
+  expect(stopCall).not.toHaveBeenCalled();
 });
 
-test("with room to spare nothing is asked and nothing ends", async () => {
-  const ask = vi.fn(async () => true);
-  expect(await startMakingRoom(four.slice(0, 3), null, ask, async () => made)).toBe(made);
-  expect(ask).not.toHaveBeenCalled();
-  expect(stopCall).toHaveBeenCalledTimes(0);
-});
-
-test("after a yes the new room starts first, and one that fails leaves the others running", async () => {
-  await expect(startMakingRoom(four, null, async () => true, async () => Promise.reject(new Error("no agent")))).rejects.toThrow("no agent");
-  expect(stopCall).toHaveBeenCalledTimes(0);
-  expect(await startMakingRoom(four, null, async () => true, async () => made)).toBe(made);
-  expect(stopCall).toHaveBeenCalledTimes(1);
-});
-
-test("with a terminal's room taking the last place, the one agreed session ends before the start", async () => {
+test("after a yes the agreed session ends before the new one starts", async () => {
   const order: string[] = [];
-  stopCall.mockImplementation(async () => void order.push("stop"));
-  await startMakingRoom([...four, room("r_term", true)], null, async () => true, async () => (order.push("start"), made));
-  stopCall.mockImplementation(async () => undefined);
-  expect(order).toEqual(["stop", "start"]);
-  expect(stopCall.mock.calls.map(([id]) => id)).not.toContain("r_term");
+  stopCall.mockImplementationOnce(async (id) => void order.push(id));
+  expect(await startMakingRoom(full, null, async () => true, async () => (order.push("start"), made))).toBe(made);
+  expect(order).toEqual(["r_0", "start"]);
 });
 
-test("a session that already ended while the person decided does not undo the new room", async () => {
+test("a session already gone still lets the new room start", async () => {
   stopCall.mockImplementationOnce(async () => Promise.reject(new Error("no such room")));
-  expect(await startMakingRoom(four, null, async () => true, async () => made)).toBe(made);
-  expect(stopCall).toHaveBeenCalledTimes(1);
+  expect(await startMakingRoom(full, null, async () => true, async () => made)).toBe(made);
 });
 
-test("with the daemon full, a session already gone still lets the new room start", async () => {
-  stopCall.mockImplementationOnce(async () => Promise.reject(new Error("no such room")));
-  expect(await startMakingRoom([...four, room("r_term", true)], null, async () => true, async () => made)).toBe(made);
+test("the one looked at longest ago ends, never the one to keep or a terminal's", () => {
+  touch("r_0");
+  expect(roomsToEnd([room("r_term", true), ...full], "r_1").map((item) => item.room)).toEqual(["r_2"]);
 });
