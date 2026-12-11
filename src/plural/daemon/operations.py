@@ -184,12 +184,14 @@ class Operations:
         name: str,
         choice: Choice,
         relay: str | None = None,
+        relay_on_request: bool = False,
         local: bool = False,
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
     ) -> dict[str, object]:
-        """A new room, through `relay`. A `local` room stays on this computer and has none."""
+        """A new room, through `relay`, or off it until asked with `relay_on_request`. A `local`
+        room stays on this computer and has none."""
         config = self.agent_config(choice)
         try:
             room = await self.rooms.start(
@@ -198,6 +200,7 @@ class Operations:
                 name=name,
                 agent=config,
                 relay=relay,
+                relay_on_request=relay_on_request,
                 local=local,
                 channel=channel,
                 audience=audience,
@@ -225,7 +228,12 @@ class Operations:
         return room.public()
 
     async def resume(
-        self, room: str, *, name: str, channel: str | None = None
+        self,
+        room: str,
+        *,
+        name: str,
+        channel: str | None = None,
+        relay_on_request: bool = False,
     ) -> tuple[dict[str, object], bool]:
         """Continue a saved session: the same history, in the folder it worked in. The flag says
         whether a host had to be started: one that already serves it is handed back instead.
@@ -254,6 +262,7 @@ class Operations:
                 name=name,
                 agent=config,
                 relay=self.agent.store.relay() or None,
+                relay_on_request=relay_on_request,
                 resume=room,
                 channel=channel,
             )
@@ -328,7 +337,9 @@ class Operations:
             )
         return rows
 
-    async def open_import(self, foreign: str, *, name: str) -> tuple[dict[str, object], bool]:
+    async def open_import(
+        self, foreign: str, *, name: str, relay_on_request: bool = False
+    ) -> tuple[dict[str, object], bool]:
         """Continue another agent's session in Plural: made into a Plural session the first time,
         then resumed like any other. A second call for one session while the first is under way
         is handed the first's room, so two clicks make one session and one host."""
@@ -336,7 +347,9 @@ class Operations:
         if pending is not None:
             room, _ = await asyncio.shield(pending)
             return room, False
-        task = asyncio.ensure_future(self._open_import(foreign, name=name))
+        task = asyncio.ensure_future(
+            self._open_import(foreign, name=name, relay_on_request=relay_on_request)
+        )
         self._importing[foreign] = task
         try:
             return await asyncio.shield(task)
@@ -346,7 +359,9 @@ class Operations:
             else:
                 task.add_done_callback(lambda _: self._importing.pop(foreign, None))
 
-    async def _open_import(self, foreign: str, *, name: str) -> tuple[dict[str, object], bool]:
+    async def _open_import(
+        self, foreign: str, *, name: str, relay_on_request: bool
+    ) -> tuple[dict[str, object], bool]:
         done = await asyncio.to_thread(imported, self._state)
         room = done.get(foreign)
         if room is None:
@@ -357,7 +372,7 @@ class Operations:
                 raise Problem(409, "folder_missing", "the folder of this session is gone")
             room = UlidGenerator().new("r_")
             await write_session(self._state, item, room, host_name=name, now=datetime.now(UTC))
-        return await self.resume(room, name=name)
+        return await self.resume(room, name=name, relay_on_request=relay_on_request)
 
     async def delete_session(self, room: str) -> None:
         """Removes a saved session from this computer, ending it first when this daemon hosts it.

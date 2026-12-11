@@ -135,6 +135,8 @@ export const ROUTES: readonly Route[] = [
   route("POST", "/v1/rooms/takeover", 16 * MINUTES),
   route("DELETE", "/v1/rooms/{id}"),
   route("PUT", "/v1/rooms/{id}/agent", 3 * MINUTES),
+  route("PUT", "/v1/rooms/{id}/relay"),
+  route("DELETE", "/v1/rooms/{id}/relay"),
   route("GET", "/v1/sessions"),
   route("DELETE", "/v1/sessions/{id}"),
   route("POST", "/v1/sessions/{id}/resume", 3 * MINUTES),

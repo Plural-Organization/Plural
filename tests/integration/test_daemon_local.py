@@ -399,3 +399,25 @@ async def test_a_file_named_from_a_folder_below_opens_or_says_which_ones_it_coul
         status, several = await daemon.local("GET", "/v1/sessions/r_kept1/file?path=go.mod")
         assert (status, several["error"]["code"]) == (409, "several_files")
         assert sorted(several["error"]["matches"]) == ["cart-api/go.mod", "group-api/go.mod"]
+
+
+async def test_the_app_starts_a_room_off_the_relay_until_it_is_opened(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        daemon.picker.answer = project
+        _, picked = await daemon.local("POST", "/v1/folders/pick")
+        status, _ = await daemon.local(
+            "POST", "/v1/rooms", {"folder": picked["folder"], "relay_on_request": True}
+        )
+        assert status == 201
+        await keep_session(tmp_path / "state", "r_saved001", workspace=project)
+        status, _ = await daemon.local(
+            "POST", "/v1/sessions/r_saved001/resume", {"relay_on_request": True}
+        )
+        assert status == 201
+        # A client that does not ask for it gets a room on the relay.
+        assert (await daemon.local("POST", "/v1/rooms", {"folder": picked["folder"]}))[0] == 201
+        asked = ["--relay-on-request" in arguments for arguments in daemon.host_arguments()]
+        assert asked == [True, True, False]
+        assert not any("--local" in arguments for arguments in daemon.host_arguments())

@@ -19,7 +19,7 @@ from plural.host.relay_http import http_base, urlopen
 from plural.protocol.relay import USER_AGENT
 
 ASK_TIMEOUT_S = 3.0
-SIGN_IN = "this relay needs you signed in: run plural login, then start the room again"
+SIGN_IN = "this relay needs an account: sign in to Plural (plural login), then try again"
 EXPIRED = "your sign-in has expired and could not be renewed: run plural login"
 
 

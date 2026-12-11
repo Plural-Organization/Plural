@@ -118,6 +118,13 @@ def host(
     local: Annotated[
         bool, typer.Option("--local", help="Stay on this machine: no relay, direct mode.")
     ] = False,
+    relay_on_request: Annotated[
+        bool,
+        typer.Option(
+            "--relay-on-request",
+            help="Stay off the relay until the room is opened to others.",
+        ),
+    ] = False,
     public_url: Annotated[str | None, typer.Option(help="Public ws(s) URL for links.")] = None,
     mcp_url: Annotated[
         str | None,
@@ -197,6 +204,7 @@ def host(
     options["channel"] = channel
     options["audience"] = audience
     options["organization"] = organization
+    options["relay_on_request"] = relay_on_request
     if audience is not None and channel is None:
         raise typer.BadParameter("--audience is for a room shared with --channel")
     if local and channel is not None:
@@ -289,6 +297,20 @@ def _wants_relay(settings: HostSettings) -> bool:
     return settings.relay_url is None and not direct
 
 
+async def _reached_by_others(settings: HostSettings) -> bool:
+    """A room others come to is on the relay from the start: one shown in a channel, one being
+    taken over, and one that was open to them when it last ran."""
+    from plural.storage.sessions import read_session, session_path
+
+    if settings.channel or settings.takeover:
+        return True
+    if settings.room is None:
+        return False
+    path = session_path(settings.state_dir, settings.room)
+    info = await asyncio.to_thread(read_session, path)
+    return info is not None and (info.shared or info.open)
+
+
 def _saved_workspace(room: str) -> Path:
     data_dir = HostSettings().state_dir
     try:
@@ -364,7 +386,10 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     try:
         if taking is not None:
             settings = await taking.receive()
-        await ensure_signed_in(settings)
+        if settings.relay_on_request and await _reached_by_others(settings):
+            settings = settings.model_copy(update={"relay_on_request": False})
+        if not settings.relay_on_request:
+            await ensure_signed_in(settings)
         if settings.channel and await AccountStore(settings.state_dir).certificate() is None:
             raise AccountRequired("sharing a room needs this computer signed in: run plural login")
         plural_host = await build_host(settings)

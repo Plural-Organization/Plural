@@ -60,7 +60,17 @@ class Sharing(BaseModel):
         return self
 
 
-class StartRoom(Sharing):
+class RelayUse(BaseModel):
+    # Off the relay until somebody opens the room to others; one that was open comes back open.
+    # A client that does not know this leaves it out and gets a room on the relay, as ever.
+    relay_on_request: bool = False
+
+
+class Resume(Sharing, RelayUse):
+    pass
+
+
+class StartRoom(Sharing, RelayUse):
     folder: str
     title: str | None = None
     agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
@@ -279,6 +289,7 @@ class Daemon:
             name=name,
             choice=choice,
             relay=relay,
+            relay_on_request=body.relay_on_request,
             local=body.local,
             channel=body.channel,
         )
@@ -473,9 +484,12 @@ class Daemon:
         """Continue a saved session: the same history, in the folder it worked in. A body may
         share it in a channel from now on, its past included."""
         name = self.person(request)
-        sharing = await _body(request, Sharing) if await request.body() else Sharing()
+        asked = await _body(request, Resume) if await request.body() else Resume()
         room, started = await self._operations.resume(
-            str(request.path_params["room"]), name=name, channel=sharing.channel
+            str(request.path_params["room"]),
+            name=name,
+            channel=asked.channel,
+            relay_on_request=asked.relay_on_request,
         )
         return JSONResponse(room, 201 if started else 200)
 
@@ -495,8 +509,11 @@ class Daemon:
         """Continue one of them as a Plural session in the folder it worked in."""
         _require_local(request)
         name = self.person(request)
+        asked = await _body(request, RelayUse) if await request.body() else RelayUse()
         room, started = await self._operations.open_import(
-            str(request.path_params["session"]), name=name
+            str(request.path_params["session"]),
+            name=name,
+            relay_on_request=asked.relay_on_request,
         )
         return JSONResponse(room, 201 if started else 200)
 

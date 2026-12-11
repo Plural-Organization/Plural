@@ -13,6 +13,7 @@ from plural.host.transport.relay_link import RelayLink
 from plural.protocol.commands import AdmissionSet, PromptSubmit
 from plural.protocol.events import InviteCreated, RunEnded, SessionWelcome
 from plural.protocol.models import HOST_PARTICIPANT_ID, AdmissionMode
+from plural.storage.sessions import RELAY
 from tests.doubles import FakeProvider, StallingProvider
 from tests.e2e.support import RelayServer, Session, free_port, running_session
 
@@ -52,10 +53,6 @@ async def test_a_guest_comes_and_goes_with_the_relay_while_the_host_stays(
         await host.go_online(relay.url)
         assert host.host_link.startswith(f"{relay.url}/{host.room}?token=")
         assert host.local_link == here
-        # The host's own clients are told the link people come in with now.
-        async with asyncio.timeout(5):
-            while (await owner.next(InviteCreated)).link != host.room_link.link:
-                pass
         guest = await session.watch(host.room_link.link, "Alia")
         me = guest.client.projection.me
         assert me is not None
@@ -66,6 +63,8 @@ async def test_a_guest_comes_and_goes_with_the_relay_while_the_host_stays(
         assert host.host_link == here
         await until_connected(session, me.id, False)
         assert host.actor.state.participants[HOST_PARTICIPANT_ID].connected
+        # Nobody asked for an invite: an app would put the one it is sent on the clipboard.
+        assert not any(isinstance(event, InviteCreated) for event in owner.events)
         await owner.client.send(PromptSubmit(text="still here"))
         await owner.next(RunEnded)
 
@@ -94,6 +93,8 @@ async def test_a_room_that_starts_on_the_relay_has_a_door_here_too(tmp_path: Pat
     async with running_session(tmp_path, relayed=True, provider=FakeProvider()) as session:
         assert session.host.local_link.startswith("ws://127.0.0.1:")
         assert session.host.local_link != session.host.host_link
+        # Kept as open, so it is on the relay again when it is continued.
+        assert await session.host.store.meta(RELAY) == "on"
         here = await session.watch(session.host.local_link, "Host")
         afar = await session.owner()
         assert session.relay is not None

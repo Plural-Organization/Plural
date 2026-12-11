@@ -2,7 +2,7 @@
 // the shared client (ADR 0022). The screens name a folder by its path; the engine names it by an id that the
 // person's own dialog or the engine's lists gave, which is kept here.
 import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession as Row, type StartedRoom } from "@plural/client";
-import { daemon, type Hosted, type SavedSession } from "~/platform";
+import { daemon, shell, type Hosted, type SavedSession } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
 
@@ -32,12 +32,27 @@ export function toHosted(room: StartedRoom, fallbackFolder = ""): Hosted {
   return {
     room: room.room,
     folder: path ?? (fallbackFolder === "" ? room.folder : fallbackFolder),
-    hostLink: room.host_link,
-    guestLink: room.guest_link,
+    ...linksOf(room),
     note: room.notes && room.notes.length > 0 ? room.notes.join(" ") : null,
     external: room.external === true,
     ...(room.organization === undefined ? {} : { organization: room.organization }),
   };
+}
+
+// A browser page stays on the relay: not every browser lets an https page open a socket to this computer.
+const desktop = (): boolean => shell().kind === "desktop";
+
+function linksOf(room: StartedRoom): Pick<Hosted, "hostLink" | "guestLink" | "relayLink"> {
+  const here = room.local_link ?? "";
+  return { hostLink: here !== "" && desktop() ? here : room.host_link, guestLink: room.guest_link, relayLink: room.host_link === here ? null : room.host_link };
+}
+
+/** Opens a running room to people on other computers, or closes it to them. Answers the room with its links as they are now. */
+export async function setReach(room: Hosted, open: boolean): Promise<Hosted> {
+  if ((room.relayLink !== null) === open) return room;
+  const { guestLink, relayLink } = linksOf(await daemon().setRoomRelay(room.room, open));
+  // The way this app came in still works, so the open session is not connected anew.
+  return { ...room, guestLink, relayLink };
 }
 
 export async function listHosted(): Promise<Hosted[]> {
@@ -113,15 +128,17 @@ export const takesAudience = async (): Promise<boolean> => (await daemon().statu
 /**
  * A new room in `folder`, or the saved session `resume` continued. With `local` the room stays on this
  * computer, which a helper's private work needs; with `channel` it is shared there, a saved session
- * with its past. A new room's folder must be one the engine named. `place` says who sees a new shared
- * room, or which organization a new private one belongs to.
+ * with its past. Any other room started from the desktop app is off the relay until it is shared. A new
+ * room's folder must be one the engine named. `place` says who sees a new shared room, or which
+ * organization a new private one belongs to.
  */
 export async function startRoom(folder: string, resume: string | null, local = false, channel?: string, place: Pick<RoomOptions, "audience" | "organization"> = {}): Promise<Hosted> {
-  if (resume !== null && isForeign(resume)) return toHosted(await daemon().openImport(resume), folder);
-  if (resume !== null) return toHosted(await daemon().resumeSession(resume, channel), folder);
+  const relayOnRequest = desktop() && !local && channel === undefined;
+  if (resume !== null && isForeign(resume)) return toHosted(await daemon().openImport(resume, relayOnRequest), folder);
+  if (resume !== null) return toHosted(await daemon().resumeSession(resume, { ...(channel === undefined ? {} : { channel }), relayOnRequest }), folder);
   const id = ids.get(folder);
   if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
-  return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);
+  return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(relayOnRequest ? { relayOnRequest } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);
 }
 
 /** A room this app can end: not one a terminal hosts. */

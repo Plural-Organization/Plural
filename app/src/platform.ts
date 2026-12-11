@@ -38,8 +38,11 @@ export interface Hosted {
   room: string;
   /** The whole path of the folder it works in. */
   folder: string;
+  /** How this app enters it: on this computer itself where it can, so the link stays the same when the room is opened to others. */
   hostLink: string;
   guestLink: string;
+  /** The host's link through the relay, or null while the room is off it and only this computer reaches it. */
+  relayLink: string | null;
   note: string | null;
   /** Hosted by a program on this computer that is not the engine's daemon (a terminal): the app can open it, not end it. */
   external: boolean;

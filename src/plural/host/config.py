@@ -40,6 +40,8 @@ class HostSettings(BaseSettings):
     port: int = 7777
     public_url: str | None = None
     relay_url: str | None = None
+    # Stay off that relay until the room is opened to others; one that was open comes back open.
+    relay_on_request: bool = False
     # Where a chat service sends chats through. The CLI fills in DEFAULT_MCP_URL; None is off.
     mcp_url: str | None = None
     # The hub channel this room is shared in. None: the room is private (ADR 0023).
