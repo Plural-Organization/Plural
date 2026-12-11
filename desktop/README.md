@@ -72,7 +72,7 @@ When the agent needs a decision, it stops and asks. Pick an answer with the mous
 
 ### Changes
 
-The Changes tab reads git in the session's folder: changed files with line counts, each file's diff, staging, discarding (it always asks first) and a commit box that can write the message for you.
+The Changes tab reads git in the session's folder, also when it holds several repositories: pick one, switch its branch, fetch and pull. It shows changed files with line counts, each file's diff, staging, discarding (it always asks first) and a commit box that can write the message for you.
 
 ![The Changes tab with two modified files and the diff of src/app.js](docs/images/changes.png)
 

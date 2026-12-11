@@ -64,10 +64,12 @@ Only the app's own page may use the microphone, for voice input:
 
 The Changes tab runs git in a hosted session's folder (`electron/git.ts`):
 
-- Git runs only for rooms this app hosts, in that room's folder, looked up in the main process. The page cannot name a folder.
-- Every command uses `execFile` with an argument list, never a shell string, with prompts off (`GIT_TERMINAL_PROMPT=0`) and a 30 second timeout.
+- Git runs only for rooms this app hosts, in that room's folder, looked up in the main process. The page names one of that folder's repositories by its path in it, checked like any other path below, and it has to be a real folder with a `.git` of its own.
+- Every command uses `execFile` with an argument list, never a shell string, with prompts off (`GIT_TERMINAL_PROMPT=0`) and a 30 second timeout (two minutes to fetch).
+- The repositories of the folder are read without being asked for, so the file monitor a repository's config may name is never run (`core.fsmonitor=false`). Git still runs the filters and hooks a repository sets up, as it does in a terminal.
 - Every path is checked to stay inside the folder: no absolute paths, no `..`, no NUL bytes, and no folder on the way that is a symbolic link (the agent could make one pointing elsewhere).
 - Discarding a hunk applies it in reverse only if it is still part of the file's current diff.
+- Switching a branch takes only a branch git lists, and is never forced. Pulling only moves a branch forward.
 - Nothing pushes, resets hard or cleans. Discarding asks first.
 
 ## Secrets stay in the main process

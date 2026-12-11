@@ -1,13 +1,21 @@
 // Git in a hosted session's folder, for the Changes panel. Every command runs through execFile
 // with an argument list (never a shell string), in the folder, and every path it touches is
-// checked to stay inside that folder. Nothing here pushes, resets hard or cleans.
+// checked to stay inside that folder. The folder may be a repository, hold several, or both: each
+// call works in one of them. Nothing here pushes, resets hard or cleans.
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep, join } from "node:path";
+import { readdir } from "node:fs/promises";
+import { basename, isAbsolute, relative, resolve, sep, join } from "node:path";
 
 /** Git's empty tree: what a repository without commits is compared against. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const MAX_DIFF = 2_000_000;
+/** How far below the session's folder a repository is looked for, and how many are listed. */
+const DEPTH = 3;
+const MAX_REPOSITORIES = 200;
+/** How many repositories are read at a time. */
+const READERS = 8;
+const NETWORK_TIMEOUT = 120_000;
 
 export type ChangeGroup = "modified" | "added" | "deleted" | "untracked";
 
@@ -27,15 +35,38 @@ export type GitStatus =
   | { repo: false }
   | { repo: true; branch: string | null; upstream: string | null; ahead: number; behind: number; hasHead: boolean; files: ChangedFile[] };
 
+/** How a repository stands at a glance: the kind of change that asks for attention first. */
+export type RepositoryState = "conflict" | "modified" | "added" | "deleted" | "clean" | "unreadable";
+
+/** A repository of the session's folder: the folder itself (`path` is "") or one below it. */
+export interface Repository {
+  path: string;
+  name: string;
+  branch: string | null;
+  changed: number;
+  state: RepositoryState;
+}
+
+export interface Branch {
+  /** The full ref, which is how a branch is named back. */
+  ref: string;
+  name: string;
+  /** Only on a remote so far; switching to it makes the local branch. */
+  remote: boolean;
+  /** When its last commit was made. */
+  at: string;
+}
+
 interface Run {
   code: number;
   out: string;
   err: string;
 }
 
-function git(cwd: string, args: string[], input?: string): Promise<Run> {
+function git(cwd: string, args: string[], input?: string, timeout = 30_000): Promise<Run> {
   return new Promise((done) => {
-    const child = execFile("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", ...args], { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 30_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } }, (error, stdout, stderr) => {
+    // A repository's own config may name a program as its file monitor; looking at a repository must not run it.
+    const child = execFile("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "core.fsmonitor=false", ...args], { cwd, maxBuffer: 32 * 1024 * 1024, timeout, env: { ...process.env, LANGUAGE: "en", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } }, (error, stdout, stderr) => {
       const code = error ? (typeof (error as { code?: unknown }).code === "number" ? ((error as { code: number }).code) : 1) : 0;
       done({ code, out: String(stdout), err: String(stderr) });
     });
@@ -45,6 +76,17 @@ function git(cwd: string, args: string[], input?: string): Promise<Run> {
 
 function failed(run: Run, fallback: string): Error {
   return new Error((run.err.trim() || run.out.trim()).split("\n").filter(Boolean).at(-1) ?? fallback);
+}
+
+/** What went wrong with the branch or the remote: git says it first and follows it with advice. */
+function refusal(run: Run, fallback: string): Error {
+  if (/would be overwritten by/.test(run.err)) {
+    const files = run.err.split("\n").filter((line) => line.startsWith("\t")).map((line) => line.trim());
+    const named = files.length > 3 ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more` : files.join(", ");
+    return new Error(`commit or discard your changes first, they would be overwritten: ${named}`);
+  }
+  const line = run.err.split("\n").find((item) => /^(fatal|error): /.test(item));
+  return line === undefined ? failed(run, fallback) : new Error(line.replace(/^(fatal|error): /, ""));
 }
 
 /** The path relative to the folder, refused when it would leave the folder. */
@@ -90,19 +132,90 @@ function countLines(folder: string, rel: string): { added: number; binary: boole
   }
 }
 
-export async function status(folder: string): Promise<GitStatus> {
+/** Whether git works in this folder; a repository it refuses to read says why. */
+async function inRepository(folder: string): Promise<boolean> {
   const top = await git(folder, ["rev-parse", "--show-toplevel"]);
-  if (top.code !== 0) return { repo: false };
-  const head = await hasHead(folder);
+  if (top.code === 0) return true;
+  if (top.err === "" || /not a git repository/.test(top.err)) return false;
+  throw refusal(top, "git could not read this repository");
+}
+
+function isRepository(folder: string): boolean {
+  const stat = lstatSync(join(folder, ".git"), { throwIfNoEntry: false });
+  // A worktree and a submodule have a `.git` file; a `.git` folder without a HEAD is not a repository, and git would
+  // go on to the one above it.
+  return stat !== undefined && (stat.isFile() || (stat.isDirectory() && existsSync(join(folder, ".git", "HEAD"))));
+}
+
+/** The repositories below a folder, as paths from it. One found is not searched further: what it holds is its own. */
+async function below(folder: string): Promise<string[]> {
+  const found: string[] = [];
+  let level = [""];
+  for (let depth = 0; depth < DEPTH && level.length > 0; depth++) {
+    const next: string[] = [];
+    for (const at of level) {
+      const entries = await readdir(join(folder, at), { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        // A link is not a directory here, so nothing outside the folder is reached.
+        if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") continue;
+        const path = at === "" ? entry.name : `${at}/${entry.name}`;
+        if (isRepository(join(folder, path))) found.push(path);
+        else next.push(path);
+      }
+    }
+    level = next;
+  }
+  return found.sort((a, b) => a.localeCompare(b)).slice(0, MAX_REPOSITORIES);
+}
+
+/** The folder's repositories, each with its branch and how much changed in it: its own first, then those below. */
+export async function repositories(folder: string): Promise<Repository[]> {
+  const paths = await below(folder);
+  // One git refuses to read is listed too, as unreadable.
+  if (await inRepository(folder).catch(() => true)) paths.unshift("");
+  const found: Repository[] = [];
+  let next = 0;
+  const reader = async () => {
+    while (next < paths.length) {
+      const at = next++;
+      const path = paths[at]!;
+      const full = join(folder, path);
+      const repository = { path, name: path === "" ? basename(folder) : path };
+      try {
+        const { branch, files, conflict } = await changes(full);
+        const has = (...groups: ChangeGroup[]) => files.some((file) => groups.includes(file.group));
+        const state = conflict ? "conflict" : has("modified") ? "modified" : has("added", "untracked") ? "added" : has("deleted") ? "deleted" : "clean";
+        found[at] = { ...repository, branch, changed: files.length, state };
+      } catch {
+        // One broken repository does not hide the others; opening it says what is wrong.
+        found[at] = { ...repository, branch: null, changed: 0, state: "unreadable" };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: READERS }, reader));
+  return found;
+}
+
+/** The folder of one repository the page named by its path in the session's folder. */
+export function repositoryFolder(folder: string, path: string): string {
+  if (path === "") return folder;
+  const full = join(realpathSync(folder), inside(folder, path));
+  if (!lstatSync(full, { throwIfNoEntry: false })?.isDirectory() || !isRepository(full)) throw new Error("that is not a repository of the project folder");
+  return full;
+}
+
+/** What `git status` says of a folder: the branch and the changed files, without their line counts. */
+async function changes(folder: string) {
   // Git names paths from the repository's top; the panel names them from the session folder.
   const prefix = (await git(folder, ["rev-parse", "--show-prefix"])).out.trim();
   const local = (path: string) => (prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path);
   const run = await git(folder, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--", "."]);
-  if (run.code !== 0) throw failed(run, "git status failed");
+  if (run.code !== 0) throw refusal(run, "git status failed");
   let branch: string | null = null;
   let upstream: string | null = null;
   let ahead = 0;
   let behind = 0;
+  let conflict = false;
   const files: ChangedFile[] = [];
   const fields = run.out.split("\0");
   for (let index = 0; index < fields.length; index++) {
@@ -128,13 +241,23 @@ export async function status(folder: string): Promise<GitStatus> {
       const group: ChangeGroup = x === "D" || y === "D" ? "deleted" : x === "A" || renamed ? "added" : "modified";
       files.push({ path, from, group, staged: x !== ".", unstaged: y !== ".", added: 0, removed: 0, binary: false });
     } else if (entry.startsWith("u ")) {
+      conflict = true;
       const parts = entry.split(" ");
       files.push({ path: local(parts.slice(10).join(" ")), from: null, group: "modified", staged: false, unstaged: true, added: 0, removed: 0, binary: false });
     } else if (entry.startsWith("? ")) {
-      const path = local(entry.slice(2));
-      files.push({ path, from: null, group: "untracked", staged: false, unstaged: true, ...countLines(folder, path), removed: 0 });
+      // All untracked files are listed, so a folder here is a repository of its own, with changes of its own.
+      if (entry.endsWith("/")) continue;
+      files.push({ path: local(entry.slice(2)), from: null, group: "untracked", staged: false, unstaged: true, added: 0, removed: 0, binary: false });
     }
   }
+  return { branch, upstream, ahead, behind, conflict, files, local };
+}
+
+export async function status(folder: string): Promise<GitStatus> {
+  if (!(await inRepository(folder))) return { repo: false };
+  const head = await hasHead(folder);
+  const { branch, upstream, ahead, behind, files, local } = await changes(folder);
+  for (const file of files) if (file.group === "untracked") Object.assign(file, countLines(folder, file.path));
   // Line counts against the last commit, staged and unstaged together.
   const numstat = await git(folder, ["diff", head ? "HEAD" : EMPTY_TREE, "--numstat", "-z", "-M", "--", "."]);
   if (numstat.code === 0) {
@@ -231,11 +354,61 @@ export async function commit(folder: string, message: string, all: boolean): Pro
   const text = String(message).trim();
   if (text === "") throw new Error("write a commit message first");
   if (all) {
-    const add = await git(folder, ["add", "-A", "--", "."]);
+    // A repository inside this one is not a change of this one: adding it would commit a bare pointer to it.
+    const others = await git(folder, ["ls-files", "-z", "--others", "--exclude-standard", "--", "."]);
+    const nested = others.out.split("\0").filter((path) => path.endsWith("/"));
+    const add = await git(folder, ["add", "-A", "--", ".", ...nested.map((path) => `:(exclude,literal)${path}`)]);
     if (add.code !== 0) throw failed(add, "could not stage the changes");
   }
   const run = await git(folder, ["commit", "-F", "-"], `${text}\n`);
   if (run.code !== 0) throw failed(run, "the commit failed");
   const sha = await git(folder, ["rev-parse", "--short", "HEAD"]);
   return sha.out.trim();
+}
+
+/** The branches to switch to, the last worked on first: the local ones, and the remote ones with no local branch. */
+export async function branches(folder: string): Promise<Branch[]> {
+  const run = await git(folder, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(symref)%09%(committerdate:iso-strict)", "refs/heads", "refs/remotes"]);
+  if (run.code !== 0) throw refusal(run, "could not list the branches");
+  const found: Branch[] = [];
+  for (const line of run.out.split("\n")) {
+    const [ref = "", symref, at = ""] = line.split("\t");
+    // `origin/HEAD` only points at another branch.
+    if (ref === "" || symref) continue;
+    const remote = ref.startsWith("refs/remotes/");
+    found.push({ ref, name: ref.slice((remote ? "refs/remotes/" : "refs/heads/").length), remote, at });
+  }
+  const here = new Set(found.filter((branch) => !branch.remote).map((branch) => branch.name));
+  return found.filter((branch) => !branch.remote || !here.has(localName(branch)));
+}
+
+function localName(branch: Branch): string {
+  return branch.remote ? branch.name.slice(branch.name.indexOf("/") + 1) : branch.name;
+}
+
+/** Switches to a listed branch. Git carries uncommitted changes over, or refuses when the branch would overwrite them. */
+export async function switchBranch(folder: string, ref: string): Promise<void> {
+  const branch = (await branches(folder)).find((item) => item.ref === ref);
+  if (branch === undefined || branch.name.startsWith("-")) throw new Error("that branch is no longer there; refresh and try again");
+  const run = await git(folder, branch.remote ? ["switch", "--quiet", "-c", localName(branch), "--track", branch.ref] : ["switch", "--quiet", "--no-guess", branch.name]);
+  if (run.code !== 0) throw refusal(run, "could not switch the branch");
+}
+
+/** Starts a branch from where the repository stands, uncommitted changes included. */
+export async function createBranch(folder: string, name: string): Promise<void> {
+  if (name.startsWith("-") || (await git(folder, ["check-ref-format", `refs/heads/${name}`])).code !== 0) throw new Error("that is not a name a branch can have");
+  const run = await git(folder, ["switch", "--quiet", "-c", name]);
+  if (run.code !== 0) throw refusal(run, "could not make the branch");
+}
+
+export async function fetchRemote(folder: string): Promise<void> {
+  const run = await git(folder, ["fetch", "--quiet"], undefined, NETWORK_TIMEOUT);
+  if (run.code !== 0) throw refusal(run, "could not fetch from the remote");
+}
+
+/** Takes the upstream's new commits, only when the branch has none of its own: nothing is merged or rebased. */
+export async function pull(folder: string): Promise<void> {
+  await fetchRemote(folder);
+  const run = await git(folder, ["merge", "--quiet", "--ff-only", "@{upstream}"]);
+  if (run.code !== 0) throw refusal(run, "could not pull");
 }
