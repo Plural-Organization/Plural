@@ -79,6 +79,14 @@ def effective_mode(policy: Policy, provenance: Provenance) -> PermissionMode:
     return policy.mode
 
 
+# The organization's pages and its channel's chat, read or suggested to through the hub as the
+# host. A guest may not be in the organization at all (a room link reaches anyone), so a run a
+# guest started asks the host before it reads or adds to them, as for a change.
+TEAM_CONTENT: frozenset[str] = frozenset(
+    {"context_search", "context_read", "context_propose", "channel_read"}
+)
+
+
 def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance) -> Decision:
     # Before any rule, mode or approval: a run that may only read has no tool that changes or sends.
     if provenance.read_only and invocation.risk is not ToolRisk.READ:
@@ -101,7 +109,7 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         )
     if action is PolicyAction.ALLOW:
         if (
-            invocation.risk in policy.guest_taint
+            (invocation.risk in policy.guest_taint or invocation.name in TEAM_CONTENT)
             and is_guest_originated(provenance)
             # Danger mode lets a guest's turn go unasked, never a colleague's inbox item (ADR 0026).
             and (mode is not PermissionMode.DANGER or provenance.origin is Origin.INBOX)
