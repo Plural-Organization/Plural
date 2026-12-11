@@ -191,6 +191,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
   const notifyRef = useRef(session.notify);
   notifyRef.current = session.notify;
+  // A reply names a file before the agent writes it: a click meanwhile finds nothing yet.
+  const runningRef = useRef(false);
+  runningRef.current = projection.state.run !== null;
   const openFile = useMemo(
     () =>
       hosted === null
@@ -208,6 +211,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               })
               .catch((error: unknown) => {
                 if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches });
+                else if (error instanceof DaemonError && error.code === "no_file")
+                  notifyRef.current("dim", runningRef.current ? t("That file is not there yet. The agent may still be writing it.") : t("The folder has no such file."));
                 else notifyRef.current("dim", error instanceof Error ? error.message : t("The file could not be opened"));
               });
           },
