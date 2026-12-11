@@ -41,7 +41,8 @@ Each kind of source has its own way of cutting itself into pieces. The search is
 An embedding model that knows the team's languages runs on the hub's own server, in a container of its own on the private network, behind a port of the hub (`Embedder`: pieces in, vectors out; a question in, a vector out). The text of a team's pages does not leave the server, and no organization's key is needed.
 
 - The model is BGE-M3, chosen by the benchmark, not by a leaderboard. The numbers are in "Measured" below.
-- Vectors are kept in the hub's PostgreSQL with pgvector. One organization has thousands of pieces, so a search compares the question with every piece it may see: exact, and no index to tune. An approximate index comes when an organization passes about 50 000 pieces.
+- Vectors are kept in the hub's PostgreSQL. One organization has thousands of pieces, so a search compares the question with every piece it may see: exact, and no index to tune. pgvector is not required: where the database offers it the hub uses it, and where it does not the hub compares the vectors itself (measured with the same answers, 142 ms at the median against 131 ms). pgvector and an approximate index come when an organization passes about 50 000 pieces.
+- The model's container is an image of the hub's own (accounts, `deploy/embedder`): a small server with the API of Text Embeddings Inference, run read-only, without capabilities and without a way out to the internet. It took 1.84 GiB of memory with BGE-M3 on a laptop.
 - Changing the model embeds every piece again in the background; the old vectors answer until the new ones are complete.
 - When the model's container does not answer, the search goes by words alone and says so.
 
@@ -109,7 +110,7 @@ A search through the hub took 142 ms at the median. Kazakh in Cyrillic was found
 
 ## Consequences
 
-- The hub's database needs the pgvector extension, and the server needs room for the model. If it has none, the model runs on a second machine of the same private network.
+- The hub's database needs no change, and the server needs room for the model: about 2 GB of memory and 3 GB of disk. If it has none, the model runs on a second machine of the same private network.
 - The fake hub keeps its search by words and returns the new shape, so the client and the agent are tested without a model.
 - `ContextHit` gains the piece's address and the source's kind; the wire contract (ADR 0024) changes with it.
 - A person in a room without an account of the organization makes the room's agent find less. That is the price of no leak through a shared room.
