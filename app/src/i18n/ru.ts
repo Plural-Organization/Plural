@@ -470,6 +470,7 @@ export const ru: Record<string, string> = {
   "The preview did not open": "Превью не открылось",
   "Nothing answers on {host} yet": "На {host} пока никто не отвечает",
   "Start the dev server, or point the preview at another port.": "Запустите dev-сервер или укажите для превью другой порт.",
+  "It opens by itself when the server starts.": "Откроется само, когда сервер запустится.",
   "Change the port": "Сменить порт",
   "Preview of {title}": "Превью {title}",
   "Loading the page": "Загружаем страницу",
