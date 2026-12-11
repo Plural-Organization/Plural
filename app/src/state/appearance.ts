@@ -37,7 +37,7 @@ export interface Appearance {
 }
 
 const KEY = "plural.desktop.appearance";
-export const DEFAULT_APPEARANCE: Appearance = { mode: "system", accent: "blue", wallpaper: "nightfall", dim: 0.28, halftone: true, behindChats: false, custom: null };
+export const DEFAULT_APPEARANCE: Appearance = { mode: "system", accent: "blue", wallpaper: "nightfall", dim: 0.28, halftone: true, behindChats: true, custom: null };
 
 function load(): Appearance {
   try {
