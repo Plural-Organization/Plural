@@ -312,3 +312,14 @@ def test_someone_outside_the_channels_organization_searches_nothing() -> None:
 
     assert found.status_code in (403, 404)
     assert fake.seen == []
+
+
+def test_a_rooms_brief_names_the_services_its_search_covers() -> None:
+    hub, org, channel, _ = team()
+    upstream(hub)
+    searchable(hub, "a_own", org, channel, "slack", tool="find")
+    searchable(hub, "a_own", org, channel, "notion")
+
+    brief = hub.send("a_mem", "GET", f"/v1/channels/{channel}/context/brief").json()
+
+    assert brief["searched"] == ["Slack"]

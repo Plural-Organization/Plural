@@ -373,6 +373,7 @@ class Context:
                 channel_id=channel.id,
                 organization=pinned(None),
                 channel=pinned(channel.id),
+                searched=self.hub.connectors.searched(channel.id),
             )
         )
 

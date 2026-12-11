@@ -742,6 +742,10 @@ export interface ContextBrief {
    */
   organization: ContextEntry[];
   organization_id: string;
+  /**
+   * @maxItems 200
+   */
+  searched: string[];
 }
 /**
  * One page of what an organization or a channel knows: a title, an icon and a markdown body.

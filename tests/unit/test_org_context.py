@@ -23,7 +23,7 @@ from plural.agent.tools.extra.org_context import (
     section_of,
 )
 from plural.host.hub import HubRefused, HubUnreachable
-from plural.host.org_context import OrgContext
+from plural.host.org_context import OrgContext, brief_text
 from plural.protocol.hub import (
     ConnectorHit,
     ContextBrief,
@@ -411,3 +411,30 @@ def test_only_a_connector_found_something_is_still_an_answer(tmp_path: Path) -> 
     found = asyncio.run(ContextSearchTool(desk).run(SearchArgs(query="deploy"), tool_ctx))
 
     assert found.content.startswith("## PLAT-1 · jira connector")
+
+
+def test_the_services_a_search_covers_are_named_in_the_system_prompt() -> None:
+    brief = ContextBrief(
+        organization_id="org_1",
+        channel_id="ch_1",
+        organization=(page("ctx_1", "Company", "We build Plural."),),
+        channel=(),
+        searched=("Slack", "Jira"),
+    )
+    text = brief_text(brief)
+    assert text is not None
+    assert "context_search also searches these services of the team: Slack, Jira." in text
+    assert text.index("We build Plural.") < text.index("also searches")
+
+    # With nothing pinned the services are still named.
+    bare = brief_text(brief.model_copy(update={"organization": ()}))
+    assert bare is not None
+    assert "Slack, Jira" in bare
+    assert "Pages your organization pinned" not in bare
+
+    # A long page is cut, never the line that names the services.
+    long = brief.model_copy(update={"organization": (page("ctx_1", "Big", "x" * 40_000),)})
+    cut = brief_text(long)
+    assert cut is not None
+    assert "[the pinned context was cut here" in cut
+    assert cut.endswith("search before you answer.\n</team_context>")

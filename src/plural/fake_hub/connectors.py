@@ -361,6 +361,14 @@ class Connectors:
             self.connectors[connector.id] = connector
         return self.hub._json(connector)
 
+    def searched(self, channel_id: str) -> tuple[str, ...]:
+        """The titles of the channel's connectors a search of the context asks."""
+        return tuple(
+            self.connectors[connector_id].title
+            for connector_id in self.enabled.get(channel_id, [])
+            if self.connectors[connector_id].search is not None
+        )
+
     async def found(
         self, channel_id: str, account: str, asked: str
     ) -> tuple[list[ConnectorHit], list[str]]:

@@ -32,6 +32,8 @@ log = structlog.get_logger(__name__)
 REFRESH_S: Final = 30.0
 # Both levels together; each level is held to CONTEXT_PINNED_MAX by the hub already.
 BRIEF_CHARS: Final = 2 * CONTEXT_PINNED_MAX + 2_000
+# How many searched services are named in the system prompt.
+SEARCHED_NAMED: Final = 20
 CUT: Final = "\n[the pinned context was cut here; search for the rest]"
 
 
@@ -50,8 +52,9 @@ class Forward(Protocol):
 
 
 def brief_text(brief: ContextBrief) -> str | None:
-    """The pinned pages as the system prompt reads them, or None when nothing is pinned."""
-    if not brief.organization and not brief.channel:
+    """The pinned pages as the system prompt reads them, and the services a search covers; None
+    when nothing is pinned and no service is searched."""
+    if not brief.organization and not brief.channel and not brief.searched:
         return None
 
     def level(scope: str, pages: tuple[ContextEntry, ...]) -> list[str]:
@@ -66,16 +69,27 @@ def brief_text(brief: ContextBrief) -> str | None:
             for p in pages
         ]
 
-    parts = [
-        "Pages your organization pinned for its agents, the organization's first, then the "
-        "channel's. The channel's pages refine the organization's where they differ. More pages "
-        "are found with context_search. When an answer rests on a page, name it.",
-        *level("organization", brief.organization),
-        *level("channel", brief.channel),
-    ]
+    parts: list[str] = []
+    if brief.organization or brief.channel:
+        parts = [
+            "Pages your organization pinned for its agents, the organization's first, then the "
+            "channel's. The channel's pages refine the organization's where they differ. More "
+            "pages are found with context_search. When an answer rests on a page, name it.",
+            *level("organization", brief.organization),
+            *level("channel", brief.channel),
+        ]
     text = "\n\n".join(parts)
     if len(text) > BRIEF_CHARS:
         text = text[: BRIEF_CHARS - len(CUT)] + CUT
+    if brief.searched:
+        # After the cut, so a long page never hides which services a search reaches.
+        services = ", ".join(title.strip() for title in brief.searched[:SEARCHED_NAMED])
+        covers = (
+            f"context_search also searches these services of the team: {services}. For a "
+            "question about the team's work that one of them would hold, search before you "
+            "answer."
+        )
+        text = f"{text}\n\n{covers}" if text else covers
     return tag("team_context", text)
 
 

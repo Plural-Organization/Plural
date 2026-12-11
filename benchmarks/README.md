@@ -35,6 +35,23 @@ What the context must never hand over is tested in
 `tests/integration/test_context_search_leaks.py`: nothing to someone outside the organization or
 removed from it, nothing from another organization or channel, nothing put away or only suggested.
 
+## Whether the agent decides to search
+
+The retrieval benchmark measures the search; `search_decision.py` measures the step before it.
+Each of its 28 questions goes once to a room's agent with the real system prompt and tools, and
+only the model's first move is read: did it call `context_search`. 18 questions want a search
+(the answer is in Slack, Jira, GitHub, Confluence or the organization's pages), 10 do not (an
+edit, a command, general knowledge). No tool runs.
+
+    uv run python -m benchmarks.search_decision --preset anthropic --model <model>
+    uv run python -m benchmarks.search_decision --variant pages   # the prompt before ADR 0036
+    uv run python -m benchmarks.search_decision --variant rule    # the new rule, services unnamed
+    uv run python -m benchmarks.search_decision --check           # the cases, without a model
+
+It prints how often the agent searched when it should, how often it stayed quiet when it should,
+and how often it reached for a service's own tool instead of the search. Every run but `--check`
+spends tokens, so CI runs only `--check`. No run on a real model is recorded here yet.
+
 ## Evals
 
 How well the harness solves real tasks on a real model. Every run spends tokens, so CI does not

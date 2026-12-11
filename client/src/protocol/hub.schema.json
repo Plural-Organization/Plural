@@ -1279,13 +1279,24 @@
           "minLength": 3,
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
+        },
+        "searched": {
+          "default": [],
+          "items": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
         }
       },
       "required": [
         "organization_id",
         "channel_id",
         "organization",
-        "channel"
+        "channel",
+        "searched"
       ],
       "type": "object"
     },

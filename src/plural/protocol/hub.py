@@ -994,6 +994,8 @@ class ContextBrief(Model):
     channel_id: ResourceId
     organization: tuple[ContextEntry, ...] = Field(max_length=200)
     channel: tuple[ContextEntry, ...] = Field(max_length=200)
+    # The channel's connectors a search of the context asks too, by their titles (ADR 0036).
+    searched: tuple[DisplayName, ...] = Field(default=(), max_length=200)
 
 
 # -- Skills on the hub (ADR 0031) --------------------------------------------------------------

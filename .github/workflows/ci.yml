@@ -32,6 +32,7 @@ jobs:
       - run: uv run coverage run -m pytest && uv run coverage report
       - run: uv run python -m benchmarks.speed --check
       - run: uv run python -m benchmarks.retrieval --check
+      - run: uv run python -m benchmarks.search_decision --check
       - run: uv run pip-audit
 
 
