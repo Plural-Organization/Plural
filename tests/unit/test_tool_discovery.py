@@ -42,7 +42,12 @@ def names(registry: ToolRegistry) -> list[str]:
 
 def test_only_core_tools_are_declared() -> None:
     assert names(builtin_tools()) == ["read", "grep", "glob", "ls", "edit", "write", "bash"]
-    assert [entry.tool.name for entry in builtin_tools().deferred()] == ["multi_edit", "web_fetch"]
+    assert [entry.tool.name for entry in builtin_tools().deferred()] == [
+        "multi_edit",
+        "web_fetch",
+        "bash_output",
+        "bash_kill",
+    ]
 
 
 def test_loading_and_pinning_declare_deferred_tools() -> None:

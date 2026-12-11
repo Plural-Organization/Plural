@@ -5,7 +5,7 @@ from typing import Protocol
 
 from plural.agent.providers.base import ToolCallRequest, ToolSchema
 from plural.agent.tools.base import PreparedCall, Tool
-from plural.agent.tools.core.bash import BashTool
+from plural.agent.tools.core.bash import BashKillTool, BashOutputTool, BashTool, Shells
 from plural.agent.tools.core.edit import EditTool
 from plural.agent.tools.core.glob import GlobTool
 from plural.agent.tools.core.grep import GrepTool
@@ -210,8 +210,10 @@ class ToolRegistry:
 
 def builtin_tools() -> ToolRegistry:
     registry = ToolRegistry()
-    for tool in (ReadTool(), GrepTool(), GlobTool(), LsTool(), EditTool(), WriteTool(), BashTool()):
+    shells = Shells()
+    core = (ReadTool(), GrepTool(), GlobTool(), LsTool(), EditTool(), WriteTool(), BashTool(shells))
+    for tool in core:
         registry.register(tool)
-    for tool in (MultiEditTool(), WebFetchTool()):
+    for tool in (MultiEditTool(), WebFetchTool(), BashOutputTool(shells), BashKillTool(shells)):
         registry.register(tool, exposure=Exposure.DEFERRED)
     return registry

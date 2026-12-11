@@ -8,7 +8,7 @@ from plural.agent.sandbox import local
 from plural.agent.sandbox.base import PathDenied, PathOutsideWorkspace, Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, args_schema
-from plural.agent.tools.registry import builtin_tools
+from plural.agent.tools.registry import ToolRegistry, builtin_tools
 from plural.agent.tools.truncation import OUTPUTS_KEPT, FullOutputs
 
 
@@ -21,7 +21,11 @@ def ctx(tmp_path: Path) -> ToolCtx:
 
 
 async def run(ctx: ToolCtx, name: str, **args: str | float | bool) -> str:
-    prepared = builtin_tools().get(name).prepare(args)
+    return await run_on(builtin_tools(), ctx, name, **args)
+
+
+async def run_on(tools: ToolRegistry, ctx: ToolCtx, name: str, **args: str | float | bool) -> str:
+    prepared = tools.get(name).prepare(args)
     return (await prepared.execute(ctx)).content
 
 
@@ -110,14 +114,39 @@ async def test_bash_has_clean_env(ctx: ToolCtx, monkeypatch: pytest.MonkeyPatch)
     assert "[exit 0]" in output
 
 
-async def test_bash_timeout(ctx: ToolCtx) -> None:
-    assert "timed out" in await run(ctx, "bash", command="sleep 5", timeout_s=0.2)
+async def test_a_slow_command_goes_on_in_the_background(ctx: ToolCtx) -> None:
+    tools = builtin_tools()
+    first = await run_on(
+        tools, ctx, "bash", command="echo started; sleep 1; echo finished", timeout_s=0.3
+    )
+    assert "started" in first
+    assert "in the background as bg_1" in first
+    assert "timed out" not in first
+    later = await run_on(tools, ctx, "bash_output", id="bg_1", wait_s=10)
+    assert "finished" in later
+    assert "started" not in later
+    assert "[exit 0]" in later
+    with pytest.raises(ToolError, match="no background command bg_1"):
+        await run_on(tools, ctx, "bash_output", id="bg_1")
 
 
-async def test_bash_timeout_keeps_the_output_so_far(ctx: ToolCtx) -> None:
-    output = await run(ctx, "bash", command="echo started; sleep 30", timeout_s=3)
+async def test_a_background_command_can_be_stopped(ctx: ToolCtx) -> None:
+    tools = builtin_tools()
+    started = await run_on(tools, ctx, "bash", command="echo up; sleep 30", run_in_background=True)
+    assert started.startswith("[started; it goes on in the background as bg_1")
+    assert "still running" in await run_on(tools, ctx, "bash_output", id="bg_1", wait_s=0.3)
+    assert "[bg_1 stopped]" in await run_on(tools, ctx, "bash_kill", id="bg_1")
+
+
+async def test_past_the_limit_a_slow_command_is_stopped(ctx: ToolCtx) -> None:
+    tools = builtin_tools()
+    for _ in range(8):
+        await run_on(tools, ctx, "bash", command="sleep 30", run_in_background=True)
+    output = await run_on(tools, ctx, "bash", command="echo started; sleep 30", timeout_s=0.3)
     assert "started" in output
     assert "timed out" in output
+    for index in range(1, 9):
+        await run_on(tools, ctx, "bash_kill", id=f"bg_{index}")
 
 
 async def test_long_bash_output_is_kept_whole_for_read(ctx: ToolCtx) -> None:
