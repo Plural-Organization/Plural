@@ -1645,6 +1645,7 @@ export const ru: Record<string, string> = {
   "Several files in this folder have that name. The last changed is first.": "В этой папке несколько файлов с таким именем. Последний изменённый — первый.",
   "That file is not there yet. The agent may still be writing it.": "Этого файла пока нет. Возможно, агент ещё его пишет.",
   "The folder has no such file.": "В папке нет такого файла.",
+  "Full request": "Весь запрос",
   "The file could not be opened": "Файл не открылся",
   "continues with {agent}": "продолжит {agent}",
   "Continues with {agent}": "Продолжит {agent}",
