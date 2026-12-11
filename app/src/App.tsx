@@ -503,11 +503,10 @@ export function App() {
       // Only remembers the choice.
     }
   };
-  // The person moving to another organization, or to their own sessions, leaves the session on screen
-  // behind: a private one must not stay open under a team's name. "My sessions" always lands on the start screen.
+  // The session on screen stays open across organizations; what belongs to the one left (its settings,
+  // mission control) closes.
   const switchOrganization = (id: string | null) => {
     if (id === null || id !== orgId) {
-      setActive(null);
       setSettings(null);
       setMission(false);
       setProblem(null);
@@ -1229,6 +1228,8 @@ export function App() {
           organizations.refresh();
         }}
         onLeft={() => {
+          // A room of the organization left is no longer one's to stay in.
+          setActive(null);
           switchOrganization(null);
           organizations.refresh();
         }}
