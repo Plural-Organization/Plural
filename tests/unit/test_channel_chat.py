@@ -61,6 +61,7 @@ class Hub:
         *,
         query: str = "",
         idempotency_key: str | None = None,
+        timeout: float | None = None,
     ) -> bytes:
         self.asked.append((path, query))
         answer = self.answers[(path, query)]

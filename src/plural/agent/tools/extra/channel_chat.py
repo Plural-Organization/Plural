@@ -42,7 +42,7 @@ def line_text(line: ChatLine, *, width: int = LINE_CHARS) -> str:
     body = " ".join(line.body.split())
     if len(body) > width:
         body = body[: width - 1] + "…"
-    extra = []
+    extra: list[str] = []
     if line.attachments:
         extra.append(f"{line.attachments} attachment" + ("s" if line.attachments > 1 else ""))
     if line.topic:
