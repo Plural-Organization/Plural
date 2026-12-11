@@ -17,9 +17,12 @@ export function fileRef(text: string): { path: string; line: number | null } | n
   return { path, line };
 }
 
+const CHIP = "rounded-md bg-foreground/[0.06] px-[0.4em] py-[0.12em] font-mono text-[0.85em] ring-1 ring-foreground/10 ring-inset";
+
 export function FileLink({ path, line, children, code = false }: { path: string; line: number | null; children: ReactNode; code?: boolean }) {
   const open = use(OpenFile);
-  if (open === null) return null;
+  // A session hosted elsewhere cannot open the file here: its name still reads, as plain text.
+  if (open === null) return code ? <code className={`${CHIP} text-foreground/90 [box-decoration-break:clone]`}>{children}</code> : <span>{children}</span>;
   return (
     <button
       type="button"
@@ -27,11 +30,11 @@ export function FileLink({ path, line, children, code = false }: { path: string;
       title={line === null ? path : `${path}:${line}`}
       className={
         code
-          ? "inline-flex max-w-full items-baseline gap-1 rounded-[0.3em] bg-foreground/[0.07] px-[0.35em] py-[0.1em] align-baseline font-mono text-[0.86em] text-primary transition-colors hover:bg-primary/12"
-          : "inline-flex max-w-full items-baseline gap-1 align-baseline text-primary underline decoration-primary/35 underline-offset-2 transition-colors hover:decoration-primary"
+          ? `inline-flex max-w-full items-baseline gap-1 align-baseline ${CHIP} text-primary transition-[background-color,box-shadow] duration-150 hover:bg-primary/12 hover:ring-primary/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`
+          : "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline font-medium text-primary decoration-primary/40 underline-offset-[3px] transition-colors duration-150 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       }
     >
-      <FileCodeIcon aria-hidden className="size-[1em] shrink-0 translate-y-[0.12em]" />
+      <FileCodeIcon aria-hidden className="size-[1em] shrink-0 translate-y-[0.14em]" />
       <span className="truncate">{children}</span>
     </button>
   );

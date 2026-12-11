@@ -9,6 +9,7 @@ import {
   ChevronRightIcon,
   FileDiffIcon,
   FileTextIcon,
+  FoldVerticalIcon,
   GlobeIcon,
   InfoIcon,
   SearchIcon,
@@ -339,7 +340,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         </div>
       ) : null}
       {open && canOpen && diffText ? (
-        <DiffView text={diffText} fallbackPath={item.call.subject} />
+        <div className="animate-reveal"><DiffView text={diffText} fallbackPath={item.call.subject} /></div>
       ) : open && canOpen ? (
         <>
         {tail ? (
@@ -349,7 +350,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         ) : null}
         <pre
           className={cn(
-            "ms-7 mt-1 mb-2 max-h-80 overflow-auto rounded-lg bg-code px-3 py-2 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset",
+            "ms-7 mt-1 mb-2 max-h-80 animate-reveal overflow-auto rounded-lg bg-code px-3 py-2 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset",
             // A diff keeps its columns; anything else wraps, so an error message reads whole.
             showDiff ? "whitespace-pre" : "whitespace-pre-wrap wrap-break-word",
           )}
@@ -409,7 +410,7 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
         </button>
       ) : null}
       {canFold ? (
-        <div id={regionId} hidden={!unfolded} className="flex min-w-0 flex-col">
+        <div id={regionId} hidden={!unfolded} className="flex min-w-0 animate-reveal flex-col">
           {unfolded ? items.slice(0, foldable).map(row) : null}
         </div>
       ) : null}
@@ -493,7 +494,7 @@ function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem
           ) : null}
         </span>
       </button>
-      <div id={regionId} hidden={!unfolded} className="ms-3 flex min-w-0 flex-col gap-1 border-s border-foreground/8 ps-2">
+      <div id={regionId} hidden={!unfolded} className="ms-3 flex animate-reveal min-w-0 flex-col gap-1 border-s border-foreground/8 ps-2">
         {unfolded ? steps.map(render) : null}
       </div>
       {!unfolded && standing.length > 0 ? <div className="flex min-w-0 flex-col">{standing.map((item) => toolRow(item, rows, item === endedOn))}</div> : null}
@@ -598,6 +599,31 @@ const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
     >
       <Icon className="mt-0.5 size-3.5 shrink-0" />
       <span className={cn("min-w-0 whitespace-pre-wrap wrap-break-word", long && "font-mono text-foreground/85")}>{item.text}</span>
+    </div>
+  );
+});
+
+/** How many tokens a compaction summarized, from its note ("120k tokens" live, "120000 tokens" in history). */
+export function compactedTokens(text: string): string | null {
+  const found = /(\d[\d.,]*)(k|m)?\s*tokens/i.exec(text);
+  if (!found) return null;
+  if (found[2]) return `${found[1]}${found[2].toLowerCase()}`;
+  const count = Number(found[1]!.replace(/[,.]/g, ""));
+  if (!Number.isFinite(count)) return null;
+  return count >= 1_000_000 ? `${(count / 1_000_000).toFixed(1)}m` : count >= 1000 ? `${Math.round(count / 1000)}k` : String(count);
+}
+
+/** A compaction is the room's bookkeeping, not part of anyone's answer: a quiet divider where it happened. */
+const CompactionRow = memo(function CompactionRow({ item }: { item: Item<"notice"> }) {
+  const tokens = compactedTokens(item.text);
+  return (
+    <div role="separator" aria-label={t("Context compacted")} className="flex animate-fade-in items-center gap-3 py-1 text-2xs text-muted-foreground">
+      <span className="h-px flex-1 bg-linear-to-r from-transparent to-foreground/10" />
+      <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2.5 py-1 ring-1 ring-foreground/8 ring-inset">
+        <FoldVerticalIcon className="size-3" />
+        <span>{tokens ? t("Context compacted · {tokens} tokens summarized", { tokens }) : t("Context compacted")}</span>
+      </span>
+      <span className="h-px flex-1 bg-linear-to-l from-transparent to-foreground/10" />
     </div>
   );
 });
@@ -710,7 +736,8 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     case "chat":
       return <ChatRow key={item.id} item={item} />;
     case "notice":
-      return extras?.hidden.has(item.id) ? null : <NoticeRow key={item.id} item={item} />;
+      if (extras?.hidden.has(item.id)) return null;
+      return item.code === "compacted" ? <CompactionRow key={item.id} item={item} /> : <NoticeRow key={item.id} item={item} />;
     case "briefing":
       return <CardRow key={item.id} anchor={item.id} title={item.update ? t("Briefing from {name} (update)", { name: item.from }) : t("Briefing from {name}", { name: item.from })} text={item.text} />;
     case "shown":

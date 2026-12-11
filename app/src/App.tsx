@@ -35,6 +35,7 @@ import { LogoMark } from "./components/LogoMark";
 import { SessionView } from "./components/SessionView";
 import { StartingView } from "./components/StartingView";
 import { channelCovers, SessionSlot } from "./components/SessionSlot";
+import { ListSkeleton } from "./components/ui/skeleton";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
@@ -1079,7 +1080,13 @@ export function App() {
           })}
           {showingJoined || (!newOne && current !== null && mounted.includes(current.room)) ? null : starting !== null && (current === null || newOne) ? (
             <StartingView room={starting.room} folderName={folderName(starting.folder)} note={null} />
-          ) : phone ? null : (
+          ) : phone ? null : chatAt !== null && settings === null && !mission ? (
+            // A channel is chosen: while its chat is on its way the place stays the channel's, quietly
+            // loading. The start screen never shows through between two channels.
+            <div className="flex min-h-0 flex-1 flex-col bg-background">
+              <ListSkeleton rows={6} avatar className="px-3 pt-16" />
+            </div>
+          ) : (
             <Welcome
               agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
               account={setup.account}
@@ -1409,35 +1416,35 @@ function Welcome({
       {wallpaper === "none" ? <div className="pixel-grid" /> : <Backdrop />}
       <div className="drag-region absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
       <div className="relative flex min-h-full">
-      <div className="relative m-auto grid w-full max-w-5xl grid-cols-1 items-center gap-8 px-7 py-8 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] @2xl:gap-10">
-        <section className="flex min-w-0 flex-col gap-5 dark:[text-shadow:0_1px_14px_rgb(0_0_0/55%)]">
-          <LogoMark className="size-10 text-foreground" />
-          <div className="space-y-3">
-            <h1 className="text-3xl font-bold leading-[1.05] text-foreground @4xl:text-4xl">
+      <div className="relative m-auto grid w-full max-w-5xl grid-cols-1 items-start gap-8 px-7 py-10 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] @4xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] @2xl:gap-10">
+        <section className="flex min-w-0 flex-col gap-6">
+          <LogoMark className="size-11 text-foreground" />
+          <div className="space-y-3.5">
+            <h1 className="text-4xl leading-[1.04] font-bold tracking-tight text-foreground @4xl:text-5xl">
               {t("What are we")}
               <br />
-              <span className="text-foreground/60">{t("building today?")}</span>
+              <span className="text-foreground/55">{t("building today?")}</span>
             </h1>
-            <p className="max-w-[44ch] text-sm leading-relaxed text-pretty text-foreground/80">
+            <p className="max-w-[46ch] text-base leading-relaxed text-pretty text-foreground/80">
               {engineMissing ? t("Join a session with the link a teammate sent. To host one, set Plural up on this computer.") : t("Open a project to host a session, or join one with the link a teammate sent. Everyone prompts the same agent.")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {engineMissing ? (
               <>
-                <Button size="lg" className="no-drag h-10 rounded-xl px-5" onClick={onJoin}>
+                <Button size="lg" className="gel-button no-drag h-11 rounded-xl px-5 text-[15px]" onClick={onJoin}>
                   <LinkIcon /> {t("Join with a link")}
                 </Button>
-                <Button size="lg" variant="outline" className="no-drag h-10 rounded-xl px-4" onClick={onSetup}>
+                <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onSetup}>
                   {t("Set up Plural on this computer")}
                 </Button>
               </>
             ) : (
               <>
-                <Button size="lg" className="no-drag h-10 rounded-xl px-5" onClick={onOpenFolder}>
+                <Button size="lg" className="gel-button no-drag h-11 rounded-xl px-5 text-[15px]" onClick={onOpenFolder}>
                   <FolderPlusIcon /> {t("Open a project folder")}
                 </Button>
-                <Button size="lg" variant="outline" className="no-drag h-10 rounded-xl px-4" onClick={onJoin}>
+                <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onJoin}>
                   <LinkIcon /> {t("Join with a link")}
                 </Button>
               </>
@@ -1475,12 +1482,12 @@ function Welcome({
           />
         </section>
         {engineMissing && team === null ? null : (
-        <aside className="flex min-w-0 flex-col gap-2 self-center">
+        <aside className="flex min-w-0 flex-col gap-2 @3xl:pt-[4.25rem]">
           {team}
           {engineMissing ? null : (
           <>
           <p className={cn("px-1 text-xs font-medium text-foreground/70", team !== null && "mt-3")}>{t("This computer")}</p>
-          <div className="flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl bg-card/70 ring-1 ring-foreground/10 shadow-[inset_0_1px_1px_rgb(255_255_255/8%),0_20px_50px_-20px_rgb(0_0_0/60%)] backdrop-blur-xl">
+          <div className="aero-glass flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl">
             <StatusRow
               icon={agent ? <ProviderLogo id={agent.id} label={agent.label} size={28} /> : <BotIcon className="size-5" />}
               title={agent ? agent.label : "Pick an AI"}
@@ -1496,6 +1503,19 @@ function Welcome({
               onClick={() => onSettings("account")}
             />
           </div>
+          <p className="mt-3 px-1 text-xs font-medium text-foreground/70">{t("Keys")}</p>
+          <dl className="aero-glass flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl text-sm">
+            {KEYS.map(([label, keys]) => (
+              <div key={label} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <dt className="min-w-0 truncate text-foreground/85">{t(label)}</dt>
+                <dd className="flex shrink-0 gap-1">
+                  {keys.map((key) => (
+                    <kbd key={key} className="flex h-6 min-w-6 items-center justify-center rounded-md bg-foreground/8 px-1.5 font-sans text-xs text-foreground/75 ring-1 ring-foreground/10 ring-inset">{key}</kbd>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
           </>
           )}
         </aside>
@@ -1520,38 +1540,48 @@ interface ContinueItem {
  * Everything one can pick up again, newest first, in one list: Plural's own sessions, Claude Code's and
  * Codex's (a click brings one in with its history), and teammates' sessions this app was in.
  */
+/** The keys worth learning first, shown on the start screen. */
+const KEYS: readonly [label: string, keys: readonly string[]][] = [
+  ["New session", ["⌘", "N"]],
+  ["Join a session", ["⌘", "J"]],
+  ["Search", ["⌘", "K"]],
+  ["Mission control", ["⌘", "⇧", "M"]],
+];
+
 function ContinueList({ items }: { items: ContinueItem[] }) {
   const [all, setAll] = useState(false);
   if (items.length === 0) return null;
   const shown = items.slice(0, all ? 50 : 5);
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <p className="px-2 text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
-      {/* Opened, the list scrolls in the room five rows take: the page around it does not move. */}
-      <div className={cn("flex min-w-0 flex-col gap-0.5", all && "max-h-[14rem] overflow-y-auto overscroll-contain")}>
-      {shown.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          onClick={item.open}
-          className="no-drag group flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {item.icon}
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{item.title}</span>
-            <span className="block truncate text-2xs text-foreground/60">
-              {item.note} · {agoPhrase(item.at)}
+    // On glass, so the rows read on any wallpaper and the list has an edge of its own.
+    <div className="aero-glass flex min-w-0 flex-col overflow-hidden rounded-2xl">
+      <p className="px-3.5 pt-3 pb-1.5 text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
+      {/* Opened, the list scrolls in a room of its own: the page around it does not move. */}
+      <div className={cn("flex min-w-0 flex-col px-1.5", all && "max-h-[19rem] overflow-y-auto overscroll-contain")}>
+        {shown.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={item.open}
+            className="no-drag group relative flex min-h-14 min-w-0 shrink-0 items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/7 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {item.icon}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">{item.title}</span>
+              <span className="block truncate text-xs text-foreground/65">{item.note}</span>
             </span>
-          </span>
-          <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
-        </button>
-      ))}
+            <span className="shrink-0 text-xs text-foreground/55 tabular-nums transition-opacity duration-150 group-hover:opacity-0">{agoPhrase(item.at)}</span>
+            <ArrowRightIcon className="absolute end-4 size-4 shrink-0 text-foreground/70 opacity-0 transition duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
+          </button>
+        ))}
       </div>
       {items.length > 5 ? (
-        <button type="button" onClick={() => setAll(!all)} className="no-drag self-start rounded-md px-2 py-1.5 text-xs text-foreground/70 transition hover:bg-foreground/8 hover:text-foreground">
+        <button type="button" onClick={() => setAll(!all)} className="no-drag mt-1 border-t border-foreground/8 px-3.5 py-2 text-left text-xs text-foreground/70 transition-colors duration-150 hover:bg-foreground/5 hover:text-foreground">
           {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 50) - 5 })}
         </button>
-      ) : null}
+      ) : (
+        <span className="h-1.5" />
+      )}
     </div>
   );
 }

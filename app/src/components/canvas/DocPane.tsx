@@ -1,7 +1,7 @@
 // One document of the session beside the chat: a reply that reads as a document, a long piece of code, a file
 // the agent wrote or changed, or the site built from its files. Everyone's feed makes the same list.
 import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, use, useEffect, useRef, useState } from "react";
 import { cn } from "~/lib/utils";
 import { t } from "~/i18n";
 import { fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
@@ -10,6 +10,7 @@ import { DiffView } from "../chat/DiffView";
 import { Markdown } from "../chat/Markdown";
 import { SelectionLayer, type Selector } from "../chat/SelectionLayer";
 import { Button } from "../ui/button";
+import { EditorFolder, OpenInEditor } from "../OpenInEditor";
 import { Tip } from "../ui/tip";
 import { SiteDoc, type SiteDocProps } from "./SiteDoc";
 
@@ -22,6 +23,7 @@ export interface DocPaneProps {
 }
 
 export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
+  const folder = use(EditorFolder);
   const body = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -70,6 +72,7 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
         ) : (
           <span className="min-w-0 truncate text-xs font-medium">{doc.title}</span>
         )}
+        {folder !== null && doc.path ? <OpenInEditor folder={folder} file={doc.path} line={doc.line ?? null} compact /> : null}
         <span aria-live="polite" className="shrink-0 text-2xs text-muted-foreground">
           {doc.live ? <span className="live-tool-shine">{t("agent is writing")}</span> : doc.kind === "site" ? t("live preview") : t("{count} lines", { count: String(lineCount(doc.text)) })}
         </span>

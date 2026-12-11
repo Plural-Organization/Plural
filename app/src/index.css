@@ -3,6 +3,7 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss";
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/manrope";
 @import "@heroui/styles";
 @import "@fontsource/geist-mono/400.css";
 @import "@fontsource/geist-mono/500.css";
@@ -112,8 +113,9 @@
 }
 
 @theme {
-  /* Headings in Satoshi, as on plrl.host; code in Geist Mono. */
-  --font-display: "Satoshi", "Inter Variable", system-ui, sans-serif;
+  /* Headings in Satoshi, as on plrl.host; code in Geist Mono. Satoshi has no Cyrillic, so Russian and
+     Kazakh headings take Manrope, the closest face that does, instead of dropping to the body font. */
+  --font-display: "Satoshi", "Manrope Variable", "Inter Variable", system-ui, sans-serif;
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono:
@@ -180,6 +182,11 @@
   --animate-step-in: step-in 180ms ease-out;
   --animate-step-ping: step-ping 520ms ease-out;
   --animate-check-draw: check-draw 200ms ease-out;
+  /* Things that open: a side panel slides in from its edge, an overlay or a view fades in, a disclosure
+     drops its body in. Short and decelerating, so the screen answers the click without making anyone wait. */
+  --animate-panel-in: panel-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-reveal: reveal 180ms cubic-bezier(0.22, 1, 0.36, 1);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -292,6 +299,23 @@
     }
     100% {
       opacity: 1;
+    }
+  }
+  @keyframes panel-in {
+    from {
+      opacity: 0;
+      translate: 12px 0;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      translate: 0 -3px;
     }
   }
   @keyframes step-in {
@@ -1556,5 +1580,338 @@ body:has(.usage-notice) .onboarding-body {
 @media (prefers-reduced-motion: reduce) {
   .toast-in {
     animation: none;
+  }
+}
+
+/* A row that can scroll sideways without drawing a scrollbar (the details panel's tabs in a narrow window). */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Opening motion is decoration: with reduced motion everything arrives at once. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-panel-in,
+  .animate-fade-in,
+  .animate-reveal,
+  .animate-step-in {
+    animation: none;
+  }
+}
+
+/* ── Living wallpapers ────────────────────────────────────────────────────────────────────────────
+   Early-2000s scenes: glossy sky, liquid metal, pearl. Every layer is blurred once and then only
+   moved or turned, so the motion costs the compositor nothing more than a transform. */
+.live-scene {
+  overflow: hidden;
+  contain: strict;
+}
+
+/* Aero: a bright sky with light swooshes across it. */
+.live-aero {
+  --live-ribbon-1: #ffffff;
+  --live-ribbon-2: #6fd3ff;
+  --live-ribbon-3: #9af5c8;
+  background:
+    radial-gradient(120% 80% at 78% -10%, #ffffff 0%, transparent 55%),
+    linear-gradient(180deg, #9fdcff 0%, #cdefff 38%, #e6fbf1 100%);
+}
+.dark .live-aero {
+  --live-ribbon-1: #7fe3ff;
+  --live-ribbon-2: #2b7bff;
+  --live-ribbon-3: #3ff0b4;
+  background:
+    radial-gradient(120% 80% at 78% -10%, #1d5fae 0%, transparent 55%),
+    linear-gradient(180deg, #04102b 0%, #07275a 45%, #06424f 100%);
+}
+.live-flare {
+  top: -18%;
+  right: -6%;
+  width: 46rem;
+  height: 46rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 255 255 / 85%) 0%, rgb(255 255 255 / 30%) 28%, transparent 62%);
+  animation: live-breathe 14s ease-in-out infinite alternate;
+}
+.dark .live-flare {
+  background: radial-gradient(circle, rgb(140 220 255 / 45%) 0%, rgb(60 140 255 / 18%) 30%, transparent 62%);
+}
+.live-ribbons {
+  filter: blur(14px);
+  opacity: 0.9;
+}
+.dark .live-ribbons {
+  opacity: 0.55;
+  mix-blend-mode: screen;
+}
+.live-drift-a {
+  animation: live-drift 26s ease-in-out infinite alternate;
+}
+.live-drift-b {
+  animation: live-drift 34s ease-in-out infinite alternate-reverse;
+}
+.live-drift-c {
+  animation: live-drift 41s ease-in-out infinite alternate;
+}
+/* Chrome: slow pools of polished metal with a faint oil-slick tint. */
+.live-chrome {
+  background: linear-gradient(160deg, #f4f5f9 0%, #d5d9e2 55%, #eceef4 100%);
+}
+.dark .live-chrome {
+  background: linear-gradient(160deg, #0b0c11 0%, #1a1d26 55%, #0d0e14 100%);
+}
+.live-metal {
+  width: 70rem;
+  height: 70rem;
+  border-radius: 46% 54% 58% 42% / 44% 48% 52% 56%;
+  background: conic-gradient(from 20deg, #ffffff, #9aa2b4, #f7f8fc, #6d7588, #e9ecf4, #aab2c4, #ffffff);
+  filter: blur(46px);
+  opacity: 0.75;
+}
+.dark .live-metal {
+  background: conic-gradient(from 20deg, #cfd6e6, #2a2f3d, #9aa3b8, #10131b, #6f7890, #23283a, #cfd6e6);
+  opacity: 0.6;
+}
+.live-metal-a {
+  top: -34rem;
+  left: -20rem;
+  animation: live-turn 48s linear infinite;
+}
+.live-metal-b {
+  right: -28rem;
+  bottom: -36rem;
+  animation: live-turn 62s linear infinite reverse;
+}
+.live-metal-c {
+  top: 10%;
+  left: 38%;
+  width: 40rem;
+  height: 40rem;
+  opacity: 0.45;
+  animation: live-turn 54s linear infinite;
+}
+.live-sheen {
+  background: linear-gradient(115deg, rgb(255 150 230 / 14%) 0%, transparent 34%, rgb(120 220 255 / 16%) 62%, transparent 100%);
+  mix-blend-mode: soft-light;
+}
+
+/* Iridescent: pearl colours that slide past each other like the foil on a disc. */
+.live-iris {
+  background: linear-gradient(170deg, #fdf3ff 0%, #eef7ff 60%, #fffbea 100%);
+}
+.dark .live-iris {
+  background: linear-gradient(170deg, #120a22 0%, #0a1430 60%, #1a0f24 100%);
+}
+.live-pearl {
+  width: 52rem;
+  height: 52rem;
+  border-radius: 50%;
+  filter: blur(70px);
+  opacity: 0.8;
+}
+.dark .live-pearl {
+  opacity: 0.42;
+}
+.live-pearl-a {
+  top: -18rem;
+  left: -12rem;
+  background: #ff9fe0;
+  animation: live-wander-a 30s ease-in-out infinite alternate;
+}
+.live-pearl-b {
+  top: -10rem;
+  right: -16rem;
+  background: #8fe3ff;
+  animation: live-wander-b 36s ease-in-out infinite alternate;
+}
+.live-pearl-c {
+  bottom: -24rem;
+  left: 22%;
+  background: #b9a4ff;
+  animation: live-wander-b 42s ease-in-out infinite alternate-reverse;
+}
+.live-pearl-d {
+  right: 6%;
+  bottom: -20rem;
+  width: 34rem;
+  height: 34rem;
+  background: #fff0a0;
+  animation: live-wander-a 38s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes live-drift {
+  from {
+    transform: translate3d(-4%, 2%, 0) skewY(-1.5deg);
+  }
+  to {
+    transform: translate3d(4%, -3%, 0) skewY(1.5deg);
+  }
+}
+@keyframes live-breathe {
+  from {
+    transform: scale(0.94);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+@keyframes live-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes live-wander-a {
+  to {
+    transform: translate3d(14rem, 9rem, 0) scale(1.15);
+  }
+}
+@keyframes live-wander-b {
+  to {
+    transform: translate3d(-12rem, 7rem, 0) scale(0.9);
+  }
+}
+/* A person who asked for less motion gets the same scene, held still. */
+@media (prefers-reduced-motion: reduce) {
+  .live-scene * {
+    animation: none !important;
+  }
+}
+
+/* The one action a start screen is for, as a gel button of the same era: a lit top half, a soft
+   glow of its own colour underneath. Only ever one per screen. */
+.gel-button {
+  position: relative;
+  border: 0;
+  background-image:
+    linear-gradient(180deg, rgb(255 255 255 / 38%) 0%, rgb(255 255 255 / 8%) 48%, transparent 50%, rgb(0 0 0 / 10%) 100%),
+    linear-gradient(180deg, color-mix(in oklab, var(--primary) 82%, white), var(--primary) 55%, color-mix(in oklab, var(--primary) 86%, black));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 55%),
+    inset 0 -1px 0 rgb(0 0 0 / 22%),
+    0 0 0 1px color-mix(in oklab, var(--primary) 70%, black),
+    0 10px 24px -8px color-mix(in oklab, var(--primary) 65%, transparent);
+  text-shadow: 0 1px 0 rgb(0 0 0 / 22%);
+  transition:
+    filter 150ms ease-out,
+    transform 120ms ease-out,
+    box-shadow 150ms ease-out;
+}
+.gel-button:hover {
+  filter: brightness(1.07);
+}
+.gel-button:active {
+  transform: translateY(1px);
+  filter: brightness(0.96);
+}
+/* Glass for what sits on a living wallpaper: the sky shows through, the words stay crisp. */
+.aero-glass {
+  background: color-mix(in srgb, var(--card) 62%, transparent);
+  backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 55%),
+    0 0 0 1px color-mix(in srgb, var(--foreground) 9%, transparent),
+    0 18px 40px -22px rgb(10 40 90 / 40%);
+}
+.dark .aero-glass {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    0 0 0 1px rgb(255 255 255 / 9%),
+    0 18px 40px -22px rgb(0 0 0 / 70%);
+}
+
+/* AI provider: cards with a lit top edge, and one travelling comet of light round the rim of
+   the provider in use (after design.how's AI lights: a conic gradient on a registered angle,
+   seen through a ring mask, with a blurred copy for the glow). */
+@property --rim-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.provider-card {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--foreground) 5%, var(--card)), var(--card));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 7%, transparent),
+    0 1px 2px rgb(0 0 0 / 12%);
+}
+.provider-card:hover {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 10%, transparent),
+    0 6px 16px -8px rgb(0 0 0 / 35%);
+}
+.provider-dot {
+  box-shadow: 0 0 6px 0 currentColor;
+}
+.provider-panel {
+  background:
+    radial-gradient(120% 60% at 0% 0%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 70%),
+    linear-gradient(to bottom, color-mix(in srgb, var(--foreground) 4%, var(--card)), var(--card));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 8%, transparent),
+    0 12px 32px -16px rgb(0 0 0 / 45%);
+}
+.provider-aura::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--primary) 45%, transparent);
+  filter: blur(14px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.provider-aura > * {
+  position: relative;
+}
+.rim-light {
+  isolation: isolate;
+}
+.rim-light::before,
+.rim-light::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--rim-turn),
+    transparent 0deg,
+    oklch(0.8 0.14 205 / 35%) 14deg,
+    oklch(0.76 0.17 262) 36deg,
+    oklch(0.76 0.19 308) 56deg,
+    oklch(0.83 0.15 350) 72deg,
+    oklch(0.92 0.1 70) 86deg,
+    transparent 94deg,
+    transparent 360deg
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: rim-run 4.8s linear infinite;
+}
+.rim-light::after {
+  inset: -2px;
+  padding: 4px;
+  filter: blur(7px);
+  opacity: 0.75;
+  z-index: -1;
+}
+@keyframes rim-run {
+  to {
+    --rim-turn: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rim-light::before,
+  .rim-light::after {
+    animation: none;
+    --rim-turn: 250deg;
+  }
+  .provider-card {
+    transition: none;
   }
 }

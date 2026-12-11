@@ -37,13 +37,19 @@ export interface Appearance {
 }
 
 const KEY = "plural.desktop.appearance";
-export const DEFAULT_APPEARANCE: Appearance = { mode: "system", accent: "blue", wallpaper: "nightfall", dim: 0.28, halftone: true, behindChats: false, custom: null };
+export const DEFAULT_APPEARANCE: Appearance = { mode: "system", accent: "blue", wallpaper: "aero", dim: 0.28, halftone: false, behindChats: false, custom: null };
 
 function load(): Appearance {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Appearance>;
     const legacy = localStorage.getItem("plural.desktop.theme");
-    return { ...DEFAULT_APPEARANCE, ...(legacy === "light" || legacy === "dark" ? { mode: legacy } : {}), ...saved };
+    // The first default was a dotted night scene. Someone who never chose otherwise gets today's default;
+    // anyone who picked a scene, or turned the dots off, keeps exactly what they chose.
+    // Asked once: after that, choosing the dotted night scene again is a choice like any other.
+    const moved = localStorage.getItem(`${KEY}.defaults`) === "2";
+    if (!moved) localStorage.setItem(`${KEY}.defaults`, "2");
+    const untouched = !moved && saved.wallpaper === "nightfall" && saved.halftone === true;
+    return { ...DEFAULT_APPEARANCE, ...(legacy === "light" || legacy === "dark" ? { mode: legacy } : {}), ...saved, ...(untouched ? { wallpaper: DEFAULT_APPEARANCE.wallpaper, halftone: false } : {}) };
   } catch {
     return DEFAULT_APPEARANCE;
   }

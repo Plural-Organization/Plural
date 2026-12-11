@@ -1,5 +1,6 @@
 // One session on screen: T3 Code's chat layout (https://github.com/pingdotgg/t3code, MIT License)
 // over a Plural room: one this app hosts, or one someone else hosts that this person joined.
+import { DaemonError } from "@plural/client";
 import { t } from "~/i18n";
 import { notify, usePreferences } from "~/state/preferences";
 import {
@@ -73,6 +74,7 @@ import { Backdrop } from "./Backdrop";
 import { useStoredWidth } from "./ResizeHandle";
 import { useAppearance } from "~/state/appearance";
 import { Badge } from "./ui/badge";
+import { EditorFolder, OpenInEditor } from "./OpenInEditor";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 import { Tip } from "./ui/tip";
@@ -108,6 +110,15 @@ interface SessionViewProps {
   versions?: VersionSession[];
   /** On screen now (a session in the background stays mounted, hidden). */
   active?: boolean;
+}
+
+/** Why a file a reply named did not open, in the person's language and naming the file. */
+function fileProblem(path: string, error: unknown): string {
+  const code = error instanceof DaemonError ? error.code : "";
+  if (code === "no_file") return t("There is no {path} in this folder: the agent named it but did not write it, or it was moved.", { path });
+  if (code === "binary") return t("{path} is not a text file, so it is not shown here.", { path });
+  if (code === "outside") return t("{path} is outside this session's folder, and only its own files open here.", { path });
+  return t("{path} could not be opened.", { path });
 }
 
 export function SessionView(props: SessionViewProps) {
@@ -156,7 +167,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 setFiles((current) => [...current.filter((item) => item.id !== id), doc]);
                 openDoc(id);
               })
-              .catch((error: unknown) => notifyRef.current("dim", error instanceof Error ? error.message : t("The file could not be opened")));
+              .catch((error: unknown) => notifyRef.current("dim", fileProblem(path, error)));
           },
     [hosted === null, room, openDoc],
   );
@@ -728,6 +739,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 <span className="truncate">{folderName(hosted.folder)}</span>
               </Badge>
             </Tip>
+          ) : null}
+          {hosted !== null ? (
+            <OpenInEditor folder={hosted.folder} onProblem={(text) => session.notify("dim", text)} />
           ) : (
             <Badge variant="outline" className="hidden max-w-48 min-w-0 shrink gap-1.5 text-muted-foreground @xl/chat:inline-flex" title={t("You joined this session; it runs on the host's computer")}>
               <Avatar name={hostName ?? link.room} className="size-3" />
@@ -984,9 +998,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         onScroll={follow.onScroll}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
+        <EditorFolder value={hosted?.folder ?? null}>
         <OpenFile value={openFile}>
           <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} agent={state.agent || null} />
         </OpenFile>
+        </EditorFolder>
       </div>
       {empty || waiting || loadingState ? null : (
         <div className="relative h-0 shrink-0">
@@ -1020,6 +1036,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       {empty || waiting ? null : composerView}
       </DropZone>
       {canvas !== null ? (
+        <EditorFolder value={hosted?.folder ?? null}>
         <OpenFile value={openFile}>
         <CanvasPane
           tab={canvas}
@@ -1048,6 +1065,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           flash={(text) => setFlash(text)}
         />
         </OpenFile>
+        </EditorFolder>
       ) : null}
       {details !== null ? (
         // Below the wide layout the panel floats over the chat; a click beside it puts it away.

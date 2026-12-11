@@ -1,6 +1,6 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, shell } from "electron";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
@@ -14,6 +14,7 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { checkForUpdate, downloadUpdate, SWAP, type UpdateInfo } from "./update";
 import * as git from "./git";
+import { installedEditors, openInEditor } from "./editors";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 
@@ -307,6 +308,30 @@ ipcMain.handle("plural:reveal", (_event, folder: unknown) => {
   shell.showItemInFolder(folder);
   return "";
 });
+// The code editors on this computer, and a session's folder or file opened in one of them.
+// Each with its own icon, read from the app installed here: nothing of theirs ships with Plural.
+const editorIcons = new Map<string, string | null>();
+async function editorIcon(path: string): Promise<string | null> {
+  const known = editorIcons.get(path);
+  if (known !== undefined) return known;
+  let icon: string | null = null;
+  try {
+    // The bundle's icon file by its name in Info.plist; an app that keeps its icon elsewhere gets none.
+    const { stdout } = await promisify(execFile)("/usr/bin/plutil", ["-extract", "CFBundleIconFile", "raw", join(path, "Contents", "Info.plist")], { timeout: 5_000 });
+    const name = basename(stdout.trim());
+    const file = join(path, "Contents", "Resources", name.endsWith(".icns") ? name : `${name}.icns`);
+    if (name !== "" && existsSync(file)) {
+      const image = await nativeImage.createThumbnailFromPath(file, { width: 64, height: 64 });
+      icon = image.isEmpty() ? null : image.toDataURL();
+    }
+  } catch {
+    icon = null;
+  }
+  editorIcons.set(path, icon);
+  return icon;
+}
+ipcMain.handle("plural:editors", async () => Promise.all(installedEditors().map(async ({ id, name, path }) => ({ id, name, icon: await editorIcon(path) }))));
+ipcMain.handle("plural:open-in-editor", (_event, id: unknown, folder: unknown, file: unknown, line: unknown) => openInEditor(id, folder, file, line));
 // A picture from the chat, as the page has it: checked to be a picture by its bytes, kept to the
 // host's size limit, and named after its file without any folder in the name.
 const IMAGE_BYTES = 25_000_000;

@@ -1,11 +1,24 @@
 // The chosen wallpaper behind a view: the scene, a halftone screen over it, a wash of the page
 // colour from below so text stays readable, and grain, the way capy.ai frames its art.
 import { WALLPAPERS, wallpaperUrl } from "~/lib/wallpapers";
+import { LiveScene } from "./LiveScene";
 import { cn } from "~/lib/utils";
 import { isDark, useAppearance } from "~/state/appearance";
 
 export function Backdrop({ strength = "full" }: { strength?: "full" | "quiet" }) {
   const appearance = useAppearance();
+  const live = appearance.wallpaper === "custom" ? undefined : WALLPAPERS.find((item) => item.id === appearance.wallpaper)?.live;
+  if (live !== undefined) {
+    // A living scene carries its own light and dark colours and is never screened into dots: only a
+    // wash of the page colour from below, so the list under the heading stays readable.
+    return (
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+        <LiveScene kind={live} />
+        {strength === "quiet" ? <div className="absolute inset-0" style={{ background: "color-mix(in srgb, var(--background) 78%, transparent)" }} /> : null}
+        <div className={cn("absolute inset-x-0 bottom-0", strength === "quiet" ? "h-full" : "h-2/5")} style={{ background: "linear-gradient(to bottom, transparent, color-mix(in srgb, var(--background) 82%, transparent))" }} />
+      </div>
+    );
+  }
   const image =
     appearance.wallpaper === "custom" && appearance.custom
       ? `url("${appearance.custom}")`
@@ -35,7 +48,7 @@ export function WallpaperThumb({ id, custom }: { id: string; custom?: string | n
   return (
     <span className="relative block size-full overflow-hidden">
       {image ? <span className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: image }} /> : <span className="absolute inset-0 bg-background" />}
-      {image ? <span className="wallpaper-halftone absolute inset-0 opacity-70" /> : null}
+      {image && scene?.live === undefined ? <span className="wallpaper-halftone absolute inset-0 opacity-70" /> : null}
     </span>
   );
 }
