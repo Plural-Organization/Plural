@@ -106,7 +106,15 @@ def elsewhere(found: Sequence[ContextSearchPage]) -> list[ConnectorHit]:
 def found_heading(hit: ConnectorHit) -> str:
     """How a connector's result is named: `## PLAT-12 Rotate keys · jira connector · https://…`."""
     link = f" · {hit.link}" if hit.link else ""
-    return f"## {hit.title.strip() or 'Untitled'} · {hit.connector} connector{link}"
+    # Anyone who can write a ticket writes its title: it must not read as a page's heading.
+    title = " ".join(hit.title.replace("·", "-").split()) or "Untitled"
+    return f"## {title} · {hit.connector} connector{link}"
+
+
+def found_block(hit: ConnectorHit) -> str:
+    """A connector's result, its text quoted line by line so that none of it is a heading."""
+    lines = [f"> {line}".rstrip() for line in hit.snippet.strip().splitlines()]
+    return "\n".join((found_heading(hit), *lines))
 
 
 class ReadArgs(ToolArgs):
@@ -208,7 +216,7 @@ class ContextSearchTool(TypedTool[SearchArgs]):
             none = f"No page of the organization's context matches {wording}."
             return ToolResult(none + _silent(silent))
         parts = [f"{heading(hit.entry, hit.section)}\n{hit.snippet.strip()}" for hit in hits]
-        parts += [f"{found_heading(hit)}\n{hit.snippet.strip()}".strip() for hit in outside]
+        parts += [found_block(hit) for hit in outside]
         return ToolResult("\n\n".join(parts) + _silent(silent))
 
 

@@ -84,7 +84,7 @@ This is a filter, not authentication: anyone can send the header, so the limits 
 
 ### Rooms stay with their host
 
-With `--accounts-url`, a room opened by a host with a valid certificate belongs to that host's key and account. While the host is away, another key is closed with 4409, past the 15 minutes and whatever the other key's account. The owner can come back with a new key from the same account (after a reinstall, say), and a handover moves the room as before. A room whose host has no account is held only for the 15 minutes.
+With `--accounts-url`, a room opened by a host with a valid certificate belongs to that host's key and account. While the host is away, another key is closed with 4409, past the 15 minutes and whatever the other key's account. While nobody hosts the room, the owner can come back with a new key from the same account (after a reinstall, say), and a handover moves the room as before. A room whose host has no account is held only for the 15 minutes.
 
 The relay keeps this in memory. To keep it across restarts and deploys, give it a file:
 

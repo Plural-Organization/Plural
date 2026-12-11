@@ -16,13 +16,15 @@ from websockets.exceptions import ConnectionClosed
 
 from plural.host.inbox import Inbox
 from plural.host.transport.relay_link import ROOM_TAKEN_REASON, RelayLink
+from plural.protocol.capability import SuccessionClaims
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.relay import RelayOpen
 from plural.relay.app import create_app
 from plural.relay.entitlements import EntitlementWatch
 from plural.relay.limits import RelayLimits
-from plural.relay.rooms import CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
+from plural.relay.rooms import CLOSE_HANDED_OVER, CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
 from plural.security.entitlement import EntitlementVerifier
+from plural.security.succession import STATEMENT_TTL, sign_succession
 from plural.security.tokens import TokenSigner, b64encode
 
 ACCOUNTS = Ed25519PrivateKey.generate()
@@ -44,7 +46,11 @@ class Relay:
     clock: Clock
 
     async def host(
-        self, room: str, signer: TokenSigner, account: str | None = None
+        self,
+        room: str,
+        signer: TokenSigner,
+        account: str | None = None,
+        succession: str | None = None,
     ) -> ClientConnection:
         socket = await connect(f"ws://{self.url}/host/{room}")
         opening = RelayOpen(
@@ -52,6 +58,7 @@ class Relay:
             public_key=signer.verifier.public_b64(),
             proof=signer.prove(room.encode()),
             entitlement=None if account is None else certificate(account, signer),
+            succession=succession,
         )
         with suppress(ConnectionClosed):
             await socket.send(opening.model_dump_json())
@@ -124,6 +131,30 @@ async def test_the_owner_comes_back_with_a_new_key() -> None:
         assert await alive(reinstalled)
         # The room is the new key's now.
         assert await closed_with(await running.host("r_a", first)) == CLOSE_ROOM_TAKEN
+
+
+async def test_a_room_handed_to_the_owners_other_computer_stays_there() -> None:
+    old, new = (TokenSigner(Ed25519PrivateKey.generate()) for _ in range(2))
+    now = datetime.now(UTC)
+    word = sign_succession(
+        old,
+        SuccessionClaims(
+            room="r_a",
+            from_key=old.verifier.public_b64(),
+            to_key=new.verifier.public_b64(),
+            last_seq=7,
+            iat=now,
+            exp=now + STATEMENT_TTL,
+        ),
+    )
+    async with relay() as running:
+        before = await running.host("r_a", old, "a_owner")
+        assert await alive(before)
+        after = await running.host("r_a", new, "a_owner", succession=word)
+        # The old host hears that it was succeeded, so it stops instead of coming back.
+        assert await closed_with(before) == CLOSE_HANDED_OVER
+        assert await closed_with(await running.host("r_a", old, "a_owner")) == CLOSE_ROOM_TAKEN
+        assert await alive(after)
 
 
 async def test_a_restart_does_not_free_a_signed_in_hosts_room(tmp_path: Path) -> None:

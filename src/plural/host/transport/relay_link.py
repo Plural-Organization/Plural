@@ -49,9 +49,7 @@ REFUSED_DELAY_S = 60.0
 RATE_LIMITED = 4429
 BACKOFF_START_S = 1.0
 BACKOFF_CAP_S = 60.0
-RATE_LIMIT_REASON = (
-    "relay: too many sessions from this computer (limit 5); close a session or use a local share"
-)
+RATE_LIMIT_REASON = "relay: too many sessions open at once; close a session or use a local share"
 
 
 def backoff_delay(attempt: int, *, jitter: float | None = None) -> float:

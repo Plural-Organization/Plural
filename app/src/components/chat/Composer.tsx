@@ -60,7 +60,7 @@ interface ComposerProps {
 
 export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null }: ComposerProps) {
   // What is typed stays with the room, not with this box: it is built again when the screen around it changes.
-  const { value, setValue, quotes, setQuotes } = useDraft(draftKey);
+  const { value, setValue, quotes, setQuotes } = useDraft(draftKey, editing !== null);
   const picker = useRef<HTMLInputElement>(null);
   // Spoken words land where the cursor was, for a read before sending.
   const voice = useVoice((spoken) => {

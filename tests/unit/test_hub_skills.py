@@ -43,6 +43,7 @@ class FakeHub:
         *,
         query: str = "",
         idempotency_key: str | None = None,
+        timeout: float | None = None,
     ) -> bytes:
         assert (method, path) == ("GET", "/v1/channels/ch_1/rooms/r_one/skills")
         if self.down:

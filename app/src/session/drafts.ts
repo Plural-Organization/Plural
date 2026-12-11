@@ -35,8 +35,8 @@ export function forgetDrafts(): void {
   drafts.clear();
 }
 
-/** The text and the quotes of a box, kept under `key`. Without a key it is plain state. */
-export function useDraft(key: string | undefined): {
+/** The text and the quotes of a box, kept under `key`. Without a key it is plain state. While `held`, the box shows something else (a proposal being edited) and the kept draft stays as it was. */
+export function useDraft(key: string | undefined, held = false): {
   value: string;
   setValue: Dispatch<SetStateAction<string>>;
   quotes: Quote[];
@@ -52,6 +52,8 @@ export function useDraft(key: string | undefined): {
     setValue(next.value);
     setQuotes(next.quotes);
   }
-  useEffect(() => writeDraft(key, { value, quotes }), [key, value, quotes]);
+  useEffect(() => {
+    if (!held) writeDraft(key, { value, quotes });
+  }, [key, value, quotes, held]);
   return { value, setValue, quotes, setQuotes };
 }

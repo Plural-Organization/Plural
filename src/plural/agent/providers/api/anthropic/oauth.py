@@ -1,6 +1,7 @@
 """Claude OAuth credentials for the Anthropic Messages provider."""
 
 import asyncio
+import fcntl
 import json
 import os
 import time
@@ -96,6 +97,27 @@ def _refresh(refresh_token: str) -> OAuthCredentials:
         raise ProviderError("Claude login expired; sign in again in Model settings") from error
 
 
+def _fresh(path: Path) -> OAuthCredentials:
+    """The saved login, renewed first when it is about to expire.
+
+    Run whole in one thread: the old refresh token may be dead once the service answered, so a
+    cancelled run must not come between the answer and the file. Every room is a process of its
+    own and they share the login, so the file lock lets one renew it and the others read that."""
+    credentials = load_credentials(path)
+    if credentials.expires > time.time() + REFRESH_MARGIN_S:
+        return credentials
+    descriptor = os.open(path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        credentials = load_credentials(path)
+        if credentials.expires <= time.time() + REFRESH_MARGIN_S:
+            credentials = _refresh(credentials.refresh)
+            save_credentials(path, credentials)
+        return credentials
+    finally:
+        os.close(descriptor)
+
+
 class AnthropicOAuthProvider:
     supports_documents = True
 
@@ -118,11 +140,7 @@ class AnthropicOAuthProvider:
     async def token(self) -> str:
         """A valid access token, refreshed when it is about to expire."""
         async with self._refresh_lock:
-            credentials = await asyncio.to_thread(load_credentials, self._path)
-            if credentials.expires <= time.time() + REFRESH_MARGIN_S:
-                credentials = await asyncio.to_thread(_refresh, credentials.refresh)
-                await asyncio.to_thread(save_credentials, self._path, credentials)
-            return credentials.access
+            return (await asyncio.to_thread(_fresh, self._path)).access
 
     async def context_window(self) -> int | None:
         if self._window is None:

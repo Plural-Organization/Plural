@@ -277,13 +277,15 @@ class Rooms:
                 if held is None
                 else Room(public_key=held.key, account=held.account)
             )
-        if room.public_key == opening.public_key or (
-            account is not None and account == room.account
-        ):
-            # The same key, or the same account with a new key (the owner reinstalled).
+        if room.public_key == opening.public_key:
             gone = CLOSE_ROOM_TAKEN
         elif await self._succeed(room, opening, room_id):
+            # Before the account is looked at: a room may go between two computers of one person,
+            # and the old host has to hear that it was handed over, or it would come back for it.
             gone = CLOSE_HANDED_OVER
+        elif account is not None and account == room.account and room.host is None:
+            # The same account with a new key (the owner reinstalled), to a room nobody is hosting.
+            gone = CLOSE_ROOM_TAKEN
         else:
             await socket.close(CLOSE_ROOM_TAKEN)
             return

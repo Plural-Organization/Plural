@@ -30,6 +30,9 @@ from plural.protocol.hub import (
 log = structlog.get_logger(__name__)
 
 REFRESH_S: Final = 30.0
+# The hub gives each connector 8 seconds and names those that were late: it is waited for past that,
+# or one slow service would lose the pages too.
+SEARCH_TIMEOUT_S: Final = 20.0
 # Both levels together; each level is held to CONTEXT_PINNED_MAX by the hub already.
 BRIEF_CHARS: Final = 2 * CONTEXT_PINNED_MAX + 2_000
 # How many searched services are named in the system prompt.
@@ -46,6 +49,7 @@ class Forward(Protocol):
         *,
         query: str = "",
         idempotency_key: str | None = None,
+        timeout: float | None = None,
     ) -> bytes:
         """The hub's answer. Raises `HubUnreachable` or `HubRefused`."""
         ...
@@ -154,7 +158,10 @@ class OrgContext:
         channel = self._where()
         try:
             reply = await self._client.forward(
-                "GET", f"/v1/channels/{channel}/context/search", query=f"q={quote(query)}&live=1"
+                "GET",
+                f"/v1/channels/{channel}/context/search",
+                query=f"q={quote(query)}&live=1",
+                timeout=SEARCH_TIMEOUT_S,
             )
         except (HubUnreachable, HubRefused) as error:
             raise OrgContextUnavailable(f"the hub did not answer the search: {error}") from None

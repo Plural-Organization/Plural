@@ -89,7 +89,8 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
   const until = Date.now() + (options.waitMs ?? 15_000);
   while (Date.now() < until) {
     if (await daemonAnswers(socket)) return null;
-    if (exited !== null) {
+    // An exit without an error is a daemon that found another one starting: that one is waited for.
+    if (exited !== null && exited !== 0) {
       const said = lastLine(log);
       return said === "" ? `Plural's engine stopped right after it started (exit ${exited}).` : `Plural's engine did not start: ${said}`;
     }

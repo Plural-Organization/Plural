@@ -68,6 +68,36 @@ async def test_expired_oauth_token_is_refreshed_and_saved(
     assert json.loads(path.read_text())["refresh"] == "refresh-new"
 
 
+async def test_two_rooms_renew_one_login_once_and_a_cancelled_run_does_not_lose_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "anthropic-oauth.json"
+    save_credentials(path, OAuthCredentials(access="old", refresh="refresh-old", expires=1))
+    calls: list[str] = []
+
+    def refresh(value: str) -> OAuthCredentials:
+        calls.append(value)
+        time.sleep(0.2)
+        return OAuthCredentials(access="new", refresh="refresh-new", expires=time.time() + 3600)
+
+    monkeypatch.setattr(anthropic_oauth, "_refresh", refresh)
+    # Two providers share no asyncio lock, as two rooms' processes do not.
+    stopped, other = (
+        AnthropicOAuthProvider(
+            credentials_path=path, model="claude-sonnet-5-5", max_tokens=100, effort=None
+        )
+        for _ in range(2)
+    )
+    run = asyncio.create_task(stopped.token())
+    async with asyncio.timeout(5):
+        while not calls:
+            await asyncio.sleep(0.01)
+    run.cancel()
+    assert await other.token() == "new"
+    assert calls == ["refresh-old"]
+    assert load_credentials(path).refresh == "refresh-new"
+
+
 class _Answer:
     def __init__(self, body: dict[str, object]) -> None:
         self._body = json.dumps(body).encode()
