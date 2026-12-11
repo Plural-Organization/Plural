@@ -1,7 +1,7 @@
 // Which repository the Changes tab opens on, and what its repository and branch menus list.
 import { expect, test, vi } from "vitest";
 import type { Branch, Repository, RepositoryState } from "../src/platform.ts";
-import { pickRepository } from "../src/components/details/ChangesTab.tsx";
+import { pickRepository } from "../src/session/useChanges.ts";
 import { grouped, offered } from "../src/components/details/RepositoryMenus.tsx";
 
 vi.mock("~/platform", () => ({ shell: vi.fn(), reason: String, agoPhrase: String }));

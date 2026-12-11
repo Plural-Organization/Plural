@@ -10,6 +10,8 @@ import { basename, isAbsolute, relative, resolve, sep, join } from "node:path";
 /** Git's empty tree: what a repository without commits is compared against. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const MAX_DIFF = 2_000_000;
+/** Every diff is read the same way, whatever the person's own git settings say, so that hunks of two diffs compare. */
+const DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "--inter-hunk-context=0"];
 /** How far below the session's folder a repository is looked for, and how many are listed. */
 const DEPTH = 3;
 const MAX_REPOSITORIES = 200;
@@ -34,6 +36,20 @@ export interface ChangedFile {
 export type GitStatus =
   | { repo: false }
   | { repo: true; branch: string | null; upstream: string | null; ahead: number; behind: number; hasHead: boolean; files: ChangedFile[] };
+
+/** How much of a hunk is in the index. */
+export type HunkStaged = "none" | "some" | "all";
+
+/** One file's change against the last commit. */
+export interface FileDiff {
+  text: string;
+  /** The diff is longer than is read: `text` ends early, in the middle of its last hunk. */
+  cut: boolean;
+  /** The file as it is on disk, for the lines around the hunks; null when it is gone, binary or too large. */
+  after: string | null;
+  /** For each hunk of `text`, in order. */
+  staged: HunkStaged[];
+}
 
 /** How a repository stands at a glance: the kind of change that asks for attention first. */
 export type RepositoryState = "conflict" | "modified" | "added" | "deleted" | "clean" | "unreadable";
@@ -61,6 +77,8 @@ interface Run {
   code: number;
   out: string;
   err: string;
+  /** The output was longer than is read, and ends early. */
+  cut: boolean;
 }
 
 function git(cwd: string, args: string[], input?: string, timeout = 30_000): Promise<Run> {
@@ -68,7 +86,8 @@ function git(cwd: string, args: string[], input?: string, timeout = 30_000): Pro
     // A repository's own config may name a program as its file monitor; looking at a repository must not run it.
     const child = execFile("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "core.fsmonitor=false", ...args], { cwd, maxBuffer: 32 * 1024 * 1024, timeout, env: { ...process.env, LANGUAGE: "en", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } }, (error, stdout, stderr) => {
       const code = error ? (typeof (error as { code?: unknown }).code === "number" ? ((error as { code: number }).code) : 1) : 0;
-      done({ code, out: String(stdout), err: String(stderr) });
+      const cut = (error as { code?: unknown } | null)?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
+      done({ code, out: String(stdout), err: String(stderr), cut });
     });
     if (input !== undefined) child.stdin?.end(input);
   });
@@ -285,20 +304,171 @@ export async function status(folder: string): Promise<GitStatus> {
   return { repo: true, branch, upstream, ahead, behind, hasHead: head, files };
 }
 
-/** The file's change as a unified diff: against the last commit, or all added when untracked. */
-export async function diff(folder: string, path: string): Promise<string> {
-  const rel = inside(folder, path);
-  const tracked = (await git(folder, ["ls-files", "--error-unmatch", "--", rel])).code === 0 || (await hasHead(folder) && (await git(folder, ["cat-file", "-e", `HEAD:${rel}`])).code === 0);
-  let run: Run;
-  if (tracked) {
-    run = await git(folder, ["diff", (await hasHead(folder)) ? "HEAD" : EMPTY_TREE, "--no-ext-diff", "-M", "--", rel]);
-  } else {
-    // `--no-index` answers 1 when the files differ, which they always do here.
-    run = await git(folder, ["diff", "--no-index", "--no-ext-diff", "--", "/dev/null", rel]);
-    if (run.code === 1) run = { ...run, code: 0 };
+interface Hunk {
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+  body: string;
+}
+
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*$/;
+
+/** A one-file diff as its header and its hunks. */
+function hunksOf(text: string): { header: string; hunks: Hunk[] } {
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  const hunks: Hunk[] = [];
+  const header: string[] = [];
+  for (let at = 0; at < lines.length; ) {
+    const match = lines[at]!.match(HUNK);
+    if (match === null) {
+      header.push(lines[at++]!);
+      continue;
+    }
+    const hunk = { oldStart: Number(match[1]), oldCount: Number(match[2] ?? 1), newStart: Number(match[3]), newCount: Number(match[4] ?? 1) };
+    const from = at++;
+    // Counted by the header: a removed line may itself read "@@ " or "--- ".
+    for (let old = hunk.oldCount, next = hunk.newCount; at < lines.length && (old > 0 || next > 0 || lines[at]!.startsWith("\\")); at++) {
+      const kind = lines[at]![0];
+      if (kind === "\\") continue;
+      if (kind !== "+") old--;
+      if (kind !== "-") next--;
+    }
+    hunks.push({ ...hunk, body: `${lines.slice(from, at).join("\n")}\n` });
   }
-  if (run.code !== 0) throw failed(run, "git diff failed");
-  return run.out.length > MAX_DIFF ? run.out.slice(0, MAX_DIFF) : run.out;
+  return { header: header.length === 0 ? "" : `${header.join("\n")}\n`, hunks };
+}
+
+/** The first and last line a hunk changes, counted on one side; its context lines are left out. */
+function touched(hunk: Hunk, side: "old" | "new"): [number, number] {
+  const other = side === "old" ? "+" : "-";
+  let at = side === "old" ? hunk.oldStart : hunk.newStart;
+  let first = Infinity;
+  let last = -Infinity;
+  for (const line of hunk.body.split("\n").slice(1)) {
+    const kind = line[0];
+    if (kind === "+" || kind === "-") {
+      // A line only the other side has sits between two of this one: before `at`, after the one above.
+      first = Math.min(first, at);
+      last = Math.max(last, kind === other ? at - 1 : at);
+    }
+    if (kind === " " || (kind !== other && (kind === "+" || kind === "-"))) at++;
+  }
+  return [Math.min(first, last), Math.max(first, last)];
+}
+
+/** The hunks of another diff of the same file that change lines this hunk shows. */
+function within(hunk: Hunk, others: Hunk[], side: "old" | "new"): Hunk[] {
+  const start = side === "old" ? hunk.oldStart : hunk.newStart;
+  const end = start + (side === "old" ? hunk.oldCount : hunk.newCount) - 1;
+  return others.filter((other) => {
+    const [first, last] = touched(other, side);
+    return first <= end && last >= start;
+  });
+}
+
+/**
+ * Applies some of a diff's hunks. Git looks for a hunk first where its header says, which is only right when all
+ * the hunks before it are applied too; with some left out it could change the same lines somewhere else.
+ */
+async function applyHunks(folder: string, header: string, hunks: Hunk[], how: { cached: boolean; reverse: boolean }): Promise<Run> {
+  let moved = 0;
+  const patch = hunks.map((hunk) => {
+    const { oldStart, oldCount, newStart, newCount } = hunk;
+    const at = (how.reverse ? newStart : oldStart) + moved;
+    moved += how.reverse ? oldCount - newCount : newCount - oldCount;
+    if (oldCount === 0 || newCount === 0) return hunk.body;
+    const [from, to] = how.reverse ? [at, newStart] : [oldStart, at];
+    return hunk.body.replace(/^@@ -\d+(,\d+)? \+\d+(,\d+)? @@/, (_, old = "", next = "") => `@@ -${from}${old} +${to}${next} @@`);
+  });
+  return await git(folder, ["apply", ...(how.cached ? ["--cached"] : []), ...(how.reverse ? ["-R"] : []), "--whitespace=nowarn", "-"], header + patch.join(""));
+}
+
+/** What is not staged of a file, and what is: the two halves of its change against the last commit. */
+async function halves(folder: string, rel: string) {
+  const [unstaged, staged] = await Promise.all([git(folder, [...DIFF, "--", rel]), git(folder, [...DIFF, "--cached", "--", rel])]);
+  if (unstaged.code !== 0) throw failed(unstaged, "git diff failed");
+  if (staged.code !== 0) throw failed(staged, "git diff failed");
+  // A file with a conflict has no two halves: git shows it as a diff of three sides.
+  const conflict = /^(diff --cc |\* Unmerged path )/m.test(unstaged.out);
+  return { conflict, unstaged: hunksOf(unstaged.out), staged: hunksOf(staged.out) };
+}
+
+/** The whole diff of one file against the last commit, or all added when it is untracked. */
+async function fullDiff(folder: string, rel: string, from: string | null): Promise<{ text: string; tracked: boolean; cut: boolean }> {
+  const head = await hasHead(folder);
+  const tracked = (await git(folder, ["ls-files", "--error-unmatch", "--", rel])).code === 0 || (head && (await git(folder, ["cat-file", "-e", `HEAD:./${rel}`])).code === 0);
+  // Without its old name a renamed file would read as all new.
+  const paths = from === null ? [rel] : [from, rel];
+  // `--no-index` answers 1 when the files differ, which they always do here.
+  const run = tracked ? await git(folder, [...DIFF, "-M", head ? "HEAD" : EMPTY_TREE, "--", ...paths]) : await git(folder, [...DIFF, "--no-index", "--", "/dev/null", rel]);
+  if (run.code !== 0 && !run.cut && (tracked || run.code !== 1)) throw failed(run, "git diff failed");
+  // Two files: git no longer takes the one for the other, so this one is new.
+  if (from !== null && (run.out.match(/^diff --git /gm)?.length ?? 0) > 1) return await fullDiff(folder, rel, null);
+  return { text: run.out, tracked, cut: run.cut };
+}
+
+function readText(folder: string, rel: string): string | null {
+  try {
+    const full = resolve(realpathSync(folder), rel);
+    const stat = lstatSync(full);
+    if (!stat.isFile() || stat.size > MAX_DIFF) return null;
+    const data = readFileSync(full);
+    return data.includes(0) ? null : data.toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** The file's change against the last commit; `from` is its old path when it was renamed. */
+export async function diff(folder: string, path: string, from: string | null = null): Promise<FileDiff> {
+  const rel = inside(folder, path);
+  const full = await fullDiff(folder, rel, from === null ? null : inside(folder, from));
+  const cut = full.cut || full.text.length > MAX_DIFF;
+  const text = cut ? full.text.slice(0, full.text.lastIndexOf("\n", MAX_DIFF - 1) + 1) : full.text;
+  const { hunks } = hunksOf(text);
+  let staged: HunkStaged[] = hunks.map(() => "none");
+  if (full.tracked && !cut && hunks.length > 0) {
+    const half = await halves(folder, rel);
+    // The working tree is the new side of the one, the last commit the old side of the other, as they are of this diff.
+    if (!half.conflict) staged = hunks.map((hunk) => (within(hunk, half.unstaged.hunks, "new").length === 0 ? "all" : within(hunk, half.staged.hunks, "old").length === 0 ? "none" : "some"));
+  }
+  return { text, cut, after: readText(folder, rel), staged };
+}
+
+/** Finds a hunk the page named by its text; it must still be in the file's diff. */
+async function hunkOf(folder: string, rel: string, text: string): Promise<{ header: string; hunk: Hunk }> {
+  const { header, hunks } = hunksOf((await fullDiff(folder, rel, null)).text);
+  const body = typeof text === "string" && text.endsWith("\n") ? text : `${text}\n`;
+  const hunk = hunks.find((item) => item.body === body);
+  if (hunk === undefined) throw new Error("that change is no longer there; refresh and try again");
+  if (/^(new|deleted) file mode/m.test(header)) throw new Error("that change is the whole file; stage or discard the file instead");
+  return { header, hunk };
+}
+
+/** Puts one hunk in the index as it is on disk. */
+export async function stageHunk(folder: string, path: string, text: string): Promise<void> {
+  const rel = inside(folder, path);
+  const { hunk } = await hunkOf(folder, rel, text);
+  const { conflict, unstaged } = await halves(folder, rel);
+  if (conflict) throw new Error("resolve the conflict in this file first");
+  const hunks = within(hunk, unstaged.hunks, "new");
+  if (hunks.length === 0) return;
+  const run = await applyHunks(folder, unstaged.header, hunks, { cached: true, reverse: false });
+  if (run.code !== 0) throw failed(run, "could not stage that change");
+}
+
+/** Takes one hunk out of the index; the file on disk stays as it is. */
+export async function unstageHunk(folder: string, path: string, text: string): Promise<void> {
+  const rel = inside(folder, path);
+  const { hunk } = await hunkOf(folder, rel, text);
+  const { conflict, staged } = await halves(folder, rel);
+  if (conflict) throw new Error("resolve the conflict in this file first");
+  const hunks = within(hunk, staged.hunks, "old");
+  if (hunks.length === 0) return;
+  const run = await applyHunks(folder, staged.header, hunks, { cached: true, reverse: true });
+  if (run.code !== 0) throw failed(run, "could not unstage that change");
 }
 
 /** Puts one file back the way the last commit has it; an untracked file is deleted. */
@@ -321,17 +491,12 @@ export async function discardFile(folder: string, path: string): Promise<void> {
   else if (existsSync(full)) throw new Error("only files can be discarded here");
 }
 
-/** Reverses one hunk in the working tree. The hunk must still be in the file's current diff. */
-export async function discardHunk(folder: string, path: string, hunk: string): Promise<void> {
+/** Puts one hunk back the way the last commit has it, on disk and in the index, so a commit does not bring it back. */
+export async function discardHunk(folder: string, path: string, text: string): Promise<void> {
   const rel = inside(folder, path);
-  const current = await diff(folder, rel);
-  const at = current.search(/^@@ /m);
-  if (at < 0 || typeof hunk !== "string" || !hunk.startsWith("@@ ")) throw new Error("that change is no longer there; refresh and try again");
-  const header = current.slice(0, at);
-  const body = hunk.endsWith("\n") ? hunk : `${hunk}\n`;
-  if (!current.includes(body)) throw new Error("that change is no longer there; refresh and try again");
-  if (/^new file mode/m.test(header)) throw new Error("discard the whole file instead");
-  const run = await git(folder, ["apply", "-R", "--whitespace=nowarn", "-"], header + body);
+  const { header, hunk } = await hunkOf(folder, rel, text);
+  await unstageHunk(folder, rel, text);
+  const run = await applyHunks(folder, header, [hunk], { cached: false, reverse: true });
   if (run.code !== 0) throw failed(run, "could not discard that change");
 }
 

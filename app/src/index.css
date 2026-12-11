@@ -438,6 +438,13 @@
   --diff-deletion: var(--color-rose-500);
   --diff-addition-foreground: var(--color-emerald-700);
   --diff-deletion-foreground: var(--color-rose-700);
+  --syntax-keyword: var(--color-violet-700);
+  --syntax-type: var(--color-cyan-800);
+  --syntax-number: var(--color-amber-800);
+  --syntax-string: var(--color-green-800);
+  --syntax-title: var(--color-blue-700);
+  --syntax-property: var(--color-sky-800);
+  --syntax-comment: var(--color-zinc-500);
   --guest-surface: color-mix(in srgb, var(--guest) 8%, var(--message-surface));
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
@@ -499,6 +506,13 @@
     --diff-deletion: var(--color-rose-400);
     --diff-addition-foreground: var(--color-emerald-300);
     --diff-deletion-foreground: var(--color-rose-300);
+    --syntax-keyword: var(--color-violet-300);
+    --syntax-type: var(--color-cyan-200);
+    --syntax-number: var(--color-amber-200);
+    --syntax-string: var(--color-lime-200);
+    --syntax-title: var(--color-blue-300);
+    --syntax-property: var(--color-sky-200);
+    --syntax-comment: var(--color-zinc-400);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
@@ -1299,6 +1313,53 @@ body {
     animation: none;
   }
 }
+
+/* The wide diff. The numbers stay in place while the code moves sideways, so their background hides it. */
+.diff-row {
+  --row: var(--code-background);
+  background: var(--row);
+}
+.diff-row[data-diff="add"] {
+  --row: color-mix(in srgb, var(--diff-addition) 12%, var(--code-background));
+}
+.diff-row[data-diff="del"] {
+  --row: color-mix(in srgb, var(--diff-deletion) 12%, var(--code-background));
+}
+.diff-row[data-diff="none"] {
+  --row: color-mix(in srgb, var(--foreground) 3%, var(--code-background));
+}
+.diff-gutter {
+  background: var(--row);
+}
+[data-diff="add"] > .diff-gutter {
+  box-shadow: inset 2px 0 var(--diff-addition);
+}
+[data-diff="del"] > .diff-gutter {
+  box-shadow: inset 2px 0 var(--diff-deletion);
+}
+[data-diff="add"] .diff-sign {
+  color: var(--diff-addition-foreground);
+}
+[data-diff="del"] .diff-sign {
+  color: var(--diff-deletion-foreground);
+}
+.diff-word {
+  background: color-mix(in srgb, var(--diff-addition) 28%, transparent);
+}
+[data-diff="del"] .diff-word {
+  background: color-mix(in srgb, var(--diff-deletion) 30%, transparent);
+}
+/* A scrollbar would cover the last line; the wheel and the trackpad move it sideways. */
+.diff-scroll {
+  scrollbar-width: none;
+}
+[data-code="keyword"] { color: var(--syntax-keyword); }
+[data-code="type"] { color: var(--syntax-type); }
+[data-code="number"] { color: var(--syntax-number); }
+[data-code="string"] { color: var(--syntax-string); }
+[data-code="title"] { color: var(--syntax-title); }
+[data-code="property"] { color: var(--syntax-property); }
+[data-code="comment"] { color: var(--syntax-comment); }
 
 /* While the usage-data notice waits in the corner, the setup leaves room under it so nothing hides. */
 body:has(.usage-notice) .onboarding-body {

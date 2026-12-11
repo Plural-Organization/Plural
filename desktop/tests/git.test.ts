@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { branches, commit, createBranch, fetchRemote, pull, repositories, repositoryFolder, status, switchBranch } from "../electron/git.ts";
+import { branches, commit, createBranch, diff, discardHunk, fetchRemote, pull, repositories, repositoryFolder, stageHunk, status, switchBranch, unstageHunk } from "../electron/git.ts";
 
 // Nothing of the person's own git settings (signing, hooks) reaches the tests.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
@@ -146,4 +146,113 @@ test("a remote's branches are offered once, followed when picked, and pulled onl
   const before = run(copy, "rev-parse", "HEAD");
   await assert.rejects(pull(copy));
   assert.equal(run(copy, "rev-parse", "HEAD"), before);
+});
+
+const numbered = (count: number) => Array.from({ length: count }, (_, index) => `line ${index + 1}`);
+const text = (lines: string[]) => `${lines.join("\n")}\n`;
+/** The hunks of a diff, as the page sends one back. */
+const hunks = (from: string) => from.slice(from.search(/^@@ /m)).split(/^(?=@@ )/m);
+
+/** A repository whose a.txt has `before` committed and `after` on disk. */
+function edited(t: TestContext, before: string[], after: string[], below = ""): string {
+  const folder = repo(workspace(t), "");
+  const at = join(folder, below);
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, "a.txt"), text(before));
+  run(folder, "add", ".");
+  run(folder, "commit", "-qm", "before");
+  writeFileSync(join(at, "a.txt"), text(after));
+  return at;
+}
+
+test("a hunk is staged and unstaged by itself, also in a folder below the repository's top", async (t) => {
+  for (const below of ["", "sub/deeper"]) {
+    const after = numbered(40);
+    after[1] = "two";
+    after.splice(20, 0, "new a", "new b");
+    after[39] = "near the end";
+    const folder = edited(t, numbered(40), after, below);
+    const first = await diff(folder, "a.txt");
+    assert.deepEqual(first.staged, ["none", "none", "none"]);
+    assert.equal(first.after, text(after));
+    await stageHunk(folder, "a.txt", hunks(first.text)[1]!);
+    assert.deepEqual((await diff(folder, "a.txt")).staged, ["none", "all", "none"]);
+    const index = numbered(40);
+    index.splice(20, 0, "new a", "new b");
+    assert.equal(run(folder, "show", ":./a.txt"), index.join("\n"));
+    await stageHunk(folder, "a.txt", hunks(first.text)[2]!);
+    await stageHunk(folder, "a.txt", hunks(first.text)[0]!);
+    assert.equal(run(folder, "show", ":./a.txt"), after.join("\n"));
+    await unstageHunk(folder, "a.txt", hunks(first.text)[0]!);
+    assert.deepEqual((await diff(folder, "a.txt")).staged, ["none", "all", "all"]);
+    assert.equal(readFileSync(join(folder, "a.txt"), "utf8"), text(after));
+  }
+});
+
+test("a hunk edited again after it was staged is partly staged, and staging it takes the rest", async (t) => {
+  const after = numbered(20);
+  after[9] = "ten";
+  const folder = edited(t, numbered(20), after);
+  run(folder, "add", "a.txt");
+  after[10] = "eleven";
+  writeFileSync(join(folder, "a.txt"), text(after));
+  const { text: shown, staged } = await diff(folder, "a.txt");
+  assert.deepEqual(staged, ["some"]);
+  await stageHunk(folder, "a.txt", hunks(shown)[0]!);
+  assert.equal(run(folder, "show", ":a.txt"), after.join("\n"));
+  await unstageHunk(folder, "a.txt", hunks(shown)[0]!);
+  assert.equal(run(folder, "show", ":a.txt"), numbered(20).join("\n"));
+});
+
+test("among blocks that read the same, the hunk that was picked is the one that changes", async (t) => {
+  const block = ["if (x) {", "  a()", "  b()", "  c()", "}", "", "", ""];
+  const before = Array.from({ length: 6 }, () => block).flat();
+  // Lines added on top move every block down by exactly one block.
+  const after = [...block.map((line) => `// ${line}`), ...before.map((line) => (line === "  b()" ? "  B()" : line))];
+  const folder = edited(t, before, after);
+  const all = hunks((await diff(folder, "a.txt")).text);
+  const picked = all.length - 2;
+  await stageHunk(folder, "a.txt", all[picked]!);
+  const staged = (await diff(folder, "a.txt")).staged;
+  assert.deepEqual(staged.map((state, index) => (state === "none" ? null : index)).filter((index) => index !== null), [picked]);
+  // Discarding it takes it out of the index too, or the next commit would bring it back.
+  await discardHunk(folder, "a.txt", all[picked]!);
+  assert.equal(run(folder, "diff", "--cached"), "");
+  const want = [...after];
+  want[after.map((line, index) => (line === "  B()" ? index : -1)).filter((index) => index >= 0).at(-2)!] = "  b()";
+  assert.equal(readFileSync(join(folder, "a.txt"), "utf8"), text(want));
+  await assert.rejects(discardHunk(folder, "a.txt", all[picked]!), /no longer there/);
+});
+
+test("a renamed file shows what changed in it, not all of it", async (t) => {
+  const folder = edited(t, numbered(20), numbered(20));
+  run(folder, "mv", "a.txt", "b.txt");
+  writeFileSync(join(folder, "b.txt"), text([...numbered(20), "more"]));
+  const { text: shown } = await diff(folder, "b.txt", "a.txt");
+  assert.deepEqual(shown.split("\n").filter((line) => /^[+-](?![+-])/.test(line)), ["+more"]);
+  await assert.rejects(diff(folder, "b.txt", "../a.txt"), /not in the project folder/);
+});
+
+test("a diff too long to read ends at a whole line and says so", async (t) => {
+  const folder = repo(workspace(t), "");
+  writeFileSync(join(folder, "long.txt"), text(numbered(200_000)));
+  const long = await diff(folder, "long.txt");
+  assert.equal(long.cut, true);
+  assert.match(long.text, /\n\+line \d+\n$/);
+  assert.equal((await diff(folder, "long.txt")).text.length <= 2_000_000, true);
+  // Longer than is taken from git at all.
+  writeFileSync(join(folder, "a.txt"), text(Array.from({ length: 40 }, (_, index) => String(index).repeat(1_000_000))));
+  assert.equal((await diff(folder, "a.txt")).cut, true);
+});
+
+test("a file with a conflict has no hunks to stage", async (t) => {
+  const folder = edited(t, numbered(10), numbered(10).map((line, index) => (index === 4 ? "mine" : line)));
+  run(folder, "commit", "-qam", "mine");
+  run(folder, "switch", "-q", "-c", "other", "HEAD~");
+  writeFileSync(join(folder, "a.txt"), text(numbered(10).map((line, index) => (index === 4 ? "theirs" : line))));
+  run(folder, "commit", "-qam", "theirs");
+  assert.throws(() => run(folder, "merge", "main"));
+  const { text: shown, staged } = await diff(folder, "a.txt");
+  assert.deepEqual(staged, ["none"]);
+  await assert.rejects(stageHunk(folder, "a.txt", hunks(shown)[0]!), /resolve the conflict/);
 });

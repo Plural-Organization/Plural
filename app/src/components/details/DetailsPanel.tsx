@@ -1,7 +1,6 @@
 // The session's details beside the chat, as T3 Code's thread details panel sits beside a thread:
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
-import { shell } from "~/platform";
 import { canBeApprover, canHandOver, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
@@ -41,6 +40,7 @@ import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
 import { ChangesTab } from "./ChangesTab";
 import { CallGraphView } from "./CallGraph";
+import type { Changes } from "~/session/useChanges";
 import type { Trace, TraceTab } from "~/session/useSession";
 import { t } from "~/i18n";
 
@@ -71,17 +71,17 @@ interface DetailsProps {
   items: FeedItem[];
   width: number;
   onWidth: (width: number) => void;
-  /** The room of a session this app hosts; the Changes tab reads git in its folder. */
-  hostedRoom?: string | null;
+  /** Git in the folder of a session this app hosts; null when the folder is not on this computer. */
+  changes: Changes | null;
+  onOpenDiff: (file: string) => void;
   /** The host chose to hand its seat to this person: the session confirms before it offers. */
   onHandover?: (person: Participant) => void;
 }
 
 export function DetailsPanel(props: DetailsProps) {
   const { onTab } = props;
-  const hosted = props.hostedRoom ?? null;
   // A joined session has no folder here, so it has no Changes tab.
-  const tabs = hosted === null || !shell().can.git ? TABS.filter((item) => item.id !== "changes") : TABS;
+  const tabs = props.changes === null ? TABS.filter((item) => item.id !== "changes") : TABS;
   const tab = tabs.some((item) => item.id === props.tab) ? props.tab : "people";
   return (
     <aside aria-label={t("Session details")} className="absolute inset-y-0 end-0 z-30 flex max-w-[min(22rem,calc(100%-2rem))] min-w-[min(17.5rem,100%)] shrink flex-col border-s bg-card shadow-[0_24px_64px_-24px_rgb(0_0_0/45%)] @4xl:relative @4xl:max-w-[45%] @4xl:bg-sidebar/40 @4xl:shadow-none phone:w-full! phone:max-w-full phone:border-s-0" style={{ width: props.width }}>
@@ -115,7 +115,7 @@ export function DetailsPanel(props: DetailsProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
         {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && hosted !== null ? <ChangesTab key={hosted} room={hosted} items={props.items} running={props.projection.state.run !== null} /> : null}
+        {tab === "changes" && props.changes !== null ? <ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} /> : null}
         {tab === "skills" ? <Skills {...props} /> : null}
         {tab === "plugins" ? <Plugins {...props} /> : null}
         {tab === "mcp" ? <Mcp {...props} /> : null}
