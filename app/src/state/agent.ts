@@ -18,6 +18,14 @@ function choice(catalog: AgentCatalog, provider: AgentProvider, model: string | 
   return model === null || model === "" ? base : { ...base, model };
 }
 
+/** What a terminal runs to sign this agent in, or null when the daemon on that computer cannot:
+ * one that predates `signIn` knows a command only for `claude` and `codex`, and would run the
+ * others' instructions ("run gemini once and sign in with Google") as if they were one. */
+export function signInCommand(tool: { id: string; login: string; signIn?: string }): string | null {
+  if (tool.signIn) return tool.signIn;
+  return tool.id === "claude" || tool.id === "codex" ? tool.login : null;
+}
+
 export const agent = {
   /** The key goes to the daemon and is never sent back. */
   key: (provider: string, key: string) =>
@@ -37,16 +45,21 @@ export const agent = {
       return "";
     }),
   test: (catalog: AgentCatalog, provider: AgentProvider, model: string | null) => step(async () => `${provider.id} ${(await daemon().testAgent(choice(catalog, provider, model))).message}`),
-  /** A command line agent (`claude`, `codex`), or the SDK an API provider needs. */
-  install: (part: string) =>
+  /** A command line agent the daemon lists (`claude`, `gemini`). */
+  install: (tool: string) =>
     step(async () => {
-      if (part === "claude" || part === "codex") await daemon().installTool(part);
-      else await daemon().installExtra(part);
+      await daemon().installTool(tool);
       return "";
     }),
+  /** The SDK an API provider needs. */
+  installExtra: (extra: string) =>
+    step(async () => {
+      await daemon().installExtra(extra);
+      return "";
+    }),
+  /** Every listed agent signs in the same way: a terminal on that computer runs its sign-in. */
   signIn: (tool: string) =>
     step(async () => {
-      if (tool !== "claude" && tool !== "codex") throw new Error(t("That agent has no sign-in here."));
       const { command } = await daemon().signIn(tool);
       return t("A terminal opened on this computer to run {command}.", { command });
     }),

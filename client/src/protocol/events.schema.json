@@ -1692,6 +1692,7 @@
               "tool.started": "#/$defs/ToolStarted",
               "tools.loaded": "#/$defs/ToolsLoaded",
               "trace.found": "#/$defs/TraceFound",
+              "trusted.changed": "#/$defs/TrustedChanged",
               "usage.recorded": "#/$defs/UsageRecorded"
             },
             "propertyName": "type"
@@ -1714,6 +1715,9 @@
             },
             {
               "$ref": "#/$defs/ApproverChanged"
+            },
+            {
+              "$ref": "#/$defs/TrustedChanged"
             },
             {
               "$ref": "#/$defs/HostHandoverOffered"
@@ -3634,6 +3638,10 @@
         "initiator_role": {
           "$ref": "#/$defs/Role"
         },
+        "mixed": {
+          "default": false,
+          "type": "boolean"
+        },
         "origin": {
           "$ref": "#/$defs/Origin"
         },
@@ -3646,7 +3654,8 @@
         "initiator_id",
         "initiator_role",
         "origin",
-        "read_only"
+        "read_only",
+        "mixed"
       ],
       "type": "object"
     },
@@ -4290,6 +4299,13 @@
           },
           "type": "array"
         },
+        "trusted": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "usage": {
           "default": [],
           "items": {
@@ -4303,6 +4319,7 @@
         "last_seq",
         "prompt_mode",
         "approvers",
+        "trusted",
         "handover",
         "handovers",
         "guest_agent",
@@ -4972,6 +4989,27 @@
       ],
       "type": "object"
     },
+    "TrustedChanged": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "trusted.changed",
+          "default": "trusted.changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "participant_id",
+        "enabled"
+      ],
+      "type": "object"
+    },
     "Usage": {
       "properties": {
         "cache_read_tokens": {
@@ -5154,6 +5192,7 @@
           "tool.started": "#/$defs/ToolStarted",
           "tools.loaded": "#/$defs/ToolsLoaded",
           "trace.found": "#/$defs/TraceFound",
+          "trusted.changed": "#/$defs/TrustedChanged",
           "usage.recorded": "#/$defs/UsageRecorded"
         },
         "propertyName": "type"
@@ -5176,6 +5215,9 @@
         },
         {
           "$ref": "#/$defs/ApproverChanged"
+        },
+        {
+          "$ref": "#/$defs/TrustedChanged"
         },
         {
           "$ref": "#/$defs/HostHandoverOffered"

@@ -77,6 +77,19 @@ test("what a person may do about a member follows their role", async () => {
   expect(memberActions(plain, plain)).toEqual(["leave"]);
 });
 
+test("owners and admins decide whose agents write channel notes, as they decide sharing", async () => {
+  const { agentWriteAction } = await import("../src/state/hub.ts");
+  const member = (account_id: string, role: "owner" | "admin" | "member", agent_writes_context = false) => ({ account_id, role, agent_writes_context }) as Parameters<typeof agentWriteAction>[0];
+  const owner = member("a_owner", "owner");
+  const admin = member("a_admin", "admin");
+  expect(agentWriteAction(owner, member("a_plain", "member"))).toBe("agent_writes");
+  expect(agentWriteAction(owner, member("a_plain", "member", true))).toBe("agent_proposes");
+  expect(agentWriteAction(admin, member("a_plain", "member"))).toBe("agent_writes");
+  expect(agentWriteAction(admin, admin)).toBe("agent_writes");
+  expect(agentWriteAction(admin, member("a_other", "admin"))).toBeNull();
+  expect(agentWriteAction(member("a_plain", "member"), member("a_plain", "member"))).toBeNull();
+});
+
 test("a plan that counts who shares runs out of places; one that does not never does", async () => {
   const { sharingFull } = await import("../src/state/hub.ts");
   type Args = Parameters<typeof sharingFull>;

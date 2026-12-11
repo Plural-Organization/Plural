@@ -46,6 +46,7 @@ edit, a command, general knowledge). No tool runs.
     uv run python -m benchmarks.search_decision --preset anthropic --model <model>
     uv run python -m benchmarks.search_decision --variant pages   # the prompt before ADR 0036
     uv run python -m benchmarks.search_decision --variant rule    # the new rule, services unnamed
+    uv run python -m benchmarks.search_decision --variant hidden  # as the hub gives tools now
     uv run python -m benchmarks.search_decision --check           # the cases, without a model
 
 It prints how often the agent searched when it should, how often it stayed quiet when it should,
@@ -60,12 +61,15 @@ question is 6 points, and a single run is noisy):
 | `pages`: the rule before ADR 0036 | 100% | 50% | 9 |
 | `rule`: the new rule | 100% | 61% | 7 |
 | `services`: the new rule and the services named | 100% | 67% | 6 |
+| `noted`: and a note on each service's own search tool | 100% | 83% | 3 |
+| `hidden`: and those tools left out, as the hub now does | 100% | 94% | 1 |
 
 It never searched when it should not (10 of 10 in every variant), and never answered a question
 about the team's work from nothing. What is left is questions that name a service ("in Slack",
 "PLAT-142", "which pull request"): the model goes to that service's own tool. For a ticket by its
 key that is the right move; for the rest it searches one service where the search would have asked
-all of them and the pages too.
+all of them and the pages too. So the hub no longer gives an agent the tool a search already
+asks (`hidden`); the one direct call left there is the ticket by its key.
 
 ## Evals
 

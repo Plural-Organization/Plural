@@ -108,6 +108,14 @@ class ApproverSet(Model):
     enabled: bool
 
 
+class TrustedSet(Model):
+    """The host trusts a participant: what their own prompts start runs as in danger mode."""
+
+    type: Literal["trusted.set"] = "trusted.set"
+    participant_id: str
+    enabled: bool
+
+
 class HostHandoverOffer(Model):
     type: Literal["host.handover_offer"] = "host.handover_offer"
     participant_id: str
@@ -588,6 +596,7 @@ Command = Annotated[
     | SessionFork
     | PromptModeSet
     | ApproverSet
+    | TrustedSet
     | HostHandoverOffer
     | HostHandoverAnswer
     | HostHandoverFetch

@@ -24,6 +24,7 @@ from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
+from plural.agent.tools.extra.channel_chat import ChannelReadTool
 from plural.agent.tools.extra.colleagues import AskColleagueTool
 from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
@@ -45,6 +46,7 @@ from plural.host.approval_registry import ApprovalRegistry
 from plural.host.attachments import AttachmentVault
 from plural.host.board_desk import InboxDesk, InboxPreview
 from plural.host.briefing import BriefingService
+from plural.host.channel_chat import Briefs, ChannelChat
 from plural.host.chat_import import ChatDesk
 from plural.host.colleagues import HubColleagues
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
@@ -139,6 +141,8 @@ class Host:
     shown: HubPresence | None = None
     # The pinned pages of the room's organization and channel, kept fresh; None for a private room.
     org_context: OrgContext | None = None
+    # The newest messages of the room's channel, kept fresh; None for a private room.
+    channel_chat: ChannelChat | None = None
     # The room's connector tools, kept fresh; None for a private room.
     connectors: RoomConnectors | None = None
     # The room's skills from the hub, written to its skills folder; None for a private room.
@@ -223,6 +227,8 @@ class Host:
                     group.create_task(self.chat_link.serve(), name="mcp_link")
                 if self.org_context is not None:
                     group.create_task(self.org_context.run(), name="org_context")
+                if self.channel_chat is not None:
+                    group.create_task(self.channel_chat.run(), name="channel_chat")
                 if self.connectors is not None:
                     group.create_task(self.connectors.run(), name="connectors")
                 if self.hub_skills is not None:
@@ -476,6 +482,12 @@ async def _assemble(
     )
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
     org_context = OrgContext(hub_client, room=room) if shared else None
+    # ...and the team chat of that channel, so a short request can be read in its light.
+    channel_chat = (
+        ChannelChat(hub_client, organization=org_context.organization)
+        if org_context is not None
+        else None
+    )
 
     async def skills_changed() -> None:
         await skills.refresh()
@@ -516,6 +528,9 @@ async def _assemble(
         tools.register(ContextSearchTool(org_context))
         tools.register(ContextReadTool(org_context))
         tools.register(ContextProposeTool(org_context))
+    if channel_chat is not None:
+        # Core like the context tools: the agent should not have to find them first.
+        tools.register(ChannelReadTool(channel_chat))
     # A room shown in a channel asks the other rooms of its organization (ADR 0032).
     org_sessions = (
         OrgSessions(hub_client, room=room, repo=lambda: settings.workspace.name) if shared else None
@@ -536,7 +551,7 @@ async def _assemble(
             skills=skills,
             agents=agents,
             plugins=plugins,
-            org=org_context,
+            org=Briefs(org_context, channel_chat) if org_context is not None else None,
             tool_rules=tools.guidelines(),
         ),
         tool_ctx=ToolCtx(workspace=workspace, backend=LocalBackend()),
@@ -621,6 +636,8 @@ async def _assemble(
     if org_context is not None and shown is not None:
         presence = shown
         org_context.follow(lambda: presence.channel)
+        if channel_chat is not None:
+            channel_chat.follow(lambda: presence.channel)
         if connectors is not None:
             connectors.follow(lambda: presence.channel)
         if hub_skills is not None:
@@ -728,6 +745,7 @@ async def _assemble(
         plugins=plugins,
         shown=shown,
         org_context=org_context,
+        channel_chat=channel_chat,
         connectors=connectors,
         hub_skills=hub_skills,
         room_questions=room_questions,

@@ -45,7 +45,15 @@ from plural.host.providers import build_provider, resolve_api_key
 from plural.protocol.hub import ContextBrief, ContextEntry, ContextSearchPage
 
 Want = Literal["search", "no_search"]
-Variant = Literal["services", "rule", "pages"]
+Variant = Literal["services", "rule", "pages", "noted", "hidden"]
+VARIANTS: Final[tuple[Variant, ...]] = ("services", "rule", "pages", "noted", "hidden")
+# The services' own tools that search, which `context_search` already asks.
+SEARCH_TOOLS: Final = frozenset({"slack__search_messages", "github__search_issues"})
+# What `noted` adds to such a tool's description.
+COVERED_NOTE: Final = (
+    " context_search already asks this tool; call it yourself only to narrow down what that "
+    "search found."
+)
 # The services the channel in these cases connected, the first the team's first aim.
 SERVICES: Final = ("Slack", "Jira", "GitHub", "Confluence")
 # The rule of `context_search` before ADR 0036, kept to measure what the new one changed.
@@ -173,7 +181,7 @@ def request_parts(variant: Variant) -> tuple[str, tuple[ToolSchema, ...]]:
     if variant == "pages":
         search_rules = set(ContextSearchTool.spec.guidelines)
         rules = tuple(PAGES_RULE if rule in search_rules else rule for rule in rules)
-    searched = SERVICES if variant == "services" else ()
+    searched = SERVICES if variant in ("services", "noted", "hidden") else ()
     brief = ContextBrief(
         organization_id="org_bench",
         channel_id="ch_bench",
@@ -182,7 +190,17 @@ def request_parts(variant: Variant) -> tuple[str, tuple[ToolSchema, ...]]:
         searched=searched,
     )
     system = ContextBuilder(tool_rules=rules, org=_Org(brief_text(brief))).system()
-    return system, (*tools.schemas(), *_service_tools())
+    services = _service_tools()
+    if variant == "hidden":
+        services = tuple(tool for tool in services if tool.name not in SEARCH_TOOLS)
+    if variant == "noted":
+        services = tuple(
+            tool.model_copy(update={"description": tool.description + "." + COVERED_NOTE})
+            if tool.name in SEARCH_TOOLS
+            else tool
+            for tool in services
+        )
+    return system, (*tools.schemas(), *services)
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,16 +319,18 @@ def check() -> None:
     questions = [case.question for case in CASES]
     assert len(set(questions)) == len(questions), "a question is there twice"
     assert {case.want for case in CASES} == {"search", "no_search"}
-    for variant in ("services", "rule", "pages"):
+    for variant in VARIANTS:
         system, tools = request_parts(variant)
         assert SEARCH_TOOL in {tool.name for tool in tools}
-        assert ("Slack, Jira" in system) == (variant == "services"), variant
+        assert ("Slack, Jira" in system) == (variant in ("services", "noted", "hidden")), variant
+        names = {tool.name for tool in tools}
+        assert (names >= SEARCH_TOOLS) == (variant != "hidden"), variant
         assert (PAGES_RULE in system) == (variant == "pages"), variant
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--variant", choices=("services", "rule", "pages"), default="services")
+    parser.add_argument("--variant", choices=VARIANTS, default="services")
     parser.add_argument("--preset", help="default: the plural window's agent")
     parser.add_argument("--model", help="default: the plural window's agent")
     parser.add_argument("--jobs", type=int, default=4, help="questions at once")

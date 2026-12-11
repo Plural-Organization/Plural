@@ -165,7 +165,11 @@ export interface AgentToolInfo {
   installed: boolean;
   command: string;
   canInstall: boolean;
+  /** How to sign in, as a person reads it: a command, or what to do in its first run. */
   login: string;
+  /** What a terminal on that computer runs to sign in. Absent from a daemon that predates it,
+   * which can run a sign-in only for `claude` and `codex`. */
+  signIn?: string;
 }
 
 export interface AgentCatalog {
@@ -175,7 +179,8 @@ export interface AgentCatalog {
   tools: AgentToolInfo[];
 }
 
-export type AgentTool = "claude" | "codex";
+/** The id of a command line agent the daemon lists in `AgentCatalog.tools`. */
+export type AgentTool = string;
 
 // The chat apps this computer can connect (`GET /v1/bridges`). A client keeps no list of services or of the fields
 // each needs: this is the list.
