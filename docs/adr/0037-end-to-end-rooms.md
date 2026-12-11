@@ -1,6 +1,6 @@
 # ADR 0037: room traffic is sealed between each person and the host
 
-Status: proposed. Amends ADR 0019 (handover) and ADR 0025 (joining through the hub). Builds on the sealed channel of ADR 0020.
+Status: accepted. Amends ADR 0019 (handover) and ADR 0025 (joining through the hub). Builds on the sealed channel of ADR 0020.
 
 ## Context
 
