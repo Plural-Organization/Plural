@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { agoPhrase, shell } from "~/platform";
-import { decideJoin, isWorking, respond, useMission, waitingCount, type Card, type Status } from "~/state/mission";
+import { decideJoin, isWorking, keepPlaces, respond, useMission, waitingCount, type Card, type Status } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
 import { LogoMark } from "./LogoMark";
 import { BackButton } from "./PhoneBack";
@@ -16,12 +16,6 @@ import { Skeleton } from "./ui/skeleton";
 import { Spinner } from "./ui/spinner";
 import "./mission.css";
 import { track } from "~/lib/analytics";
-
-const ORDER: Record<Status, number> = { approval: 0, question: 1, join: 2, running: 3, connecting: 4, idle: 5, offline: 6 };
-
-export function sortCards(cards: Card[]): Card[] {
-  return [...cards].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.lastActivity - a.lastActivity);
-}
 
 export function MissionControl({
   mac,
@@ -38,7 +32,14 @@ export function MissionControl({
   onJoin: () => void;
   onQuickPrompt: () => void;
 }) {
-  const cards = sortCards(useMission());
+  const places = useRef(new Map<string, number>());
+  const cards = keepPlaces(useMission(), places.current);
+  // Cards come in once, when mission control opens; one that later moves to another lane does not fade in again.
+  const [entering, setEntering] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => setEntering(false), 700);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => track("mission_control_opened"), []);
   const waiting = waitingCount(cards);
   const running = cards.filter(isWorking).length;
@@ -107,7 +108,7 @@ export function MissionControl({
                   </h2>
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-3">
                     {inLane.map((card) => (
-                      <SessionCard key={card.room} card={card} index={cards.indexOf(card)} onOpen={() => onOpen(card)} />
+                      <SessionCard key={card.room} card={card} index={entering ? cards.indexOf(card) : null} onOpen={() => onOpen(card)} />
                     ))}
                   </div>
                 </section>
@@ -160,7 +161,7 @@ const STATUS: Record<Status, { label: string; dot: string }> = {
   offline: { label: "Offline", dot: "bg-transparent ring-1 ring-inset ring-muted-foreground/50" },
 };
 
-function SessionCard({ card, index, onOpen }: { card: Card; index: number; onOpen: () => void }) {
+function SessionCard({ card, index, onOpen }: { card: Card; index: number | null; onOpen: () => void }) {
   const status = card.status === "idle" && card.lastPrompt === null ? { ...STATUS.idle, label: "New" } : STATUS[card.status];
   const needsYou = card.status === "approval" || card.status === "question" || card.status === "join";
   const when = agoPhrase(new Date(card.lastActivity).toISOString());
@@ -169,9 +170,10 @@ function SessionCard({ card, index, onOpen }: { card: Card; index: number; onOpe
   return (
     <article
       aria-label={card.title}
-      style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
+      style={index === null ? undefined : { animationDelay: `${Math.min(index, 8) * 30}ms` }}
       className={cn(
-        "mission-card group relative flex flex-col gap-3 rounded-xl bg-card/60 p-3.5 text-left ring-1 ring-foreground/8 transition-[background-color,box-shadow,translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-px hover:bg-card hover:ring-foreground/14 has-[[data-open]:focus-visible]:ring-2 has-[[data-open]:focus-visible]:ring-ring",
+        index !== null && "mission-card",
+        "group relative flex flex-col gap-3 rounded-xl bg-card/60 p-3.5 text-left ring-1 ring-foreground/8 transition-[background-color,box-shadow,translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-px hover:bg-card hover:ring-foreground/14 has-[[data-open]:focus-visible]:ring-2 has-[[data-open]:focus-visible]:ring-ring",
         needsYou && "ring-warning/30 hover:ring-warning/45",
         card.status === "question" && "ring-info/30 hover:ring-info/45",
         card.status === "offline" && "opacity-70",
