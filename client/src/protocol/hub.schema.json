@@ -2998,6 +2998,17 @@
       "additionalProperties": false,
       "description": "What changes about a member. Making someone the owner transfers ownership.",
       "properties": {
+        "agent_writes_context": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "billing_role": {
           "anyOf": [
             {
@@ -3331,6 +3342,10 @@
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
         },
+        "agent_writes_context": {
+          "default": false,
+          "type": "boolean"
+        },
         "avatar": {
           "anyOf": [
             {
@@ -3406,7 +3421,8 @@
         "invite_id",
         "pronouns",
         "about",
-        "avatar"
+        "avatar",
+        "agent_writes_context"
       ],
       "type": "object"
     },

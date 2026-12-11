@@ -6,7 +6,7 @@ import type { InviteSummary, OrganizationView, OrgMember, OrgRole, Profile } fro
 import { lang, t } from "~/i18n";
 import { reason } from "~/platform";
 import { cn } from "~/lib/utils";
-import { canShare, hub, memberActions, sharingFull, type MemberAction } from "~/state/hub";
+import { agentWriteAction, canShare, hub, memberActions, sharingFull, type MemberAction } from "~/state/hub";
 import { PersonAvatar } from "./hub/people";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "./ui/dialog";
@@ -32,6 +32,8 @@ function actionName(action: MemberAction): string {
   if (action === "admin") return t("Make admin");
   if (action === "member") return t("Make member");
   if (action === "owner") return t("Make owner");
+  if (action === "agent_writes") return t("Let their agents write channel notes");
+  if (action === "agent_proposes") return t("Their agents only suggest notes");
   return action === "leave" ? t("Leave organization") : t("Remove from organization");
 }
 
@@ -41,6 +43,7 @@ function warning(action: MemberAction, member: OrgMember, organization: string):
   if (action === "owner") return t("{name} becomes the owner of {organization} and you become an admin. Only they can give it back.", { name: member.name, organization });
   if (action === "remove") return t("{name} loses access to {organization}. The sessions they shared there are archived.", { name: member.name, organization });
   if (action === "leave") return t("You lose access to {organization}. The sessions you shared there are archived.", { organization });
+  if (action === "agent_writes") return t("What {name}'s agents write goes into the context of {organization}'s channels at once, without anyone taking it in, and every agent there reads it. The organization's own context still waits for a person.", { name: member.name, organization });
   return null;
 }
 
@@ -99,6 +102,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
   };
   const apply = (member: OrgMember, action: MemberAction) => {
     if (action === "remove" || action === "leave") return void run(() => hub().removeMember(id, member.account_id), action === "leave");
+    if (action === "agent_writes" || action === "agent_proposes") return void run(() => hub().updateMember(id, member.account_id, { agentWritesContext: action === "agent_writes" }));
     if (action === "share" || action === "unshare") return void run(() => hub().updateMember(id, member.account_id, { billingRole: action === "share" ? "contributor" : "guest" }));
     void run(() => hub().updateMember(id, member.account_id, { role: action }));
   };
@@ -117,7 +121,8 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
           <DialogPanel className="flex flex-col gap-5">
             <ul className="divide-y overflow-hidden rounded-xl border bg-card/40">
               {sorted.map((member) => {
-                const actions = memberActions(view.me, member);
+                const agentAction = agentWriteAction(view.me, member);
+                const actions = agentAction === null ? memberActions(view.me, member) : [...memberActions(view.me, member), agentAction];
                 const me = member.account_id === view.me.account_id;
                 return (
                   <li key={member.account_id} className="group/member flex items-center gap-3 px-3 py-2.5">
@@ -127,7 +132,10 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
                         <span className="truncate">{member.name}</span>
                         {me ? <span className="shrink-0 rounded bg-muted px-1 text-2xs font-normal text-muted-foreground">{t("You")}</span> : null}
                       </p>
-                      <p className="truncate text-xs text-muted-foreground">{canShare(member) ? t("Shares sessions") : t("Joins sessions, does not share")}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {canShare(member) ? t("Shares sessions") : t("Joins sessions, does not share")}
+                        {member.agent_writes_context ? ` · ${t("agents write channel notes")}` : null}
+                      </p>
                     </div>
                     <RolePill role={member.role} />
                     {actions.length > 0 ? (

@@ -192,6 +192,9 @@ class Searchable(FakeUpstream):
         super().__init__()
         self.slow: set[str] = set()
 
+    async def tools(self, url: str, token: str | None) -> list[UpstreamTool]:
+        return [*await super().tools(url, token), UpstreamTool("find", "Find", {"type": "object"})]
+
     async def call(
         self, url: str, token: str | None, tool: str, arguments: Mapping[str, JsonValue]
     ) -> tuple[str, bool]:
@@ -323,3 +326,23 @@ def test_a_rooms_brief_names_the_services_its_search_covers() -> None:
     brief = hub.send("a_mem", "GET", f"/v1/channels/{channel}/context/brief").json()
 
     assert brief["searched"] == ["Slack"]
+
+
+def test_a_tool_the_search_already_asks_is_not_given_to_the_agent_apart() -> None:
+    hub, org, channel, path = team()
+    cast("FakeHub", cast("Starlette", hub.client.app).state.hub).connectors.upstream = Searchable()
+    searchable(hub, "a_own", org, channel, "slack", tool="find")
+    searchable(hub, "a_own", org, channel, "github")
+    # A personal connector keeps every tool: a search never asks it.
+    mine = add(hub, "a_own", org, "linear", personal=True).json()
+    hub.send("a_own", "PATCH", f"/v1/connectors/{mine['id']}", {"search": {"tool": "find"}})
+
+    listed = tools(hub, path).json()["items"]
+
+    assert sorted((t["connector"], t["name"]) for t in listed) == [
+        ("github", "find"),
+        ("github", "github_read"),
+        ("linear", "find"),
+        ("linear", "linear_read"),
+        ("slack", "slack_read"),
+    ]

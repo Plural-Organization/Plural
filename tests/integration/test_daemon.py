@@ -830,6 +830,12 @@ async def test_signing_in_opens_a_terminal_with_a_command_the_daemon_chose(tmp_p
             "POST", "/v1/agent/sign-in", ticket=daemon.ticket(nonce="b"), body={"tool": "codex"}
         )
         assert daemon.terminal.ran == ["claude auth login", "codex login"]
+        # A CLI that signs in on its first run is run itself; its instruction is never a command.
+        status, body, _ = await daemon.call(
+            "POST", "/v1/agent/sign-in", ticket=daemon.ticket(nonce="g"), body={"tool": "gemini"}
+        )
+        assert (status, body["command"]) == (200, "gemini")
+        assert daemon.terminal.ran[-1] == "gemini"
         status, body, _ = await daemon.call(
             "POST", "/v1/agent/sign-in", ticket=daemon.ticket(nonce="c"), body={"tool": "rm -rf"}
         )
