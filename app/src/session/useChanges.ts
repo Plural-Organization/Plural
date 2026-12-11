@@ -7,6 +7,11 @@ import { reason, shell, type ChangedFile, type GitStatus, type Repository } from
 /** What asks to be confirmed before it is thrown away. */
 export type Discard = { file: ChangedFile; hunk: string | null };
 
+/** What the tab lists: the changes on disk, the commits (of the branch, or of one file) or the stashes. */
+export type ChangesView = { tab: "changes" | "history" | "stashes"; path: string | null };
+
+const CHANGES: ChangesView = { tab: "changes", path: null };
+
 export interface Changes {
   room: string;
   /** Null until they are read. */
@@ -27,6 +32,8 @@ export interface Changes {
   refresh: () => Promise<void>;
   discard: Discard | null;
   setDiscard: (discard: Discard | null) => void;
+  view: ChangesView;
+  setView: (view: ChangesView) => void;
 }
 
 /** The finished tool runs in the feed; a new one means the agent may have changed files. */
@@ -54,6 +61,7 @@ export function useChanges(room: string | null, items: FeedItem[], open: boolean
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [discard, setDiscard] = useState<Discard | null>(null);
+  const [view, setView] = useState(CHANGES);
   const active = repositories === null ? null : pickRepository(repositories, repo);
   const at = useRef<string | null>(null);
   at.current = active?.path ?? null;
@@ -69,6 +77,8 @@ export function useChanges(room: string | null, items: FeedItem[], open: boolean
     (path: string) => {
       setFailure(null);
       setError(null);
+      // A file's history is of the repository it is in.
+      setView((current) => (current.path === null ? current : CHANGES));
       show(path);
     },
     [show],
@@ -170,5 +180,7 @@ export function useChanges(room: string | null, items: FeedItem[], open: boolean
     refresh,
     discard,
     setDiscard,
+    view,
+    setView,
   };
 }

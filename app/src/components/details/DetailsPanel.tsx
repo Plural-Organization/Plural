@@ -73,7 +73,7 @@ interface DetailsProps {
   onWidth: (width: number) => void;
   /** Git in the folder of a session this app hosts; null when the folder is not on this computer. */
   changes: Changes | null;
-  onOpenDiff: (file: string) => void;
+  onOpenDiff: (file: string | null, commit: string | null) => void;
   /** The host chose to hand its seat to this person: the session confirms before it offers. */
   onHandover?: (person: Participant) => void;
 }

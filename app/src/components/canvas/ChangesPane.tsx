@@ -1,12 +1,12 @@
-// Every change of a repository in one wide view: the files one under another, in one column or two, with the code
+// Every change of a repository, or of one commit, in one wide view: the files one under another, in one column or two, with the code
 // coloured and the changed words marked. Only the rows near the screen are drawn, so a long diff scrolls like a
 // short one. A file's diff is read when it comes near the screen, and again when git changed.
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, ChevronsDownIcon, ChevronsUpIcon, Columns2Icon, FileDiffIcon, MinusIcon, Rows2Icon, Undo2Icon } from "lucide-react";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, ChevronsDownIcon, ChevronsUpIcon, Columns2Icon, FileDiffIcon, HistoryIcon, MinusIcon, Rows2Icon, TriangleAlertIcon, Undo2Icon, UserPenIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { t } from "~/i18n";
-import { changedWords, fileLines, pairsOf, parseDiff, piecesOf, rowsOf, sidesOf, type Bar, type DiffLine, type Opened, type Row, type Token } from "~/lib/diff";
+import { changedWords, fileLines, pairsOf, parseDiff, piecesOf, rowsOf, sidesOf, withConflicts, type Bar, type DiffLine, type Opened, type Row, type Token } from "~/lib/diff";
 import { cn } from "~/lib/utils";
-import { reason, shell, type ChangedFile, type FileDiff, type GitStatus } from "~/platform";
+import { agoPhrase, reason, shell, type Blame, type ChangedFile, type CommitDetail, type Conflict, type FileDiff, type GitStatus } from "~/platform";
 import type { Changes } from "~/session/useChanges";
 import { DiffStats } from "../chat/DiffView";
 import { baseName, Notice, StageBox, toggleStage } from "../details/ChangesTab";
@@ -32,9 +32,11 @@ const MAX_LINE = 2_000;
 
 const SPLIT_KEY = "plural.desktop.diff.split";
 
-/** The file to bring to the top; a new object each time one is asked for. */
+/** What to show: the changes on disk, or a commit of a repository, with the file to bring to the top. A new object each time one is asked for. */
 export interface DiffTarget {
-  file: string;
+  repo: string;
+  file: string | null;
+  commit: string | null;
 }
 
 /** Tells the files when the view moved, or when anything in it changed its height. */
@@ -61,7 +63,7 @@ function spotAt(places: Places, box: HTMLElement): Spot | null {
     const y = edge - top;
     // The line under the file's name; on a hunk's bar, the one after it.
     let at = rowAt(tops, y);
-    while (rows[at]?.kind === "bar") at++;
+    while (rows[at] !== undefined && rows[at]!.kind !== "line") at++;
     const row = rows[at];
     const line = row?.kind === "line" ? (row.cells[0] ?? row.cells[1] ?? null) : null;
     return { file, line: y === 0 ? null : line, past: y === 0 || line === null ? y : y - tops[at]! };
@@ -69,8 +71,39 @@ function spotAt(places: Places, box: HTMLElement): Spot | null {
   return null;
 }
 
-export function ChangesPane({ changes, target }: { changes: Changes; target: DiffTarget | null }) {
-  const { active, status, error, failure } = changes;
+/** A commit with its files; null while there is none to show or it is being read. */
+function useCommit(room: string, repo: string, sha: string | null): { commit: CommitDetail | null; problem: string | null } {
+  const [held, setHeld] = useState<{ sha: string; commit: CommitDetail | null; problem: string | null } | null>(null);
+  useEffect(() => {
+    if (sha === null) return;
+    let stale = false;
+    shell()
+      .gitCommitDetail(room, repo, sha)
+      .then(
+        (commit) => void (stale || setHeld({ sha, commit, problem: null })),
+        (caught) => void (stale || setHeld({ sha, commit: null, problem: reason(caught) })),
+      );
+    return () => {
+      stale = true;
+    };
+  }, [room, repo, sha]);
+  return held !== null && held.sha === sha ? held : { commit: null, problem: null };
+}
+
+interface ChangesPaneProps {
+  changes: Changes;
+  target: DiffTarget | null;
+  onOpen: (file: string | null, commit: string | null) => void;
+  onHistory: (path: string) => void;
+}
+
+export function ChangesPane({ changes, target, onOpen, onHistory }: ChangesPaneProps) {
+  const { active, status, failure } = changes;
+  // Another repository has other commits: there its changes on disk are shown.
+  const sha = target !== null && target.repo === active?.path ? target.commit : null;
+  const { commit, problem } = useCommit(changes.room, active?.path ?? "", sha);
+  const error = changes.error ?? problem;
+  const [blamed, setBlamed] = useState(false);
   const [wantSplit, setWantSplit] = useState(() => {
     try {
       return localStorage.getItem(SPLIT_KEY) !== "no";
@@ -107,7 +140,7 @@ export function ChangesPane({ changes, target }: { changes: Changes; target: Dif
     const at = line === null ? -1 : place.rows.findIndex((row) => row.kind === "line" && row.cells.some((cell) => cell !== null && (line.kind === "del" ? cell.old === line.old : cell.new === line.new)));
     box.scrollTop += place.element.getBoundingClientRect().top - box.getBoundingClientRect().top + past + (at < 0 ? 0 : place.tops[at]!);
   }, [split]);
-  const files = status?.repo ? status.files : null;
+  const files = sha !== null ? (commit?.files ?? null) : status?.repo ? status.files : null;
   const shown = files !== null && files.length > 0;
 
   useLayoutEffect(() => {
@@ -128,7 +161,8 @@ export function ChangesPane({ changes, target }: { changes: Changes; target: Dif
   useLayoutEffect(() => {
     if (target === null || reached.current === target || !shown) return;
     reached.current = target;
-    places.current.get(target.file)?.element.scrollIntoView({ block: "start" });
+    if (target.file === null) scroller.current!.scrollTop = 0;
+    else places.current.get(target.file)?.element.scrollIntoView({ block: "start" });
     scroller.current?.focus({ preventScroll: true });
   }, [target, shown]);
 
@@ -158,8 +192,13 @@ export function ChangesPane({ changes, target }: { changes: Changes; target: Dif
       }}
     >
       <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3 text-xs">
+        {sha === null ? null : (
+          <Button size="xs" variant="ghost-muted" className="-ms-1.5" onClick={() => onOpen(null, null)}>
+            <ArrowLeftIcon /> {t("Changes")}
+          </Button>
+        )}
         <span className="min-w-0 truncate font-medium">{active?.name}</span>
-        {status?.repo && status.branch !== null ? <span className="min-w-0 shrink-[2] truncate font-mono text-2xs text-muted-foreground">{status.branch}</span> : null}
+        {sha !== null ? <span className="shrink-0 font-mono text-2xs text-muted-foreground">{sha.slice(0, 7)}</span> : status?.repo && status.branch !== null ? <span className="min-w-0 shrink-[2] truncate font-mono text-2xs text-muted-foreground">{status.branch}</span> : null}
         {shown ? <span className="shrink-0 text-muted-foreground">{files.length === 1 ? t("1 file changed") : t("{count} files changed", { count: files.length })}</span> : null}
         <span className="grow" />
         <Tip label={t("Previous change")} keys="⌥↑">
@@ -170,6 +209,11 @@ export function ChangesPane({ changes, target }: { changes: Changes; target: Dif
         <Tip label={t("Next change")} keys="⌥↓">
           <Button size="icon-xs" variant="ghost-muted" aria-label={t("Next change")} disabled={!shown} onClick={() => step(1)}>
             <ArrowDownIcon />
+          </Button>
+        </Tip>
+        <Tip label={t("Who wrote each line")}>
+          <Button size="icon-xs" variant="ghost-muted" aria-label={t("Who wrote each line")} aria-pressed={blamed} disabled={!shown} className={cn(blamed && "bg-accent text-foreground")} onClick={() => setBlamed(!blamed)}>
+            <UserPenIcon />
           </Button>
         </Tip>
         <Tip label={!wide ? t("Two columns need a wider view") : split ? t("Show in one column") : t("Show side by side")}>
@@ -206,9 +250,10 @@ export function ChangesPane({ changes, target }: { changes: Changes; target: Dif
             tell();
           }}>
           {/* Room below the last file, so that its changes can come to the top as well. */}
-          <div ref={content} key={active.path} className="pb-[60vh]">
+          <div ref={content} key={`${active.path} ${sha}`} className="pb-[60vh]">
+            {commit === null ? null : <CommitHead commit={commit} />}
             {files.map((file) => (
-              <FileChange key={file.path} changes={changes} repo={active.path} status={status!} file={file} split={split} view={view} places={places.current} target={target} />
+              <FileChange key={file.path} changes={changes} repo={active.path} status={status!} commit={commit} file={file} split={split} blamed={blamed} view={view} places={places.current} target={target} onOpen={onOpen} onHistory={onHistory} />
             ))}
           </div>
         </div>
@@ -224,6 +269,19 @@ export function ChangesPane({ changes, target }: { changes: Changes; target: Dif
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function CommitHead({ commit }: { commit: CommitDetail }) {
+  const body = commit.message.slice(commit.message.indexOf(commit.subject) + commit.subject.length).trim();
+  return (
+    <div className="border-b px-4 py-3 select-text">
+      <p className="text-sm font-medium text-pretty">{commit.subject || t("No message")}</p>
+      {body === "" ? null : <p className="mt-1.5 max-w-[80ch] text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">{body}</p>}
+      <p className="mt-1.5 text-2xs text-muted-foreground">
+        {commit.author}, <time dateTime={commit.at} title={new Date(commit.at).toLocaleString()}>{agoPhrase(commit.at)}</time> <span className="ms-1 font-mono">{commit.sha}</span>
+      </p>
     </div>
   );
 }
@@ -250,14 +308,39 @@ interface FileChangeProps {
   changes: Changes;
   repo: string;
   status: GitStatus;
+  /** The commit shown; null is the changes on disk, the only ones there is something to do with. */
+  commit: CommitDetail | null;
   file: ChangedFile;
   split: boolean;
+  blamed: boolean;
   view: View;
   places: Places;
   target: DiffTarget | null;
+  onOpen: (file: string | null, commit: string | null) => void;
+  onHistory: (path: string) => void;
 }
 
-function FileChange({ changes, repo, status, file, split, view, places, target }: FileChangeProps) {
+/** Who wrote the lines on the old side of a file, read once it is asked for. */
+function useBlame(room: string, repo: string, path: string, before: string | null, tip: string | null, wanted: boolean): { blame: Blame | null; problem: string | null } {
+  const [held, setHeld] = useState<{ tip: string | null; blame: Blame | null; problem: string | null } | null>(null);
+  const read = held !== null && held.tip === tip;
+  useEffect(() => {
+    if (!wanted || read) return;
+    let stale = false;
+    shell()
+      .gitBlame(room, repo, path, before)
+      .then(
+        (blame) => void (stale || setHeld({ tip, blame, problem: null })),
+        (caught) => void (stale || setHeld({ tip, blame: null, problem: reason(caught) })),
+      );
+    return () => {
+      stale = true;
+    };
+  }, [room, repo, path, before, tip, wanted, read]);
+  return read ? held : { blame: null, problem: null };
+}
+
+function FileChange({ changes, repo, status, commit, file, split, blamed, view, places, target, onOpen, onHistory }: FileChangeProps) {
   const { room, busy } = changes;
   const block = useRef<HTMLElement>(null);
   const near = useNear(block, view);
@@ -270,46 +353,49 @@ function FileChange({ changes, repo, status, file, split, view, places, target }
   }, [target, file.path]);
 
   // Read again only when git was: while it is far from the screen it waits, showing what it had.
-  const read = useRef<GitStatus | null>(null);
-  const wanted = near !== null && !folded && !file.binary;
+  const read = useRef<GitStatus | CommitDetail | null>(null);
+  const source = commit ?? status;
+  const conflicted = file.group === "conflict";
+  const wanted = near !== null && !folded && (!file.binary || conflicted);
   useEffect(() => {
-    if (!wanted || read.current === status) return;
+    if (!wanted || read.current === source) return;
     let stale = false;
-    shell()
-      .gitDiff(room, repo, file.path, file.from)
+    (commit === null ? shell().gitDiff(room, repo, file.path, file.from) : shell().gitCommitDiff(room, repo, commit.sha, file.path, file.from))
       .then(
         (next) => {
           if (stale) return;
-          read.current = status;
+          read.current = source;
           setError(null);
           // The same answer keeps the rows, and what was worked out from them.
           setDiff((current) => (current !== null && JSON.stringify(current) === JSON.stringify(next) ? current : next));
         },
         (caught) => {
           if (stale) return;
-          read.current = status;
+          read.current = source;
           setError(reason(caught));
         },
       );
     return () => {
       stale = true;
     };
-  }, [wanted, status, room, repo, file.path, file.from]);
+  }, [wanted, source, room, repo, file.path, file.from]);
 
   const parsed = useMemo(() => (diff === null ? null : parseDiff(diff.text)), [diff?.text]);
   const lines = useMemo(() => (parsed === null || diff!.cut ? null : fileLines(parsed, diff!.after)), [parsed, diff?.after, diff?.cut]);
   const pairs = useMemo(() => (parsed === null ? new Map<DiffLine, DiffLine>() : pairsOf(parsed)), [parsed]);
   // A new file, and a deleted one, is one change: its two columns would be one empty half.
   const whole = file.group === "untracked" || file.group === "deleted" || (file.group === "added" && file.from === null);
+  const editable = commit === null && file.group === "modified";
   const rows = useMemo(() => {
     if (parsed === null) return [];
     const found = rowsOf(parsed, lines, opened, split && !whole);
     // A bar with nothing hidden is there for its hunk's buttons, which only an edited file has.
-    return file.group === "modified" ? found : found.filter((row) => row.kind !== "bar" || row.hidden > 0);
-  }, [parsed, lines, opened, split, whole, file.group]);
+    const kept = editable ? found : found.filter((row) => row.kind !== "bar" || row.hidden > 0);
+    return withConflicts(kept, diff!.unmerged?.conflicts.map((conflict) => conflict.start) ?? []);
+  }, [parsed, lines, opened, split, whole, editable, diff?.unmerged]);
   const tops = useMemo(() => {
     const all = [0];
-    for (const row of rows) all.push(all.at(-1)! + (row.kind === "bar" ? BAR : LINE));
+    for (const row of rows) all.push(all.at(-1)! + (row.kind === "line" ? LINE : BAR));
     return all;
   }, [rows]);
   const colors = useColors(file.path, parsed === null ? null : parsed, lines, near !== null && !folded);
@@ -317,7 +403,7 @@ function FileChange({ changes, repo, status, file, split, view, places, target }
   useLayoutEffect(() => {
     const element = block.current;
     if (element === null) return;
-    const hunks = folded ? [] : rows.flatMap((row, index) => (row.kind === "bar" && row.hunk !== null ? [tops[index]!] : []));
+    const hunks = folded ? [] : rows.flatMap((row, index) => ((row.kind === "bar" && row.hunk !== null) || row.kind === "conflict" ? [tops[index]!] : []));
     if (!folded && rows[0]?.kind === "line") hunks.unshift(0);
     places.set(file.path, { element, hunks, rows: folded ? [] : rows, tops });
     return () => void places.delete(file.path);
@@ -330,6 +416,9 @@ function FileChange({ changes, repo, status, file, split, view, places, target }
     });
   }, []);
 
+  const fresh = file.group === "untracked" || (file.group === "added" && file.from === null);
+  const { blame, problem } = useBlame(room, repo, file.from ?? file.path, commit?.sha ?? null, commit?.sha ?? (status.repo ? (status.last?.sha ?? null) : null), blamed && near !== null && !folded && !file.binary && !fresh);
+
   const slash = file.path.lastIndexOf("/");
   const name = baseName(file.path);
   const height = tops.at(-1)!;
@@ -339,18 +428,27 @@ function FileChange({ changes, repo, status, file, split, view, places, target }
         <button type="button" aria-expanded={!folded} aria-label={folded ? t("Show the changes of {name}", { name }) : t("Hide the changes of {name}", { name })} onClick={() => setFolded(!folded)} className="flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
           <ChevronRightIcon className={cn("size-3.5 transition-transform duration-150 motion-reduce:transition-none", !folded && "rotate-90")} />
         </button>
-        <StageBox file={file} busy={busy === file.path} disabled={busy !== null} onToggle={() => toggleStage(changes, file)} />
+        {commit !== null ? null : conflicted ? <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive-foreground" aria-label={t("Conflicts")} /> : <StageBox file={file} busy={busy === file.path} disabled={busy !== null} onToggle={() => toggleStage(changes, file)} />}
         <span className={cn("min-w-0 truncate font-mono text-xs", file.group === "deleted" && "line-through decoration-foreground/30")} title={file.from ? `${file.from} → ${file.path}` : file.path}>
           {slash > 0 ? <span className="text-muted-foreground">{file.path.slice(0, slash + 1)}</span> : null}
           <span className="font-medium text-foreground">{name}</span>
         </span>
         {file.from === null ? null : <span className="min-w-0 shrink-[4] truncate font-mono text-2xs text-muted-foreground">← {file.from}</span>}
         {file.binary ? <span className="shrink-0 text-2xs text-muted-foreground">{t("binary")}</span> : <DiffStats added={file.added} removed={file.removed} />}
+        {blamed && problem !== null ? <span className="min-w-0 shrink-[4] truncate text-2xs text-muted-foreground" title={problem}>{problem}</span> : null}
         <span className="grow" />
-        <Button size="icon-xs" variant="ghost-destructive" disabled={busy !== null} title={t("Discard changes")} aria-label={t("Discard changes to {name}", { name })} onClick={() => changes.setDiscard({ file, hunk: null })} className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
-          <Undo2Icon />
-        </Button>
+        {commit === null && fresh ? null : (
+          <Button size="icon-xs" variant="ghost-muted" title={t("History of this file")} aria-label={t("History of {name}", { name })} onClick={() => onHistory(commit === null ? (file.from ?? file.path) : file.path)} className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+            <HistoryIcon />
+          </Button>
+        )}
+        {commit !== null ? null : (
+          <Button size="icon-xs" variant="ghost-destructive" disabled={busy !== null} title={t("Discard changes")} aria-label={t("Discard changes to {name}", { name })} onClick={() => changes.setDiscard({ file, hunk: null })} className="opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+            <Undo2Icon />
+          </Button>
+        )}
       </div>
+      {!folded && conflicted && diff !== null && diff.unmerged?.conflicts.length === 0 ? <WholeFile changes={changes} repo={repo} file={file} sides={diff.unmerged} /> : null}
       {folded ? null : file.binary ? (
         <Message text={t("Binary file, no preview")} />
       ) : error !== null ? (
@@ -367,10 +465,12 @@ function FileChange({ changes, repo, status, file, split, view, places, target }
       ) : (
         <>
           <div className="relative flex bg-code" style={{ height }}>
-            {near === null ? null : <Rows rows={rows} tops={tops} from={near.from - HEADER} to={near.to - HEADER} split={split && !whole} colors={colors} pairs={pairs}>
-              {(bar) => (
+            {near === null ? null : <Rows rows={rows} tops={tops} from={near.from - HEADER} to={near.to - HEADER} split={split && !whole} colors={colors} pairs={pairs} blame={blamed ? blame : null} onOpen={onOpen}>
+              {(bar) => bar.kind === "conflict" ? (
+                <ConflictBar changes={changes} repo={repo} file={file} index={bar.index} conflict={diff!.unmerged!.conflicts[bar.index]!} />
+              ) : (
                 <HunkBar bar={bar} canOpen={lines !== null} onOpen={open} staged={bar.hunk === null ? "none" : (diff!.staged[bar.hunk] ?? "none")}>
-                  {bar.hunk !== null && file.group === "modified" && !(diff!.cut && bar.hunk === parsed.hunks.length - 1) ? (
+                  {bar.hunk !== null && editable && !(diff!.cut && bar.hunk === parsed.hunks.length - 1) ? (
                     <HunkActions changes={changes} repo={repo} file={file} hunk={parsed.hunks[bar.hunk]!} staged={diff!.staged[bar.hunk] === "all"} />
                   ) : null}
                 </HunkBar>
@@ -399,6 +499,51 @@ function HunkActions({ changes, repo, file, hunk, staged }: { changes: Changes; 
         {t("Discard")}
       </Button>
     </>
+  );
+}
+
+/** Chooses between the two sides of one conflict. Named as the markers name them: in a rebase "ours" is the other branch. */
+function ConflictBar({ changes, repo, file, index, conflict }: { changes: Changes; repo: string; file: ChangedFile; index: number; conflict: Conflict }) {
+  const { room, status, busy, act } = changes;
+  const ours = conflict.ours === "HEAD" && status?.repo && status.branch !== null ? status.branch : conflict.ours;
+  const take = (side: "ours" | "theirs" | "both") => void act(file.path, () => shell().gitResolveConflict(room, repo, file.path, index, conflict.text, side));
+  const button = "h-5 min-w-0 px-1.5 text-2xs sm:h-5 sm:text-2xs";
+  return (
+    <div className="flex h-full items-center gap-1 border-y border-foreground/6 bg-[color-mix(in_srgb,var(--warning)_14%,var(--code-background))] px-2 text-2xs text-warning-foreground">
+      <TriangleAlertIcon className="size-3 shrink-0" />
+      <span className="me-auto shrink-0 ps-1">{t("Conflict")}</span>
+      {([["ours", ours || t("this side")], ["theirs", conflict.theirs || t("the other side")]] as const).map(([side, name]) => (
+        <Button key={side} size="xs" variant="ghost-muted" className={button} disabled={busy !== null} title={t("Keep {name}", { name })} onClick={() => take(side)}>
+          <span className="max-w-48 truncate">{t("Keep {name}", { name })}</span>
+        </Button>
+      ))}
+      <Button size="xs" variant="ghost-muted" className={cn(button, "shrink-0")} disabled={busy !== null} onClick={() => take("both")}>
+        {t("Keep both")}
+      </Button>
+    </div>
+  );
+}
+
+/** A conflict with no markers in the text: one side deleted the file, it is binary, or the markers were edited away. */
+function WholeFile({ changes, repo, file, sides }: { changes: Changes; repo: string; file: ChangedFile; sides: { ours: boolean; theirs: boolean } }) {
+  const { room, busy, act } = changes;
+  const resolve = (take: "ours" | "theirs") => void act(file.path, () => shell().gitResolveFile(room, repo, file.path, take));
+  const keep = () => void act(file.path, () => shell().gitStage(room, repo, [file.path]));
+  const choices: [string, () => void][] =
+    sides.ours !== sides.theirs
+      ? [[t("Keep the file"), keep], [t("Delete the file"), () => resolve(sides.ours ? "theirs" : "ours")]]
+      : file.binary && sides.ours
+        ? [[t("Keep the version of HEAD"), () => resolve("ours")], [t("Keep the other version"), () => resolve("theirs")]]
+        : [[t("Mark as resolved"), keep]];
+  return (
+    <div className="flex flex-wrap items-center gap-1 border-b bg-warning/10 px-3 py-1.5 text-xs text-warning-foreground">
+      <span className="me-auto">{sides.ours !== sides.theirs ? t("One side changed this file and the other deleted it.") : file.binary && sides.ours ? t("Both sides changed this file, and it is not text.") : t("No conflict is left in the text of this file.")}</span>
+      {choices.map(([label, go]) => (
+        <Button key={label} size="xs" variant="ghost-muted" disabled={busy !== null} onClick={go}>
+          {label}
+        </Button>
+      ))}
+    </div>
   );
 }
 
@@ -492,16 +637,18 @@ interface RowsProps {
   split: boolean;
   colors: Colors | null;
   pairs: Map<DiffLine, DiffLine>;
-  children: (bar: Bar) => React.ReactNode;
+  blame: Blame | null;
+  onOpen: (file: string | null, commit: string | null) => void;
+  children: (bar: Exclude<Row, { kind: "line" }>) => React.ReactNode;
 }
 
-function Rows({ rows, tops, from, to, split, colors, pairs, children }: RowsProps) {
+function Rows({ rows, tops, from, to, split, colors, pairs, blame, onOpen, children }: RowsProps) {
   const first = rowAt(tops, from);
   const last = Math.min(rows.length - 1, rowAt(tops, to));
   const bars: React.ReactNode[] = [];
   for (let index = first; index <= last; index++) {
     const row = rows[index]!;
-    if (row.kind === "bar") bars.push(<div key={row.at} className="absolute inset-x-0 z-10" style={{ top: tops[index], height: BAR }}>{children(row)}</div>);
+    if (row.kind !== "line") bars.push(<div key={row.kind === "bar" ? row.at : `conflict ${row.index}`} className="absolute inset-x-0 z-10" style={{ top: tops[index], height: BAR }}>{children(row)}</div>);
   }
   // Side by side, the two halves move sideways together.
   const halves = useRef<(HTMLDivElement | null)[]>([]);
@@ -512,12 +659,42 @@ function Rows({ rows, tops, from, to, split, colors, pairs, children }: RowsProp
   };
   return (
     <>
+      {blame === null ? null : <Authors blame={blame} rows={rows} tops={tops} first={first} last={last} onOpen={onOpen} />}
       {(split ? [0, 1] : [0]).map((side) => (
         <Column key={side} box={(element) => void (halves.current[side] = element)} onScroll={split ? () => follow(side) : undefined} rows={rows} tops={tops} first={first} last={last} side={split ? side : null} colors={colors} pairs={pairs} />
       ))}
       {bars}
     </>
   );
+}
+
+/** Beside the old lines, who wrote them and when: once for each run of lines from one commit. */
+function Authors({ blame, rows, tops, first, last, onOpen }: { blame: Blame; rows: Row[]; tops: number[]; first: number; last: number; onOpen: RowsProps["onOpen"] }) {
+  const of = (index: number) => {
+    const row = rows[index];
+    const line = row?.kind === "line" ? row.cells[0] : null;
+    return line?.old == null ? undefined : blame.lines[line.old - 1];
+  };
+  const drawn: React.ReactNode[] = [];
+  for (let index = first; index <= last; index++) {
+    const at = of(index);
+    if (at === undefined || at === of(index - 1)) continue;
+    const { sha, author, at: date, subject } = blame.commits[at]!;
+    drawn.push(
+      <button
+        key={index}
+        type="button"
+        title={`${subject}\n${author}, ${new Date(date).toLocaleString()}\n${sha.slice(0, 7)}`}
+        onClick={() => onOpen(null, sha)}
+        className="absolute inset-x-0 flex items-center gap-1.5 px-2 text-2xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+        style={{ top: tops[index], height: LINE }}
+      >
+        <span className="min-w-0 flex-1 truncate text-start">{author}</span>
+        <span className="shrink-0">{agoPhrase(date)}</span>
+      </button>,
+    );
+  }
+  return <div className="relative w-44 shrink-0 overflow-hidden border-e border-foreground/8">{drawn}</div>;
 }
 
 /** How many characters wide a line is drawn. */
@@ -561,7 +738,7 @@ function Column({ box, onScroll, rows, tops, first, last, side, colors, pairs }:
   const drawn: React.ReactNode[] = [];
   for (let index = first; index <= last; index++) {
     const row = rows[index]!;
-    if (row.kind === "bar") continue;
+    if (row.kind !== "line") continue;
     const line = row.cells[cell] ?? null;
     const old = line !== null && (line.kind === "del" || side === 0);
     const number = line === null ? null : old ? line.old : line.new;
