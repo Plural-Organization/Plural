@@ -31,7 +31,7 @@ The host key also signs remote-control handshakes. Rooms therefore use a prefix 
 
 - **Links** carry it: `key=` in the host, invite and room links. Clients already drop the query before they connect. Links to the web app move the room link from `?join=` to `#join=`, so the web server does not receive it.
 - **The hub** carries it: a room's card gets a `host_key` field. A computer's id on the hub is made from its key, so the hub accepts only the key of the computer that hosts the room, sent by that computer.
-- **A key is remembered for each room.** After a handover, the new host shows the statement in which the old one named it (ADR 0019), and the client follows it without a question. The new host has to keep these statements; today each is used once. Any other change of key stops the client and asks the person.
+- **A key is remembered for each room.** After a handover, the new host shows the statement in which the old one named it (ADR 0019), and the client follows it without a question. The new host has to keep these statements; today each is used once. From then on the client knows the room by the new key only. Any other change of key stops the client and asks the person.
 - **The room shows a short code** made from the host key, the same for everyone in it. People who compare it aloud know that nobody swapped the key.
 
 **No way back to plain text.** A client that knows a room's key never connects without the channel. A host that publishes its key supports the channel, so the key is also the sign that it does.
@@ -79,6 +79,6 @@ Until step 4 the product says "encrypted between you and the host" only for room
 - Sealing is asynchronous in browsers and messages are counted, so each side must seal and send strictly in order. Remote control already queues its sends this way.
 - A web client served over plain `http` has no Web Crypto and cannot join, except on `localhost`. A self-hosted one needs https.
 - A host that loses its key (a reinstall) looks like a changed key: people from the hub are asked once, and old links stop working.
-- A former host keeps its key and could sign a second statement for someone else. The relay gives a room only to the key that holds it, so this needs a dishonest relay too.
+- A handover statement does not expire for clients, because someone may come back days later. So a former host, or a successor named in a handover that was never finished, can still answer for the room if the relay helps it. It reaches only people who have not met the new host yet: after one connection to the new host, a client remembers the new key and refuses the old one. Anyone else can compare the short code.
 
-Tests that must exist before step 2 ships: shared vectors for both languages; a relay that records everything and finds no plain text; a host with another key, which receives no token, invite or pass; a signature for remote control refused as a room's; a handover followed without a question; a key change that stops the client.
+Tests that must exist before step 2 ships: shared vectors for both languages; a relay that records everything and finds no plain text; a host with another key, which receives no token, invite or pass; a signature for remote control refused as a room's; a handover followed without a question, after which the former host is refused; a key change that stops the client.
