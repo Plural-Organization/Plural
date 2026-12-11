@@ -1,7 +1,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Final, Protocol, Self
+from typing import Final, Protocol, Self, runtime_checkable
 
 from plural.security.secrets import is_denied_path
 
@@ -57,6 +57,47 @@ class ExecutionBackend(Protocol):
     async def list_dir(self, path: Path) -> list[DirEntry]: ...
 
     async def walk(self, root: Path, *, limit: int) -> list[Path]: ...
+
+
+class Job(Protocol):
+    """A command that runs on by itself: what it printed, and a way to end it."""
+
+    # Where what it prints goes as it comes, besides being kept; None once nobody watches.
+    sink: OutputSink | None
+
+    @property
+    def done(self) -> bool: ...
+
+    @property
+    def exit_code(self) -> int | None: ...
+
+    async def wait(self, timeout: float) -> bool:
+        """True once it ended within `timeout`; it runs on either way."""
+        ...
+
+    def output(self) -> tuple[str, int]:
+        """All it printed so far, and how many bytes of its start were dropped."""
+        ...
+
+    def take_unread(self) -> tuple[str, int]:
+        """What it printed since the last call, and how many bytes of that were dropped."""
+        ...
+
+    async def stop(self) -> None: ...
+
+
+@runtime_checkable
+class Backgrounds(Protocol):
+    """A backend that can leave a command running and come back to it."""
+
+    async def start(
+        self,
+        command: str,
+        *,
+        cwd: Path,
+        env: Mapping[str, str],
+        on_output: OutputSink | None = None,
+    ) -> Job: ...
 
 
 @dataclass(frozen=True, slots=True)
