@@ -59,6 +59,7 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "context_search": {"*": "allow"},
         "context_read": {"*": "allow"},
         "context_propose": {"*": "allow"},
+        "channel_read": {"*": "allow"},
         # Asking the person a question changes nothing; handing a teammate a task sends it away.
         "ask_user": {"*": "allow"},
         # A server on the host's computer is shown like a file is read; a site on the internet
