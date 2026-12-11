@@ -1637,6 +1637,35 @@
       ],
       "type": "object"
     },
+    "ContextSearchLog": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ContextSearchRecord"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ],
+      "type": "object"
+    },
     "ContextSearchPage": {
       "properties": {
         "items": {
@@ -1649,6 +1678,85 @@
       },
       "required": [
         "items"
+      ],
+      "type": "object"
+    },
+    "ContextSearchRecord": {
+      "description": "One search of the context, for the organization's owners and admins (ADR 0035): who asked,\nfor whom, where, and which pages came back. What was asked is not kept.",
+      "properties": {
+        "account_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "by_meaning": {
+          "type": "boolean"
+        },
+        "channel_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "on_behalf": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 3,
+              "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "pages": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "organization_id",
+        "channel_id",
+        "account_id",
+        "on_behalf",
+        "by_meaning",
+        "pages",
+        "at"
       ],
       "type": "object"
     },
@@ -5193,8 +5301,14 @@
     "context_revision_page": {
       "$ref": "#/$defs/ContextRevisionPage"
     },
+    "context_search_log": {
+      "$ref": "#/$defs/ContextSearchLog"
+    },
     "context_search_page": {
       "$ref": "#/$defs/ContextSearchPage"
+    },
+    "context_search_record": {
+      "$ref": "#/$defs/ContextSearchRecord"
     },
     "conversation": {
       "$ref": "#/$defs/Conversation"
@@ -5435,6 +5549,8 @@
     "context_entry_page",
     "context_revision_page",
     "context_search_page",
+    "context_search_record",
+    "context_search_log",
     "context_brief",
     "connector",
     "connector_create",

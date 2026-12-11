@@ -136,7 +136,9 @@ export interface HubSchema {
   context_entry_page: ContextEntryPage;
   context_entry_update: ContextEntryUpdate;
   context_revision_page: ContextRevisionPage;
+  context_search_log: ContextSearchLog;
   context_search_page: ContextSearchPage;
+  context_search_record: ContextSearchRecord;
   conversation: Conversation;
   conversation_create: ConversationCreate;
   conversation_page: ConversationPage;
@@ -827,6 +829,169 @@ export interface ContextRevision {
   status: ContextStatus;
   title: string;
   version: number;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextSearchLog".
+ */
+export interface ContextSearchLog {
+  /**
+   * @maxItems 200
+   */
+  items: ContextSearchRecord[];
+  next_cursor: string | null;
+}
+/**
+ * One search of the context, for the organization's owners and admins (ADR 0035): who asked,
+ * for whom, where, and which pages came back. What was asked is not kept.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextSearchRecord".
+ */
+export interface ContextSearchRecord {
+  account_id: string;
+  at: string;
+  by_meaning: boolean;
+  channel_id: string | null;
+  id: string;
+  on_behalf: string | null;
+  organization_id: string;
+  /**
+   * @maxItems 20
+   */
+  pages:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
