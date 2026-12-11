@@ -16,6 +16,7 @@ export {
   type NewChannel,
   type NewInboxItem,
   type NewInvite,
+  type ConnectorSearch,
   type NewConnector,
   type NewSkill,
   type RoomChange,

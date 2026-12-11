@@ -23,8 +23,14 @@ from plural.agent.tools.extra.org_context import (
     section_of,
 )
 from plural.host.hub import HubRefused, HubUnreachable
-from plural.host.org_context import OrgContext
-from plural.protocol.hub import ContextBrief, ContextEntry, ContextHit, ContextSearchPage
+from plural.host.org_context import OrgContext, brief_text
+from plural.protocol.hub import (
+    ConnectorHit,
+    ContextBrief,
+    ContextEntry,
+    ContextHit,
+    ContextSearchPage,
+)
 
 NOW = datetime(2026, 12, 7, tzinfo=UTC)
 
@@ -136,7 +142,7 @@ def test_search_and_read_name_each_page_and_its_id(tmp_path: Path) -> None:
 
     found = asyncio.run(ContextSearchTool(context).run(SearchArgs(query="token refresh"), tool_ctx))
     assert found.content == "## 🔑 Token refresh · page ctx_2 · channel\nRefresh 60 s early."
-    assert hub.asked[-1] == ("GET", "/v1/channels/ch_1/context/search", "q=token%20refresh")
+    assert hub.asked[-1] == ("GET", "/v1/channels/ch_1/context/search", "q=token%20refresh&live=1")
 
     read = asyncio.run(ContextReadTool(context).run(ReadArgs(page="ctx_2"), tool_ctx))
     assert read.content.startswith("## Token refresh · page ctx_2 · channel\n\nRefresh 60 s early.")
@@ -177,7 +183,9 @@ class Shelf:
 
 def found_ids(content: str) -> list[str]:
     return [
-        line.split(" · page ")[1].split(" ")[0] for line in content.splitlines() if "## " in line
+        line.split(" · page ")[1].split(" ")[0]
+        for line in content.splitlines()
+        if "## " in line and " · page " in line
     ]
 
 
@@ -328,3 +336,105 @@ def test_an_agent_suggests_a_page_that_waits_for_a_person(tmp_path: Path) -> Non
     # The organization's context is found through the channel's brief.
     asyncio.run(tool.run(ProposeArgs(title="Org", body="x", organization=True), tool_ctx))
     assert hub.asked[-1][:2] == ("POST", "/v1/orgs/org_1/context")
+
+
+class Services:
+    """A hub whose search also asked the channel's connectors."""
+
+    def __init__(self, pages: dict[str, ContextSearchPage]) -> None:
+        self.pages = pages
+
+    async def search(self, query: str) -> ContextSearchPage:
+        return self.pages[query]
+
+    async def read(self, page: str) -> ContextEntry:
+        raise NotImplementedError
+
+    async def propose(
+        self, title: str, body: str, icon: str | None, organization: bool
+    ) -> ContextEntry:
+        raise NotImplementedError
+
+
+def outside(connector: str, title: str, link: str | None = None) -> ConnectorHit:
+    return ConnectorHit(
+        connector_id=f"conn_{connector}", connector=connector, title=title, snippet="…", link=link
+    )
+
+
+def test_what_connectors_found_is_under_the_pages_with_its_service_and_link(
+    tmp_path: Path,
+) -> None:
+    hit = ContextHit(entry=page("ctx_a", "Deploy", "…", channel="ch_1"), snippet="lines", score=1)
+    desk = Services(
+        {
+            "deploy": ContextSearchPage(
+                items=(hit,),
+                elsewhere=(
+                    outside("jira", "PLAT-1", "https://jira.example/1"),
+                    outside("jira", "PLAT-2", "https://jira.example/2"),
+                    outside("github", "Freeze"),
+                ),
+                unreachable=("conn_slack",),
+            ),
+            "выкладка": ContextSearchPage(
+                items=(),
+                elsewhere=(
+                    outside("jira", "PLAT-1", "https://jira.example/1"),
+                    outside("github", "Заморозка"),
+                ),
+            ),
+        }
+    )
+    tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
+
+    found = asyncio.run(
+        ContextSearchTool(desk).run(SearchArgs(query="deploy", also=("выкладка",)), tool_ctx)
+    )
+
+    headings = [line for line in found.content.splitlines() if line.startswith("## ")]
+    # The page first; then the services take turns, and one thing found twice is shown once.
+    assert headings == [
+        "## Deploy · page ctx_a · channel",
+        "## PLAT-1 · jira connector · https://jira.example/1",
+        "## Freeze · github connector",
+        "## PLAT-2 · jira connector · https://jira.example/2",
+        "## Заморозка · github connector",
+    ]
+    assert "1 connected service(s) did not answer the search in time: conn_slack" in found.content
+
+
+def test_only_a_connector_found_something_is_still_an_answer(tmp_path: Path) -> None:
+    desk = Services({"deploy": ContextSearchPage(items=(), elsewhere=(outside("jira", "PLAT-1"),))})
+    tool_ctx = ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend())
+
+    found = asyncio.run(ContextSearchTool(desk).run(SearchArgs(query="deploy"), tool_ctx))
+
+    assert found.content.startswith("## PLAT-1 · jira connector")
+
+
+def test_the_services_a_search_covers_are_named_in_the_system_prompt() -> None:
+    brief = ContextBrief(
+        organization_id="org_1",
+        channel_id="ch_1",
+        organization=(page("ctx_1", "Company", "We build Plural."),),
+        channel=(),
+        searched=("Slack", "Jira"),
+    )
+    text = brief_text(brief)
+    assert text is not None
+    assert "context_search also searches these services of the team: Slack, Jira." in text
+    assert text.index("We build Plural.") < text.index("also searches")
+
+    # With nothing pinned the services are still named.
+    bare = brief_text(brief.model_copy(update={"organization": ()}))
+    assert bare is not None
+    assert "Slack, Jira" in bare
+    assert "Pages your organization pinned" not in bare
+
+    # A long page is cut, never the line that names the services.
+    long = brief.model_copy(update={"organization": (page("ctx_1", "Big", "x" * 40_000),)})
+    cut = brief_text(long)
+    assert cut is not None
+    assert "[the pinned context was cut here" in cut
+    assert cut.endswith("search before you answer.\n</team_context>")

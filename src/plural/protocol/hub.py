@@ -940,6 +940,13 @@ class ContextRevisionPage(Model):
     items: tuple[ContextRevision, ...] = Field(max_length=200)
 
 
+ConnectorName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
+ConnectorUrl = Annotated[str, Field(max_length=2048, pattern=r"^https?://[^\s]+$")]
+# How many of one connector's results a search of the context takes, and how long a title is.
+CONNECTOR_HITS_MAX = 5
+CONNECTOR_HIT_TITLE_MAX = 300
+
+
 class ContextHit(Model):
     """A search result: the page, and the lines of it that matched."""
 
@@ -951,8 +958,24 @@ class ContextHit(Model):
     section: str | None = Field(default=None, max_length=CONTEXT_SECTION_MAX)
 
 
+class ConnectorHit(Model):
+    """What a connector's own search found for the question (ADR 0036). The words are the
+    service's, not the organization's pages: read as what someone outside wrote."""
+
+    connector_id: ResourceId
+    connector: ConnectorName
+    title: str = Field(max_length=CONNECTOR_HIT_TITLE_MAX)
+    snippet: str = Field(max_length=600)
+    # Where the thing is in the service, when its search said.
+    link: str | None = Field(default=None, max_length=2048)
+
+
 class ContextSearchPage(Model):
     items: tuple[ContextHit, ...] = Field(max_length=20)
+    # Asked for with `live`: what the channel's connectors found, each connector's best first,
+    # and the connectors that did not answer in time.
+    elsewhere: tuple[ConnectorHit, ...] = Field(default=(), max_length=40)
+    unreachable: tuple[ResourceId, ...] = ()
 
 
 class ContextSearchRecord(Model):
@@ -986,6 +1009,8 @@ class ContextBrief(Model):
     channel_id: ResourceId
     organization: tuple[ContextEntry, ...] = Field(max_length=200)
     channel: tuple[ContextEntry, ...] = Field(max_length=200)
+    # The channel's connectors a search of the context asks too, by their titles (ADR 0036).
+    searched: tuple[DisplayName, ...] = Field(default=(), max_length=200)
 
 
 # -- Skills on the hub (ADR 0031) --------------------------------------------------------------
@@ -1114,9 +1139,15 @@ class RoomQuestionAnswer(HubWrite):
 
 # -- Connectors (ADR 0030) ---------------------------------------------------------------------
 
+
 # The name a connector's tools carry for the agent: `github__get_issue`.
-ConnectorName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
-ConnectorUrl = Annotated[str, Field(max_length=2048, pattern=r"^https?://[^\s]+$")]
+class ConnectorSearch(Model):
+    """Which of a connector's tools finds things by a question, so a search of the context asks
+    it too (ADR 0036). Whoever adds the connector says so; the hub never guesses."""
+
+    tool: str = Field(min_length=1, max_length=128)
+    # The tool's argument that takes the question.
+    argument: str = Field(default="query", pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 
 class Connector(Model):
@@ -1136,6 +1167,8 @@ class Connector(Model):
     # Set for a personal connector: whose account it signs in as.
     owner_account_id: ResourceId | None = None
     has_token: bool
+    # Set when a search of the context asks this connector too.
+    search: ConnectorSearch | None = None
     created_by: ResourceId
     created_at: AwareDatetime
 
@@ -1147,6 +1180,13 @@ class ConnectorCreate(HubWrite):
     # Sent once, kept on the hub and never given back.
     token: str | None = Field(default=None, min_length=1, max_length=4096)
     personal: bool = False
+    search: ConnectorSearch | None = None
+
+
+class ConnectorUpdate(HubWrite):
+    """Says which tool searches, or with `search` null that none does."""
+
+    search: ConnectorSearch | None = None
 
 
 class ConnectorPage(Model):
@@ -1458,6 +1498,7 @@ class HubContract(BaseModel):
     connector_tool_page: ConnectorToolPage
     connector_call: ConnectorCall
     connector_result: ConnectorResult
+    connector_update: ConnectorUpdate
     connector_call_page: ConnectorCallPage
     connector_consent: ConnectorConsent
     connector_consent_page: ConnectorConsentPage

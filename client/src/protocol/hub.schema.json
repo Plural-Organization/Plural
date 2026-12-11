@@ -679,6 +679,17 @@
           ],
           "default": null
         },
+        "search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConnectorSearch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "title": {
           "maxLength": 80,
           "minLength": 1,
@@ -698,6 +709,7 @@
         "url",
         "owner_account_id",
         "has_token",
+        "search",
         "created_by",
         "created_at"
       ],
@@ -997,6 +1009,17 @@
           "default": false,
           "type": "boolean"
         },
+        "search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConnectorSearch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "title": {
           "maxLength": 80,
           "minLength": 1,
@@ -1025,6 +1048,49 @@
         "name",
         "title",
         "url"
+      ],
+      "type": "object"
+    },
+    "ConnectorHit": {
+      "description": "What a connector's own search found for the question (ADR 0036). The words are the\nservice's, not the organization's pages: read as what someone outside wrote.",
+      "properties": {
+        "connector": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+          "type": "string"
+        },
+        "connector_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "snippet": {
+          "maxLength": 600,
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 300,
+          "type": "string"
+        }
+      },
+      "required": [
+        "connector_id",
+        "connector",
+        "title",
+        "snippet",
+        "link"
       ],
       "type": "object"
     },
@@ -1057,6 +1123,26 @@
       "required": [
         "text",
         "is_error"
+      ],
+      "type": "object"
+    },
+    "ConnectorSearch": {
+      "description": "Which of a connector's tools finds things by a question, so a search of the context asks\nit too (ADR 0036). Whoever adds the connector says so; the hub never guesses.",
+      "properties": {
+        "argument": {
+          "default": "query",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+          "type": "string"
+        },
+        "tool": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "argument"
       ],
       "type": "object"
     },
@@ -1147,6 +1233,24 @@
       ],
       "type": "object"
     },
+    "ConnectorUpdate": {
+      "additionalProperties": false,
+      "description": "Says which tool searches, or with `search` null that none does.",
+      "properties": {
+        "search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConnectorSearch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
     "ContextBrief": {
       "description": "What every room of a channel starts with: the pinned pages of its organization, then of the\nchannel, each level in tree order. The channel's pages refine the organization's.",
       "properties": {
@@ -1175,13 +1279,24 @@
           "minLength": 3,
           "pattern": "^[a-z]+_[A-Za-z0-9]+$",
           "type": "string"
+        },
+        "searched": {
+          "default": [],
+          "items": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
         }
       },
       "required": [
         "organization_id",
         "channel_id",
         "organization",
-        "channel"
+        "channel",
+        "searched"
       ],
       "type": "object"
     },
@@ -1668,16 +1783,36 @@
     },
     "ContextSearchPage": {
       "properties": {
+        "elsewhere": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ConnectorHit"
+          },
+          "maxItems": 40,
+          "type": "array"
+        },
         "items": {
           "items": {
             "$ref": "#/$defs/ContextHit"
           },
           "maxItems": 20,
           "type": "array"
+        },
+        "unreachable": {
+          "default": [],
+          "items": {
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "items"
+        "items",
+        "elsewhere",
+        "unreachable"
       ],
       "type": "object"
     },
@@ -5283,6 +5418,9 @@
     "connector_tool_page": {
       "$ref": "#/$defs/ConnectorToolPage"
     },
+    "connector_update": {
+      "$ref": "#/$defs/ConnectorUpdate"
+    },
     "context_brief": {
       "$ref": "#/$defs/ContextBrief"
     },
@@ -5559,6 +5697,7 @@
     "connector_tool_page",
     "connector_call",
     "connector_result",
+    "connector_update",
     "connector_call_page",
     "connector_consent",
     "connector_consent_page",
