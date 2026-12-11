@@ -1,7 +1,7 @@
 // The right end of the title bar: the sessions at work or with someone else in them, and one place for all
 // that waits for this person, from wherever one is. "Work" holds what blocks an agent (approvals, questions,
-// knocks) and what colleagues sent (ADR 0026); "People" will hold direct messages, mentions and friend
-// requests (ADR 0039). Nothing that changes a computer is answered here: an approval is allowed where the
+// knocks) and what colleagues sent (ADR 0026); "People" will hold direct messages, mentions and message
+// requests from people who are not contacts (ADR 0039). Nothing that changes a computer is answered here: an approval is allowed where the
 // whole command can be read, and a colleague's task opens in a panel of its own.
 import { useEffect, useState, type ReactNode } from "react";
 import { BellIcon, CheckIcon, ClockIcon, InboxIcon, UsersIcon } from "lucide-react";
@@ -176,7 +176,7 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
             ) : null}
           </TabsPanel>
           <TabsPanel value="people" className="p-1">
-            <Empty icon={<BellIcon />} text={t("Direct messages, mentions and friend requests will show up here.")} />
+            <Empty icon={<BellIcon />} text={t("Direct messages, mentions and message requests will show up here.")} />
           </TabsPanel>
         </Tabs>
       </PopoverPopup>

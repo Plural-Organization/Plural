@@ -1765,7 +1765,7 @@ export const zh: Record<string, string> = {
   "Work": "工作",
   "Your sessions wait": "你的会话在等待",
   "From colleagues": "来自同事",
-  "Direct messages, mentions and friend requests will show up here.": "私信、提及和好友请求会显示在这里。",
+  "Direct messages, mentions and message requests will show up here.": "私信、提及和消息请求会显示在这里。",
   "{count} min": "{count} 分钟",
   "{count} h": "{count} 小时",
   "Later: in 3 hours": "稍后：3 小时后",

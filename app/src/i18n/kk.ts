@@ -1765,7 +1765,7 @@ export const kk: Record<string, string> = {
   "Work": "Жұмыс",
   "Your sessions wait": "Сессияларыңыз күтуде",
   "From colleagues": "Әріптестерден",
-  "Direct messages, mentions and friend requests will show up here.": "Мұнда жеке хабарлар, атаулар және достық сұраулары шығады.",
+  "Direct messages, mentions and message requests will show up here.": "Мұнда жеке хабарлар, атаулар және хат алмасу сұраулары шығады.",
   "{count} min": "{count} мин",
   "{count} h": "{count} сағ",
   "Later: in 3 hours": "Кейінірек: 3 сағаттан кейін",

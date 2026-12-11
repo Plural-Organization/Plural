@@ -1765,7 +1765,7 @@ export const ru: Record<string, string> = {
   "Work": "Работа",
   "Your sessions wait": "Ждут ваши сессии",
   "From colleagues": "От коллег",
-  "Direct messages, mentions and friend requests will show up here.": "Здесь появятся личные сообщения, упоминания и заявки в друзья.",
+  "Direct messages, mentions and message requests will show up here.": "Здесь появятся личные сообщения, упоминания и запросы на переписку.",
   "{count} min": "{count} мин",
   "{count} h": "{count} ч",
   "Later: in 3 hours": "Позже: через 3 часа",
