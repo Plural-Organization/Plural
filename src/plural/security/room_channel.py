@@ -19,6 +19,8 @@ from plural.security.tokens import TokenSigner, TokenVerifier
 PREFIX: Final = "plural-room:1"
 TO_HOST: Final = "to-host"
 TO_GUEST: Final = "to-guest"
+# Sealed and in base64 a message is a third longer, and the relay and the clients take 4 MiB.
+MAX_PLAIN_BYTES: Final = 3_100_000
 
 
 class UnexpectedHost(ChannelError):

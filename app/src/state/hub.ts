@@ -159,7 +159,7 @@ export function wayIn(room: SharedRoom, me: string, hosted: readonly Hosted[], s
     try {
       const link = parseLink(room.url);
       // The address must be the room it is listed as.
-      if (link.room === room.id) return { kind: "join", link };
+      if (link.room === room.id) return { kind: "join", link: { ...link, key: room.host_key ?? null } };
     } catch {
       return { kind: "away" };
     }

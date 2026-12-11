@@ -934,7 +934,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             <p className="font-medium">{session.refusal !== null ? t("The host did not let you in") : hosted === null ? (hostName ? t("{name} is not answering", { name: hostName }) : t("The host is not answering")) : t("This session cannot be reached")}</p>
             <p className="text-xs text-muted-foreground">
               {session.refusal !== null
-                ? session.refusal
+                ? t(session.refusal)
                 : hosted === null
                 ? t("The session runs on their computer, so it is back when they are. Plural keeps trying.")
                 : t("The Plural relay keeps up to five open sessions per computer, and its host may have lost the connection. Starting it again usually fixes it; your history stays.")}
