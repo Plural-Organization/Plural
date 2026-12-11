@@ -202,6 +202,7 @@ export interface EventsSchema {
   event:
     | ParticipantJoined
     | ParticipantLeft
+    | ParticipantSealed
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged
@@ -342,6 +343,7 @@ export interface Participant {
   id: string;
   name: string;
   role: Role;
+  sealed: boolean;
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -350,6 +352,18 @@ export interface Participant {
 export interface ParticipantLeft {
   participant_id: string;
   type: "participant.left";
+}
+/**
+ * Someone who is here opened or closed a device, so whether all of theirs are on the sealed
+ * channel changed. Whoever comes in says it with `participant.joined`.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "ParticipantSealed".
+ */
+export interface ParticipantSealed {
+  participant_id: string;
+  sealed: boolean;
+  type: "participant.sealed";
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
@@ -1833,6 +1847,7 @@ export interface EventRecord {
   event:
     | ParticipantJoined
     | ParticipantLeft
+    | ParticipantSealed
     | ParticipantRoleChanged
     | ParticipantRevoked
     | PromptModeChanged

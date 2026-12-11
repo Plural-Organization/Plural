@@ -37,6 +37,7 @@ import {
   type PermissionMode,
   type PluginAsked,
   type Session,
+  hostCode,
 } from "@plural/client";
 import { COMMANDS, pluginHints, shortcutCommand, skillHints } from "./commands";
 import { listSessions, resolveSession } from "@plural/engine/sessions";
@@ -1121,7 +1122,11 @@ export function App({
         show("help", helpRows(me?.role, pluginCommands));
         return true;
       case "who":
-        show(`who · ${Object.values(state.participants).filter((person) => person.connected).length} here`, whoRows(projection));
+        void (async () => {
+          const key = client.hostKey ?? null;
+          const host = key === null ? null : { key, code: await hostCode(key) };
+          show(`who · ${Object.values(state.participants).filter((person) => person.connected).length} here`, whoRows(projection, host));
+        })();
         return true;
       case "invite":
         switch (rest[0]) {
@@ -1800,7 +1805,7 @@ export function App({
       {extrasPrompt !== null && control ? (
         <ExtrasDialog width={width} height={height} control={control} preselect={extrasPrompt.preselect} reason={extrasPrompt.reason} onClose={closeExtras} />
       ) : null}
-      {showPanel ? <Sidebar projection={projection} room={room} inbox={items} running={running} status={runStatus} onSettings={() => setDialog(true)} onInvite={() => send({ type: "invite.create", role: "participant", ttl_s: 3600, reusable: true })} update={update} /> : null}
+      {showPanel ? <Sidebar projection={projection} hostKey={client.hostKey ?? null} room={room} inbox={items} running={running} status={runStatus} onSettings={() => setDialog(true)} onInvite={() => send({ type: "invite.create", role: "participant", ttl_s: 3600, reusable: true })} update={update} /> : null}
     </box>
   );
 }

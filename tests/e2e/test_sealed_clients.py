@@ -9,12 +9,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.protocol.commands import ChatSend, PromptSubmit
-from plural.protocol.events import ChatPosted, RunEnded
+from plural.protocol.events import ChatPosted, ParticipantJoined, ParticipantSealed, RunEnded
 from plural.protocol.models import Role
 from plural.security.room_channel import UnexpectedHost
 from plural.security.tokens import TokenSigner
 from tests.doubles import FakeProvider, reply
-from tests.e2e.support import CLIENT, running_session
+from tests.e2e.support import CLIENT, Watcher, running_session
 from tests.e2e.test_handover import Room, link_for, offered, stop, take_over, token_of
 from tests.e2e.test_handover import room as room
 from tests.e2e.test_sealed_host import open_for_guests, plain_link
@@ -59,6 +59,38 @@ async def test_one_person_without_the_channel_opens_the_whole_room_to_the_relay(
         async with asyncio.timeout(5):
             while "now they are here" not in "\n".join(written):
                 await asyncio.sleep(0.02)
+
+
+async def test_the_room_knows_who_is_not_on_the_channel(tmp_path: Path) -> None:
+    async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
+        alia = await session.guest("Alia")
+
+        def open_here() -> set[str]:
+            people = alia.client.projection.state.participants.values()
+            return {person.name for person in people if person.connected and not person.sealed}
+
+        await alia.client.send(ChatSend(text="hi"))
+        await alia.next(ChatPosted)
+        assert open_here() == set()
+
+        cleo = await session.watch(plain_link(session.host), "Cleo")
+        while (await alia.next(ParticipantJoined)).participant.name != "Cleo":
+            pass
+        assert open_here() == {"Cleo"}
+
+        # One person on two devices is sealed only while both are.
+        second = replace(
+            JoinLink.parse(session.host.invites.create(Role.VIEWER, 60).link), key=None
+        )
+        plain = Watcher(
+            SessionClient(replace(second, token=token_of(alia)), name="Alia", client=CLIENT)
+        )
+        assert not (await alia.next(ParticipantSealed)).sealed
+        assert open_here() == {"Cleo", "Alia"}
+        await plain.stop()
+        assert (await alia.next(ParticipantSealed)).sealed
+        assert open_here() == {"Cleo"}
+        del cleo
 
 
 async def test_many_messages_at_once_keep_their_order(tmp_path: Path) -> None:

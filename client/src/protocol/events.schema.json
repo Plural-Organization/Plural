@@ -1650,6 +1650,7 @@
               "participant.left": "#/$defs/ParticipantLeft",
               "participant.revoked": "#/$defs/ParticipantRevoked",
               "participant.role_changed": "#/$defs/ParticipantRoleChanged",
+              "participant.sealed": "#/$defs/ParticipantSealed",
               "participant.selected": "#/$defs/ParticipantSelected",
               "participant.typing": "#/$defs/ParticipantTyping",
               "peer.answered": "#/$defs/PeerAnswered",
@@ -1702,6 +1703,9 @@
             },
             {
               "$ref": "#/$defs/ParticipantLeft"
+            },
+            {
+              "$ref": "#/$defs/ParticipantSealed"
             },
             {
               "$ref": "#/$defs/ParticipantRoleChanged"
@@ -2632,13 +2636,18 @@
         },
         "role": {
           "$ref": "#/$defs/Role"
+        },
+        "sealed": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "required": [
         "id",
         "name",
         "role",
-        "connected"
+        "connected",
+        "sealed"
       ],
       "type": "object"
     },
@@ -2739,6 +2748,28 @@
         "type",
         "participant_id",
         "role"
+      ],
+      "type": "object"
+    },
+    "ParticipantSealed": {
+      "description": "Someone who is here opened or closed a device, so whether all of theirs are on the sealed\nchannel changed. Whoever comes in says it with `participant.joined`.",
+      "properties": {
+        "participant_id": {
+          "type": "string"
+        },
+        "sealed": {
+          "type": "boolean"
+        },
+        "type": {
+          "const": "participant.sealed",
+          "default": "participant.sealed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "participant_id",
+        "sealed"
       ],
       "type": "object"
     },
@@ -5112,6 +5143,7 @@
           "participant.left": "#/$defs/ParticipantLeft",
           "participant.revoked": "#/$defs/ParticipantRevoked",
           "participant.role_changed": "#/$defs/ParticipantRoleChanged",
+          "participant.sealed": "#/$defs/ParticipantSealed",
           "participant.selected": "#/$defs/ParticipantSelected",
           "participant.typing": "#/$defs/ParticipantTyping",
           "peer.answered": "#/$defs/PeerAnswered",
@@ -5164,6 +5196,9 @@
         },
         {
           "$ref": "#/$defs/ParticipantLeft"
+        },
+        {
+          "$ref": "#/$defs/ParticipantSealed"
         },
         {
           "$ref": "#/$defs/ParticipantRoleChanged"

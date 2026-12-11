@@ -159,6 +159,9 @@ class Participant(Model):
     name: str
     role: Role
     connected: bool = False
+    # Every connection they have open is on the sealed channel (ADR 0037). One that is not opens
+    # the room to the relay, whoever speaks: the host tells each person everything.
+    sealed: bool = False
 
 
 class Provenance(Model):

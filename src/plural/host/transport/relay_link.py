@@ -75,6 +75,10 @@ class RelayConnection:
     def id(self) -> str:
         return self._id
 
+    @property
+    def sealed(self) -> bool:
+        return self.line.sealed
+
     def send(self, envelope: Envelope) -> None:
         # Asked first: a message that was sealed and then not sent would break the count.
         if self._outbox.full():
