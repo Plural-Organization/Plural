@@ -35,6 +35,7 @@ import { daemon, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
 import { rememberFolderId, setReach, startRoom } from "~/state/rooms";
+import { useChanges } from "~/session/useChanges";
 import { useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
 import { runTask, setLending, taskPrompt, useLending } from "~/session/lend";
@@ -55,6 +56,8 @@ import { useDefaultChatMode } from "~/session/useDefaultChatMode";
 import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
+import type { DiffTarget } from "./canvas/ChangesPane";
+import { DiscardDialog } from "./details/ChangesTab";
 import { canvasDocs, langOf, type CanvasDoc } from "~/lib/canvas";
 import { FileChoice, type SeveralFiles } from "./chat/FileChoice";
 import { OpenFile } from "./chat/FileLink";
@@ -612,6 +615,15 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   useEffect(() => {
     if (session.trace?.waiting) setDetails("trace");
   }, [session.trace?.tab, session.trace?.waiting]);
+  // Git in the folder, where it is on this computer; read while the tab or the wide diff shows it.
+  const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, details === "changes" || canvas === "changes");
+  const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
+  const openDiff = (file: string) => {
+    setDiffTarget({ file });
+    setCanvas("changes");
+    // Below the wide layout (@4xl, 56rem) the details float over everything, the diff too.
+    if ((root.current?.clientWidth ?? 0) < 896) showDetails(null);
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const toggleCanvas = (tab: CanvasTab) => {
     if (canvas === tab) setCanvas(null);
@@ -1112,6 +1124,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           openPreview={session.openPreview}
           notify={(text) => session.notify("warn", text)}
           flash={(text) => setFlash(text)}
+          changes={changes}
+          diffTarget={diffTarget}
+          beside={details === null ? "0px" : `max(17.5rem, min(${detailsWidth}px, 45%))`}
         />
         </OpenFile>
       ) : null}
@@ -1133,10 +1148,12 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           items={feed.items}
           width={detailsWidth}
           onWidth={setDetailsWidth}
-          hostedRoom={hosted?.room ?? null}
+          changes={changes}
+          onOpenDiff={openDiff}
           onHandover={setHanding}
         />
       ) : null}
+      {changes !== null ? <DiscardDialog changes={changes} /> : null}
       <Dialog open={isHost && handing !== null} onOpenChange={(open) => !open && setHanding(null)}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>

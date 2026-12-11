@@ -92,6 +92,20 @@ export type GitStatus =
   | { repo: false }
   | { repo: true; branch: string | null; upstream: string | null; ahead: number; behind: number; hasHead: boolean; files: ChangedFile[] };
 
+/** How much of a hunk is in the index. */
+export type HunkStaged = "none" | "some" | "all";
+
+/** One file's change against the last commit. */
+export interface FileDiff {
+  text: string;
+  /** The diff is longer than is read: `text` ends early, in the middle of its last hunk. */
+  cut: boolean;
+  /** The file as it is on disk, for the lines around the hunks; null when it is gone, binary or too large. */
+  after: string | null;
+  /** For each hunk of `text`, in order. */
+  staged: HunkStaged[];
+}
+
 /** How a repository stands at a glance: the kind of change that asks for attention first. */
 export type RepositoryState = "conflict" | "modified" | "added" | "deleted" | "clean" | "unreadable";
 
@@ -141,9 +155,11 @@ export interface PluralDesktop {
   /** The repositories of the session's folder; the other calls name one by its `path`. */
   gitRepositories(room: string): Promise<Repository[]>;
   gitStatus(room: string, repo: string): Promise<GitStatus>;
-  gitDiff(room: string, repo: string, path: string): Promise<string>;
+  gitDiff(room: string, repo: string, path: string, from: string | null): Promise<FileDiff>;
   gitDiscardFile(room: string, repo: string, path: string): Promise<void>;
   gitDiscardHunk(room: string, repo: string, path: string, hunk: string): Promise<void>;
+  gitStageHunk(room: string, repo: string, path: string, hunk: string): Promise<void>;
+  gitUnstageHunk(room: string, repo: string, path: string, hunk: string): Promise<void>;
   gitStage(room: string, repo: string, paths: string[]): Promise<void>;
   gitUnstage(room: string, repo: string, paths: string[]): Promise<void>;
   /** Answers the new commit's short hash. */

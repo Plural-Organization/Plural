@@ -103,6 +103,8 @@ const bridge: PluralDesktop = {
   gitDiff: refused,
   gitDiscardFile: refused,
   gitDiscardHunk: refused,
+  gitStageHunk: refused,
+  gitUnstageHunk: refused,
   gitStage: refused,
   gitUnstage: refused,
   gitCommit: refused,

@@ -1,14 +1,14 @@
 // What the agent (or anyone) changed in a hosted session's folder, read from git. The folder may hold
 // several repositories: the tab works in one at a time, and shows its branch, the changed files grouped
-// by kind with their line counts, each file's diff, and a commit box.
+// by kind with their line counts, and a commit box. A file's diff opens in the wide pane beside it.
 // Discarding always asks first; nothing here pushes, resets hard or cleans.
-import type { FeedItem } from "@plural/client";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CloudDownloadIcon, FolderGit2Icon, MinusIcon, RefreshCwIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { shell, reason, type ChangedFile, type ChangeGroup, type GitStatus, type Repository } from "~/platform";
-import { DiffStats, DiffView, parseDiff } from "../chat/DiffView";
+import { shell, type ChangedFile, type ChangeGroup, type GitStatus, type Repository } from "~/platform";
+import type { Changes } from "~/session/useChanges";
+import { DiffStats } from "../chat/DiffView";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
@@ -21,9 +21,7 @@ const GROUPS: { id: ChangeGroup; label: string }[] = [
   { id: "untracked", label: "Untracked" },
 ];
 
-type Confirm = { kind: "file"; file: ChangedFile } | { kind: "hunk"; file: ChangedFile; hunk: string };
-
-function baseName(path: string): string {
+export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
@@ -66,77 +64,26 @@ export function suggestMessage(files: ChangedFile[]): string {
   return `${subject}\n\n${body.join("\n")}`;
 }
 
-/** The finished tool runs in the feed; a new one means the agent may have changed files. */
-function finishedTools(items: FeedItem[]): number {
-  let count = 0;
-  for (const item of items) if (item.kind === "tool" && item.status !== "running") count++;
-  return count;
-}
-
-// What a room's tab was left at, kept while the window is open: the repository, and each one's unsent message.
-const chosen = new Map<string, string>();
+// Each repository's unsent message, kept while the window is open.
 const drafts = new Map<string, string>();
 
-/** The repository to show: the one already shown while it is there, else the first with changes. */
-export function pickRepository(repositories: Repository[], shown: string | null): Repository | null {
-  return repositories.find((item) => item.path === shown) ?? repositories.find((item) => item.changed > 0) ?? repositories[0] ?? null;
-}
-
-/** Runs when the tab opens, when the window comes back into focus, and after each tool run the agent finishes. */
-function useFreshGit(refresh: () => Promise<void>, finished: number) {
-  useEffect(() => {
-    const timer = window.setTimeout(() => void refresh(), finished === 0 ? 0 : 400);
-    return () => window.clearTimeout(timer);
-  }, [refresh, finished]);
-  useEffect(() => {
-    const onFocus = () => void refresh();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refresh]);
-}
-
-export function ChangesTab({ room, items, running }: { room: string; items: FeedItem[]; running: boolean }) {
-  const [repositories, setRepositories] = useState<Repository[] | null>(null);
-  const [shown, setShown] = useState<string | null>(() => chosen.get(room) ?? null);
-  const [error, setError] = useState<string | null>(null);
-  const sequence = useRef(0);
-  const show = useCallback(
-    (path: string) => {
-      chosen.set(room, path);
-      setShown(path);
-    },
-    [room],
-  );
-  const refresh = useCallback(async () => {
-    const mine = ++sequence.current;
-    try {
-      const next = await shell().gitRepositories(room);
-      if (mine !== sequence.current) return;
-      setRepositories(next);
-      setError(null);
-      // Held from here on, so a repository that gets its first change does not take the tab over.
-      const picked = pickRepository(next, chosen.get(room) ?? null);
-      if (picked !== null) show(picked.path);
-    } catch (caught) {
-      if (mine === sequence.current) setError(reason(caught));
-    }
-  }, [room, show]);
-  const finished = finishedTools(items);
-  useFreshGit(refresh, finished);
-
-  if (repositories === null) {
-    return error ? <Notice tone="error" text={error} /> : <div className="flex justify-center py-8 text-muted-foreground"><Spinner /></div>;
-  }
-  const active = pickRepository(repositories, shown);
-  if (active === null) return <NoRepository onCheck={refresh} />;
+export function ChangesTab({ changes, running, onOpen }: { changes: Changes; running: boolean; onOpen: (file: string) => void }) {
+  const { repositories, active, status, error } = changes;
+  if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
     <div className="flex min-h-full flex-col">
-      {repositories.length > 1 ? (
+      {repositories !== null && active !== null && repositories.length > 1 ? (
         <div className="mb-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
-          <RepositoryMenu repositories={repositories} active={active} onPick={show} onOpen={() => void refresh()} />
+          <RepositoryMenu repositories={repositories} active={active} onPick={changes.pick} onOpen={() => void changes.refresh()} />
         </div>
       ) : null}
-      <RepositoryChanges key={active.path} room={room} repo={active.path} finished={finished} running={running} onChanged={refresh} />
+      {active === null || status === null ? (
+        error ? <Notice text={error} /> : <div className="flex justify-center py-8 text-muted-foreground"><Spinner /></div>
+      ) : !status.repo ? (
+        <NoRepository onCheck={changes.refresh} />
+      ) : (
+        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} running={running} onOpen={onOpen} />
+      )}
     </div>
   );
 }
@@ -156,17 +103,9 @@ function NoRepository({ onCheck }: { onCheck: () => Promise<void> }) {
   );
 }
 
-function RepositoryChanges({ room, repo, finished, running, onChanged }: { room: string; repo: string; finished: number; running: boolean; onChanged: () => Promise<void> }) {
-  const [status, setStatus] = useState<GitStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // Why the last action failed. Apart from `error`, which the refresh after every action clears.
-  const [failure, setFailure] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [diff, setDiff] = useState<{ path: string; text: string } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [discardingHunk, setDiscardingHunk] = useState<number | null>(null);
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
+function RepositoryChanges({ changes, active, status, running, onOpen }: { changes: Changes; active: Repository; status: GitStatus & { repo: true }; running: boolean; onOpen: (file: string) => void }) {
+  const { room, error, failure, loading, busy, act } = changes;
+  const repo = active.path;
   const draft = `${room}/${repo}`;
   const [message, setMessage] = useState(() => drafts.get(draft) ?? "");
   useEffect(() => void drafts.set(draft, message), [draft, message]);
@@ -174,87 +113,16 @@ function RepositoryChanges({ room, repo, finished, running, onChanged }: { room:
   // Committing everything, or changing the files on disk, while the agent still edits would catch its half-done
   // work: ask first.
   const [warn, setWarn] = useState<{ kind: "commit" | "files"; go: () => void } | null>(null);
-  const selectedRef = useRef<string | null>(null);
-  selectedRef.current = selected;
-
-  const loadDiff = useCallback(
-    async (path: string) => {
-      try {
-        const text = await shell().gitDiff(room, repo, path);
-        if (selectedRef.current === path) setDiff({ path, text });
-      } catch (caught) {
-        if (selectedRef.current === path) setDiff({ path, text: "" });
-        setFailure(reason(caught));
-      }
-    },
-    [room, repo],
-  );
-
-  // Refreshes overlap (focus, a finished tool, an action); only the latest one may land.
-  const sequence = useRef(0);
-  const refresh = useCallback(async () => {
-    const mine = ++sequence.current;
-    setLoading(true);
-    try {
-      const next = await shell().gitStatus(room, repo);
-      if (mine !== sequence.current) return;
-      setStatus(next);
-      setError(null);
-      const path = selectedRef.current;
-      if (path !== null) {
-        if (next.repo && next.files.some((file) => file.path === path)) void loadDiff(path);
-        else {
-          setSelected(null);
-          setDiff(null);
-        }
-      }
-    } catch (caught) {
-      if (mine === sequence.current) setError(reason(caught));
-    } finally {
-      if (mine === sequence.current) setLoading(false);
-    }
-  }, [room, repo, loadDiff]);
-  useFreshGit(refresh, finished);
   useEffect(() => {
     if (done === null) return;
     const timer = window.setTimeout(() => setDone(null), 4000);
     return () => window.clearTimeout(timer);
   }, [done]);
 
-  const act = async (key: string, work: () => Promise<unknown>) => {
-    setBusy(key);
-    setFailure(null);
-    try {
-      await work();
-    } catch (caught) {
-      setFailure(reason(caught));
-    } finally {
-      setBusy(null);
-      await Promise.all([refresh(), onChanged()]);
-    }
-  };
-
-  const select = (path: string) => {
-    if (selected === path) {
-      setSelected(null);
-      setDiff(null);
-      return;
-    }
-    setSelected(path);
-    setDiff(null);
-    void loadDiff(path);
-  };
-
-  const files = status?.repo ? status.files : [];
+  const { files } = status;
   const totals = useMemo(() => files.reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 }), [files]);
   const staged = files.filter((file) => file.staged);
   const unstagedOnly = files.some((file) => file.unstaged);
-
-  if (status === null) {
-    return error ? <Notice tone="error" text={error} /> : <div className="flex justify-center py-8 text-muted-foreground"><Spinner /></div>;
-  }
-
-  if (!status.repo) return <NoRepository onCheck={onChanged} />;
 
   const commitFiles = staged.length > 0 ? staged : files;
   const commitNow = (all: boolean) =>
@@ -304,14 +172,13 @@ function RepositoryChanges({ room, repo, finished, running, onChanged }: { room:
               {busy === "fetch" ? <Spinner /> : <CloudDownloadIcon />} {t("Fetch")}
             </Button>
           )}
-          <Button size="icon-xs" variant="ghost-muted" title={t("Refresh")} aria-label={t("Refresh")} onClick={() => void Promise.all([refresh(), onChanged()])}>
+          <Button size="icon-xs" variant="ghost-muted" title={t("Refresh")} aria-label={t("Refresh")} onClick={() => void changes.refresh()}>
             <RefreshCwIcon className={cn(loading && "animate-spin")} />
           </Button>
         </span>
       </div>
 
-      {error ? <Notice tone="error" text={error} onDismiss={() => setError(null)} /> : null}
-      {failure ? <Notice tone="error" text={failure} onDismiss={() => setFailure(null)} /> : null}
+      {error ?? failure ? <Notice text={(error ?? failure)!} onDismiss={changes.dismiss} /> : null}
 
       {files.length === 0 ? (
         <div className="flex flex-col items-center gap-1 px-4 py-10 text-center">
@@ -345,39 +212,15 @@ function RepositoryChanges({ room, repo, finished, running, onChanged }: { room:
                   {t(group.label)} <span className="tabular-nums">{inGroup.length}</span>
                 </p>
                 {inGroup.map((file) => (
-                  <div key={file.path}>
-                    <FileRow
-                      file={file}
-                      open={selected === file.path}
-                      busy={busy === file.path}
-                      disabled={busy !== null}
-                      onOpen={() => select(file.path)}
-                      onToggleStage={() => void act(file.path, () => (file.staged && !file.unstaged ? shell().gitUnstage(room, repo, [file.path]) : shell().gitStage(room, repo, [file.path])))}
-                      onDiscard={() => setConfirm({ kind: "file", file })}
-                    />
-                    {selected === file.path ? (
-                      diff?.path === file.path ? (
-                        file.binary ? (
-                          <p className="mx-1 my-1.5 rounded-lg bg-foreground/[0.03] px-3 py-3 text-center text-xs text-muted-foreground">{t("Binary file, no preview")}</p>
-                        ) : diff.text.trim() === "" ? (
-                          <p className="mx-1 my-1.5 rounded-lg bg-foreground/[0.03] px-3 py-3 text-center text-xs text-muted-foreground">{t("No line changes to show")}</p>
-                        ) : (
-                          <DiffView
-                            text={diff.text}
-                            fallbackPath={file.path}
-                            className="mx-0.5 mt-1 mb-2"
-                            bodyClassName="max-h-[26rem]"
-                            discarding={discardingHunk}
-                            onDiscardHunk={file.group === "untracked" || file.group === "added" ? undefined : (hunk) => setConfirm({ kind: "hunk", file, hunk })}
-                          />
-                        )
-                      ) : (
-                        <div className="flex justify-center py-4 text-muted-foreground">
-                          <Spinner />
-                        </div>
-                      )
-                    ) : null}
-                  </div>
+                  <FileRow
+                    key={file.path}
+                    file={file}
+                    busy={busy === file.path}
+                    disabled={busy !== null}
+                    onOpen={() => onOpen(file.path)}
+                    onToggleStage={() => toggleStage(changes, file)}
+                    onDiscard={() => changes.setDiscard({ file, hunk: null })}
+                  />
                 ))}
               </section>
             );
@@ -408,7 +251,7 @@ function RepositoryChanges({ room, repo, finished, running, onChanged }: { room:
             </Button>
           </div>
         </div>
-        <div className="mt-2 flex items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
           {done ? <p className="min-w-0 truncate text-2xs text-success-foreground">{done}</p> : null}
           <span className="ms-auto" />
           {staged.length > 0 && unstagedOnly ? (
@@ -448,75 +291,84 @@ function RepositoryChanges({ room, repo, finished, running, onChanged }: { room:
           </DialogFooter>
         </DialogPopup>
       </Dialog>
-
-      <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
-        <DialogPopup className="max-w-sm">
-          {confirm ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{confirm.kind === "hunk"
-                    ? t("Discard this change?")
-                    : confirm.file.group === "untracked" || (confirm.file.group === "added" && !confirm.file.from)
-                      ? t("Delete {name}?", { name: baseName(confirm.file.path) })
-                      : t("Discard changes to {name}?", { name: baseName(confirm.file.path) })}</DialogTitle>
-                <DialogDescription>
-                  {confirm.kind === "hunk"
-                    ? t("These lines in {name} go back to how the last commit has them. This can't be undone.", { name: baseName(confirm.file.path) })
-                    : confirm.file.group === "untracked" || (confirm.file.group === "added" && !confirm.file.from)
-                      ? t("This file is new and not committed, so discarding deletes it from your computer. This can't be undone.")
-                      : t("The file goes back to how the last commit has it, staged changes included. This can't be undone.")}
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button variant="ghost" onClick={() => setConfirm(null)}>
-                  {t("Cancel")}
-                </Button>
-                <Button
-                  variant="destructive"
-                  autoFocus
-                  onClick={() => {
-                    const current = confirm;
-                    setConfirm(null);
-                    if (current.kind === "file") {
-                      void act(current.file.path, () => shell().gitDiscardFile(room, repo, current.file.path));
-                    } else {
-                      setDiscardingHunk(diff?.path === current.file.path ? parseDiff(diff.text).hunks.indexOf(current.hunk) : null);
-                      void act(current.file.path, () => shell().gitDiscardHunk(room, repo, current.file.path, current.hunk)).finally(() => setDiscardingHunk(null));
-                    }
-                  }}
-                >
-                  {confirm.kind === "file" && (confirm.file.group === "untracked" || confirm.file.group === "added") ? t("Delete file") : t("Discard")}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogPopup>
-      </Dialog>
     </div>
   );
 }
 
-function FileRow({ file, open, busy, disabled, onOpen, onToggleStage, onDiscard }: { file: ChangedFile; open: boolean; busy: boolean; disabled: boolean; onOpen: () => void; onToggleStage: () => void; onDiscard: () => void }) {
-  const slash = file.path.lastIndexOf("/");
+/** Stages a file, or takes it out again when all of it is staged. */
+export function toggleStage(changes: Changes, file: ChangedFile): void {
+  const { room, active, act } = changes;
+  if (active === null) return;
+  void act(file.path, () => (file.staged && !file.unstaged ? shell().gitUnstage(room, active.path, [file.path]) : shell().gitStage(room, active.path, [file.path])));
+}
+
+/** Asks before a file or a hunk is thrown away, whichever of the two views it was asked in. */
+export function DiscardDialog({ changes }: { changes: Changes }) {
+  const { room, active, discard, setDiscard, act } = changes;
+  const name = discard === null ? "" : baseName(discard.file.path);
+  const deletes = discard !== null && discard.hunk === null && (discard.file.group === "untracked" || (discard.file.group === "added" && !discard.file.from));
+  return (
+    <Dialog open={discard !== null} onOpenChange={(open) => !open && setDiscard(null)}>
+      <DialogPopup className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{discard?.hunk != null ? t("Discard this change?") : deletes ? t("Delete {name}?", { name }) : t("Discard changes to {name}?", { name })}</DialogTitle>
+          <DialogDescription>
+            {discard?.hunk != null
+              ? t("These lines in {name} go back to how the last commit has them. This can't be undone.", { name })
+              : deletes
+                ? t("This file is new and not committed, so discarding deletes it from your computer. This can't be undone.")
+                : t("The file goes back to how the last commit has it, staged changes included. This can't be undone.")}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setDiscard(null)}>
+            {t("Cancel")}
+          </Button>
+          <Button
+            variant="destructive"
+            autoFocus
+            onClick={() => {
+              if (discard === null || active === null) return;
+              const { file, hunk } = discard;
+              setDiscard(null);
+              void act(file.path, () => (hunk === null ? shell().gitDiscardFile(room, active.path, file.path) : shell().gitDiscardHunk(room, active.path, file.path, hunk)));
+            }}
+          >
+            {deletes ? t("Delete file") : t("Discard")}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+export function StageBox({ file, busy, disabled, onToggle }: { file: ChangedFile; busy: boolean; disabled: boolean; onToggle: () => void }) {
   const state = file.staged && !file.unstaged ? "true" : file.staged ? "mixed" : "false";
   return (
-    <div className={cn("group flex items-center gap-1.5 rounded-lg ps-1 pe-1 transition-colors duration-150", open ? "bg-accent" : "hover:bg-accent/60")}>
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={state}
-        aria-label={state === "true" ? t("Unstage {name}", { name: baseName(file.path) }) : t("Stage {name}", { name: baseName(file.path) })}
-        title={state === "true" ? t("Staged") : state === "mixed" ? t("Partly staged") : t("Stage")}
-        disabled={disabled}
-        onClick={onToggleStage}
-        className={cn(
-          "flex size-3.5 shrink-0 items-center justify-center rounded-[4px] ring-1 transition-colors duration-150 ring-inset focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60",
-          state === "false" ? "ring-foreground/25 hover:ring-foreground/50" : "bg-foreground text-background ring-foreground",
-        )}
-      >
-        {busy ? <Spinner className="size-2.5" /> : state === "true" ? <CheckIcon className="size-2.5" strokeWidth={3} /> : state === "mixed" ? <MinusIcon className="size-2.5" strokeWidth={3} /> : null}
-      </button>
-      <button type="button" onClick={onOpen} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 text-start focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" title={file.from ? `${file.from} → ${file.path}` : file.path}>
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={state}
+      aria-label={state === "true" ? t("Unstage {name}", { name: baseName(file.path) }) : t("Stage {name}", { name: baseName(file.path) })}
+      title={state === "true" ? t("Staged") : state === "mixed" ? t("Partly staged") : t("Stage")}
+      disabled={disabled}
+      onClick={onToggle}
+      className={cn(
+        "flex size-3.5 shrink-0 items-center justify-center rounded-[4px] ring-1 transition-colors duration-150 ring-inset focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60",
+        state === "false" ? "ring-foreground/25 hover:ring-foreground/50" : "bg-foreground text-background ring-foreground",
+      )}
+    >
+      {busy ? <Spinner className="size-2.5" /> : state === "true" ? <CheckIcon className="size-2.5" strokeWidth={3} /> : state === "mixed" ? <MinusIcon className="size-2.5" strokeWidth={3} /> : null}
+    </button>
+  );
+}
+
+function FileRow({ file, busy, disabled, onOpen, onToggleStage, onDiscard }: { file: ChangedFile; busy: boolean; disabled: boolean; onOpen: () => void; onToggleStage: () => void; onDiscard: () => void }) {
+  const slash = file.path.lastIndexOf("/");
+  return (
+    <div className="group flex items-center gap-1.5 rounded-lg ps-1 pe-1 transition-colors duration-150 hover:bg-accent/60">
+      <StageBox file={file} busy={busy} disabled={disabled} onToggle={onToggleStage} />
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 text-start focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" title={file.from ? `${file.from} → ${file.path}` : file.path}>
         <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", file.group === "deleted" && "text-muted-foreground line-through decoration-foreground/30")}>
           <span className="text-foreground">{baseName(file.path)}</span>
           {slash > 0 ? <span className="ms-1.5 text-2xs text-muted-foreground">{file.path.slice(0, slash)}</span> : null}
@@ -538,9 +390,9 @@ function FileRow({ file, open, busy, disabled, onOpen, onToggleStage, onDiscard 
   );
 }
 
-function Notice({ tone, text, onDismiss }: { tone: "error"; text: string; onDismiss?: () => void }) {
+export function Notice({ text, onDismiss }: { text: string; onDismiss?: () => void }) {
   return (
-    <div role="alert" className={cn("mb-3 flex items-start gap-2 rounded-lg px-2.5 py-2 text-xs", tone === "error" && "bg-destructive/8 text-destructive-foreground")}>
+    <div role="alert" className="mb-3 flex items-start gap-2 rounded-lg bg-destructive/8 px-2.5 py-2 text-xs text-destructive-foreground">
       <p className="min-w-0 flex-1 break-words">{text}</p>
       {onDismiss ? (
         <button type="button" aria-label={t("Dismiss")} onClick={onDismiss} className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100">

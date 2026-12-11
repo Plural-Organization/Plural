@@ -51,10 +51,10 @@ A React 19 page built by Vite, styled with Tailwind CSS v4 and HeroUI v3, with U
 | Folder | What is there |
 | --- | --- |
 | `app/src/App.tsx` | The shell: sidebar, welcome screen, the mounted sessions, mission control, settings, dialogs |
-| `app/src/components/` | Views. `SessionView` is one session; `details/` is the side panel (people, changes, skills, plugins, MCP, crew, rules, usage, trace); `canvas/` is the preview and the board; `chat/` is the timeline and composer; `setup/` is onboarding and settings |
-| `app/src/session/` | Hooks for one session: the connection (`useSession`), sending prompts (`useSubmit`), attachments, voice, lending an agent |
+| `app/src/components/` | Views. `SessionView` is one session; `details/` is the side panel (people, changes, skills, plugins, MCP, crew, rules, usage, trace); `canvas/` is the preview, the board and the wide diff; `chat/` is the timeline and composer; `setup/` is onboarding and settings |
+| `app/src/session/` | Hooks for one session: the connection (`useSession`), git in its folder (`useChanges`, which the Changes tab and the wide diff share), sending prompts (`useSubmit`), attachments, voice, lending an agent |
 | `app/src/state/` | App-wide stores (below) |
-| `app/src/lib/` | Pure helpers: branches, board drawing, pricing, join links, connectors, commands |
+| `app/src/lib/` | Pure helpers: branches, board drawing, the rows and words of a diff, code colours, pricing, join links, connectors, commands |
 | `app/src/i18n/` | Languages |
 
 ## How sessions run

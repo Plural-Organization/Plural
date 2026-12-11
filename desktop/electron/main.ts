@@ -292,9 +292,11 @@ async function repository(room: string, repo: string): Promise<string> {
 }
 ipcMain.handle("plural:git-repositories", async (_event, room: string) => git.repositories(await sessionFolder(room)));
 ipcMain.handle("plural:git-status", async (_event, room: string, repo: string) => git.status(await repository(room, repo)));
-ipcMain.handle("plural:git-diff", async (_event, room: string, repo: string, path: string) => git.diff(await repository(room, repo), String(path)));
+ipcMain.handle("plural:git-diff", async (_event, room: string, repo: string, path: string, from: string | null) => git.diff(await repository(room, repo), String(path), from === null ? null : String(from)));
 ipcMain.handle("plural:git-discard-file", async (_event, room: string, repo: string, path: string) => git.discardFile(await repository(room, repo), String(path)));
 ipcMain.handle("plural:git-discard-hunk", async (_event, room: string, repo: string, path: string, hunk: string) => git.discardHunk(await repository(room, repo), String(path), String(hunk)));
+ipcMain.handle("plural:git-stage-hunk", async (_event, room: string, repo: string, path: string, hunk: string) => git.stageHunk(await repository(room, repo), String(path), String(hunk)));
+ipcMain.handle("plural:git-unstage-hunk", async (_event, room: string, repo: string, path: string, hunk: string) => git.unstageHunk(await repository(room, repo), String(path), String(hunk)));
 ipcMain.handle("plural:git-stage", async (_event, room: string, repo: string, paths: string[]) => git.stage(await repository(room, repo), Array.isArray(paths) ? paths.map(String) : []));
 ipcMain.handle("plural:git-unstage", async (_event, room: string, repo: string, paths: string[]) => git.unstage(await repository(room, repo), Array.isArray(paths) ? paths.map(String) : []));
 ipcMain.handle("plural:git-commit", async (_event, room: string, repo: string, message: string, all: boolean) => git.commit(await repository(room, repo), String(message), all === true));
