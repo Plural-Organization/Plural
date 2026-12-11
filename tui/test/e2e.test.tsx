@@ -66,7 +66,8 @@ test("a guest proposes, the host approves from the keyboard and the tool runs", 
   await tick(500);
   await owner.setup.mockInput.pressKey("y");
 
-  await until(owner.setup, (frame) => frame.includes("Approve "));
+  // Drawn before it takes the keys: a key pressed in between goes to the composer, which then keeps them.
+  await until(owner.setup, (frame) => frame.includes("Approve ") && !frame.includes("tab to answer"));
   await owner.setup.mockInput.pressKey("y");
   await tick(100);
   expect(owner.setup.captureCharFrame()).toContain("Approve ");
