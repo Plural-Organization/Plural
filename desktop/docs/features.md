@@ -145,15 +145,25 @@ The folder may be a repository, hold several, or both. Repositories are looked f
 ![The changes of a repository side by side, beside the Changes tab](images/changes.png)
 
 - **Repository menu**, when there is more than one: every repository with a filter, those with changes first, each with how many files changed and an icon for the kind (conflicts, modified, added, deleted). The tab opens on the first one with changes and stays at the one you pick; each keeps its own unsent commit message.
-- **Branch line**: the current branch, commits not pushed yet, and refresh. It refreshes on its own after the agent's tool calls.
+- **Branch line**: the current branch, push, fetch and refresh. It refreshes on its own after the agent's tool calls.
 - **Branch menu**: the local branches and the remote ones with no local branch, the last worked on first. Pick one to switch, or type a new name to create a branch from where you are. Uncommitted changes come along; when the other branch would overwrite them, git refuses and the tab names the files.
 - **Fetch** asks the remote for new commits. When there are some the button becomes **Pull**, which only moves the branch forward: a branch with commits of its own is left as it is. Switching and pulling ask first while the agent works.
-- **Files** grouped as modified, added, deleted and untracked, each with its line counts. Click a file to see it in the wide diff.
+- **Push** shows how many commits the remote does not have yet. It sends the branch to the branch of the same name, and the first time ("Publish") makes your branch follow it. It never forces: when the remote has commits yours does not, pull first.
+- **Files** grouped as conflicts, modified, added, deleted and untracked, each with its line counts. Click a file to see it in the wide diff.
 - **Stage and unstage** files with the checkboxes or "Stage all", and single hunks in the wide diff.
 - **Discard** a file, or one hunk in the wide diff, where it leaves the staged changes too. Discarding always asks first; an untracked file is deleted.
 - **Commit** what is staged, or everything with "Commit all". "Write it for me" fills the message from the changes themselves (a subject that names what was added, updated or removed, and the files with their line counts), without asking the agent. `⌘Enter` commits.
+- **Undo commit** takes the last commit back while it is not on the remote: its changes are staged again, the files stay as they are, and its message is back in the box. The first commit and a merge are left to the terminal.
+- **Stash** puts every change aside, new files too, and the **Stashes** list brings one back (and keeps it or takes it off the list) or deletes it, which asks first. Repositories inside this one are left alone.
+- **History** lists the commits of the branch, with a dot on those not pushed yet. The clock on a file in the wide diff lists that file's commits, under its older names too.
 
-Nothing in the tab pushes, resets hard or cleans.
+Nothing in the tab forces a push, resets hard or cleans.
+
+#### Conflicts
+
+When a merge, a rebase or a stash stops on a conflict, the tab says so and lists those files first. In the wide diff each conflict has its own buttons: keep one side, named as git's markers name it, or both. The last one resolved in a file stages the file. A file that one side deleted, or one that is not text, is kept or replaced whole.
+
+A file that still has conflict markers is not staged or committed. A merge is finished with the commit button, with the message git prepared. A rebase is continued in a terminal, or by the agent.
 
 ### The wide diff
 
@@ -163,6 +173,8 @@ All the changes against the last commit, one file under another, in the place of
 - **Colours** for the code, by the file's name, and a mark on the words that changed within a line.
 - **Hidden lines** between the hunks open 20 at a time, from either end.
 - **Stage, unstage and discard** each hunk of an edited file. A new, deleted or renamed file goes as a whole.
+- **Who wrote each line**: a column with the author and the age of every line of the last commit. Click one to see its commit.
+- **A commit or a stash** opens in the same view, against its first parent, with its message on top. "Changes" goes back to the files on disk.
 - **`⌥↑` and `⌥↓`** go from change to change, across files. The arrow beside a file's name folds it.
 
 It reads git again after the agent's tool calls and stays at the line you are reading. Only the rows near the screen are drawn, so a diff of any length scrolls the same; one over 2 MB is cut, and says so. Files over 600,000 characters are shown without colours.

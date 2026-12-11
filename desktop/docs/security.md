@@ -62,15 +62,19 @@ Only the app's own page may use the microphone, for voice input:
 
 ## Git path checks
 
-The Changes tab runs git in a hosted session's folder (`electron/git.ts`):
+The Changes tab runs git in a hosted session's folder (`electron/git.ts`, `electron/gitHistory.ts`):
 
 - Git runs only for rooms this app hosts, in that room's folder, looked up in the main process. The page names one of that folder's repositories by its path in it, checked like any other path below, and it has to be a real folder with a `.git` of its own.
-- Every command uses `execFile` with an argument list, never a shell string, with prompts off (`GIT_TERMINAL_PROMPT=0`) and a 30 second timeout (two minutes to fetch).
+- Every command uses `execFile` with an argument list, never a shell string, with prompts off (`GIT_TERMINAL_PROMPT=0`) and a 30 second timeout (two minutes to fetch, ten to push, which runs the repository's own checks).
 - The repositories of the folder are read without being asked for, so the file monitor a repository's config may name is never run (`core.fsmonitor=false`). Git still runs the filters and hooks a repository sets up, as it does in a terminal.
 - Every path is checked to stay inside the folder: no absolute paths, no `..`, no NUL bytes, and no folder on the way that is a symbolic link (the agent could make one pointing elsewhere).
 - Staging, unstaging and discarding a hunk work only while it is still part of the file's current diff.
 - Switching a branch takes only a branch git lists, and is never forced. Pulling only moves a branch forward.
-- Nothing pushes, resets hard or cleans. Discarding asks first.
+- A push sends only the current branch, to the branch of the same name, and is never forced. It happens only on a click.
+- Undoing a commit is a soft reset, and only while no remote branch has the commit.
+- Resolving a conflict writes to the file only while the conflict on disk is the one that was shown, and never through a symbolic link.
+- A commit or a stash is named by its full hash, which has to be one git knows, so a name is never read as an option.
+- Nothing forces a push, resets hard or cleans. Discarding changes and deleting a stash ask first.
 
 ## Secrets stay in the main process
 

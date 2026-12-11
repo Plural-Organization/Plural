@@ -568,11 +568,15 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   // Git in the folder, where it is on this computer; read while the tab or the wide diff shows it.
   const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, details === "changes" || canvas === "changes");
   const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
-  const openDiff = (file: string) => {
-    setDiffTarget({ file });
+  const openDiff = (file: string | null, commit: string | null) => {
+    setDiffTarget({ repo: changes?.active?.path ?? "", file, commit });
     setCanvas("changes");
     // Below the wide layout (@4xl, 56rem) the details float over everything, the diff too.
     if ((root.current?.clientWidth ?? 0) < 896) showDetails(null);
+  };
+  const openFileHistory = (path: string) => {
+    changes?.setView({ tab: "history", path });
+    showDetails("changes");
   };
   const scroller = useRef<HTMLDivElement>(null);
   const toggleCanvas = (tab: CanvasTab) => {
@@ -1060,6 +1064,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           flash={(text) => setFlash(text)}
           changes={changes}
           diffTarget={diffTarget}
+          onOpenDiff={openDiff}
+          onFileHistory={openFileHistory}
           beside={details === null ? "0px" : `max(17.5rem, min(${detailsWidth}px, 45%))`}
         />
         </OpenFile>

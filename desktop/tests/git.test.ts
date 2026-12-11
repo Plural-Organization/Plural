@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseDiff } from "../../app/src/lib/diff.ts";
-import { branches, commit, createBranch, diff, discardHunk, fetchRemote, pull, repositories, repositoryFolder, stageHunk, status, switchBranch, unstageHunk } from "../electron/git.ts";
+import { branches, commit, createBranch, diff, discardFile, discardHunk, fetchRemote, pull, push, repositories, repositoryFolder, resolveConflict, resolveFile, stage, stageHunk, status, switchBranch, undoCommit, unstageHunk } from "../electron/git.ts";
 
 // Nothing of the person's own git settings (signing, hooks) reaches the tests.
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
@@ -289,4 +289,174 @@ test("a hunk without a newline at its end, one that only deletes, and one with W
     assert.equal(index(), before);
     assert.equal(readFileSync(file, "utf8"), before);
   }
+});
+
+const state = async (folder: string) => {
+  const now = await status(folder);
+  assert.ok(now.repo);
+  return now;
+};
+
+/** Two branches that changed the same lines of a.txt, stopped in the middle of their merge. */
+function merging(t: TestContext, base: string, ours: string, theirs: string, ...settings: string[]): string {
+  const folder = repo(workspace(t), "");
+  const save = (content: string, message: string) => {
+    writeFileSync(join(folder, "a.txt"), content, "latin1");
+    run(folder, "commit", "-qam", message);
+  };
+  save(base, "base");
+  run(folder, "switch", "-qc", "side");
+  save(theirs, "theirs");
+  run(folder, "switch", "-q", "main");
+  save(ours, "ours");
+  assert.throws(() => run(folder, ...settings, "merge", "side"));
+  return folder;
+}
+
+test("a conflict is resolved to either side or both, and the last one in a file stages it", async (t) => {
+  const lines = (...changes: [number, string][]) => {
+    const all = numbered(20);
+    for (const [at, line] of changes) all[at] = line;
+    return all;
+  };
+  for (const style of ["merge", "diff3", "zdiff3"]) {
+    for (const [take, want] of [["ours", ["mine"]], ["theirs", ["yours"]], ["both", ["mine", "yours"]]] as const) {
+      const folder = merging(t, text(lines()), text(lines([2, "mine"], [15, "my end"])), text(lines([2, "yours"], [15, "your end"])), "-c", `merge.conflictStyle=${style}`);
+      const { unmerged } = await diff(folder, "a.txt");
+      assert.equal(unmerged?.conflicts.length, 2);
+      const [first, second] = unmerged.conflicts;
+      assert.deepEqual([first!.ours, first!.theirs, first!.base !== null], ["HEAD", "side", style !== "merge"]);
+      // Neither staging nor committing everything may take the markers for a resolved file.
+      await assert.rejects(stage(folder, ["a.txt"]), /resolve the conflicts first: a.txt/);
+      await assert.rejects(commit(folder, "all of it", true), /resolve the conflicts first/);
+      await assert.rejects(resolveConflict(folder, "a.txt", 1, first!.text, take), /no longer there/);
+      await resolveConflict(folder, "a.txt", 0, first!.text, take);
+      assert.equal((await state(folder)).files[0]?.group, "conflict");
+      await resolveConflict(folder, "a.txt", 0, second!.text, "ours");
+      const result = lines([15, "my end"]);
+      result.splice(2, 1, ...want);
+      assert.equal(readFileSync(join(folder, "a.txt"), "utf8"), text(result));
+      const after = await state(folder);
+      assert.deepEqual([after.files.some((file) => file.group === "conflict"), after.operation?.kind], [false, "merge"]);
+      assert.match(after.operation!.message, /^Merge branch 'side'/);
+      await commit(folder, after.operation!.message, false);
+      assert.equal(run(folder, "log", "-1", "--format=%P").split(" ").length, 2);
+      assert.equal((await state(folder)).operation, null);
+    }
+  }
+});
+
+test("resolving keeps line ends, other encodings and a missing last newline as they are", async (t) => {
+  const folder = merging(t, "a\r\nb\r\n\xe9", "a\r\nB\r\n\xe9", "a\r\nbb\r\n\xe9");
+  const [conflict] = (await diff(folder, "a.txt")).unmerged!.conflicts;
+  await resolveConflict(folder, "a.txt", 0, conflict!.text, "theirs");
+  assert.equal(readFileSync(join(folder, "a.txt"), "latin1"), "a\r\nbb\r\n\xe9");
+});
+
+test("a conflicted file is not written through a link", async (t) => {
+  const folder = merging(t, "a\n", "b\n", "c\n");
+  const outside = join(workspace(t), "secret.txt");
+  const content = readFileSync(join(folder, "a.txt"), "utf8");
+  const [conflict] = (await diff(folder, "a.txt")).unmerged!.conflicts;
+  writeFileSync(outside, content);
+  rmSync(join(folder, "a.txt"));
+  symlinkSync(outside, join(folder, "a.txt"));
+  await assert.rejects(resolveConflict(folder, "a.txt", 0, conflict!.text, "ours"), /no longer there/);
+  assert.equal(readFileSync(outside, "utf8"), content);
+});
+
+test("a file one side deleted is kept or deleted whole", async (t) => {
+  for (const take of ["ours", "theirs"] as const) {
+    const folder = repo(workspace(t), "");
+    run(folder, "switch", "-qc", "side");
+    run(folder, "rm", "-q", "a.txt");
+    run(folder, "commit", "-qm", "gone");
+    run(folder, "switch", "-q", "main");
+    writeFileSync(join(folder, "a.txt"), "edited\n");
+    run(folder, "commit", "-qam", "edited");
+    assert.throws(() => run(folder, "merge", "side"));
+    assert.deepEqual((await diff(folder, "a.txt")).unmerged, { ours: true, theirs: false, conflicts: [] });
+    await resolveFile(folder, "a.txt", take);
+    assert.equal(existsSync(join(folder, "a.txt")), take === "ours");
+    assert.equal(run(folder, "ls-files", "--unmerged"), "");
+  }
+});
+
+test("a commit in the middle of a rebase is refused", async (t) => {
+  const folder = merging(t, "a\n", "b\n", "c\n");
+  run(folder, "merge", "--abort");
+  assert.throws(() => run(folder, "rebase", "side"));
+  assert.equal((await state(folder)).operation?.kind, "rebase");
+  await assert.rejects(commit(folder, "x", true), /a rebase is under way/);
+});
+
+test("the last commit is taken back with its message, unless others may have it", async (t) => {
+  const folder = repo(workspace(t), "");
+  const first = (await state(folder)).last!;
+  assert.equal(first.undo, false);
+  await assert.rejects(undoCommit(folder, first.sha), /the first commit/);
+  writeFileSync(join(folder, "a.txt"), "two\n");
+  await commit(folder, "second\n\nwith a body", true);
+  const { last } = await state(folder);
+  assert.deepEqual([last!.subject, last!.undo], ["second", true]);
+  await assert.rejects(undoCommit(folder, first.sha), /no longer the last commit/);
+  writeFileSync(join(folder, "a.txt"), "three\n");
+  assert.equal(await undoCommit(folder, last!.sha), "second\n\nwith a body");
+  assert.equal(run(folder, "show", ":a.txt"), "two");
+  assert.equal(readFileSync(join(folder, "a.txt"), "utf8"), "three\n");
+  assert.equal(run(folder, "rev-parse", "HEAD"), first.sha);
+  // A merge has two commits to go back to.
+  await commit(folder, "again", true);
+  run(folder, "switch", "-qc", "side", "HEAD~");
+  run(folder, "commit", "-q", "--allow-empty", "-m", "side");
+  run(folder, "merge", "-q", "--no-ff", "-m", "merged", "main");
+  const merged = (await state(folder)).last!;
+  assert.equal(merged.undo, false);
+  await assert.rejects(undoCommit(folder, merged.sha), /is a merge/);
+});
+
+test("a push goes to the branch's own name, follows it, and never overwrites the remote", async (t) => {
+  const folder = workspace(t);
+  const remote = join(folder, "remote.git");
+  run(folder, "init", "-q", "--bare", "-b", "main", remote);
+  const mine = repo(folder, "mine");
+  await assert.rejects(push(mine), /no remote/);
+  assert.equal((await state(mine)).remote, false);
+  run(mine, "remote", "add", "origin", remote);
+  await push(mine);
+  const pushed = await state(mine);
+  assert.deepEqual([pushed.upstream, pushed.ahead, pushed.remote, pushed.last!.undo], ["origin/main", 0, true, false]);
+  await assert.rejects(undoCommit(mine, pushed.last!.sha), /the first commit|already on the remote/);
+  // A branch that follows origin/main must not land in it.
+  run(mine, "switch", "-q", "-c", "feature", "--track", "origin/main");
+  run(mine, "commit", "-q", "--allow-empty", "-m", "work");
+  const main = run(remote, "rev-parse", "main");
+  await push(mine);
+  assert.equal(run(remote, "rev-parse", "main"), main);
+  assert.equal(run(remote, "rev-parse", "feature"), run(mine, "rev-parse", "HEAD"));
+  assert.equal((await state(mine)).upstream, "origin/feature");
+  await assert.rejects(undoCommit(mine, run(mine, "rev-parse", "HEAD")), /already on the remote/);
+  // Someone else was first.
+  run(folder, "clone", "-q", "-b", "feature", remote, "theirs");
+  const theirs = join(folder, "theirs");
+  run(theirs, "commit", "-q", "--allow-empty", "-m", "theirs");
+  run(theirs, "push", "-q");
+  const ahead = run(remote, "rev-parse", "feature");
+  run(mine, "commit", "-q", "--allow-empty", "-m", "more");
+  await assert.rejects(push(mine), /pull first/);
+  assert.equal(run(remote, "rev-parse", "feature"), ahead);
+  run(mine, "switch", "-q", "--detach");
+  await assert.rejects(push(mine), /switch to a branch first/);
+});
+
+test("discarding a file in a folder below the repository's top puts it back, and does not delete it", async (t) => {
+  const folder = repo(workspace(t), "");
+  const sub = join(folder, "sub");
+  mkdirSync(sub);
+  writeFileSync(join(sub, "only-here.txt"), "kept\n");
+  run(folder, "add", "-A");
+  run(folder, "commit", "-qm", "sub");
+  writeFileSync(join(sub, "only-here.txt"), "edited\n");
+  await discardFile(sub, "only-here.txt");
+  assert.equal(readFileSync(join(sub, "only-here.txt"), "utf8"), "kept\n");
 });
