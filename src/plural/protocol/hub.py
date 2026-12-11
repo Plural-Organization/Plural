@@ -276,6 +276,9 @@ class SharedRoom(Model):
     status: RoomStatus
     # None: the room cannot be joined from outside the host's computer.
     url: RoomUrl | None = None
+    # The key the host proves before a client says who it is (ADR 0037): `host_machine` is made from
+    # it. None: the host does not offer the sealed channel.
+    host_key: Key32 | None = None
     # What the agent is doing or last said, in one line, for a preview in the channel's list.
     activity: str | None = Field(default=None, max_length=160)
     # How many people are in the room now, the host included.
@@ -298,6 +301,9 @@ class SharedRoomPublish(HubWrite):
     people: int = Field(default=0, ge=0)
     # None keeps what the room had, so a host sharing again after a restart does not open it.
     visibility: RoomVisibility | None = None
+    # The key of `host_machine`, from a host that offers the sealed channel. Left out, the room has
+    # none: the host sharing it now does not offer the channel.
+    host_key: Key32 | None = None
 
 
 class SharedRoomUpdate(HubWrite):
@@ -305,7 +311,8 @@ class SharedRoomUpdate(HubWrite):
 
     A host sends its heartbeat this way, so it cannot bring back a room that was made private.
     Only the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.
-    `owner_account_id` hands the room over and is sent alone.
+    `owner_account_id` hands the room over and is sent alone. `host_key` is kept until it is sent
+    again, and goes when `host_machine` changes without it.
     """
 
     status: RoomStatus | None = None
@@ -317,13 +324,21 @@ class SharedRoomUpdate(HubWrite):
     activity: str | None = Field(default=None, max_length=160)
     people: int | None = Field(default=None, ge=0)
     visibility: RoomVisibility | None = None
+    host_key: Key32 | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "SharedRoomUpdate":
         sent = self.model_fields_set
         if not sent:
             raise ValueError("name something to change")
-        for field in ("status", "host_machine", "owner_account_id", "people", "visibility"):
+        for field in (
+            "status",
+            "host_machine",
+            "owner_account_id",
+            "people",
+            "visibility",
+            "host_key",
+        ):
             if field in sent and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be cleared")
         if "owner_account_id" in sent and len(sent) > 1:
