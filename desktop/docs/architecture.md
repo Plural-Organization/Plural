@@ -31,7 +31,7 @@ flowchart LR
 | `main.ts` | The window, the app menu, IPC handlers, the global quick-prompt shortcut, permission and navigation rules, startup and shutdown |
 | `rooms.ts` | The rooms this app started on the daemon, so it ends them when it quits |
 | `services.ts` | One-shot engine commands: `whoami`, `login`, `logout`, `team …` |
-| `git.ts` | Git for the Changes tab, limited to a hosted session's folder |
+| `git.ts` | Git for the Changes tab, limited to the repositories of a hosted session's folder |
 | `voice.ts` | Speech to text: the macOS helper first, Whisper (OpenAI or Groq) as a fallback |
 | `tray.ts` | The menu bar icon: a count of what waits, with approvals answerable from its menu |
 | `preload.ts` | The `window.plural` bridge, the only way the page reaches the computer |

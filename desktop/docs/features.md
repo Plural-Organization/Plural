@@ -140,9 +140,14 @@ In a team, the agent can ask another running session of the team a question (the
 
 The Changes tab in session details reads git in the session's folder. It works for sessions this app hosts.
 
+The folder may be a repository, hold several, or both. Repositories are looked for up to three folders down; hidden folders and `node_modules` are left out, and so is what a repository below holds itself.
+
 ![The Changes tab](images/changes.png)
 
-- **Branch line**: the current branch, ahead and behind counts, total lines changed, and refresh. It refreshes on its own after the agent's tool calls.
+- **Repository menu**, when there is more than one: every repository with a filter, those with changes first, each with how many files changed and an icon for the kind (conflicts, modified, added, deleted). The tab opens on the first one with changes and stays at the one you pick; each keeps its own unsent commit message.
+- **Branch line**: the current branch, commits not pushed yet, and refresh. It refreshes on its own after the agent's tool calls.
+- **Branch menu**: the local branches and the remote ones with no local branch, the last worked on first. Pick one to switch, or type a new name to create a branch from where you are. Uncommitted changes come along; when the other branch would overwrite them, git refuses and the tab names the files.
+- **Fetch** asks the remote for new commits. When there are some the button becomes **Pull**, which only moves the branch forward: a branch with commits of its own is left as it is. Switching and pulling ask first while the agent works.
 - **Files** grouped as modified, added, deleted and untracked, each with its line counts. Click a file for its diff against the last commit.
 - **Stage and unstage** with the checkboxes, or "Stage all".
 - **Discard** a file, or one hunk from its diff. Discarding always asks first; an untracked file is deleted.

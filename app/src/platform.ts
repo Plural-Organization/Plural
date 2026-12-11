@@ -89,6 +89,28 @@ export type GitStatus =
   | { repo: false }
   | { repo: true; branch: string | null; upstream: string | null; ahead: number; behind: number; hasHead: boolean; files: ChangedFile[] };
 
+/** How a repository stands at a glance: the kind of change that asks for attention first. */
+export type RepositoryState = "conflict" | "modified" | "added" | "deleted" | "clean" | "unreadable";
+
+/** A repository of the session's folder: the folder itself (`path` is "") or one below it. */
+export interface Repository {
+  path: string;
+  name: string;
+  branch: string | null;
+  changed: number;
+  state: RepositoryState;
+}
+
+export interface Branch {
+  /** The full ref, which is how a branch is named back. */
+  ref: string;
+  name: string;
+  /** Only on a remote so far; switching to it makes the local branch. */
+  remote: boolean;
+  /** When its last commit was made. */
+  at: string;
+}
+
 export interface TrayItem {
   room: string;
   id: string;
@@ -113,14 +135,22 @@ export interface PluralDesktop {
   /** The person chooses in the app's dialog; the engine names the folder with an id, and the path is for showing. */
   pickFolder(): Promise<{ folder: string; name: string; path: string } | null>;
   mcpRegistry(query: string, cursor: string | null): Promise<{ servers: unknown[]; metadata?: { nextCursor?: string } }>;
-  gitStatus(room: string): Promise<GitStatus>;
-  gitDiff(room: string, path: string): Promise<string>;
-  gitDiscardFile(room: string, path: string): Promise<void>;
-  gitDiscardHunk(room: string, path: string, hunk: string): Promise<void>;
-  gitStage(room: string, paths: string[]): Promise<void>;
-  gitUnstage(room: string, paths: string[]): Promise<void>;
+  /** The repositories of the session's folder; the other calls name one by its `path`. */
+  gitRepositories(room: string): Promise<Repository[]>;
+  gitStatus(room: string, repo: string): Promise<GitStatus>;
+  gitDiff(room: string, repo: string, path: string): Promise<string>;
+  gitDiscardFile(room: string, repo: string, path: string): Promise<void>;
+  gitDiscardHunk(room: string, repo: string, path: string, hunk: string): Promise<void>;
+  gitStage(room: string, repo: string, paths: string[]): Promise<void>;
+  gitUnstage(room: string, repo: string, paths: string[]): Promise<void>;
   /** Answers the new commit's short hash. */
-  gitCommit(room: string, message: string, all: boolean): Promise<string>;
+  gitCommit(room: string, repo: string, message: string, all: boolean): Promise<string>;
+  gitBranches(room: string, repo: string): Promise<Branch[]>;
+  gitSwitch(room: string, repo: string, ref: string): Promise<void>;
+  gitCreateBranch(room: string, repo: string, name: string): Promise<void>;
+  gitFetch(room: string, repo: string): Promise<void>;
+  /** Fetches, then moves the branch forward; refused when it has commits of its own. */
+  gitPull(room: string, repo: string): Promise<void>;
   copy(text: string): Promise<void>;
   paste(): Promise<string>;
   reveal(folder: string): Promise<string>;

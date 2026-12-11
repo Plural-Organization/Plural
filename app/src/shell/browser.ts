@@ -98,6 +98,7 @@ const bridge: PluralDesktop = {
     if (!response.ok) throw new Error(`the MCP registry answered ${response.status}`);
     return response.json();
   },
+  gitRepositories: refused,
   gitStatus: refused,
   gitDiff: refused,
   gitDiscardFile: refused,
@@ -105,6 +106,11 @@ const bridge: PluralDesktop = {
   gitStage: refused,
   gitUnstage: refused,
   gitCommit: refused,
+  gitBranches: refused,
+  gitSwitch: refused,
+  gitCreateBranch: refused,
+  gitFetch: refused,
+  gitPull: refused,
   copy: (text) => navigator.clipboard.writeText(text),
   paste: () => navigator.clipboard.readText().then((text) => text.slice(0, 4096), () => ""),
   reveal: async () => NOT_HERE,

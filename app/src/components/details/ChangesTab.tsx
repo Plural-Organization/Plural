@@ -1,16 +1,18 @@
-// What the agent (or anyone) changed in a hosted session's folder, read from git: the branch,
-// the changed files grouped by kind with their line counts, each file's diff, and a commit box.
+// What the agent (or anyone) changed in a hosted session's folder, read from git. The folder may hold
+// several repositories: the tab works in one at a time, and shows its branch, the changed files grouped
+// by kind with their line counts, each file's diff, and a commit box.
 // Discarding always asks first; nothing here pushes, resets hard or cleans.
 import type { FeedItem } from "@plural/client";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderGit2Icon, GitBranchIcon, MinusIcon, RefreshCwIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CloudDownloadIcon, FolderGit2Icon, MinusIcon, RefreshCwIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { shell, reason, type ChangedFile, type ChangeGroup, type GitStatus } from "~/platform";
+import { shell, reason, type ChangedFile, type ChangeGroup, type GitStatus, type Repository } from "~/platform";
 import { DiffStats, DiffView, parseDiff } from "../chat/DiffView";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
+import { BranchMenu, RepositoryMenu } from "./RepositoryMenus";
 
 const GROUPS: { id: ChangeGroup; label: string }[] = [
   { id: "modified", label: "Modified" },
@@ -71,33 +73,121 @@ function finishedTools(items: FeedItem[]): number {
   return count;
 }
 
+// What a room's tab was left at, kept while the window is open: the repository, and each one's unsent message.
+const chosen = new Map<string, string>();
+const drafts = new Map<string, string>();
+
+/** The repository to show: the one already shown while it is there, else the first with changes. */
+export function pickRepository(repositories: Repository[], shown: string | null): Repository | null {
+  return repositories.find((item) => item.path === shown) ?? repositories.find((item) => item.changed > 0) ?? repositories[0] ?? null;
+}
+
+/** Runs when the tab opens, when the window comes back into focus, and after each tool run the agent finishes. */
+function useFreshGit(refresh: () => Promise<void>, finished: number) {
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refresh(), finished === 0 ? 0 : 400);
+    return () => window.clearTimeout(timer);
+  }, [refresh, finished]);
+  useEffect(() => {
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refresh]);
+}
+
 export function ChangesTab({ room, items, running }: { room: string; items: FeedItem[]; running: boolean }) {
+  const [repositories, setRepositories] = useState<Repository[] | null>(null);
+  const [shown, setShown] = useState<string | null>(() => chosen.get(room) ?? null);
+  const [error, setError] = useState<string | null>(null);
+  const sequence = useRef(0);
+  const show = useCallback(
+    (path: string) => {
+      chosen.set(room, path);
+      setShown(path);
+    },
+    [room],
+  );
+  const refresh = useCallback(async () => {
+    const mine = ++sequence.current;
+    try {
+      const next = await shell().gitRepositories(room);
+      if (mine !== sequence.current) return;
+      setRepositories(next);
+      setError(null);
+      // Held from here on, so a repository that gets its first change does not take the tab over.
+      const picked = pickRepository(next, chosen.get(room) ?? null);
+      if (picked !== null) show(picked.path);
+    } catch (caught) {
+      if (mine === sequence.current) setError(reason(caught));
+    }
+  }, [room, show]);
+  const finished = finishedTools(items);
+  useFreshGit(refresh, finished);
+
+  if (repositories === null) {
+    return error ? <Notice tone="error" text={error} /> : <div className="flex justify-center py-8 text-muted-foreground"><Spinner /></div>;
+  }
+  const active = pickRepository(repositories, shown);
+  if (active === null) return <NoRepository onCheck={refresh} />;
+  return (
+    <div className="flex min-h-full flex-col">
+      {repositories.length > 1 ? (
+        <div className="mb-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
+          <RepositoryMenu repositories={repositories} active={active} onPick={show} onOpen={() => void refresh()} />
+        </div>
+      ) : null}
+      <RepositoryChanges key={active.path} room={room} repo={active.path} finished={finished} running={running} onChanged={refresh} />
+    </div>
+  );
+}
+
+function NoRepository({ onCheck }: { onCheck: () => Promise<void> }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-xl px-4 py-10 text-center">
+      <span className="mb-1 flex size-10 items-center justify-center rounded-xl bg-foreground/[0.04] text-muted-foreground ring-1 ring-foreground/8 ring-inset">
+        <FolderGit2Icon className="size-5" />
+      </span>
+      <p className="text-sm font-medium text-balance">{t("This folder is not a git repository")}</p>
+      <p className="max-w-64 text-xs text-pretty text-muted-foreground">{t("Changes show up here once the folder is tracked with git. Run git init in the folder to start.")}</p>
+      <Button size="xs" variant="ghost-muted" className="mt-1" onClick={() => void onCheck()}>
+        <RefreshCwIcon /> {t("Check again")}
+      </Button>
+    </div>
+  );
+}
+
+function RepositoryChanges({ room, repo, finished, running, onChanged }: { room: string; repo: string; finished: number; running: boolean; onChanged: () => Promise<void> }) {
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Why the last action failed. Apart from `error`, which the refresh after every action clears.
+  const [failure, setFailure] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [diff, setDiff] = useState<{ path: string; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [discardingHunk, setDiscardingHunk] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [message, setMessage] = useState("");
+  const draft = `${room}/${repo}`;
+  const [message, setMessage] = useState(() => drafts.get(draft) ?? "");
+  useEffect(() => void drafts.set(draft, message), [draft, message]);
   const [done, setDone] = useState<string | null>(null);
-  // Committing everything while the agent still edits would catch its half-done work: ask first.
-  const [warnCommit, setWarnCommit] = useState(false);
+  // Committing everything, or changing the files on disk, while the agent still edits would catch its half-done
+  // work: ask first.
+  const [warn, setWarn] = useState<{ kind: "commit" | "files"; go: () => void } | null>(null);
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected;
 
   const loadDiff = useCallback(
     async (path: string) => {
       try {
-        const text = await shell().gitDiff(room, path);
+        const text = await shell().gitDiff(room, repo, path);
         if (selectedRef.current === path) setDiff({ path, text });
       } catch (caught) {
         if (selectedRef.current === path) setDiff({ path, text: "" });
-        setError(reason(caught));
+        setFailure(reason(caught));
       }
     },
-    [room],
+    [room, repo],
   );
 
   // Refreshes overlap (focus, a finished tool, an action); only the latest one may land.
@@ -106,7 +196,7 @@ export function ChangesTab({ room, items, running }: { room: string; items: Feed
     const mine = ++sequence.current;
     setLoading(true);
     try {
-      const next = await shell().gitStatus(room);
+      const next = await shell().gitStatus(room, repo);
       if (mine !== sequence.current) return;
       setStatus(next);
       setError(null);
@@ -123,19 +213,8 @@ export function ChangesTab({ room, items, running }: { room: string; items: Feed
     } finally {
       if (mine === sequence.current) setLoading(false);
     }
-  }, [room, loadDiff]);
-
-  // On open, when the window comes back into focus, and after each tool run the agent finishes.
-  const finished = finishedTools(items);
-  useEffect(() => {
-    const timer = window.setTimeout(() => void refresh(), finished === 0 ? 0 : 400);
-    return () => window.clearTimeout(timer);
-  }, [refresh, finished]);
-  useEffect(() => {
-    const onFocus = () => void refresh();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refresh]);
+  }, [room, repo, loadDiff]);
+  useFreshGit(refresh, finished);
   useEffect(() => {
     if (done === null) return;
     const timer = window.setTimeout(() => setDone(null), 4000);
@@ -144,14 +223,14 @@ export function ChangesTab({ room, items, running }: { room: string; items: Feed
 
   const act = async (key: string, work: () => Promise<unknown>) => {
     setBusy(key);
+    setFailure(null);
     try {
       await work();
-      setError(null);
     } catch (caught) {
-      setError(reason(caught));
+      setFailure(reason(caught));
     } finally {
       setBusy(null);
-      await refresh();
+      await Promise.all([refresh(), onChanged()]);
     }
   };
 
@@ -175,61 +254,64 @@ export function ChangesTab({ room, items, running }: { room: string; items: Feed
     return error ? <Notice tone="error" text={error} /> : <div className="flex justify-center py-8 text-muted-foreground"><Spinner /></div>;
   }
 
-  if (!status.repo) {
-    return (
-      <div className="flex flex-col items-center gap-2 rounded-xl px-4 py-10 text-center">
-        <span className="mb-1 flex size-10 items-center justify-center rounded-xl bg-foreground/[0.04] text-muted-foreground ring-1 ring-foreground/8 ring-inset">
-          <FolderGit2Icon className="size-5" />
-        </span>
-        <p className="text-sm font-medium text-balance">{t("This folder is not a git repository")}</p>
-        <p className="max-w-64 text-xs text-pretty text-muted-foreground">{t("Changes show up here once the folder is tracked with git. Run git init in the folder to start.")}</p>
-        <Button size="xs" variant="ghost-muted" className="mt-1" onClick={() => void refresh()}>
-          <RefreshCwIcon /> {t("Check again")}
-        </Button>
-      </div>
-    );
-  }
+  if (!status.repo) return <NoRepository onCheck={onChanged} />;
 
   const commitFiles = staged.length > 0 ? staged : files;
   const commitNow = (all: boolean) =>
     void act("commit", async () => {
-      const sha = await shell().gitCommit(room, message, all);
+      const sha = await shell().gitCommit(room, repo, message, all);
       setMessage("");
+      // The person may be at another repository by now, where this one's box is no longer drawn.
+      drafts.delete(draft);
       setDone(t("Committed {sha}", { sha }));
     });
   const commit = (all: boolean) => {
-    if (all && running) setWarnCommit(true);
+    if (all && running) setWarn({ kind: "commit", go: () => commitNow(true) });
     else commitNow(all);
+  };
+  // Another branch or new commits change files under the agent's hands.
+  const moveFiles = (key: string, work: () => Promise<unknown>) => {
+    const go = () => void act(key, work);
+    if (running) setWarn({ kind: "files", go });
+    else go();
   };
 
   return (
-    <div className="flex min-h-full flex-col">
-      <div className="mb-3 flex items-center gap-2 rounded-xl bg-foreground/[0.03] px-2.5 py-2 ring-1 ring-foreground/6 ring-inset">
-        <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate font-mono text-xs" title={status.upstream ?? undefined}>
-          {status.branch ?? t("Detached")}
-        </span>
+    <div className="flex flex-1 flex-col">
+      <div className="mb-3 flex items-center gap-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
+        <BranchMenu
+          room={room}
+          repo={repo}
+          current={status.branch}
+          disabled={busy !== null}
+          onSwitch={(branch) => moveFiles("branch", () => shell().gitSwitch(room, repo, branch.ref))}
+          onCreate={(name) => void act("branch", () => shell().gitCreateBranch(room, repo, name))}
+        />
+        {busy === "branch" ? <Spinner className="size-3" /> : null}
         {status.ahead > 0 ? (
           <span className="inline-flex items-center gap-0.5 font-mono text-2xs text-muted-foreground tabular-nums" title={t("{count} commits not pushed yet", { count: status.ahead })}>
             <ArrowUpIcon className="size-3" />
             {status.ahead}
           </span>
         ) : null}
-        {status.behind > 0 ? (
-          <span className="inline-flex items-center gap-0.5 font-mono text-2xs text-muted-foreground tabular-nums" title={t("{count} commits to pull", { count: status.behind })}>
-            <ArrowDownIcon className="size-3" />
-            {status.behind}
-          </span>
-        ) : null}
-        <span className="ms-auto flex shrink-0 items-center gap-1.5">
-          {files.length > 0 ? <DiffStats added={totals.added} removed={totals.removed} /> : null}
-          <Button size="icon-xs" variant="ghost-muted" title={t("Refresh")} aria-label={t("Refresh")} onClick={() => void refresh()}>
+        <span className="ms-auto flex shrink-0 items-center gap-0.5">
+          {status.behind > 0 ? (
+            <Button size="xs" variant="ghost-muted" disabled={busy !== null} title={t("{count} commits to pull", { count: status.behind })} onClick={() => moveFiles("pull", () => shell().gitPull(room, repo))}>
+              {busy === "pull" ? <Spinner /> : <ArrowDownIcon />} {t("Pull")} <span className="font-mono text-2xs tabular-nums">{status.behind}</span>
+            </Button>
+          ) : (
+            <Button size="xs" variant="ghost-muted" disabled={busy !== null} title={t("Ask the remote for new commits and branches")} onClick={() => void act("fetch", () => shell().gitFetch(room, repo))}>
+              {busy === "fetch" ? <Spinner /> : <CloudDownloadIcon />} {t("Fetch")}
+            </Button>
+          )}
+          <Button size="icon-xs" variant="ghost-muted" title={t("Refresh")} aria-label={t("Refresh")} onClick={() => void Promise.all([refresh(), onChanged()])}>
             <RefreshCwIcon className={cn(loading && "animate-spin")} />
           </Button>
         </span>
       </div>
 
       {error ? <Notice tone="error" text={error} onDismiss={() => setError(null)} /> : null}
+      {failure ? <Notice tone="error" text={failure} onDismiss={() => setFailure(null)} /> : null}
 
       {files.length === 0 ? (
         <div className="flex flex-col items-center gap-1 px-4 py-10 text-center">
@@ -240,13 +322,16 @@ export function ChangesTab({ room, items, running }: { room: string; items: Feed
       ) : (
         <>
           <div className="mb-1 flex items-center justify-between gap-2 px-1">
-            <p className="text-xs font-medium text-muted-foreground">{files.length === 1 ? t("1 file changed") : t("{count} files changed", { count: files.length })}</p>
+            <p className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
+              <span>{files.length === 1 ? t("1 file changed") : t("{count} files changed", { count: files.length })}</span>
+              <DiffStats added={totals.added} removed={totals.removed} />
+            </p>
             {unstagedOnly ? (
-              <Button size="xs" variant="ghost-muted" disabled={busy !== null} onClick={() => void act("stage-all", () => shell().gitStage(room, files.map((file) => file.path)))}>
+              <Button size="xs" variant="ghost-muted" disabled={busy !== null} onClick={() => void act("stage-all", () => shell().gitStage(room, repo, files.map((file) => file.path)))}>
                 {t("Stage all")}
               </Button>
             ) : (
-              <Button size="xs" variant="ghost-muted" disabled={busy !== null} onClick={() => void act("unstage-all", () => shell().gitUnstage(room, files.map((file) => file.path)))}>
+              <Button size="xs" variant="ghost-muted" disabled={busy !== null} onClick={() => void act("unstage-all", () => shell().gitUnstage(room, repo, files.map((file) => file.path)))}>
                 {t("Unstage all")}
               </Button>
             )}
@@ -267,7 +352,7 @@ export function ChangesTab({ room, items, running }: { room: string; items: Feed
                       busy={busy === file.path}
                       disabled={busy !== null}
                       onOpen={() => select(file.path)}
-                      onToggleStage={() => void act(file.path, () => (file.staged && !file.unstaged ? shell().gitUnstage(room, [file.path]) : shell().gitStage(room, [file.path])))}
+                      onToggleStage={() => void act(file.path, () => (file.staged && !file.unstaged ? shell().gitUnstage(room, repo, [file.path]) : shell().gitStage(room, repo, [file.path])))}
                       onDiscard={() => setConfirm({ kind: "file", file })}
                     />
                     {selected === file.path ? (
@@ -338,23 +423,27 @@ export function ChangesTab({ room, items, running }: { room: string; items: Feed
         </div>
       </div>
 
-      <Dialog open={warnCommit} onOpenChange={(open) => !open && setWarnCommit(false)}>
+      <Dialog open={warn !== null} onOpenChange={(open) => !open && setWarn(null)}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>{t("Commit while the agent works?")}</DialogTitle>
-            <DialogDescription>{t("The agent is still running and may be partway through editing these files. The commit takes every change as it is right now.")}</DialogDescription>
+            <DialogTitle>{warn?.kind === "files" ? t("Change the files while the agent works?") : t("Commit while the agent works?")}</DialogTitle>
+            <DialogDescription>
+              {warn?.kind === "files"
+                ? t("The agent is still running. The files of this repository change under its hands, and it may go on from what it read before.")
+                : t("The agent is still running and may be partway through editing these files. The commit takes every change as it is right now.")}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" autoFocus onClick={() => setWarnCommit(false)}>
+            <Button variant="ghost" autoFocus onClick={() => setWarn(null)}>
               {t("Wait")}
             </Button>
             <Button
               onClick={() => {
-                setWarnCommit(false);
-                commitNow(true);
+                warn?.go();
+                setWarn(null);
               }}
             >
-              {t("Commit all anyway")}
+              {warn?.kind === "files" ? t("Go on anyway") : t("Commit all anyway")}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -389,10 +478,10 @@ export function ChangesTab({ room, items, running }: { room: string; items: Feed
                     const current = confirm;
                     setConfirm(null);
                     if (current.kind === "file") {
-                      void act(current.file.path, () => shell().gitDiscardFile(room, current.file.path));
+                      void act(current.file.path, () => shell().gitDiscardFile(room, repo, current.file.path));
                     } else {
                       setDiscardingHunk(diff?.path === current.file.path ? parseDiff(diff.text).hunks.indexOf(current.hunk) : null);
-                      void act(current.file.path, () => shell().gitDiscardHunk(room, current.file.path, current.hunk)).finally(() => setDiscardingHunk(null));
+                      void act(current.file.path, () => shell().gitDiscardHunk(room, repo, current.file.path, current.hunk)).finally(() => setDiscardingHunk(null));
                     }
                   }}
                 >

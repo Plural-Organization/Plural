@@ -286,13 +286,23 @@ async function sessionFolder(room: string): Promise<string> {
   if (typeof path !== "string") throw new Error("the engine does not know where that session works");
   return path;
 }
-ipcMain.handle("plural:git-status", async (_event, room: string) => git.status(await sessionFolder(room)));
-ipcMain.handle("plural:git-diff", async (_event, room: string, path: string) => git.diff(await sessionFolder(room), String(path)));
-ipcMain.handle("plural:git-discard-file", async (_event, room: string, path: string) => git.discardFile(await sessionFolder(room), String(path)));
-ipcMain.handle("plural:git-discard-hunk", async (_event, room: string, path: string, hunk: string) => git.discardHunk(await sessionFolder(room), String(path), String(hunk)));
-ipcMain.handle("plural:git-stage", async (_event, room: string, paths: string[]) => git.stage(await sessionFolder(room), Array.isArray(paths) ? paths.map(String) : []));
-ipcMain.handle("plural:git-unstage", async (_event, room: string, paths: string[]) => git.unstage(await sessionFolder(room), Array.isArray(paths) ? paths.map(String) : []));
-ipcMain.handle("plural:git-commit", async (_event, room: string, message: string, all: boolean) => git.commit(await sessionFolder(room), String(message), all === true));
+// One of the folder's repositories, named by its path in it; "" is the folder itself.
+async function repository(room: string, repo: string): Promise<string> {
+  return git.repositoryFolder(await sessionFolder(room), String(repo));
+}
+ipcMain.handle("plural:git-repositories", async (_event, room: string) => git.repositories(await sessionFolder(room)));
+ipcMain.handle("plural:git-status", async (_event, room: string, repo: string) => git.status(await repository(room, repo)));
+ipcMain.handle("plural:git-diff", async (_event, room: string, repo: string, path: string) => git.diff(await repository(room, repo), String(path)));
+ipcMain.handle("plural:git-discard-file", async (_event, room: string, repo: string, path: string) => git.discardFile(await repository(room, repo), String(path)));
+ipcMain.handle("plural:git-discard-hunk", async (_event, room: string, repo: string, path: string, hunk: string) => git.discardHunk(await repository(room, repo), String(path), String(hunk)));
+ipcMain.handle("plural:git-stage", async (_event, room: string, repo: string, paths: string[]) => git.stage(await repository(room, repo), Array.isArray(paths) ? paths.map(String) : []));
+ipcMain.handle("plural:git-unstage", async (_event, room: string, repo: string, paths: string[]) => git.unstage(await repository(room, repo), Array.isArray(paths) ? paths.map(String) : []));
+ipcMain.handle("plural:git-commit", async (_event, room: string, repo: string, message: string, all: boolean) => git.commit(await repository(room, repo), String(message), all === true));
+ipcMain.handle("plural:git-branches", async (_event, room: string, repo: string) => git.branches(await repository(room, repo)));
+ipcMain.handle("plural:git-switch", async (_event, room: string, repo: string, ref: string) => git.switchBranch(await repository(room, repo), String(ref)));
+ipcMain.handle("plural:git-create-branch", async (_event, room: string, repo: string, name: string) => git.createBranch(await repository(room, repo), String(name)));
+ipcMain.handle("plural:git-fetch", async (_event, room: string, repo: string) => git.fetchRemote(await repository(room, repo)));
+ipcMain.handle("plural:git-pull", async (_event, room: string, repo: string) => git.pull(await repository(room, repo)));
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));
