@@ -174,8 +174,11 @@ class ContextSearchTool(TypedTool[SearchArgs]):
         args_model=SearchArgs,
         guidelines=(
             "Before you guess at how this organization does something (its conventions, "
-            "decisions, names, where things run), search its context with `context_search`. Say "
-            "which page you relied on.",
+            "decisions, names, where things run), or when asked about its work (a ticket, a "
+            "decision, who did what, the state of something), search with `context_search` "
+            "first: one call covers the organization's pages and the services its channel "
+            "connected. Say which page you relied on, or which service with its link. Call a "
+            "service's own tools after that, when you need more than the search gave.",
         ),
     )
 
