@@ -36,7 +36,18 @@ class ToolSpec:
     # How to install it by hand; an npm package the host can also install itself.
     command: str
     package: str | None
+    # How to sign in, as a person reads it: a command, or what to do in the CLI's first run.
     login: str
+    # What a terminal runs for it. A CLI that signs in on its first run ("run gemini once and
+    # sign in with Google") is run itself; `login` is never run when it is not a command.
+    sign_in: str
+
+
+def sign_in_command(binary: str, login: str) -> str:
+    """`login` when it is a command of the CLI's own (`codex login`), else the CLI alone."""
+    words = login.split()
+    safe = all(word.replace("-", "").replace("_", "").isalnum() for word in words)
+    return login if words[:1] == [binary] and safe else binary
 
 
 def _spec(provider: type[CliProvider]) -> ToolSpec:
@@ -48,6 +59,7 @@ def _spec(provider: type[CliProvider]) -> ToolSpec:
         command=provider.install,
         package=provider.install.removeprefix(NPM_INSTALL) if npm else None,
         login=provider.login,
+        sign_in=sign_in_command(provider.binary, provider.login),
     )
 
 
@@ -86,6 +98,7 @@ def describe(spec: ToolSpec) -> dict[str, object]:
         "command": manual_command(spec.id),
         "canInstall": install_command(spec.id) is not None,
         "login": spec.login,
+        "signIn": spec.sign_in,
     }
 
 

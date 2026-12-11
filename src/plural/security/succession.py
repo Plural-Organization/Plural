@@ -35,13 +35,20 @@ def verify_succession(
 ) -> SuccessionClaims:
     """The claims, when `current_key` signed them for this room and successor and they are fresh."""
     claims = read_succession(statement)
-    body_b64, signature = statement.split(".")
     if claims.room != room or claims.from_key != current_key or claims.to_key != new_key:
         raise InvalidSuccession("the statement is for another room or another key")
     if claims.exp <= now:
         raise InvalidSuccession("the statement has expired")
+    return verify_signed_succession(statement)
+
+
+def verify_signed_succession(statement: str) -> SuccessionClaims:
+    """The claims, when the key they name as the old host's signed them. Not whether they are
+    fresh, nor whether that key ever held the room: the caller knows which key it trusts."""
+    claims = read_succession(statement)
+    body_b64, signature = statement.split(".")
     try:
-        verifier = TokenVerifier.from_b64(current_key)
+        verifier = TokenVerifier.from_b64(claims.from_key)
     except ValueError as error:
         raise InvalidSuccession("not a public key") from error
     if not verifier.verify_proof(b64decode(body_b64), signature):

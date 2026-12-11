@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from typing import Final
 
+from plural.security.private import close, private_dir
+
 SOCKET_NAME: Final = "daemon.sock"
 # sun_path holds 104 bytes on macOS and 108 on Linux, with the terminating zero.
 MAX_PATH_BYTES: Final = 100
@@ -39,7 +41,7 @@ def listen(path: Path) -> socket.socket:
             "(PLURAL_DAEMON_SOCKET) or a shorter data directory"
         )
     directory = path.parent
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    private_dir(directory)
     _require_private(directory)
     _clear_stale(path)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -69,7 +71,11 @@ def _require_private(directory: Path) -> None:
     if info.st_uid != os.getuid():
         raise LocalSocketError(f"{directory} belongs to another user")
     if info.st_mode & 0o077:
-        raise LocalSocketError(f"{directory} is open to other users: run chmod 700 on it")
+        # The person's own folder, left open by an older version or a backup: close it, which is
+        # what the socket asks for, rather than leave the apps with no way to the daemon.
+        close(directory)
+        if directory.stat().st_mode & 0o077:
+            raise LocalSocketError(f"{directory} is open to other users: run chmod 700 on it")
 
 
 def _clear_stale(path: Path) -> None:

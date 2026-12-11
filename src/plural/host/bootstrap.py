@@ -24,6 +24,7 @@ from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
+from plural.agent.tools.extra.channel_chat import ChannelReadTool
 from plural.agent.tools.extra.colleagues import AskColleagueTool
 from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
@@ -36,6 +37,7 @@ from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
+from plural.core.errors import Conflict
 from plural.core.policy.engine import Policy
 from plural.host.account import AccountError, AccountStore
 from plural.host.actor import SessionActor
@@ -44,6 +46,7 @@ from plural.host.approval_registry import ApprovalRegistry
 from plural.host.attachments import AttachmentVault
 from plural.host.board_desk import InboxDesk, InboxPreview
 from plural.host.briefing import BriefingService
+from plural.host.channel_chat import Briefs, ChannelChat
 from plural.host.chat_import import ChatDesk
 from plural.host.colleagues import HubColleagues
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
@@ -83,9 +86,9 @@ from plural.host.repo import git_branch
 from plural.host.room_questions import RoomQuestions
 from plural.host.routing import build_helper
 from plural.host.system import SystemClock, UlidGenerator
-from plural.host.transport.base import HostTransport
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
+from plural.host.transport.relay_switch import RelaySwitch
 from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
 from plural.protocol.events import HostHandedOver
@@ -93,13 +96,17 @@ from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import HOST_PARTICIPANT_ID, Participant, Role
 from plural.security.accounts_key import AccountsKey
 from plural.security.keys import load_or_create_host_key
+from plural.security.private import private_dir
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION
+from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION, RELAY
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
+
+# How long turning the relay on waits for it to take the room in.
+RELAY_ANSWER_S = 10.0
 
 
 class Closable(Protocol):
@@ -111,13 +118,18 @@ class Host:
     room: str
     actor: SessionActor
     inbox: Inbox
-    transport: HostTransport
+    # The way in on this computer, always open, and the one from other computers (ADR 0038).
+    local: DirectTransport
+    relay: RelaySwitch
     store: SqliteEventStore
     agent_run: AgentRun
     invites: InviteBook
     room_link: RoomLink
     host_token: str
-    host_link: str
+    # Where the room is reached now: at the relay while that is on, else at `local_url`.
+    url: str
+    local_url: str
+    handover: HandoverDesk
     mcp: McpHub | None = None
     web_search: WebSearchSlot | None = None
     import_url: str | None = None
@@ -127,6 +139,8 @@ class Host:
     shown: HubPresence | None = None
     # The pinned pages of the room's organization and channel, kept fresh; None for a private room.
     org_context: OrgContext | None = None
+    # The newest messages of the room's channel, kept fresh; None for a private room.
+    channel_chat: ChannelChat | None = None
     # The room's connector tools, kept fresh; None for a private room.
     connectors: RoomConnectors | None = None
     # The room's skills from the hub, written to its skills folder; None for a private room.
@@ -139,19 +153,76 @@ class Host:
     displaced: asyncio.Event = field(default_factory=asyncio.Event)
     # Said once the relay has taken this host in, for whoever must not look for it before.
     announce: Callable[[], None] | None = None
+    # Said when `url` changed, for whoever wrote the links down.
+    moved: Callable[[], None] | None = None
+    _switching: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    @property
+    def host_link(self) -> str:
+        return f"{self.url}?token={self.host_token}"
+
+    @property
+    def local_link(self) -> str:
+        """The host's own way in, which never leaves this computer."""
+        return f"{self.local_url}?token={self.host_token}"
+
+    async def go_online(self, relay_url: str) -> None:
+        """Opens the room to other computers through the relay. The room goes on as it was; when the
+        relay does not take it in, it stays on this computer and the reason is raised."""
+        async with self._switching:
+            if self.relay.link is not None:
+                return
+            self._require_movable()
+            link = self.relay.turn_on(relay_url)
+            try:
+                await asyncio.wait_for(link.settled(), RELAY_ANSWER_S)
+            except TimeoutError:
+                await self.relay.turn_off()
+                raise Conflict(link.problem or "the relay does not answer, try again") from None
+            except BaseException:
+                await self.relay.turn_off()
+                raise
+            await self.store.set_meta(RELAY, "on")
+            self._move(f"{relay_url.rstrip('/')}/{self.room}")
+
+    async def go_offline(self) -> None:
+        """Closes the room to other computers: everyone who came through the relay is let go."""
+        async with self._switching:
+            if self.relay.link is None:
+                return
+            self._require_movable()
+            await self.store.set_meta(RELAY, "off")
+            self._move(self.local_url)
+            await self.relay.turn_off()
+
+    def _require_movable(self) -> None:
+        if self.shown is not None and self.shown.channel is not None:
+            raise Conflict("this room is shared in a channel: stop sharing it there first")
+        if self.handover.frozen:
+            raise Conflict("this room is being handed over")
+
+    def _move(self, url: str) -> None:
+        self.url = self.invites.link_base = self.room_link.link_base = url
+        if self.moved is not None:
+            self.moved()
 
     async def serve(self) -> None:
         try:
             async with asyncio.TaskGroup() as group:
                 group.create_task(self.actor.run(), name="actor")
-                group.create_task(self.transport.serve(self.inbox), name="transport")
+                group.create_task(self.local.serve(self.inbox), name="local")
+                group.create_task(self.relay.serve(self.inbox), name="relay_switch")
                 group.create_task(self._leave_when_displaced(), name="displaced")
-                if self.announce is not None and isinstance(self.transport, RelayLink):
-                    group.create_task(self._announce_when_taken_in(self.transport), name="announce")
+                if self.announce is not None and self.relay.link is not None:
+                    group.create_task(
+                        self._announce_when_taken_in(self.relay.link), name="announce"
+                    )
                 if self.chat_link is not None:
                     group.create_task(self.chat_link.serve(), name="mcp_link")
                 if self.org_context is not None:
                     group.create_task(self.org_context.run(), name="org_context")
+                if self.channel_chat is not None:
+                    group.create_task(self.channel_chat.run(), name="channel_chat")
                 if self.connectors is not None:
                     group.create_task(self.connectors.run(), name="connectors")
                 if self.hub_skills is not None:
@@ -171,6 +242,7 @@ class Host:
         raise HandedAway
 
     async def close(self) -> None:
+        self.local.close()
         if self.mcp is not None:
             await self.mcp.close()
         await self.agent_run.close()
@@ -275,6 +347,9 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
     except FileNotFoundError as error:
         raise ConfigError(f"the workspace {settings.workspace} does not exist") from error
     imported = await _foreign(settings)
+    # The host key, the keys and every session live here: closed to other users on this computer,
+    # whatever made the folder before (an older version, a client, a restored backup).
+    await asyncio.to_thread(private_dir, settings.state_dir)
     database = settings.state_dir / "sessions" / f"{room}.db"
     try:
         lock = await asyncio.to_thread(SessionLock.take, database)
@@ -401,6 +476,12 @@ async def _assemble(
     )
     # A room shown in a channel reads what its organization and channel wrote down (ADR 0027).
     org_context = OrgContext(hub_client, room=room) if shared else None
+    # ...and the team chat of that channel, so a short request can be read in its light.
+    channel_chat = (
+        ChannelChat(hub_client, organization=org_context.organization)
+        if org_context is not None
+        else None
+    )
 
     async def skills_changed() -> None:
         await skills.refresh()
@@ -441,6 +522,9 @@ async def _assemble(
         tools.register(ContextSearchTool(org_context))
         tools.register(ContextReadTool(org_context))
         tools.register(ContextProposeTool(org_context))
+    if channel_chat is not None:
+        # Core like the context tools: the agent should not have to find them first.
+        tools.register(ChannelReadTool(channel_chat))
     # A room shown in a channel asks the other rooms of its organization (ADR 0032).
     org_sessions = (
         OrgSessions(hub_client, room=room, repo=lambda: settings.workspace.name) if shared else None
@@ -461,7 +545,7 @@ async def _assemble(
             skills=skills,
             agents=agents,
             plugins=plugins,
-            org=org_context,
+            org=Briefs(org_context, channel_chat) if org_context is not None else None,
             tool_rules=tools.guidelines(),
         ),
         tool_ctx=ToolCtx(workspace=workspace, backend=LocalBackend()),
@@ -486,7 +570,13 @@ async def _assemble(
     pending = await _meta_json(store, "handover_pending")
     handed_over = HostHandedOver.model_validate(pending) if pending else None
     displaced = asyncio.Event()
-    room_url = settings.room_url(room)
+    if settings.relay_url:
+        local = DirectTransport.on_loopback()
+        local_url = f"{local.url}/{room}"
+    else:
+        local = DirectTransport(host=settings.bind_host, port=settings.port)
+        local_url = settings.room_url(room)
+    room_url = local_url if settings.relay_on_request else settings.room_url(room)
     invites = InviteBook(clock=clock, link_base=room_url)
     link_code = await store.meta("room_link")
     if link_code is None:
@@ -504,6 +594,17 @@ async def _assemble(
         previous_hosts={str(key): str(value) for key, value in previous_hosts.items()},
         issued={str(key): str(value) for key, value in issued.items()},
     )
+    relay = RelaySwitch(
+        lambda url: RelayLink(
+            url=url,
+            room=room,
+            signer=signer,
+            preview=actor.preview,
+            entitlement=AccountStore(state_dir).certificate,
+            on_displaced=lambda: inbox.put(HostDisplaced()),
+            on_status=lambda ok, why, retry: inbox.put(RelayStateChanged(ok, why, retry)),
+        )
+    )
     handover_desk = HandoverDesk(
         room=room,
         signer=signer,
@@ -512,13 +613,15 @@ async def _assemble(
         ids=ids,
         clock=clock,
         # The relay is what hands the room to another host; a direct address cannot move.
-        allowed=bool(settings.relay_url),
+        allowed=lambda: relay.link is not None,
     )
     host = Participant(id=HOST_PARTICIPANT_ID, name=settings.host_name, role=Role.HOST)
     shown = await open_hub_presence(settings, room, store, lambda: actor.state, client=hub_client)
     if org_context is not None and shown is not None:
         presence = shown
         org_context.follow(lambda: presence.channel)
+        if channel_chat is not None:
+            channel_chat.follow(lambda: presence.channel)
         if connectors is not None:
             connectors.follow(lambda: presence.channel)
         if hub_skills is not None:
@@ -600,31 +703,24 @@ async def _assemble(
     if room_questions is not None:
         actor.answer_hub_through(room_questions)
     await actor.start()
-    transport: HostTransport = (
-        RelayLink(
-            url=settings.relay_url,
-            room=room,
-            signer=signer,
-            preview=actor.preview,
-            entitlement=AccountStore(state_dir).certificate,
-            on_displaced=lambda: inbox.put(HostDisplaced()),
-            on_status=lambda ok, why, retry: inbox.put(RelayStateChanged(ok, why, retry)),
-        )
-        if settings.relay_url
-        else DirectTransport(host=settings.bind_host, port=settings.port)
-    )
+    if settings.relay_url and not settings.relay_on_request:
+        relay.turn_on(settings.relay_url)
+    await store.set_meta(RELAY, "off" if relay.link is None else "on")
     host_token = gateway.issue(host)
     return Host(
         room=room,
         actor=actor,
         inbox=inbox,
-        transport=transport,
+        local=local,
+        relay=relay,
         store=store,
         agent_run=agent_run,
         invites=invites,
         room_link=room_link,
         host_token=host_token,
-        host_link=f"{room_url}?token={host_token}",
+        url=room_url,
+        local_url=local_url,
+        handover=handover_desk,
         mcp=mcp,
         code_mode=code_mode,
         web_search=web_search,
@@ -633,6 +729,7 @@ async def _assemble(
         plugins=plugins,
         shown=shown,
         org_context=org_context,
+        channel_chat=channel_chat,
         connectors=connectors,
         hub_skills=hub_skills,
         room_questions=room_questions,
@@ -700,7 +797,7 @@ async def _hub_admission(
         clock=clock,
         urls=(settings.room_url(room),),
         banned=await _meta_names(store, "hub_banned"),
-        # Who the host let write, kept for all of this computer's rooms.
+        # Who the host let write, by channel, for all of this computer's rooms in it.
         writers=settings.state_dir / "hub_writers.json",
     )
 

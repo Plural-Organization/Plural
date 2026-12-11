@@ -122,8 +122,9 @@ async function send(parsed: Parsed, options: ForwardOptions, defaultTimeoutMs: n
         response.on("data", (chunk: Buffer) => {
           size += chunk.length;
           if (size > MAX_REPLY_BYTES) {
-            call.destroy();
+            // Settled first: Bun ends the response inside destroy(), and the end would win.
             done(refused("too_large", "The engine's answer is too large."));
+            call.destroy();
             return;
           }
           chunks.push(chunk);

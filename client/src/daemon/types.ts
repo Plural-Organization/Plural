@@ -18,6 +18,8 @@ export interface StartedRoom {
   room: string;
   guest_link: string;
   host_link: string;
+  /** The host's way in on this computer, the same whether the relay is on or off; `host_link` equals it while it is off. Empty or left out from an older host. */
+  local_link?: string;
   folder: string;
   title: string | null;
   agent: string;
@@ -83,6 +85,8 @@ export interface RoomOptions {
   agent?: AgentChoice;
   /** The relay to go through: empty for the Plural relay. Left out: the one this computer uses. */
   relay?: string;
+  /** Stay off the relay until `setRoomRelay` opens the room to others. An older daemon ignores it and starts on the relay. */
+  relayOnRequest?: boolean;
   /** A room that stays on this computer, with no relay: for the apps on this computer only. */
   local?: boolean;
   /** The hub channel to share the room in. Left out: the room is private and the hub never hears of it. */
@@ -161,7 +165,11 @@ export interface AgentToolInfo {
   installed: boolean;
   command: string;
   canInstall: boolean;
+  /** How to sign in, as a person reads it: a command, or what to do in its first run. */
   login: string;
+  /** What a terminal on that computer runs to sign in. Absent from a daemon that predates it,
+   * which can run a sign-in only for `claude` and `codex`. */
+  signIn?: string;
 }
 
 export interface AgentCatalog {
@@ -171,7 +179,8 @@ export interface AgentCatalog {
   tools: AgentToolInfo[];
 }
 
-export type AgentTool = "claude" | "codex";
+/** The id of a command line agent the daemon lists in `AgentCatalog.tools`. */
+export type AgentTool = string;
 
 // The chat apps this computer can connect (`GET /v1/bridges`). A client keeps no list of services or of the fields
 // each needs: this is the list.

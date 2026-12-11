@@ -121,6 +121,9 @@ class OrgMember(Model):
     pronouns: str | None = Field(default=None, max_length=40)
     about: str | None = Field(default=None, max_length=190)
     avatar: AvatarImage | None = None
+    # An owner or admin lets this person's agents write the channels' context without a person
+    # taking each page in. The organization's own context still waits as proposed (ADR 0027).
+    agent_writes_context: bool = False
 
 
 class OrganizationView(Model):
@@ -162,11 +165,12 @@ class MemberUpdate(HubWrite):
 
     role: OrgRole | None = None
     billing_role: BillingRole | None = None
+    agent_writes_context: bool | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "MemberUpdate":
-        if self.role is None and self.billing_role is None:
-            raise ValueError("name a role or a billing role")
+        if self.role is None and self.billing_role is None and self.agent_writes_context is None:
+            raise ValueError("name a role, a billing role or agent_writes_context")
         return self
 
 
@@ -276,6 +280,9 @@ class SharedRoom(Model):
     status: RoomStatus
     # None: the room cannot be joined from outside the host's computer.
     url: RoomUrl | None = None
+    # The key the host proves before a client says who it is (ADR 0037): `host_machine` is made from
+    # it. None: the host does not offer the sealed channel.
+    host_key: Key32 | None = None
     # What the agent is doing or last said, in one line, for a preview in the channel's list.
     activity: str | None = Field(default=None, max_length=160)
     # How many people are in the room now, the host included.
@@ -298,6 +305,9 @@ class SharedRoomPublish(HubWrite):
     people: int = Field(default=0, ge=0)
     # None keeps what the room had, so a host sharing again after a restart does not open it.
     visibility: RoomVisibility | None = None
+    # The key of `host_machine`, from a host that offers the sealed channel. Left out, the room has
+    # none: the host sharing it now does not offer the channel.
+    host_key: Key32 | None = None
 
 
 class SharedRoomUpdate(HubWrite):
@@ -305,7 +315,8 @@ class SharedRoomUpdate(HubWrite):
 
     A host sends its heartbeat this way, so it cannot bring back a room that was made private.
     Only the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.
-    `owner_account_id` hands the room over and is sent alone.
+    `owner_account_id` hands the room over and is sent alone. `host_key` is kept until it is sent
+    again, and goes when `host_machine` changes without it.
     """
 
     status: RoomStatus | None = None
@@ -317,13 +328,21 @@ class SharedRoomUpdate(HubWrite):
     activity: str | None = Field(default=None, max_length=160)
     people: int | None = Field(default=None, ge=0)
     visibility: RoomVisibility | None = None
+    host_key: Key32 | None = None
 
     @model_validator(mode="after")
     def changes_something(self) -> "SharedRoomUpdate":
         sent = self.model_fields_set
         if not sent:
             raise ValueError("name something to change")
-        for field in ("status", "host_machine", "owner_account_id", "people", "visibility"):
+        for field in (
+            "status",
+            "host_machine",
+            "owner_account_id",
+            "people",
+            "visibility",
+            "host_key",
+        ):
             if field in sent and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be cleared")
         if "owner_account_id" in sent and len(sent) > 1:
@@ -812,6 +831,7 @@ class TopicPage(Model):
 # What one page may hold, and how much of a scope's pinned pages an agent reads in whole.
 CONTEXT_BODY_MAX = 50_000
 CONTEXT_PINNED_MAX = 8_000
+CONTEXT_SECTION_MAX = 400
 # Edits by one person this close together make one version, so typing does not fill the history.
 CONTEXT_VERSION_GAP_S = 600
 ContextTitle = Annotated[str, Field(max_length=120)]
@@ -924,16 +944,65 @@ class ContextRevisionPage(Model):
     items: tuple[ContextRevision, ...] = Field(max_length=200)
 
 
+ConnectorName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
+ConnectorUrl = Annotated[str, Field(max_length=2048, pattern=r"^https?://[^\s]+$")]
+# How many of one connector's results a search of the context takes, and how long a title is.
+CONNECTOR_HITS_MAX = 5
+CONNECTOR_HIT_TITLE_MAX = 300
+
+
 class ContextHit(Model):
     """A search result: the page, and the lines of it that matched."""
 
     entry: ContextEntry
     snippet: str = Field(max_length=600)
     score: float = Field(ge=0)
+    # The headings above the lines that matched, outermost first and joined by " > " (ADR 0035);
+    # none when they are before the page's first heading, or the hub does not cut pages.
+    section: str | None = Field(default=None, max_length=CONTEXT_SECTION_MAX)
+
+
+class ConnectorHit(Model):
+    """What a connector's own search found for the question (ADR 0036). The words are the
+    service's, not the organization's pages: read as what someone outside wrote."""
+
+    connector_id: ResourceId
+    connector: ConnectorName
+    title: str = Field(max_length=CONNECTOR_HIT_TITLE_MAX)
+    snippet: str = Field(max_length=600)
+    # Where the thing is in the service, when its search said.
+    link: str | None = Field(default=None, max_length=2048)
 
 
 class ContextSearchPage(Model):
     items: tuple[ContextHit, ...] = Field(max_length=20)
+    # Asked for with `live`: what the channel's connectors found, each connector's best first,
+    # and the connectors that did not answer in time.
+    elsewhere: tuple[ConnectorHit, ...] = Field(default=(), max_length=40)
+    unreachable: tuple[ResourceId, ...] = ()
+
+
+class ContextSearchRecord(Model):
+    """One search of the context, for the organization's owners and admins (ADR 0035): who asked,
+    for whom, where, and which pages came back. What was asked is not kept."""
+
+    id: ResourceId
+    organization_id: ResourceId
+    # None for a search of the whole organization.
+    channel_id: ResourceId | None = None
+    account_id: ResourceId
+    # Whose question it answers when Plural searched from the chat (ADR 0033).
+    on_behalf: ResourceId | None = None
+    # Whether the model that reads meaning took part, or the search went by words alone.
+    by_meaning: bool
+    # The pages found, best first.
+    pages: tuple[ResourceId, ...] = Field(max_length=20)
+    at: AwareDatetime
+
+
+class ContextSearchLog(Model):
+    items: tuple[ContextSearchRecord, ...] = Field(max_length=200)
+    next_cursor: Cursor | None = None
 
 
 class ContextBrief(Model):
@@ -944,6 +1013,8 @@ class ContextBrief(Model):
     channel_id: ResourceId
     organization: tuple[ContextEntry, ...] = Field(max_length=200)
     channel: tuple[ContextEntry, ...] = Field(max_length=200)
+    # The channel's connectors a search of the context asks too, by their titles (ADR 0036).
+    searched: tuple[DisplayName, ...] = Field(default=(), max_length=200)
 
 
 # -- Skills on the hub (ADR 0031) --------------------------------------------------------------
@@ -1072,9 +1143,15 @@ class RoomQuestionAnswer(HubWrite):
 
 # -- Connectors (ADR 0030) ---------------------------------------------------------------------
 
+
 # The name a connector's tools carry for the agent: `github__get_issue`.
-ConnectorName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
-ConnectorUrl = Annotated[str, Field(max_length=2048, pattern=r"^https?://[^\s]+$")]
+class ConnectorSearch(Model):
+    """Which of a connector's tools finds things by a question, so a search of the context asks
+    it too (ADR 0036). Whoever adds the connector says so; the hub never guesses."""
+
+    tool: str = Field(min_length=1, max_length=128)
+    # The tool's argument that takes the question.
+    argument: str = Field(default="query", pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 
 class Connector(Model):
@@ -1094,6 +1171,8 @@ class Connector(Model):
     # Set for a personal connector: whose account it signs in as.
     owner_account_id: ResourceId | None = None
     has_token: bool
+    # Set when a search of the context asks this connector too.
+    search: ConnectorSearch | None = None
     created_by: ResourceId
     created_at: AwareDatetime
 
@@ -1105,6 +1184,13 @@ class ConnectorCreate(HubWrite):
     # Sent once, kept on the hub and never given back.
     token: str | None = Field(default=None, min_length=1, max_length=4096)
     personal: bool = False
+    search: ConnectorSearch | None = None
+
+
+class ConnectorUpdate(HubWrite):
+    """Says which tool searches, or with `search` null that none does."""
+
+    search: ConnectorSearch | None = None
 
 
 class ConnectorPage(Model):
@@ -1406,6 +1492,8 @@ class HubContract(BaseModel):
     context_entry_page: ContextEntryPage
     context_revision_page: ContextRevisionPage
     context_search_page: ContextSearchPage
+    context_search_record: ContextSearchRecord
+    context_search_log: ContextSearchLog
     context_brief: ContextBrief
     connector: Connector
     connector_create: ConnectorCreate
@@ -1414,6 +1502,7 @@ class HubContract(BaseModel):
     connector_tool_page: ConnectorToolPage
     connector_call: ConnectorCall
     connector_result: ConnectorResult
+    connector_update: ConnectorUpdate
     connector_call_page: ConnectorCallPage
     connector_consent: ConnectorConsent
     connector_consent_page: ConnectorConsentPage

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { absorb, emptyFeed, Projection, withNotice, type Event } from "../src";
+import { absorb, ATTACHED_NOTICE, emptyFeed, Projection, withNotice, type Event } from "../src";
 
 test("the same notice again in a row is one line with a count", () => {
   let feed = emptyFeed();
@@ -27,4 +27,11 @@ test("someone put out is named, not shown by their id", () => {
   projection.apply(at(2, revoked));
   const feed = absorb(emptyFeed(), revoked, projection);
   expect(feed.items[0]).toMatchObject({ kind: "notice", text: "access revoked for Member B" });
+});
+
+test("a file attached is a line the screen can tell from the conversation", () => {
+  const attached = { type: "attachment.added", attachment: { id: "a_1", name: "plan.pdf", owner_id: "p_alia" } } as unknown as Event;
+  const feed = absorb(emptyFeed(), attached, new Projection());
+  expect(feed.items).toHaveLength(1);
+  expect(feed.items[0]).toMatchObject({ kind: "notice", tone: "dim", code: ATTACHED_NOTICE });
 });

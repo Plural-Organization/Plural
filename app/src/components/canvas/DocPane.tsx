@@ -71,7 +71,7 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
           <span className="min-w-0 truncate text-xs font-medium">{doc.title}</span>
         )}
         <span aria-live="polite" className="shrink-0 text-2xs text-muted-foreground">
-          {doc.live ? <span className="live-tool-shine">{t("agent is writing")}</span> : doc.kind === "site" ? t("live preview") : t("{count} lines", { count: String(lineCount(doc.text)) })}
+          {doc.live ? t("agent is writing") : doc.kind === "site" ? t("live preview") : t("{count} lines", { count: String(lineCount(doc.text)) })}
         </span>
         <span className="grow" />
         {doc.kind === "site" ? null : (

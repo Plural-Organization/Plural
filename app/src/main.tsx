@@ -13,6 +13,12 @@ import "./index.css";
 // Before the first render reads them.
 adoptWebSettings(window.localStorage);
 applyAppearance();
+// Loops pause while the window is not in front (index.css). Focus that moves into a frame (the preview)
+// still counts as in front, so the check waits for the move to settle.
+const markFocus = () => setTimeout(() => document.documentElement.toggleAttribute("data-unfocused", !document.hasFocus()));
+window.addEventListener("focus", markFocus);
+window.addEventListener("blur", markFocus);
+markFocus();
 if (shell().kind === "browser") watchPhone();
 // A pairing link carries the computer's key in its fragment: keep it for this tab, then take it out of the address.
 takePairing(window.location, window.history);

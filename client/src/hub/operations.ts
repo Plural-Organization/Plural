@@ -194,6 +194,14 @@ export interface NewConnector {
   /** Kept on the hub; never shown again. */
   token?: string;
   personal?: boolean;
+  /** Which of its tools a search of the context asks too (ADR 0036). */
+  search?: ConnectorSearch;
+}
+
+/** The tool of a connector that finds things by a question, and its argument for the question. */
+export interface ConnectorSearch {
+  tool: string;
+  argument?: string;
 }
 
 export interface RoomChange {
@@ -217,6 +225,8 @@ export interface MemberChange {
   /** `owner` transfers ownership: the current owner becomes an admin. */
   role?: OrgRole;
   billingRole?: BillingRole;
+  /** Their agents write the channels' context without review (ADR 0027); owner or admin. */
+  agentWritesContext?: boolean;
 }
 
 /** What a person sends to a colleague in the same organization (ADR 0026). */
@@ -287,6 +297,7 @@ export function createHub(transport: HubTransport) {
         body: {
           ...(change.role === undefined ? {} : { role: change.role }),
           ...(change.billingRole === undefined ? {} : { billing_role: change.billingRole }),
+          ...(change.agentWritesContext === undefined ? {} : { agent_writes_context: change.agentWritesContext }),
         },
       });
     },
@@ -471,8 +482,14 @@ export function createHub(transport: HubTransport) {
           url: connector.url,
           ...(connector.token ? { token: connector.token } : {}),
           personal: connector.personal ?? false,
+          ...(connector.search ? { search: connector.search } : {}),
         },
       });
+    },
+
+    /** Says which of a connector's tools a search of the context asks too; null for none. */
+    setConnectorSearch(connector: string, search: ConnectorSearch | null): Promise<Connector> {
+      return answer(transport, { method: "PATCH", path: `/v1/connectors/${part(connector)}`, body: { search } });
     },
 
     /** Removes a connector everywhere it was on. */

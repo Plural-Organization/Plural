@@ -19,7 +19,7 @@ const FOLDED = "plural.sidebar.folded";
 const TOPICS_SHOWN = 6;
 
 const DOT: Record<SharedRoom["status"], string> = {
-  running: "bg-success animate-status-pulse",
+  running: "bg-success",
   waiting: "bg-warning",
   idle: "bg-success",
   offline: "bg-muted-foreground/40",
@@ -312,7 +312,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, active, chat
           ) : null}
           {!open && (live.length > 0 || (rooms?.length ?? 0) > 0) ? (
             <span className="flex shrink-0 items-center gap-1.5 text-2xs font-normal tabular-nums text-sidebar-muted-foreground group-hover/channel:hidden">
-              {busy > 0 ? <span className="size-1.5 animate-status-pulse rounded-full bg-success" title={t("{count} sessions at work", { count: String(busy) })} /> : null}
+              {busy > 0 ? <span className="size-1.5 rounded-full bg-success" title={t("{count} sessions at work", { count: String(busy) })} /> : null}
               {live.length > 0 ? <span className="flex items-center gap-0.5" title={t("Discussions")}><MessagesSquareIcon className="size-3" />{live.length}</span> : null}
               {(rooms?.length ?? 0) > 0 ? <span className="flex items-center gap-0.5" title={t("Sessions")}><SquareTerminalIcon className="size-3" />{rooms!.length}</span> : null}
             </span>

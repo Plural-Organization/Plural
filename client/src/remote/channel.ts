@@ -75,14 +75,19 @@ export class Channel {
     private readonly receiveKey: CryptoKey,
   ) {}
 
-  static async derive(privateKey: CryptoKey, peer: string, transcript: Transcript): Promise<Channel> {
+  static derive(privateKey: CryptoKey, peer: string, transcript: Transcript): Promise<Channel> {
+    return Channel.agree(privateKey, peer, text(lines(transcript)), { prefix: PREFIX, sends: "to-daemon", receives: "to-device" });
+  }
+
+  /** One key for each direction, tied to the whole handshake and to what it is for. */
+  static async agree(privateKey: CryptoKey, peer: string, transcript: Uint8Array, use: { prefix: string; sends: string; receives: string }): Promise<Channel> {
     const theirs = await crypto.subtle.importKey("raw", fromBase64url(peer), { name: "X25519" }, false, []);
     const shared = await crypto.subtle.deriveBits({ name: "X25519", public: theirs }, privateKey, 256);
     const material = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
-    const salt = await crypto.subtle.digest("SHA-256", text(lines(transcript)));
-    const key = (direction: string, use: KeyUsage) =>
-      crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: text(`${PREFIX}:${direction}`) }, material, { name: "AES-GCM", length: 256 }, false, [use]);
-    return new Channel(await key("to-daemon", "encrypt"), await key("to-device", "decrypt"));
+    const salt = await crypto.subtle.digest("SHA-256", transcript as Bytes);
+    const key = (direction: string, usage: KeyUsage) =>
+      crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt, info: text(`${use.prefix}:${direction}`) }, material, { name: "AES-GCM", length: 256 }, false, [usage]);
+    return new Channel(await key(use.sends, "encrypt"), await key(use.receives, "decrypt"));
   }
 
   async seal(plain: string): Promise<string> {

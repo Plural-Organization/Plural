@@ -75,6 +75,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "orgs/{id}/connectors"),
     ("POST", "orgs/{id}/connectors"),
     ("DELETE", "connectors/{id}"),
+    ("PATCH", "connectors/{id}"),
     ("GET", "channels/{id}/connectors"),
     ("PUT", "channels/{id}/connectors/{id}"),
     ("DELETE", "channels/{id}/connectors/{id}"),

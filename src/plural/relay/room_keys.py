@@ -1,0 +1,114 @@
+"""Which key and account hold a room, kept across the relay's restarts.
+
+Only a host with a valid certificate is remembered: its account says who the room belongs to, so
+another account cannot take the room while its host is away, and the owner can come back with a
+new key (a reinstall). A host without an account is kept in memory for the room's TTL, as before.
+"""
+
+import os
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Self
+
+import aiosqlite
+import structlog
+
+log = structlog.get_logger(__name__)
+
+# A room whose host has not been seen for this long is forgotten: room ids are random, so nobody
+# can name a room they were never told about, and the table does not grow without end.
+KEPT_S = 30 * 24 * 3600.0
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS rooms (
+    room TEXT PRIMARY KEY,
+    key TEXT NOT NULL,
+    account TEXT NOT NULL,
+    seen_at REAL NOT NULL
+);
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class Holder:
+    key: str
+    account: str
+    seen_at: float
+
+
+class RoomKeys:
+    """The rooms' holders, in memory, written through to SQLite when a file is given."""
+
+    def __init__(
+        self,
+        db: aiosqlite.Connection | None = None,
+        held: dict[str, Holder] | None = None,
+        *,
+        clock: Callable[[], float] = time.time,
+        kept_s: float = KEPT_S,
+    ) -> None:
+        self._db = db
+        self._held = held or {}
+        self._clock = clock
+        self._kept_s = kept_s
+
+    @classmethod
+    async def open(
+        cls, path: Path, *, clock: Callable[[], float] = time.time, kept_s: float = KEPT_S
+    ) -> Self:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
+        db = await aiosqlite.connect(path)
+        try:
+            await db.executescript(SCHEMA)
+            await db.execute("DELETE FROM rooms WHERE seen_at < ?", (clock() - kept_s,))
+            await db.commit()
+            async with db.execute("SELECT room, key, account, seen_at FROM rooms") as cursor:
+                rows = await cursor.fetchall()
+        except BaseException:
+            # A connection left open keeps its thread, and the relay could never exit.
+            await db.close()
+            raise
+        held = {room: Holder(key, account, seen_at) for room, key, account, seen_at in rows}
+        log.info("relay.room_keys_loaded", rooms=len(held))
+        return cls(db, held, clock=clock, kept_s=kept_s)
+
+    def get(self, room: str) -> Holder | None:
+        holder = self._held.get(room)
+        if holder is not None and self._clock() - holder.seen_at > self._kept_s:
+            del self._held[room]
+            return None
+        return holder
+
+    async def hold(self, room: str, key: str, account: str) -> None:
+        """Remembers who holds the room now; called when its host comes and when it leaves."""
+        holder = self._held[room] = Holder(key, account, self._clock())
+        if self._db is None:
+            return
+        try:
+            await self._db.execute(
+                "INSERT INTO rooms (room, key, account, seen_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (room) DO UPDATE SET key = excluded.key, "
+                "account = excluded.account, seen_at = excluded.seen_at",
+                (room, holder.key, holder.account, holder.seen_at),
+            )
+            await self._db.commit()
+        except aiosqlite.Error:
+            # Kept in memory still: the room stays its host's until the relay restarts.
+            log.exception("relay.room_keys_write_failed", room=room)
+
+    async def forget(self, room: str) -> None:
+        """The room went to a host without an account: nobody holds it past the relay's memory."""
+        if self._held.pop(room, None) is None or self._db is None:
+            return
+        try:
+            await self._db.execute("DELETE FROM rooms WHERE room = ?", (room,))
+            await self._db.commit()
+        except aiosqlite.Error:
+            log.exception("relay.room_keys_write_failed", room=room)
+
+    async def close(self) -> None:
+        if self._db is not None:
+            await self._db.close()

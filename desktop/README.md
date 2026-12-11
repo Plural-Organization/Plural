@@ -72,9 +72,9 @@ When the agent needs a decision, it stops and asks. Pick an answer with the mous
 
 ### Changes
 
-The Changes tab reads git in the session's folder: changed files with line counts, each file's diff, staging, discarding (it always asks first) and a commit box that can write the message for you.
+The Changes tab reads git in the session's folder, also when it holds several repositories: pick one, switch its branch, fetch and pull. It shows changed files with line counts, staging, discarding (it always asks first) and a commit box that can write the message for you. Click a file and every change opens in a wide view, in one column or side by side, with the code coloured and the changed words marked; there each change can be staged or discarded by itself.
 
-![The Changes tab with two modified files and the diff of src/app.js](docs/images/changes.png)
+![The changes of a repository side by side, beside the Changes tab](docs/images/changes.png)
 
 ### Branches
 
@@ -200,10 +200,11 @@ On Windows and Linux, `⌘` is `Ctrl`.
 | `1` to `4` | Agent's question | Pick an answer |
 | `↑` `↓` | Quick prompt | Pick the session to send to |
 | `⌘Enter` | Changes commit box | Commit |
+| `⌥↑` `⌥↓` | Wide diff | Go to the previous or the next change |
 | `⌘Z` | Board | Undo your last mark |
 | `Delete` | Board | Delete the selected mark |
 | `/` | Settings | Search settings |
-| `Esc` | Dialogs, mission control, settings | Close |
+| `Esc` | Dialogs, mission control, settings, wide diff | Close |
 
 ## Documentation
 

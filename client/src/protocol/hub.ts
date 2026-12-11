@@ -130,13 +130,16 @@ export interface HubSchema {
   connector_page: ConnectorPage;
   connector_result: ConnectorResult;
   connector_tool_page: ConnectorToolPage;
+  connector_update: ConnectorUpdate;
   context_brief: ContextBrief;
   context_entry: ContextEntry;
   context_entry_create: ContextEntryCreate;
   context_entry_page: ContextEntryPage;
   context_entry_update: ContextEntryUpdate;
   context_revision_page: ContextRevisionPage;
+  context_search_log: ContextSearchLog;
   context_search_page: ContextSearchPage;
+  context_search_record: ContextSearchRecord;
   conversation: Conversation;
   conversation_create: ConversationCreate;
   conversation_page: ConversationPage;
@@ -565,8 +568,20 @@ export interface Connector {
   name: string;
   organization_id: string;
   owner_account_id: string | null;
+  search: ConnectorSearch | null;
   title: string;
   url: string;
+}
+/**
+ * Which of a connector's tools finds things by a question, so a search of the context asks
+ * it too (ADR 0036). Whoever adds the connector says so; the hub never guesses.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorSearch".
+ */
+export interface ConnectorSearch {
+  argument: string;
+  tool: string;
 }
 /**
  * A room's host asks the hub to call a connector's tool for its agent.
@@ -650,6 +665,7 @@ export interface ConnectorConsentPage {
 export interface ConnectorCreate {
   name: string;
   personal?: boolean;
+  search?: ConnectorSearch | null;
   title: string;
   token?: string | null;
   url: string;
@@ -700,6 +716,15 @@ export interface ConnectorTool {
   owner_account_id: string | null;
 }
 /**
+ * Says which tool searches, or with `search` null that none does.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorUpdate".
+ */
+export interface ConnectorUpdate {
+  search?: ConnectorSearch | null;
+}
+/**
  * What every room of a channel starts with: the pinned pages of its organization, then of the
  * channel, each level in tree order. The channel's pages refine the organization's.
  *
@@ -717,6 +742,10 @@ export interface ContextBrief {
    */
   organization: ContextEntry[];
   organization_id: string;
+  /**
+   * @maxItems 200
+   */
+  searched: string[];
 }
 /**
  * One page of what an organization or a channel knows: a title, an icon and a markdown body.
@@ -830,9 +859,176 @@ export interface ContextRevision {
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextSearchLog".
+ */
+export interface ContextSearchLog {
+  /**
+   * @maxItems 200
+   */
+  items: ContextSearchRecord[];
+  next_cursor: string | null;
+}
+/**
+ * One search of the context, for the organization's owners and admins (ADR 0035): who asked,
+ * for whom, where, and which pages came back. What was asked is not kept.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ContextSearchRecord".
+ */
+export interface ContextSearchRecord {
+  account_id: string;
+  at: string;
+  by_meaning: boolean;
+  channel_id: string | null;
+  id: string;
+  on_behalf: string | null;
+  organization_id: string;
+  /**
+   * @maxItems 20
+   */
+  pages:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "ContextSearchPage".
  */
 export interface ContextSearchPage {
+  /**
+   * @maxItems 40
+   */
+  elsewhere: ConnectorHit[];
   /**
    * @maxItems 20
    */
@@ -1034,6 +1230,21 @@ export interface ContextSearchPage {
         ContextHit,
         ContextHit
       ];
+  unreachable: string[];
+}
+/**
+ * What a connector's own search found for the question (ADR 0036). The words are the
+ * service's, not the organization's pages: read as what someone outside wrote.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "ConnectorHit".
+ */
+export interface ConnectorHit {
+  connector: string;
+  connector_id: string;
+  link: string | null;
+  snippet: string;
+  title: string;
 }
 /**
  * A search result: the page, and the lines of it that matched.
@@ -1044,6 +1255,7 @@ export interface ContextSearchPage {
 export interface ContextHit {
   entry: ContextEntry;
   score: number;
+  section: string | null;
   snippet: string;
 }
 /**
@@ -1236,6 +1448,7 @@ export interface MemberEvent {
 export interface OrgMember {
   about: string | null;
   account_id: string;
+  agent_writes_context: boolean;
   avatar: string | null;
   billing_role: BillingRole;
   invite_id: string | null;
@@ -1660,6 +1873,7 @@ export interface OrgMemberPage {
  * via the `definition` "MemberUpdate".
  */
 export interface MemberUpdate {
+  agent_writes_context?: boolean | null;
   billing_role?: BillingRole | null;
   role?: OrgRole | null;
 }
@@ -2013,6 +2227,7 @@ export interface SharedRoom {
    * What the person reading a room may do with it: the hub fills this per reader.
    */
   entry: "owner" | "allowed" | "asked" | "none";
+  host_key: string | null;
   host_machine: string;
   id: string;
   owner_account_id: string;
@@ -2045,6 +2260,7 @@ export interface SharedRoomPage {
  */
 export interface SharedRoomPublish {
   activity?: string | null;
+  host_key?: string | null;
   host_machine: string;
   people?: number;
   repo?: string | null;
@@ -2058,13 +2274,15 @@ export interface SharedRoomPublish {
  *
  * A host sends its heartbeat this way, so it cannot bring back a room that was made private.
  * Only the fields sent change; `title`, `repo`, `url` and `activity` are cleared with `null`.
- * `owner_account_id` hands the room over and is sent alone.
+ * `owner_account_id` hands the room over and is sent alone. `host_key` is kept until it is sent
+ * again, and goes when `host_machine` changes without it.
  *
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "SharedRoomUpdate".
  */
 export interface SharedRoomUpdate {
   activity?: string | null;
+  host_key?: string | null;
   host_machine?: string | null;
   owner_account_id?: string | null;
   people?: number | null;

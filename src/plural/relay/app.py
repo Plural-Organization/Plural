@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import aiosqlite
+import structlog
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
@@ -18,7 +20,10 @@ from plural.relay.entitlements import EntitlementWatch
 from plural.relay.gate import ClientGate, preview_of
 from plural.relay.journal import SqliteJournal
 from plural.relay.limits import RelayLimits
+from plural.relay.room_keys import RoomKeys
 from plural.relay.rooms import Rooms
+
+log = structlog.get_logger(__name__)
 
 
 class OutsidePreviews:
@@ -36,6 +41,15 @@ class OutsidePreviews:
 PREVIEW_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 
+async def _open_room_keys(path: Path) -> RoomKeys | None:
+    """A file that cannot be opened leaves the relay running, holding rooms in memory only."""
+    try:
+        return await RoomKeys.open(path)
+    except (OSError, aiosqlite.Error):
+        log.exception("relay.room_keys_unavailable", path=str(path))
+        return None
+
+
 def create_app(
     limits: RelayLimits | None = None,
     *,
@@ -47,6 +61,7 @@ def create_app(
     entitlements: EntitlementWatch | None = None,
     require_account: bool = False,
     journal: Path | None = None,
+    room_keys: Path | None = None,
 ) -> Starlette:
     # With an accounts service named, the relay reads each host's certificate and logs what it
     # finds. It turns no one away.
@@ -109,6 +124,9 @@ def create_app(
         kept = None if journal is None else await SqliteJournal.open(journal)
         if kept is not None:
             rooms.journal = kept
+        holders = None if room_keys is None else await _open_room_keys(room_keys)
+        if holders is not None:
+            rooms.room_keys = holders
         if entitlements is not None:
             entitlements.start()
         try:
@@ -118,6 +136,8 @@ def create_app(
                 await entitlements.stop()
             if kept is not None:
                 await kept.close()
+            if holders is not None:
+                await holders.close()
 
     return Starlette(
         # Any page may ask `/healthz`; nothing here is sent with cookies. The ngrok header gets a

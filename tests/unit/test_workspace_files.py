@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -35,3 +36,36 @@ def test_binary_and_missing_files_are_refused_and_big_ones_cut(tmp_path: Path) -
     big = read_in(tmp_path, "big.txt")
     assert big.truncated
     assert len(big.text) == SHOWN_BYTES
+
+
+def test_a_file_named_from_a_folder_below_is_found(tmp_path: Path) -> None:
+    below = tmp_path / "cart-api" / "internal"
+    below.mkdir(parents=True)
+    (below / "basket.go").write_text("package internal\n")
+    for asked in ("basket.go", "internal/basket.go", "./internal/basket.go"):
+        assert read_in(tmp_path, asked).path == "cart-api/internal/basket.go"
+    for asked in ("ternal/basket.go", "other/basket.go", "/basket.go", "cart-api/../basket.go"):
+        with pytest.raises(NotShown):
+            read_in(tmp_path, asked)
+
+
+def test_a_name_several_files_have_is_not_guessed(tmp_path: Path) -> None:
+    for at, name in enumerate(("old", "new", "node_modules")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "go.mod").write_text(name)
+        os.utime(tmp_path / name / "go.mod", (at, at))
+    with pytest.raises(NotShown) as refused:
+        read_in(tmp_path, "go.mod")
+    assert refused.value.code == "several_files"
+    assert refused.value.matches == ("new/go.mod", "old/go.mod")
+    (tmp_path / "go.mod").write_text("root")
+    assert read_in(tmp_path, "go.mod").text == "root"
+
+
+def test_a_link_below_is_not_followed_out_of_the_folder(tmp_path: Path) -> None:
+    (tmp_path / "secret.txt").write_text("no")
+    below = tmp_path / "work" / "below"
+    below.mkdir(parents=True)
+    (below / "secret.txt").symlink_to(tmp_path / "secret.txt")
+    with pytest.raises(NotShown, match="no such file"):
+        read_in(tmp_path / "work", "secret.txt")

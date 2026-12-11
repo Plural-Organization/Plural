@@ -1,12 +1,13 @@
-// The wide pane beside the chat: the site the host shares, or the board everyone draws on. It
+// The wide pane beside the chat: the site the host shares, the board everyone draws on, or what changed in git. It
 // sits where T3 Code puts its side views, with an edge to drag it wider.
 import { label, uploadFile, type Command, type FeedItem, type Projection } from "@plural/client";
-import { EllipsisIcon, FileTextIcon, GlobeIcon, MaximizeIcon, MinimizeIcon, PenToolIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { EllipsisIcon, FileTextIcon, GitCompareArrowsIcon, GlobeIcon, MaximizeIcon, MinimizeIcon, PenToolIcon, XIcon } from "lucide-react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { t } from "~/i18n";
 import type { CanvasDoc } from "~/lib/canvas";
 import { usePhone } from "~/lib/device";
 import type { Site } from "~/lib/site";
+import type { Changes } from "~/session/useChanges";
 import { cn } from "~/lib/utils";
 import { ResizeHandle } from "../ResizeHandle";
 import { Button } from "../ui/button";
@@ -16,10 +17,11 @@ import { Skeleton } from "../ui/skeleton";
 import type { Selector } from "../chat/SelectionLayer";
 import { Spinner } from "../ui/spinner";
 import { BoardPane, type Pointer } from "./BoardPane";
+import { ChangesPane, type DiffTarget } from "./ChangesPane";
 import { DocPane } from "./DocPane";
 import { PreviewPane } from "./PreviewPane";
 
-export type CanvasTab = "preview" | "board" | "doc";
+export type CanvasTab = "preview" | "board" | "doc" | "changes";
 
 interface CanvasPaneProps {
   tab: CanvasTab;
@@ -44,6 +46,13 @@ interface CanvasPaneProps {
   selectors: Selector[];
   /** Sends the agent what someone pointed at on the built page. */
   onAsk: (text: string) => void;
+  /** Git in the session's folder; null when the folder is not on this computer. */
+  changes: Changes | null;
+  diffTarget: DiffTarget | null;
+  onOpenDiff: (file: string | null, commit: string | null) => void;
+  onFileHistory: (path: string) => void;
+  /** How much of the right edge the docked details panel takes, as a CSS length. */
+  beside: string;
 }
 
 export function CanvasPane(props: CanvasPaneProps) {
@@ -61,7 +70,9 @@ export function CanvasPane(props: CanvasPaneProps) {
     if (state.board.open) setOpening(false);
   }, [state.board.open]);
   const canDraw = me !== undefined && me.role !== "viewer";
-  const [full, setFull] = useState(false);
+  // A diff wants the width, and is read instead of the chat; the rest is looked at beside it.
+  const [fulls, setFulls] = useState<Partial<Record<CanvasTab, boolean>>>({ changes: true });
+  const full = fulls[tab] ?? false;
   // On a phone the canvas has no chat beside it to share the width with.
   const phone = usePhone();
   const doc = props.docs.find((item) => item.id === props.docId) ?? props.docs.at(-1) ?? null;
@@ -81,6 +92,7 @@ export function CanvasPane(props: CanvasPaneProps) {
   const tabs: { id: CanvasTab; label: string; icon: typeof GlobeIcon }[] = [
     ...(state.preview || isHost ? [{ id: "preview" as const, label: t("Preview"), icon: GlobeIcon }] : []),
     { id: "board", label: t("Board"), icon: PenToolIcon },
+    ...(props.changes ? [{ id: "changes" as const, label: t("Changes"), icon: GitCompareArrowsIcon }] : []),
     ...(doc ? [{ id: "doc" as const, label: t("Documents"), icon: FileTextIcon }] : []),
   ];
 
@@ -96,12 +108,12 @@ export function CanvasPane(props: CanvasPaneProps) {
 
   return (
     <aside
-      className={cn("@container/canvas flex min-w-[min(18rem,40%)] shrink flex-col border-s bg-background", full || phone ? "absolute inset-0 z-30" : "relative")}
-      style={full || phone ? undefined : { width: props.width, maxWidth: "70%" }}
-      aria-label={tab === "board" ? t("Board") : tab === "doc" ? t("Documents") : t("Preview")}
-      // Escape closes a document only from inside it; the board and the preview keep theirs.
+      className={cn("@container/canvas flex min-w-[min(18rem,40%)] shrink flex-col border-s bg-background", phone ? "absolute inset-0 z-30" : full ? "absolute inset-0 z-30 @4xl:end-(--beside)" : "relative")}
+      style={phone ? undefined : full ? ({ "--beside": props.beside } as CSSProperties) : { width: props.width, maxWidth: "70%" }}
+      aria-label={tabs.find((item) => item.id === tab)?.label}
+      // Escape closes a document or the changes only from inside it; the board and the preview keep theirs.
       onKeyDown={(event) => {
-        if (tab === "doc" && event.key === "Escape" && !event.defaultPrevented) {
+        if ((tab === "doc" || tab === "changes") && event.key === "Escape" && !event.defaultPrevented) {
           event.preventDefault();
           onClose();
         }
@@ -150,7 +162,7 @@ export function CanvasPane(props: CanvasPaneProps) {
             </>
           ) : null}
           <Tip label={full ? t("Back to half the screen") : t("Full screen")}>
-            <Button size="icon-xs" variant="ghost-muted" className="phone:hidden" aria-label={full ? t("Back to half the screen") : t("Full screen")} aria-pressed={full} onClick={() => setFull(!full)}>
+            <Button size="icon-xs" variant="ghost-muted" className="phone:hidden" aria-label={full ? t("Back to half the screen") : t("Full screen")} aria-pressed={full} onClick={() => setFulls({ ...fulls, [tab]: !full })}>
               {full ? <MinimizeIcon /> : <MaximizeIcon />}
             </Button>
           </Tip>
@@ -161,7 +173,9 @@ export function CanvasPane(props: CanvasPaneProps) {
           </Tip>
         </div>
       </header>
-      {tab === "doc" ? (
+      {tab === "changes" ? (
+        props.changes ? <ChangesPane changes={props.changes} target={props.diffTarget} onOpen={props.onOpenDiff} onHistory={props.onFileHistory} /> : null
+      ) : tab === "doc" ? (
         doc ? (
           <DocPane
             doc={doc}

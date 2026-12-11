@@ -12,6 +12,65 @@ Each case keeps the best of five rounds. `--check` scales `baseline.json` by a s
 run, so another machine compares fairly, and allows 2.5 times the baseline. Save a new baseline in
 the PR that makes something slower on purpose.
 
+## Retrieval
+
+How well a search over the team's context (ADR 0027) finds the page an agent needs. No model and
+no cost; CI runs it.
+
+    uv run python -m benchmarks.retrieval           # print the numbers
+    uv run python -m benchmarks.retrieval --check   # fail when an exact query misses
+
+Nineteen pages in English, Russian, Kazakh and Chinese and 52 questions of three kinds: the page's
+own words, the same thing in other words, and asked in another language or script. The numbers come
+by kind and by the language of the question, with how many questions about a long page got the
+right section. The fake hub's search by words finds the first kind (apart from Chinese, which has
+no spaces to split on) and few of the others; those numbers are what a search by meaning has to
+raise. Four of the pages differ in little but a name (`PLRL-142`, `E4102`): a question that
+names one is what a search by meaning alone gets wrong. To measure another search, pass `measure` a function from a question to the pages it found,
+each as `key` or `key#Section heading`.
+
+The Kazakh text was written without a native speaker and wants one's review.
+
+What the context must never hand over is tested in
+`tests/integration/test_context_search_leaks.py`: nothing to someone outside the organization or
+removed from it, nothing from another organization or channel, nothing put away or only suggested.
+
+## Whether the agent decides to search
+
+The retrieval benchmark measures the search; `search_decision.py` measures the step before it.
+Each of its 28 questions goes once to a room's agent with the real system prompt and tools, and
+only the model's first move is read: did it call `context_search`. 18 questions want a search
+(the answer is in Slack, Jira, GitHub, Confluence or the organization's pages), 10 do not (an
+edit, a command, general knowledge). No tool runs.
+
+    uv run python -m benchmarks.search_decision --preset anthropic --model <model>
+    uv run python -m benchmarks.search_decision --variant pages   # the prompt before ADR 0036
+    uv run python -m benchmarks.search_decision --variant rule    # the new rule, services unnamed
+    uv run python -m benchmarks.search_decision --variant hidden  # as the hub gives tools now
+    uv run python -m benchmarks.search_decision --check           # the cases, without a model
+
+It prints how often the agent searched when it should, how often it stayed quiet when it should,
+and how often it reached for a service's own tool instead of the search. Every run but `--check`
+spends tokens, so CI runs only `--check`.
+
+One run of each variant on `claude-haiku-4-5` (2026-12-11; 18 questions that want a search, so one
+question is 6 points, and a single run is noisy):
+
+| Prompt | Looked somewhere | Called `context_search` | Went to a service's own tool |
+|---|---|---|---|
+| `pages`: the rule before ADR 0036 | 100% | 50% | 9 |
+| `rule`: the new rule | 100% | 61% | 7 |
+| `services`: the new rule and the services named | 100% | 67% | 6 |
+| `noted`: and a note on each service's own search tool | 100% | 83% | 3 |
+| `hidden`: and those tools left out, as the hub now does | 100% | 94% | 1 |
+
+It never searched when it should not (10 of 10 in every variant), and never answered a question
+about the team's work from nothing. What is left is questions that name a service ("in Slack",
+"PLAT-142", "which pull request"): the model goes to that service's own tool. For a ticket by its
+key that is the right move; for the rest it searches one service where the search would have asked
+all of them and the pages too. So the hub no longer gives an agent the tool a search already
+asks (`hidden`); the one direct call left there is the ticket by its key.
+
 ## Evals
 
 How well the harness solves real tasks on a real model. Every run spends tokens, so CI does not

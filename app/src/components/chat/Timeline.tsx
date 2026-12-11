@@ -26,7 +26,8 @@ import { Markdown } from "./Markdown";
 import { DocCard, OpenDoc } from "./DocCard";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
-import { DiffStats, DiffView, looksLikeDiff, parseDiff } from "./DiffView";
+import { looksLikeDiff, parseDiff } from "~/lib/diff";
+import { DiffStats, DiffView } from "./DiffView";
 import { Critter } from "../details/Crew";
 import { Activity } from "./Activity";
 import { PromptActions, type BranchAction, type VersionStep } from "./PromptActions";
@@ -226,14 +227,26 @@ const ChatRow = memo(function ChatRow({ item }: { item: Item<"chat"> }) {
   );
 });
 
-// Each page in a context tool's answer starts "## <icon> <title> · page <id> · <scope>".
-const PAGE_HEADING = /^## (.+?) · page (ctx_[A-Za-z0-9]+) · (organization|channel)$/gm;
+// Each page in a context tool's answer starts "## <icon> <title> · page <id> · <scope>", and names
+// the section that matched after it when the hub cut the page: "… · section Roles > Scribe".
+const PAGE_HEADING = /^## (.+?) · page (ctx_[A-Za-z0-9]+) · (organization|channel)(?: · section .+)?$/gm;
 
 /** The organization's pages a context tool's answer named, once each. */
 export function reliedOn(output: string): { id: string; title: string; scope: string }[] {
   const pages = new Map<string, { id: string; title: string; scope: string }>();
   for (const match of output.matchAll(PAGE_HEADING)) pages.set(match[2]!, { id: match[2]!, title: match[1]!, scope: match[3]! });
   return [...pages.values()];
+}
+
+// What a connected service found is named "## <title> · <connector> connector", with its link
+// after it when the service gave one (ADR 0036).
+const FOUND_HEADING = /^## .+? · ([a-z0-9][a-z0-9_-]{0,31}) connector(?: · \S+)?$/gm;
+
+/** The connected services a search's answer has results from, each with how many. */
+export function foundIn(output: string): { connector: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const match of output.matchAll(FOUND_HEADING)) counts.set(match[1]!, (counts.get(match[1]!) ?? 0) + 1);
+  return [...counts].map(([connector, count]) => ({ connector, count }));
 }
 
 // Whole tool names only (see `toolKind`), so a tool named "unread_count" is not a file read.
@@ -284,6 +297,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
   const openDoc = use(OpenDoc);
   const asDoc = openDoc !== null && toolDoc(item) !== null;
   const pages = useMemo(() => (CONTEXT_TOOLS.test(item.call.name) && item.status === "ok" ? reliedOn(item.output) : []), [item.call.name, item.status, item.output]);
+  const services = useMemo(() => (item.call.name === "context_search" && item.status === "ok" ? foundIn(item.output) : []), [item.call.name, item.status, item.output]);
   const [whole, setWhole] = useState(false);
   const bodyLines = body.replace(/\n+$/, "").split("\n");
   const tail = failed && !showDiff && !whole && bodyLines.length > TAIL_LINES;
@@ -305,10 +319,10 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         <span className={cn("flex size-4 shrink-0 items-center justify-center", failed ? "text-tool-error-icon" : running ? "text-foreground" : "text-muted-foreground")}>
           {running ? <Spinner size="sm" /> : failed ? <XIcon className="size-3.5" /> : <Icon className="size-3.5" />}
         </span>
-        <span hidden={said !== ""} className={cn("shrink-0 font-medium", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>
-          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? t("Searched the team's pages") : item.call.name === "context_read" ? t("Read a team page") : verb(item.call.name, running)}
+        <span hidden={said !== ""} className={cn("shrink-0 font-medium", running && "text-foreground", failed && "text-destructive-foreground")}>
+          {said !== "" ? null : item.call.name === "ask_user" ? (running ? t("Asking") : t("Asked")) : item.call.name === "context_search" ? (services.length > 0 ? t("Searched the team's pages and services") : t("Searched the team's pages")) : item.call.name === "context_read" ? t("Read a team page") : verb(item.call.name, running)}
         </span>
-        {said !== "" ? <span className={cn("min-w-0 truncate", running && "live-tool-shine text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={item.call.subject}>{item.call.subject}</span>}
+        {said !== "" ? <span className={cn("min-w-0 truncate", running && "text-foreground", failed && "text-destructive-foreground")}>{said}</span> : <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={item.call.subject}>{item.call.subject}</span>}
         {stats && (stats.added > 0 || stats.removed > 0) ? <DiffStats added={stats.added} removed={stats.removed} /> : null}
         {canOpen ? (
           <ChevronRightIcon
@@ -334,6 +348,17 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
           {pages.map((page) => (
             <span key={page.id} title={page.scope === "organization" ? t("The organization's page") : t("The channel's page")} className="inline-flex max-w-60 items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 text-foreground/85">
               <span className="truncate">{page.title}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {services.length > 0 ? (
+        <div className="ms-7 mb-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span>{t("Found in")}</span>
+          {services.map((service) => (
+            <span key={service.connector} title={t("A service connected to this channel")} className="inline-flex max-w-60 items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 text-foreground/85">
+              <span className="truncate">{service.connector}</span>
+              <span className="tabular-nums text-muted-foreground">{service.count}</span>
             </span>
           ))}
         </div>

@@ -104,6 +104,21 @@ def test_a_session_says_whether_its_host_shares_it(data: Path) -> None:
         assert list_sessions(data)[0].shared is shared
 
 
+def test_a_session_says_whether_others_could_reach_it(data: Path) -> None:
+    # From before this was kept: it was on the relay, and a second person came in.
+    build(data, "r_AAAA1", when=START, prompts=("a",))
+    assert list_sessions(data)[0].open is True
+    fork_session(data, "r_AAAA1", "r_CCCC3", now=START)
+    assert {info.room: info.open for info in list_sessions(data)}["r_CCCC3"] is False
+    for relay, reached in (("off", False), ("on", True)):
+        with closing(sqlite3.connect(session_path(data, "r_AAAA1"))) as db, db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('relay', ?)", (relay,))
+        assert {info.room: info.open for info in list_sessions(data)}["r_AAAA1"] is reached
+    # A fork has a link of its own, which nobody was given.
+    fork_session(data, "r_AAAA1", "r_DDDD4", now=START)
+    assert {info.room: info.open for info in list_sessions(data)}["r_DDDD4"] is False
+
+
 def test_a_chosen_title_wins_and_a_long_prompt_is_cut(data: Path, tmp_path: Path) -> None:
     build(data, "r_AAAA1", when=START, prompts=("x" * 200,))
     assert list_sessions(data)[0].title == "x" * 79 + "…"

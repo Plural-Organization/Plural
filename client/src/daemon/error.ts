@@ -5,6 +5,8 @@ export class DaemonError extends Error {
     message: string,
     readonly linkedEmail: string | null = null,
     readonly reason: string | null = null,
+    /** The files a name could mean (`several_files`). */
+    readonly matches: string[] = [],
   ) {
     super(message);
   }
@@ -49,5 +51,6 @@ export function daemonMessage(error: DaemonError, signedInAs: string | null = nu
 export function errorFrom(status: number, body: unknown): DaemonError {
   const found = (typeof body === "object" && body !== null ? (body as { error?: Record<string, unknown> }).error : undefined) ?? {};
   const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
-  return new DaemonError(status, text(found["code"]) ?? "failed", text(found["message"]) ?? "Something went wrong.", text(found["linked_email"]), text(found["reason"]));
+  const matches = Array.isArray(found["matches"]) ? found["matches"].filter((item): item is string => typeof item === "string") : [];
+  return new DaemonError(status, text(found["code"]) ?? "failed", text(found["message"]) ?? "Something went wrong.", text(found["linked_email"]), text(found["reason"]), matches);
 }

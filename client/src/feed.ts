@@ -65,6 +65,9 @@ export function withBanner(feed: Feed, banner: Extract<FeedItem, { kind: "banner
 
 const REPEAT = / ×(\d+)$/;
 
+/** The `code` of the line that says someone attached a file. It is not a conversation yet: a room with only these is still a start. */
+export const ATTACHED_NOTICE = "attachment";
+
 // The same notice again straight after itself (a dozen requests that all timed out) is one line with a count.
 export function withNotice(feed: Feed, tone: Tone, text: string, action?: "done" | "agent", code?: string): Feed {
   const last = feed.items[feed.items.length - 1];
@@ -219,6 +222,13 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       return note("dim", event.reason === "declined" ? "the host was not taken over: it was declined" : event.reason === "expired" ? "the host was not taken over: nobody took it in time" : "the handover was called off");
     case "host.handed_over":
       return note("warn", `${event.name} is the host now; ${event.former_host_name} is a participant`);
+    case "trusted.changed":
+      return note(
+        event.enabled ? "warn" : "accent",
+        event.enabled
+          ? `the host trusts ${nameOf(event.participant_id)}: what their prompts start writes and runs without asking`
+          : `${nameOf(event.participant_id)} is no longer trusted: their runs ask the host again`,
+      );
     case "approver.changed":
       return note(
         "accent",
@@ -430,7 +440,7 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
     case "context.compacted":
       return note("dim", `context compacted: ${shortTokens(event.tokens_before)} tokens summarized`);
     case "attachment.added":
-      return note("dim", `${nameOf(event.attachment.owner_id)} attached ${event.attachment.name}`);
+      return withNotice(feed, "dim", `${nameOf(event.attachment.owner_id)} attached ${event.attachment.name}`, undefined, ATTACHED_NOTICE);
     case "invite.created":
       return note("ok", `invite for a ${event.role}: ${event.link}`);
     case "import.link":

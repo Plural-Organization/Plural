@@ -1,6 +1,7 @@
 """Claude OAuth credentials for the Anthropic Messages provider."""
 
 import asyncio
+import fcntl
 import json
 import os
 import time
@@ -14,6 +15,7 @@ from urllib.request import Request, urlopen
 from anthropic import AsyncAnthropic
 from pydantic import BaseModel, ConfigDict, Field
 
+from plural import __version__
 from plural.agent.providers.api.anthropic.adapter import AnthropicProvider
 from plural.agent.providers.base import Effort, LlmEvent, LlmRequest, ProviderError
 
@@ -21,6 +23,9 @@ from plural.agent.providers.base import Effort, LlmEvent, LlmRequest, ProviderEr
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
 REFRESH_MARGIN_S = 300
+# The token endpoint's edge refuses urllib's own name (`Python-urllib/3.x`) with 403 before the
+# request is read, which showed as "login expired" a few hours after every sign-in.
+USER_AGENT = f"plural-agent/{__version__}"
 
 
 class OAuthCredentials(BaseModel):
@@ -62,7 +67,11 @@ def _refresh(refresh_token: str) -> OAuthCredentials:
     request = Request(
         TOKEN_URL,
         data=body,
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        },
         method="POST",
     )
     try:
@@ -73,9 +82,40 @@ def _refresh(refresh_token: str) -> OAuthCredentials:
             refresh=result["refresh_token"],
             expires=time.time() + float(result["expires_in"]),
         )
-    except (HTTPError, URLError, KeyError, ValueError, TypeError) as error:
+    except HTTPError as error:
         # The response body can include sensitive account details; never include it in errors.
+        if error.code in (400, 401):
+            raise ProviderError("Claude login expired; sign in again in Model settings") from error
+        # Anything else is the service or what stands before it, not the login: signing in again
+        # would not help, and saying "expired" sent people to do just that.
+        raise ProviderError(
+            f"Claude's sign-in service refused to renew the login (HTTP {error.code}); try again"
+        ) from error
+    except URLError as error:
+        raise ProviderError("Claude's sign-in service could not be reached; try again") from error
+    except (KeyError, ValueError, TypeError) as error:
         raise ProviderError("Claude login expired; sign in again in Model settings") from error
+
+
+def _fresh(path: Path) -> OAuthCredentials:
+    """The saved login, renewed first when it is about to expire.
+
+    Run whole in one thread: the old refresh token may be dead once the service answered, so a
+    cancelled run must not come between the answer and the file. Every room is a process of its
+    own and they share the login, so the file lock lets one renew it and the others read that."""
+    credentials = load_credentials(path)
+    if credentials.expires > time.time() + REFRESH_MARGIN_S:
+        return credentials
+    descriptor = os.open(path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        credentials = load_credentials(path)
+        if credentials.expires <= time.time() + REFRESH_MARGIN_S:
+            credentials = _refresh(credentials.refresh)
+            save_credentials(path, credentials)
+        return credentials
+    finally:
+        os.close(descriptor)
 
 
 class AnthropicOAuthProvider:
@@ -100,11 +140,7 @@ class AnthropicOAuthProvider:
     async def token(self) -> str:
         """A valid access token, refreshed when it is about to expire."""
         async with self._refresh_lock:
-            credentials = await asyncio.to_thread(load_credentials, self._path)
-            if credentials.expires <= time.time() + REFRESH_MARGIN_S:
-                credentials = await asyncio.to_thread(_refresh, credentials.refresh)
-                await asyncio.to_thread(save_credentials, self._path, credentials)
-            return credentials.access
+            return (await asyncio.to_thread(_fresh, self._path)).access
 
     async def context_window(self) -> int | None:
         if self._window is None:

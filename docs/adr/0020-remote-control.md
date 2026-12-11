@@ -39,7 +39,8 @@ must not grant it.
   or touch keys, installs, sign-ins, settings or devices.
 - **Projects, not paths.** A device sees and works only in folders shared with it, with links resolved.
   The home folder and anything that holds it cannot be shared. A room started with `--local` is not
-  offered.
+  offered. One that is only off the relay is listed among the sessions, and continuing it turns the relay on
+  (ADR 0038).
 - **One host per session.** A host locks its session and announces itself in `<data dir>/running/`.
   Continuing a session that already runs, in a terminal or another app, hands that room back instead of
   starting a second host.

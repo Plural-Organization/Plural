@@ -64,11 +64,11 @@ People join with an invite from the terminal (`plural join "wss://…"`) or from
 
 A relay that anyone can reach needs limits, so it has them:
 
-- A room is forgotten 15 minutes after its host left and no one is in it. The host can come back within that time and the room is still its own. After it the room id is free.
-- One address can host 5 rooms and bring 30 guests at once, and can open at most 20 connections in a burst and 2 per second after that. A host or a guest over a limit is refused with the close code 4429.
-- The relay holds at most 50 rooms.
+- A room is forgotten 15 minutes after its host left and no one is in it. The host can come back within that time and the room is still its own. After it the room id is free, unless the host had an account (below).
+- One address can host 5 rooms without an account, and bring 30 guests at once, and can open at most 20 connections in a burst and 2 per second after that. A host with an account is counted by its account instead: 20 rooms, from any address, so a team behind one office address is not held to five. A host or a guest over a limit is refused with the close code 4429, and a host is told which limit it was.
+- A room holds 10 guests on the relay. The relay holds at most 1000 rooms at once. Rooms that are off the relay count towards none of this.
 
-Behind a proxy every client looks like the proxy. Tell the relay how many proxies are in front of it with `PLURAL_RELAY_PROXY_HOPS` (the images set it to 1, which is right for Caddy, Railway and Render) and it takes the client address from the `X-Forwarded-For` header. Use 0 when the relay is reached directly. If the relay log shows the same `peer=` for different people, raise the number of hops, or raise the limits with `PLURAL_RELAY_MAX_ROOMS`, `PLURAL_RELAY_ROOMS_PER_PEER` and `PLURAL_RELAY_GUESTS_PER_PEER`.
+Behind a proxy every client looks like the proxy. Tell the relay how many proxies are in front of it with `PLURAL_RELAY_PROXY_HOPS` (the images set it to 1, which is right for Caddy, Railway and Render) and it takes the client address from the `X-Forwarded-For` header. Use 0 when the relay is reached directly. If the relay log shows the same `peer=` for different people, raise the number of hops, or raise the limits with `PLURAL_RELAY_MAX_ROOMS`, `PLURAL_RELAY_ROOMS_PER_PEER`, `PLURAL_RELAY_ROOMS_PER_ACCOUNT` and `PLURAL_RELAY_GUESTS_PER_PEER`.
 
 ### Only Plural clients
 
@@ -81,6 +81,18 @@ This is a filter, not authentication: anyone can send the header, so the limits 
 `plural-host relay --accounts-url https://accounts.example.com` (or `PLURAL_RELAY_ACCOUNTS_URL`) makes the relay read the certificate a host sends when it opens a room, check it against the accounts service's public key, and log one line, `relay.entitlement`, with the outcome: `valid`, `none` (no certificate), `expired`, `forged`, `malformed`, `other_key` (a genuine certificate for another host key) or `unverified` (the key had not arrived yet). `/metrics` adds the counts since the relay started. The relay refuses no one for any of these and never calls the service while a host is opening a room: it reads the key in the background and again every hour. Without the option nothing changes. See ADR 0013.
 
 `--require-account` (`PLURAL_RELAY_REQUIRE_ACCOUNT=1`, only together with `--accounts-url`) turns the log into a rule: a host that opens a room without a valid certificate is closed with 4402 (no certificate), 4403 (expired, forged, malformed or for another computer) or 4503 (the accounts key has not arrived yet, so try again), each with a reason that tells the person to run `plural login`. Guests are never asked for anything, and `/healthz` says `{"ok": true, "accounts": "required"}` so a client can ask before it opens a room. Nothing else changes: a relay without the option, which is every self-hosted one by default, still lets everyone host. See ADR 0017.
+
+### Rooms stay with their host
+
+With `--accounts-url`, a room opened by a host with a valid certificate belongs to that host's key and account. While the host is away, another key is closed with 4409, past the 15 minutes and whatever the other key's account. While nobody hosts the room, the owner can come back with a new key from the same account (after a reinstall, say), and a handover moves the room as before. A room whose host has no account is held only for the 15 minutes.
+
+The relay keeps this in memory. To keep it across restarts and deploys, give it a file:
+
+```bash
+plural-host relay --room-keys /data/rooms.db      # or PLURAL_RELAY_ROOM_KEYS=/data/rooms.db
+```
+
+It holds, for each room, its id, the host's public key, the account and when the host was last seen, and nothing about what was said. A room whose host has not been back for 30 days is forgotten. plural creates the file readable by its owner only. Without it, a restart frees every room, and the first key to come back for a room takes it.
 
 ### A journal of who connected
 

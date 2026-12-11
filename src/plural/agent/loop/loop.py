@@ -105,19 +105,35 @@ _PROMISE = re.compile(
     r"Now I['’]ll|I['’]m waiting|I am waiting)\b",
     re.IGNORECASE,
 )
+# The same in Russian, the language many rooms are in: "Сейчас посмотрю pages.py." The verbs are
+# named, because "Теперь команду можно запускать" reports and promises nothing.
+_PROMISE_RU = re.compile(
+    r"(?:^|[.!?:\n]\s*)(?:"
+    r"(?:(?:Сейчас|Теперь|Далее|Дальше|Сначала|Затем|Потом)\s+)?(?:я\s+)?(?:сейчас\s+)?"
+    r"(?:прочитаю|посмотрю|проверю|запущу|изучу|открою|найду|поищу|исправлю|добавлю|обновлю|"
+    r"напишу|создам|сделаю|начну|разберусь|выполню|гляну|перейду|займусь|попробую|внесу|изменю|"
+    r"удалю|подожду|приступаю|приступлю)"
+    r"|Давайте\s+я|Я\s+собираюсь|Я\s+жду|Жду)\b",
+    re.IGNORECASE,
+)
+# A provider's error that names an attached picture or PDF: "Could not process image",
+# "messages.0.content.1.document.source". Whole words, so "documentation" is not one.
+_MEDIA = re.compile(r"\b(?:images?|image_url|pdfs?|documents?)\b", re.IGNORECASE)
 
 
 def _about_media(reason: str) -> bool:
     """Whether a provider's error is about an attached picture or PDF."""
-    lowered = reason.lower()
-    return "image" in lowered or "pdf" in lowered or "document" in lowered
+    return _MEDIA.search(reason) is not None
 
 
 def promises(text: str) -> bool:
     """A reply that announces work instead of reporting it. A long reply is a report even when
     it says what comes next, so only short ones count."""
     reply = text.strip()
-    return 0 < len(reply) <= 600 and _PROMISE.search(reply[-300:]) is not None
+    if not 0 < len(reply) <= 600:
+        return False
+    tail = reply[-300:]
+    return _PROMISE.search(tail) is not None or _PROMISE_RU.search(tail) is not None
 
 
 class BriefingFailed(Exception):

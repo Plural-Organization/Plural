@@ -67,7 +67,7 @@ test("a new invite link is copied and a message says so, then goes away", async 
 
 test("selecting text copies it and the message names the amount and the start", async () => {
   const fake = session();
-  fake.emit({ type: "prompt.accepted", prompt_id: "p1", author_id: HOST.id, text: "rename the helper to parse_link everywhere", provenance: { initiator_id: HOST.id, initiator_role: "host", origin: "direct", read_only: false }, attachments: [] } as never);
+  fake.emit({ type: "prompt.accepted", prompt_id: "p1", author_id: HOST.id, text: "rename the helper to parse_link everywhere", provenance: { initiator_id: HOST.id, initiator_role: "host", origin: "direct", read_only: false, mixed: false }, attachments: [] } as never);
   const setup = await mount(fake);
   const frame = await until(setup, (text) => text.includes("rename the helper"));
   const row = frame.split("\n").findIndex((line) => line.includes("rename the helper"));
@@ -80,7 +80,7 @@ test("selecting text copies it and the message names the amount and the start", 
 
 test("nothing is copied or announced when copy on select is off", async () => {
   const fake = session();
-  fake.emit({ type: "prompt.accepted", prompt_id: "p1", author_id: HOST.id, text: "rename the helper to parse_link everywhere", provenance: { initiator_id: HOST.id, initiator_role: "host", origin: "direct", read_only: false }, attachments: [] } as never);
+  fake.emit({ type: "prompt.accepted", prompt_id: "p1", author_id: HOST.id, text: "rename the helper to parse_link everywhere", provenance: { initiator_id: HOST.id, initiator_role: "host", origin: "direct", read_only: false, mixed: false }, attachments: [] } as never);
   const setup = await mount(fake, false);
   const frame = await until(setup, (text) => text.includes("rename the helper"));
   const row = frame.split("\n").findIndex((line) => line.includes("rename the helper"));

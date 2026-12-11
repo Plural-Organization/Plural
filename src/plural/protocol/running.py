@@ -16,6 +16,9 @@ class RunningRoom(Model):
     host_link: str
     # The room link people ask to be let in with. Empty in a file an older host wrote.
     guest_link: str = ""
+    # The host link on this computer, the same whether the relay is on or not. Empty in a file an
+    # older host wrote.
+    local_link: str = ""
     workspace: str
     pid: int
     started_at: datetime

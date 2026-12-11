@@ -1,5 +1,5 @@
 // Stand-ins for T3 Code helpers the copied UI primitives call: no translations, no window
-// controls overlay, and spinning icons that always animate.
+// controls overlay.
 
 type Vars = Record<string, unknown>;
 
@@ -13,4 +13,3 @@ export function useNativeTitlebarHeight(): number {
   return 0;
 }
 
-export function observeVisibleAnimation(_element: Element | null): void {}

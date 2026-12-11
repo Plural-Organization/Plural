@@ -21,6 +21,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
+from plural.fake_hub.found import read_found
 from plural.protocol.hub import (
     ChannelConnectors,
     Connector,
@@ -31,10 +32,12 @@ from plural.protocol.hub import (
     ConnectorConsentEvent,
     ConnectorConsentPage,
     ConnectorCreate,
+    ConnectorHit,
     ConnectorPage,
     ConnectorResult,
     ConnectorTool,
     ConnectorToolPage,
+    ConnectorUpdate,
     EntryStatus,
     OrgMember,
     OrgRole,
@@ -48,6 +51,8 @@ if TYPE_CHECKING:
 # How long a connector's list of tools is trusted before the hub asks it again.
 TOOLS_TTL_S: Final = 60.0
 CALL_TIMEOUT_S: Final = 120.0
+# How long a search of the context waits for one connector's own search (ADR 0036).
+SEARCH_TIMEOUT_S: Final = 8.0
 RESULT_CHARS: Final = 100_000
 CALLS_KEPT: Final = 5_000
 
@@ -333,6 +338,7 @@ class Connectors:
             url=asked.url,
             owner_account_id=owner,
             has_token=asked.token is not None,
+            search=asked.search,
             created_by=account,
             created_at=self.hub.clock(),
         )
@@ -340,6 +346,91 @@ class Connectors:
         if asked.token is not None:
             self.keys[connector.id] = asked.token
         return self.hub._json(connector, 201)
+
+    async def update_connector(self, request: Request) -> Response:
+        """Says which of its tools searches; whoever may remove it may say so."""
+        account, _, _ = await self.hub._identity(request)
+        connector, member = self._get(str(request.path_params["connector"]), account)
+        if connector.owner_account_id is None and not _admin(member):
+            raise self._error(
+                403, "forbidden", "only owners and admins change the organization's connectors"
+            )
+        asked = await self.hub._body(request, ConnectorUpdate)
+        if "search" in asked.model_fields_set:
+            connector = connector.model_copy(update={"search": asked.search})
+            self.connectors[connector.id] = connector
+        return self.hub._json(connector)
+
+    @staticmethod
+    def in_search(connector: Connector, tool: str) -> bool:
+        """Whether `context_search` already asks this tool. Then an agent is not given it apart:
+        offered both, it searches the one service and misses the others and the pages (ADR
+        0036). A personal connector's tools are all given: a search never asks it."""
+        search = connector.search
+        return connector.owner_account_id is None and search is not None and search.tool == tool
+
+    def searched(self, channel_id: str) -> tuple[str, ...]:
+        """The titles of the channel's connectors a search of the context asks."""
+        return tuple(
+            self.connectors[connector_id].title
+            for connector_id in self.enabled.get(channel_id, [])
+            if self.connectors[connector_id].search is not None
+        )
+
+    async def found(
+        self, channel_id: str, account: str, asked: str
+    ) -> tuple[list[ConnectorHit], list[str]]:
+        """What the channel's connectors find for a question, each asked at once with a time of
+        its own, and the ones that did not answer. A personal connector is never asked: it
+        answers only its owner, in a room they allowed."""
+        chosen = [
+            self.connectors[connector_id]
+            for connector_id in self.enabled.get(channel_id, [])
+            if self.connectors[connector_id].search is not None
+        ]
+
+        async def ask(connector: Connector) -> list[ConnectorHit] | None:
+            search = connector.search
+            assert search is not None
+            call = ConnectorCall(
+                connector_id=connector.id,
+                tool=search.tool,
+                arguments={search.argument: asked},
+                on_behalf=account,
+            )
+            where = (channel_id, None, account)
+            try:
+                text, is_error = await asyncio.wait_for(
+                    self.upstream.call(
+                        connector.url, self.keys.get(connector.id), search.tool, call.arguments
+                    ),
+                    timeout=SEARCH_TIMEOUT_S,
+                )
+            except (UpstreamError, TimeoutError):
+                self._record(connector, call, where, ok=False)
+                return None
+            self._record(connector, call, where, ok=not is_error)
+            if is_error:
+                return None
+            return [
+                ConnectorHit(
+                    connector_id=connector.id,
+                    connector=connector.name,
+                    title=item.title or connector.title,
+                    snippet=item.snippet,
+                    link=item.link,
+                )
+                for item in read_found(text)
+            ]
+
+        answers = await asyncio.gather(*(ask(connector) for connector in chosen))
+        hits = [hit for answer in answers if answer is not None for hit in answer]
+        unreachable = [
+            connector.id
+            for connector, answer in zip(chosen, answers, strict=True)
+            if answer is None
+        ]
+        return hits, unreachable
 
     async def remove_connector(self, request: Request) -> Response:
         account, _, _ = await self.hub._identity(request)
@@ -419,6 +510,7 @@ class Connectors:
                     input_schema=tool.input_schema,
                 )
                 for tool in listing
+                if not self.in_search(connector, tool.name)
             ]
         return self.hub._json(ConnectorToolPage(items=tuple(items), unreachable=tuple(unreachable)))
 
@@ -513,6 +605,7 @@ class Connectors:
             Route("/v1/orgs/{organization}/connectors", self.list_connectors, methods=["GET"]),
             Route("/v1/orgs/{organization}/connectors", self.add_connector, methods=["POST"]),
             Route("/v1/connectors/{connector}", self.remove_connector, methods=["DELETE"]),
+            Route("/v1/connectors/{connector}", self.update_connector, methods=["PATCH"]),
             Route("/v1/channels/{channel}/connectors", self.channel_connectors, methods=["GET"]),
             Route("/v1/channels/{channel}/connectors/{connector}", self.turn_on, methods=["PUT"]),
             Route(

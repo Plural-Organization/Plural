@@ -239,7 +239,7 @@ desktop, which is the v2 line; v1 desktop releases still come from the `plural-c
 - **Sharing on the local network, through a tunnel, and hosting a team through a tunnel are removed** from the
   desktop app: the tunnel dialog and menu, the "Sharing" settings page, the Welcome row, the team window's "No
   server? Host the team here" and "Hosted on this computer", and `Hosts`, `tunnels.ts` and `team-hosting.ts` in
-  the main process. Every room goes through the relay, which is what the hub in ADR 0021 needs. The engine's
+  the main process. Every room goes through the relay, which is what the hub in ADR 0021 needs (since ADR 0038: every room others come to). The engine's
   `tunnel`, `team-host` and `share` modules stay for the terminal client until it goes.
 - **Rooms, saved sessions and the model picker go through the daemon.** `state/rooms.ts` gives the screens the
   lists as before, from the shared client; the folder ids the engine gave are kept by path there. The main
@@ -283,3 +283,24 @@ Run in the real app (Electron 44, an isolated profile and data directory, driven
   another path is folded into the same project. A test holds the contract.
 - Not driven: the native folder dialog (a person's click), starting a room in a folder just chosen, the
   Telegram connection, and sign-in.
+
+## Addendum: a folder left open is closed, and there is one daemon (2026-12-11)
+
+The rule that the socket's folder is private stands, but it no longer ends in a daemon with no socket. A folder
+the person owns and that an older version, a client or a restored backup left at `0755` is made `0700`
+(`security/private.py`, used by the socket, the host and the session lock); a folder that belongs to someone
+else, or that cannot be changed, still means no socket, and the daemon says why. TypeScript code that made
+`~/.plural` with `mkdirSync(..., { recursive: true })` did leave it open, which is how the check failed for
+people who had never done anything wrong.
+
+A daemon without a socket looked to the app like no daemon, so it started another one, on another port because
+the first held the usual one, every time the page asked. A person had 154 of them in an evening. Three changes
+close that for any reason a socket may be missing:
+
+- **One daemon per data directory.** `plural-host daemon` takes an exclusive lock on `daemon.lock` before it
+  looks at any port, and leaves with "already running" when it cannot. The system lets the lock go when the
+  process ends, however it ends.
+- **A daemon the app started and could not reach is ended**, and the problem says why the daemon gave for
+  having no socket.
+- **A failed start is not repeated at once.** The same problem is returned for 30 seconds, then for longer, up
+  to ten minutes, until a start works.

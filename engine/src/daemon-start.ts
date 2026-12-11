@@ -1,11 +1,12 @@
 import { spawn as spawnProcess, type ChildProcess } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, join } from "node:path";
 import { hostAtLeast } from "@plural/client";
 import { daemonSocketPath, forward, sendTrusted, socketProblem, type ForwardOptions, type ForwardReply } from "./daemon-forward";
 import { freePort, hostCommand } from "./host-process";
 import { dataDir } from "./paths";
+import { ensurePrivateDir } from "./private-dir";
 
 // Makes sure the daemon is there for the desktop app (ADR 0022): it answers on its socket, or it is
 // started, detached, from the same engine the app uses. A daemon the app did not start is never stopped.
@@ -62,8 +63,9 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
   const taken = await (options.portTaken ?? (() => listening(DEFAULT_PORT)))();
   const port = options.port ?? (taken ? await freePort() : DEFAULT_PORT);
   const log = options.log ?? join(dataDir(), "daemon.log");
-  mkdirSync(dirname(log), { recursive: true, mode: 0o700 });
+  ensurePrivateDir(dirname(log));
   const output = openSync(log, "a", 0o600);
+  const logStart = statSync(log).size;
   let child: ChildProcess;
   let exited: number | null = null;
   try {
@@ -87,23 +89,75 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
   const until = Date.now() + (options.waitMs ?? 15_000);
   while (Date.now() < until) {
     if (await daemonAnswers(socket)) return null;
-    if (exited !== null) {
+    // An exit without an error is a daemon that found another one starting: that one is waited for.
+    if (exited !== null && exited !== 0) {
       const said = lastLine(log);
       return said === "" ? `Plural's engine stopped right after it started (exit ${exited}).` : `Plural's engine did not start: ${said}`;
     }
     await pause(100);
   }
-  return "Plural's engine did not start in time.";
+  // It is up but does not answer on the socket (it could not make it): one that was not ended here
+  // stays for good, and the next call would start one more beside it.
+  if (exited === null) endDaemon(child);
+  const why = withoutSocket(log, logStart);
+  return why === null ? "Plural's engine did not start in time." : `Plural's engine started without a way for the app to reach it: ${why}`;
+}
+
+/** Ends a daemon this process started, and what it started (it was detached into a group of its own). */
+function endDaemon(child: ChildProcess): void {
+  const pid = child.pid;
+  if (pid === undefined) return;
+  for (const target of [-pid, pid]) {
+    try {
+      process.kill(target, "SIGTERM");
+      return;
+    } catch {
+      // Not a group leader, or already gone: try the process itself.
+    }
+  }
+}
+
+/** The reason a daemon gave for having no socket, from what it wrote to its log after `from`: an earlier daemon's reason may be long fixed. */
+function withoutSocket(log: string, from: number): string | null {
+  const marker = "No socket for apps on this computer:";
+  try {
+    const line = readFileSync(log).subarray(from).toString("utf8").split("\n").reverse().find((entry) => entry.includes(marker));
+    return line === undefined ? null : line.slice(line.indexOf(marker) + marker.length).trim().replace(/\u001b\[[0-9;]*m/g, "");
+  } catch {
+    return null;
+  }
 }
 
 const starting = new Map<string, Promise<string | null>>();
+
+/** After a start that failed, the next ones wait: a few seconds, then longer, never the page's own rhythm. */
+const FIRST_COOLDOWN_MS = 30_000;
+const LONGEST_COOLDOWN_MS = 10 * 60_000;
+const failed = new Map<string, { problem: string; until: number; wait: number }>();
+
+/** Forgets what failed, so the next call may start the daemon at once (after the person fixed something). */
+export function forgetFailedStarts(): void {
+  failed.clear();
+}
 
 /** Like `ensureDaemon`, for calls that arrive together: the daemon is started once for all of them. */
 function ensureOnce(options: StartOptions): Promise<string | null> {
   const key = options.socket ?? daemonSocketPath();
   const running = starting.get(key);
   if (running !== undefined) return running;
-  const started = ensureDaemon(options).finally(() => starting.delete(key));
+  const before = failed.get(key);
+  // The same problem, said again, without starting one more daemon for it.
+  if (before !== undefined && Date.now() < before.until) return Promise.resolve(before.problem);
+  const started = ensureDaemon(options)
+    .then((problem) => {
+      if (problem === null) failed.delete(key);
+      else {
+        const wait = Math.min(before === undefined ? FIRST_COOLDOWN_MS : before.wait * 2, LONGEST_COOLDOWN_MS);
+        failed.set(key, { problem, until: Date.now() + wait, wait });
+      }
+      return problem;
+    })
+    .finally(() => starting.delete(key));
   starting.set(key, started);
   return started;
 }

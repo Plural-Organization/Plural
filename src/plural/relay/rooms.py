@@ -4,6 +4,7 @@ import binascii
 import re
 import secrets
 import time
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ from plural.protocol.relay import (
 from plural.relay.entitlements import EntitlementWatch, Outcome
 from plural.relay.journal import Journal, NoJournal
 from plural.relay.limits import PeerGate, RelayLimits, Throttle, TokenBucket, peer_of
+from plural.relay.room_keys import RoomKeys
 from plural.security.succession import InvalidSuccession, verify_succession
 from plural.security.tokens import TokenVerifier
 
@@ -129,6 +131,8 @@ class Outbox:
 @dataclass(slots=True)
 class Room:
     public_key: str
+    # The account of a host with a valid certificate: who the room belongs to.
+    account: str | None = None
     host: Outbox | None = None
     guests: dict[str, Outbox] = field(default_factory=dict[str, Outbox])
     vacated_at: float | None = None
@@ -151,6 +155,7 @@ class Rooms:
         entitlements: EntitlementWatch | None = None,
         require_account: bool = False,
         journal: Journal | None = None,
+        room_keys: RoomKeys | None = None,
     ) -> None:
         # Requiring accounts with nothing to judge a certificate by would let everyone in, quietly.
         if require_account and entitlements is None:
@@ -158,6 +163,9 @@ class Rooms:
         self._entitlements = entitlements
         self._require_account = require_account
         self.journal: Journal = journal or NoJournal()
+        # Without a file, who holds a room is still kept for as long as the relay runs.
+        self.room_keys = room_keys or RoomKeys()
+        self._account_hosts: Counter[str] = Counter()
         self._limits = limits
         self._clock = clock
         self._proxy_hops = proxy_hops
@@ -197,13 +205,10 @@ class Rooms:
     async def serve_host(self, socket: WebSocket, room_id: str) -> None:
         await socket.accept()
         peer = self._peer(socket)
-        if not self._gate.admit(peer, host=True):
+        if not self._gate.take(peer):
             await socket.close(CLOSE_RATE_LIMITED)
             return
-        try:
-            await self._serve_host(socket, room_id, peer)
-        finally:
-            self._gate.release(peer, host=True)
+        await self._serve_host(socket, room_id, peer)
 
     async def serve_guest(self, socket: WebSocket, room_id: str) -> None:
         await socket.accept()
@@ -230,22 +235,76 @@ class Rooms:
         if refusal is not None:
             await socket.close(*refusal)
             return
+        if not self._hold(peer, account):
+            await socket.close(CLOSE_RATE_LIMITED, self._too_many(account))
+            return
+        try:
+            await self._host(socket, room_id, peer, opening, account)
+        finally:
+            self._release(peer, account)
+
+    def _hold(self, peer: str, account: str | None) -> bool:
+        """Counts a host against its account's rooms, or its address's without an account."""
+        if account is None:
+            return self._gate.hold(peer, host=True)
+        if self._account_hosts[account] >= self._limits.max_rooms_per_account:
+            return False
+        self._account_hosts[account] += 1
+        return True
+
+    def _too_many(self, account: str | None) -> str:
+        if account is None:
+            most = self._limits.max_rooms_per_peer
+            return f"one address shares {most} sessions at once without an account: close one first"
+        most = self._limits.max_rooms_per_account
+        return f"your account shares {most} sessions, the most at once: close one to others first"
+
+    def _release(self, peer: str, account: str | None) -> None:
+        if account is None:
+            self._gate.release(peer, host=True)
+            return
+        self._account_hosts[account] -= 1
+        if self._account_hosts[account] <= 0:
+            del self._account_hosts[account]
+
+    async def _host(
+        self, socket: WebSocket, room_id: str, peer: str, opening: RelayOpen, account: str | None
+    ) -> None:
         self._sweep()
         room = self._rooms.get(room_id)
+        fresh = room is None
         if room is None:
             if len(self._rooms) >= self._limits.max_rooms:
                 await socket.close(CLOSE_RATE_LIMITED)
                 return
-            room = self._rooms[room_id] = Room(public_key=opening.public_key)
-            log.info("relay.room_opened", room=room_id, peer=peer)
+            # A room its signed-in host left is still that host's, past the TTL and a restart.
+            held = self.room_keys.get(room_id)
+            room = (
+                Room(public_key=opening.public_key, account=account)
+                if held is None
+                else Room(public_key=held.key, account=held.account)
+            )
+        if room.public_key == opening.public_key:
             gone = CLOSE_ROOM_TAKEN
-        elif room.public_key != opening.public_key:
-            if not await self._succeed(room, opening, room_id):
-                await socket.close(CLOSE_ROOM_TAKEN)
-                return
+        elif await self._succeed(room, opening, room_id):
+            # Before the account is looked at: a room may go between two computers of one person,
+            # and the old host has to hear that it was handed over, or it would come back for it.
             gone = CLOSE_HANDED_OVER
-        else:
+        elif account is not None and account == room.account and room.host is None:
+            # The same account with a new key (the owner reinstalled), to a room nobody is hosting.
             gone = CLOSE_ROOM_TAKEN
+        else:
+            await socket.close(CLOSE_ROOM_TAKEN)
+            return
+        room.public_key, room.account = opening.public_key, account
+        if fresh:
+            self._rooms[room_id] = room
+            log.info("relay.room_opened", room=room_id, peer=peer)
+        if account is None:
+            # A host without an account holds the room only while the relay remembers it.
+            await self.room_keys.forget(room_id)
+        else:
+            await self.room_keys.hold(room_id, opening.public_key, account)
         if room.host is not None:
             await room.host.close(gone)
             for waiting in room.requests.values():
@@ -287,6 +346,9 @@ class Rooms:
             pump.cancel()
             self.journal.record("host_left", room=room_id, host=room.public_key, peer=peer)
             if room.host is outbox:
+                if room.account is not None:
+                    # Counted from when it left, so a room open for weeks is not forgotten at once.
+                    await self.room_keys.hold(room_id, room.public_key, room.account)
                 room.host = None
                 room.vacated_at = self._clock()
                 for waiting in room.requests.values():

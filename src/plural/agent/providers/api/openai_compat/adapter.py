@@ -33,6 +33,7 @@ from plural.agent.providers.base import (
     ToolSchema,
     UsageReport,
     is_retryable_status,
+    retry_after_s,
 )
 from plural.protocol.models import Usage
 
@@ -116,7 +117,12 @@ class OpenAIProvider:
             if _overflows(error):
                 raise ContextOverflow(_describe(error)) from error
             if _busy(error):
-                raise ProviderBusy(_describe(error)) from error
+                wait = (
+                    retry_after_s(error.response.headers)
+                    if isinstance(error, openai.APIStatusError)
+                    else None
+                )
+                raise ProviderBusy(_describe(error), retry_after_s=wait) from error
             raise ProviderError(_describe(error)) from error
         for index in sorted(calls):
             yield ToolCallReady(call=calls[index].request())

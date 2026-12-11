@@ -22,6 +22,7 @@ export * from "./reduce";
 export * from "./quote";
 export * from "./trim";
 export * from "./remote";
+export * from "./room-channel";
 export * from "./search";
 export * from "./sha256";
 export * from "./selection";

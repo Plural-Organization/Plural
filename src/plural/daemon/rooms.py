@@ -4,7 +4,7 @@ import os
 import shutil
 import socket
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,7 +18,9 @@ from plural.protocol.hub import RoomVisibility
 
 log = structlog.get_logger(__name__)
 
-MAX_ROOMS = 5
+# A fuse against a runaway, not a quota: an idle host takes about 130 MB. What people share is
+# limited by the relay, per account. `MAX_ROOMS` in the app's `state/rooms.ts` says the same.
+MAX_ROOMS = 30
 READY_TIMEOUT_S = 60.0
 # Taking a room over waits for the old host's agent to be idle before the session can be packed.
 TAKEOVER_TIMEOUT_S = 15 * 60.0
@@ -81,6 +83,17 @@ class HostControl:
         payload = config.model_dump(mode="json", exclude_none=True)
         if config.api_key is not None:
             payload["api_key"] = config.api_key.get_secret_value()
+        answer = await self._ask({"type": "configure", "config": payload}, "agent_failed")
+        return str(answer.get("agent") or "")
+
+    async def relay(self, *, on: bool, url: str | None = None) -> tuple[str, str]:
+        """Turn the relay on or off under the running room. Returns its host and guest links."""
+        message = {"type": "relay_on", "relay": url} if on else {"type": "relay_off"}
+        answer = await self._ask(message, "relay_failed")
+        return str(answer["host_link"]), str(answer["guest_link"])
+
+    async def _ask(self, message: Mapping[str, object], failed: str) -> dict[str, object]:
+        """One request to the host and its answer; a refusal is a `RoomError` of code `failed`."""
         request_id = uuid4().hex
         waiting: asyncio.Future[dict[str, object]] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = waiting
@@ -88,17 +101,16 @@ class HostControl:
         if stdin is None or stdin.is_closing():
             self._pending.pop(request_id, None)
             raise RoomError("host_failed", "the host stopped")
-        message = {"id": request_id, "type": "configure", "config": payload}
-        stdin.write(json.dumps(message).encode() + b"\n")
+        stdin.write(json.dumps({"id": request_id, **message}).encode() + b"\n")
         try:
             await stdin.drain()
             answer = await asyncio.wait_for(waiting, CONTROL_TIMEOUT_S)
         except (OSError, TimeoutError) as error:
             self._pending.pop(request_id, None)
-            raise RoomError("agent_failed", "the host did not answer in time") from error
+            raise RoomError(failed, "the host did not answer in time") from error
         if answer.get("ok") is not True:
-            raise RoomError("agent_failed", str(answer.get("error") or "the agent did not start"))
-        return str(answer.get("agent") or "")
+            raise RoomError(failed, str(answer.get("error") or "the host did not say why"))
+        return answer
 
 
 def _notes(ready: dict[str, object]) -> tuple[str, ...]:
@@ -122,12 +134,17 @@ class Room:
     notes: tuple[str, ...] = ()
     watcher: asyncio.Task[None] | None = field(default=None, repr=False)
     organization: str | None = None
+    # The host link on this computer, with the relay on or off; empty from an older host.
+    local_link: str = ""
+    # Started to stay on this computer: only the apps here may open it to others.
+    local: bool = False
 
     def public(self) -> dict[str, object]:
         return {
             "room": self.room,
             "guest_link": self.guest_link,
             "host_link": self.host_link,
+            "local_link": self.local_link,
             "folder": self.folder.name,
             "title": self.title,
             "agent": self.agent,
@@ -225,6 +242,7 @@ class Rooms:
         resume: str | None = None,
         takeover: str | None = None,
         local: bool = False,
+        relay_on_request: bool = False,
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
@@ -232,6 +250,7 @@ class Rooms:
         """A new room in `folder`, or with `resume` the saved session of that id, continued, or
         with `takeover` a room whose host was offered to this person, taken over (ADR 0019).
         With `local` the room stays on this computer: no relay, and a link only it reaches.
+        With `relay_on_request` it is off the relay until `set_relay`, unless others come to it.
         `channel` shares the room on the hub, with `audience` there; without it the room is private,
         and `organization` says which one it is listed under on this computer."""
         if len(self._rooms) + self._starting >= self._limit:
@@ -247,6 +266,7 @@ class Rooms:
                 resume,
                 takeover,
                 local,
+                relay_on_request,
                 channel,
                 audience,
                 organization,
@@ -264,6 +284,7 @@ class Rooms:
         resume: str | None = None,
         takeover: str | None = None,
         local: bool = False,
+        relay_on_request: bool = False,
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
@@ -282,6 +303,8 @@ class Rooms:
             arguments += ["--name", name]
         if relay and not local:
             arguments += ["--relay", relay]
+        if relay_on_request and not local:
+            arguments += ["--relay-on-request"]
         if channel and not local:
             arguments += ["--channel", channel]
             if audience:
@@ -312,6 +335,8 @@ class Rooms:
             control=HostControl(process),
             notes=_notes(ready),
             organization=organization,
+            local_link=str(ready.get("local_link") or ""),
+            local=local,
         )
         if agent is not None:
             try:
@@ -354,6 +379,15 @@ class Rooms:
             return None
         room.agent = await room.control.configure(agent)
         return room.agent
+
+    async def set_relay(self, room_id: str, *, on: bool, url: str | None = None) -> Room | None:
+        """Open a room to other computers, or close it to them, while it runs. None if there is
+        no such room."""
+        room = self._rooms.get(room_id)
+        if room is None:
+            return None
+        room.host_link, room.guest_link = await room.control.relay(on=on, url=url)
+        return room
 
     async def stop(self, room_id: str) -> bool:
         room = self._rooms.get(room_id)

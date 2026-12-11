@@ -32,6 +32,7 @@ class Hub:
         *,
         query: str = "",
         idempotency_key: str | None = None,
+        timeout: float | None = None,
     ) -> bytes:
         return RoomQuestionPage(items=tuple(self.pending)).model_dump_json().encode()
 

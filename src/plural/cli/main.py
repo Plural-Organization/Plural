@@ -118,6 +118,13 @@ def host(
     local: Annotated[
         bool, typer.Option("--local", help="Stay on this machine: no relay, direct mode.")
     ] = False,
+    relay_on_request: Annotated[
+        bool,
+        typer.Option(
+            "--relay-on-request",
+            help="Stay off the relay until the room is opened to others.",
+        ),
+    ] = False,
     public_url: Annotated[str | None, typer.Option(help="Public ws(s) URL for links.")] = None,
     mcp_url: Annotated[
         str | None,
@@ -197,6 +204,7 @@ def host(
     options["channel"] = channel
     options["audience"] = audience
     options["organization"] = organization
+    options["relay_on_request"] = relay_on_request
     if audience is not None and channel is None:
         raise typer.BadParameter("--audience is for a room shared with --channel")
     if local and channel is not None:
@@ -289,6 +297,20 @@ def _wants_relay(settings: HostSettings) -> bool:
     return settings.relay_url is None and not direct
 
 
+async def _reached_by_others(settings: HostSettings) -> bool:
+    """A room others come to is on the relay from the start: one shown in a channel, one being
+    taken over, and one that was open to them when it last ran."""
+    from plural.storage.sessions import read_session, session_path
+
+    if settings.channel or settings.takeover:
+        return True
+    if settings.room is None:
+        return False
+    path = session_path(settings.state_dir, settings.room)
+    info = await asyncio.to_thread(read_session, path)
+    return info is not None and (info.shared or info.open)
+
+
 def _saved_workspace(room: str) -> Path:
     data_dir = HostSettings().state_dir
     try:
@@ -320,6 +342,7 @@ def ready_line(
     host_link: str,
     import_url: str | None = None,
     notes: list[str] | None = None,
+    local_link: str = "",
 ) -> str:
     return json.dumps(
         {
@@ -327,6 +350,7 @@ def ready_line(
             "room": room,
             "guest_link": guest_link,
             "host_link": host_link,
+            "local_link": local_link,
             "import_url": import_url,
             "version": __version__,
             "protocol": PROTOCOL_VERSION,
@@ -362,7 +386,10 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     try:
         if taking is not None:
             settings = await taking.receive()
-        await ensure_signed_in(settings)
+        if settings.relay_on_request and await _reached_by_others(settings):
+            settings = settings.model_copy(update={"relay_on_request": False})
+        if not settings.relay_on_request:
+            await ensure_signed_in(settings)
         if settings.channel and await AccountStore(settings.state_dir).certificate() is None:
             raise AccountRequired("sharing a room needs this computer signed in: run plural login")
         plural_host = await build_host(settings)
@@ -391,6 +418,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
                     plural_host.host_link,
                     plural_host.import_url,
                     notes,
+                    plural_host.local_link,
                 ),
                 flush=True,
             )
@@ -413,7 +441,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         )
     else:
         print(plain_links(plural_host.room, room_link, plural_host.host_link), flush=True)
-    from plural.storage.running import announce, withdraw
+    from plural.storage.running import announce, readdress, withdraw
 
     reporting = asyncio.create_task(shown.run()) if shown is not None else None
 
@@ -422,7 +450,11 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         room=plural_host.room,
         host_link=plural_host.host_link,
         guest_link=room_link,
+        local_link=plural_host.local_link,
         workspace=settings.workspace,
+    )
+    plural_host.moved = lambda: readdress(
+        announced, host_link=plural_host.host_link, guest_link=plural_host.room_link.link
     )
     try:
         if machine:
@@ -487,7 +519,9 @@ def relay(
     rooms_per_peer: Annotated[
         int,
         typer.Option(
-            min=1, help="Rooms one address may host.", envvar="PLURAL_RELAY_ROOMS_PER_PEER"
+            min=1,
+            help="Rooms one address may host without an account.",
+            envvar="PLURAL_RELAY_ROOMS_PER_PEER",
         ),
     ] = DEFAULT_LIMITS.max_rooms_per_peer,
     guests_per_peer: Annotated[
@@ -538,6 +572,23 @@ def relay(
             envvar="PLURAL_RELAY_JOURNAL",
         ),
     ] = None,
+    room_keys: Annotated[
+        Path | None,
+        typer.Option(
+            help="SQLite file of which key and account hold each room, so a signed-in host keeps "
+            "its room while it is away and across restarts. Without it this lasts while the "
+            "relay runs.",
+            envvar="PLURAL_RELAY_ROOM_KEYS",
+        ),
+    ] = None,
+    rooms_per_account: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            help="Rooms one signed-in account may host.",
+            envvar="PLURAL_RELAY_ROOMS_PER_ACCOUNT",
+        ),
+    ] = DEFAULT_LIMITS.max_rooms_per_account,
 ) -> None:
     import uvicorn
 
@@ -550,6 +601,7 @@ def relay(
     limits = RelayLimits(
         max_rooms=max_rooms,
         max_rooms_per_peer=rooms_per_peer,
+        max_rooms_per_account=rooms_per_account,
         max_guests_per_peer=guests_per_peer,
     )
     uvicorn.run(
@@ -561,6 +613,7 @@ def relay(
             accounts_url=accounts_url.strip() or None,
             require_account=require_account,
             journal=journal,
+            room_keys=room_keys,
         ),
         host=bind,
         port=port,
@@ -606,8 +659,20 @@ def daemon(
     except AccountError as error:
         console.print(f"[red]{error}[/red]")
         raise typer.Exit(1) from error
+    from plural.daemon.lock import DaemonLock
     from plural.daemon.port import PortState, port_state
 
+    # One daemon per data directory, whatever port it was given: a program that does not find the
+    # daemon it expected must not start another beside it.
+    lock = DaemonLock.take(settings.state_dir)
+    if lock is None:
+        who = DaemonLock.holder(settings.state_dir)
+        console.print(
+            "Plural daemon is already running"
+            + (f" (process {who})" if who is not None else "")
+            + ". Nothing to do."
+        )
+        return
     taken = port_state(port)
     if taken is PortState.DAEMON:
         console.print(

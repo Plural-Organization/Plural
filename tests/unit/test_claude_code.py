@@ -18,6 +18,7 @@ from plural.agent.providers.base import (
     ToolSchema,
     UsageReport,
 )
+from plural.agent.providers.cli import claude_code
 from plural.agent.providers.cli.claude_code import ClaudeCodeProvider
 
 
@@ -261,7 +262,9 @@ async def test_a_process_that_ended_is_started_again_with_everything(tmp_path: P
     assert "again" in prompt
 
 
-async def test_claude_code_reports_the_window_of_its_model(tmp_path: Path) -> None:
+async def test_claude_code_reports_the_window_of_its_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     cli = fake_cli(
         tmp_path,
         {
@@ -269,11 +272,19 @@ async def test_claude_code_reports_the_window_of_its_model(tmp_path: Path) -> No
             "modelUsage": {"claude-sonnet-5-5": {"contextWindow": 1_000_000}},
         },
     )
+    monkeypatch.setattr(claude_code, "_WINDOWS", {})
     provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
-    assert await provider.context_window() is None
+    # Before any full answer: the least a Claude model takes, never the loop's fallback for
+    # unknown models, which read a first prompt with files as a full context.
+    assert await provider.context_window() == claude_code.LEAST_WINDOW == 200_000
     request = LlmRequest(system="", messages=(LlmMessage(role="user", content="hi"),))
     [event async for event in provider.stream(request, cancel=asyncio.Event())]
     assert await provider.context_window() == 1_000_000
+    # A session that starts after knows it at once; another model does not borrow it.
+    later = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
+    assert await later.context_window() == 1_000_000
+    other = ClaudeCodeProvider(model="claude-haiku-5-5", workspace=tmp_path, cli=str(cli))
+    assert await other.context_window() == 200_000
 
 
 async def test_text_written_beside_the_structured_answer_is_not_shown_twice(

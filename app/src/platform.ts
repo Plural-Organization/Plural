@@ -38,8 +38,11 @@ export interface Hosted {
   room: string;
   /** The whole path of the folder it works in. */
   folder: string;
+  /** How this app enters it: on this computer itself where it can, so the link stays the same when the room is opened to others. */
   hostLink: string;
   guestLink: string;
+  /** The host's link through the relay, or null while the room is off it and only this computer reaches it. */
+  relayLink: string | null;
   note: string | null;
   /** Hosted by a program on this computer that is not the engine's daemon (a terminal): the app can open it, not end it. */
   external: boolean;
@@ -71,7 +74,7 @@ export interface StepResult {
   message: string;
 }
 
-export type ChangeGroup = "modified" | "added" | "deleted" | "untracked";
+export type ChangeGroup = "conflict" | "modified" | "added" | "deleted" | "untracked";
 
 export interface ChangedFile {
   path: string;
@@ -87,7 +90,93 @@ export interface ChangedFile {
 
 export type GitStatus =
   | { repo: false }
-  | { repo: true; branch: string | null; upstream: string | null; ahead: number; behind: number; hasHead: boolean; files: ChangedFile[] };
+  | {
+      repo: true;
+      branch: string | null;
+      upstream: string | null;
+      ahead: number;
+      behind: number;
+      hasHead: boolean;
+      files: ChangedFile[];
+      /** Whether there is anywhere to push to. */
+      remote: boolean;
+      /** What git is in the middle of, with the message it prepared for the commit that ends it. */
+      operation: { kind: "merge" | "rebase" | "cherry-pick" | "revert"; message: string } | null;
+      /** The last commit; `undo` is whether it can be taken back. */
+      last: { sha: string; subject: string; at: string; undo: boolean } | null;
+    };
+
+/** A place in a file where git left both sides: the line of its opening marker, and what the markers call the sides. */
+export interface Conflict {
+  start: number;
+  ours: string;
+  theirs: string;
+  text: string;
+}
+
+/** How much of a hunk is in the index. */
+export type HunkStaged = "none" | "some" | "all";
+
+/** One file's change against the last commit. */
+export interface FileDiff {
+  text: string;
+  /** The diff is longer than is read: `text` ends early, in the middle of its last hunk. */
+  cut: boolean;
+  /** The file as it is on disk, for the lines around the hunks; null when it is gone, binary or too large. */
+  after: string | null;
+  /** For each hunk of `text`, in order. */
+  staged: HunkStaged[];
+  /** For a file with a conflict: which sides still have the file, and the places to choose in. */
+  unmerged: { ours: boolean; theirs: boolean; conflicts: Conflict[] } | null;
+}
+
+export interface Commit {
+  sha: string;
+  subject: string;
+  author: string;
+  at: string;
+  /** What the file was called then, in the history of one file. */
+  path: string | null;
+}
+
+export interface CommitDetail extends Commit {
+  message: string;
+  files: ChangedFile[];
+}
+
+export interface Stash {
+  sha: string;
+  subject: string;
+  at: string;
+}
+
+/** Who wrote each line of a file: for each, from the first, which of the commits it is from. */
+export interface Blame {
+  commits: Commit[];
+  lines: number[];
+}
+
+/** How a repository stands at a glance: the kind of change that asks for attention first. */
+export type RepositoryState = "conflict" | "modified" | "added" | "deleted" | "clean" | "unreadable";
+
+/** A repository of the session's folder: the folder itself (`path` is "") or one below it. */
+export interface Repository {
+  path: string;
+  name: string;
+  branch: string | null;
+  changed: number;
+  state: RepositoryState;
+}
+
+export interface Branch {
+  /** The full ref, which is how a branch is named back. */
+  ref: string;
+  name: string;
+  /** Only on a remote so far; switching to it makes the local branch. */
+  remote: boolean;
+  /** When its last commit was made. */
+  at: string;
+}
 
 export interface TrayItem {
   room: string;
@@ -113,14 +202,43 @@ export interface PluralDesktop {
   /** The person chooses in the app's dialog; the engine names the folder with an id, and the path is for showing. */
   pickFolder(): Promise<{ folder: string; name: string; path: string } | null>;
   mcpRegistry(query: string, cursor: string | null): Promise<{ servers: unknown[]; metadata?: { nextCursor?: string } }>;
-  gitStatus(room: string): Promise<GitStatus>;
-  gitDiff(room: string, path: string): Promise<string>;
-  gitDiscardFile(room: string, path: string): Promise<void>;
-  gitDiscardHunk(room: string, path: string, hunk: string): Promise<void>;
-  gitStage(room: string, paths: string[]): Promise<void>;
-  gitUnstage(room: string, paths: string[]): Promise<void>;
+  /** The repositories of the session's folder; the other calls name one by its `path`. */
+  gitRepositories(room: string): Promise<Repository[]>;
+  gitStatus(room: string, repo: string): Promise<GitStatus>;
+  gitDiff(room: string, repo: string, path: string, from: string | null): Promise<FileDiff>;
+  gitDiscardFile(room: string, repo: string, path: string): Promise<void>;
+  gitDiscardHunk(room: string, repo: string, path: string, hunk: string): Promise<void>;
+  gitStageHunk(room: string, repo: string, path: string, hunk: string): Promise<void>;
+  gitUnstageHunk(room: string, repo: string, path: string, hunk: string): Promise<void>;
+  gitStage(room: string, repo: string, paths: string[]): Promise<void>;
+  gitUnstage(room: string, repo: string, paths: string[]): Promise<void>;
   /** Answers the new commit's short hash. */
-  gitCommit(room: string, message: string, all: boolean): Promise<string>;
+  gitCommit(room: string, repo: string, message: string, all: boolean): Promise<string>;
+  gitBranches(room: string, repo: string): Promise<Branch[]>;
+  gitSwitch(room: string, repo: string, ref: string): Promise<void>;
+  gitCreateBranch(room: string, repo: string, name: string): Promise<void>;
+  gitFetch(room: string, repo: string): Promise<void>;
+  /** Fetches, then moves the branch forward; refused when it has commits of its own. */
+  gitPull(room: string, repo: string): Promise<void>;
+  /** Sends the branch to its remote, under its own name; never forced. */
+  gitPush(room: string, repo: string): Promise<void>;
+  /** Answers the message of the commit that was taken back; its changes are staged again. */
+  gitUndoCommit(room: string, repo: string, sha: string): Promise<string>;
+  gitResolveConflict(room: string, repo: string, path: string, index: number, text: string, take: "ours" | "theirs" | "both"): Promise<void>;
+  /** Takes one side's whole file, or deletes it when that side did. */
+  gitResolveFile(room: string, repo: string, path: string, take: "ours" | "theirs"): Promise<void>;
+  /** A page of commits, of the branch or of one file. */
+  gitLog(room: string, repo: string, path: string | null, skip: number): Promise<{ commits: Commit[]; more: boolean }>;
+  /** A commit or a stash. */
+  gitCommitDetail(room: string, repo: string, sha: string): Promise<CommitDetail>;
+  gitCommitDiff(room: string, repo: string, sha: string, path: string, from: string | null): Promise<FileDiff>;
+  /** As the last commit has the file, or as it was before a commit. */
+  gitBlame(room: string, repo: string, path: string, before: string | null): Promise<Blame>;
+  gitStashes(room: string, repo: string): Promise<Stash[]>;
+  /** Puts every change aside, new files too. */
+  gitStash(room: string, repo: string, message: string): Promise<void>;
+  gitApplyStash(room: string, repo: string, sha: string, drop: boolean): Promise<void>;
+  gitDropStash(room: string, repo: string, sha: string): Promise<void>;
   copy(text: string): Promise<void>;
   paste(): Promise<string>;
   reveal(folder: string): Promise<string>;

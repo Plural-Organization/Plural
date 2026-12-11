@@ -4,12 +4,13 @@ topic, it reads the thread and the team's context, may call the channel's connec
 in the same place, naming what it rests on."""
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
 from starlette.applications import Starlette
-from tests.integration.test_fake_hub_connectors import add, upstream
+from tests.integration.test_fake_hub_connectors import Searchable, add, searchable, upstream
 from tests.integration.test_fake_hub_orgs import Hub, code
 from tests.integration.test_fake_hub_passes import team
 
@@ -320,3 +321,33 @@ def test_plural_stops_waiting_for_a_silent_session() -> None:
     assert plural.questions[question].status == "expired"
     # The host no longer sees it, so the owner's card goes away.
     assert hub.send("a_own", "GET", f"{room}/questions", machine="m_own").json()["items"] == []
+
+
+def test_plural_in_the_chat_searches_the_channels_services_with_the_pages() -> None:
+    hub, org, channel, _ = team()
+    service = Searchable()
+    fake(hub).connectors.upstream = service
+    searchable(hub, "a_own", org, channel, "slack", tool="find")
+    # A personal one is never asked, whoever mentions Plural.
+    mine = add(hub, "a_mem", org, "linear", personal=True).json()
+    hub.send("a_mem", "PATCH", f"/v1/connectors/{mine['id']}", {"search": {"tool": "find"}})
+    script = Script(uses("context_search", query="deploy"), says("Slack has it."))
+    thinks(hub, script)
+
+    where = f"/v1/channels/{channel}/messages"
+    ask(hub, where, "@Plural when is the deploy freeze?", who="a_mem")
+    reply = answer(hub, where)
+
+    assert "can be searched (Slack)" in script.asked[0].system
+    found = json.loads(script.asked[1].messages[-1].content)
+    assert found["pages"] == []
+    assert [(hit["service"], hit["title"], hit["link"]) for hit in found["services"]] == [
+        ("Slack", "slack on deploy", "https://slack.example/1"),
+        ("Slack", "slack second", "https://slack.example/2"),
+    ]
+    assert [url for url, _, _ in service.seen] == ["https://slack.example/mcp"]
+    assert [(g["kind"], g["label"]) for g in reply["grounds"]] == [("connector", "Slack · search")]
+    log = hub.send("a_own", "GET", f"/v1/orgs/{org}/connector-calls").json()["items"]
+    assert [(r["connector"], r["room_id"], r["account_id"]) for r in log] == [
+        ("slack", None, "a_mem")
+    ]
