@@ -26,6 +26,7 @@ import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
+import { atStart } from "~/lib/startOfRoom";
 import { cn, sentenceCase } from "~/lib/utils";
 import { usePhone, usePhoneBack } from "~/lib/device";
 import { daemon, shell, folderName, type Hosted } from "~/platform";
@@ -652,12 +653,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const draftRoute = route("x");
   const placeholder = inMentionMode(state) ? t("Message the room · @plrl asks the agent") : t("Ask the agent anything · / for commands · @ to mention");
 
-  const empty = feed.items.filter((item) => item.kind !== "banner").length === 0 && !running && projection.ready;
+  const empty = atStart(feed.items, running, projection.ready);
   // Until the host has sent the conversation, a skeleton of it stands in; not for a quick answer.
   const loadingState = !projection.ready && !waiting;
   const showSkeleton = useLoadingVisible(loadingState);
   const composerView = (
     <Composer
+          draftKey={`session:${room}`}
           role={me?.role}
           people={people}
           commands={commands}

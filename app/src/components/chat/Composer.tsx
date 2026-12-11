@@ -11,6 +11,7 @@ import { suggestions, type CommandHint } from "~/lib/commands";
 import { loadHistory, recall, saveHistory } from "~/lib/promptHistory";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { useDraft } from "~/session/drafts";
 import { Tip } from "../ui/tip";
 import { AttachmentTray } from "./AttachmentTray";
 import { ComposerSurface } from "./ComposerSurface";
@@ -29,6 +30,8 @@ interface Hint {
 }
 
 interface ComposerProps {
+  /** Where the box belongs (a session, a channel): its unsent text is kept under this, so a box built again finds it. */
+  draftKey?: string;
   role: Role | undefined;
   people: Mentionable[];
   commands: CommandHint[];
@@ -55,10 +58,9 @@ interface ComposerProps {
   quote?: { text: string; key: number } | null;
 }
 
-export function Composer({ role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null }: ComposerProps) {
-  const [value, setValue] = useState("");
-  // Quoted text rides above the box as cards and joins the message, as `> ` lines, only when it is sent.
-  const [quotes, setQuotes] = useState<{ key: number; text: string }[]>([]);
+export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null }: ComposerProps) {
+  // What is typed stays with the room, not with this box: it is built again when the screen around it changes.
+  const { value, setValue, quotes, setQuotes } = useDraft(draftKey);
   const picker = useRef<HTMLInputElement>(null);
   // Spoken words land where the cursor was, for a read before sending.
   const voice = useVoice((spoken) => {

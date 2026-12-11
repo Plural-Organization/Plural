@@ -1,0 +1,32 @@
+// What is typed and not sent outlives the box it was typed in, so a screen that builds the box again keeps it.
+import { beforeEach, expect, test } from "vitest";
+import { forgetDrafts, readDraft, writeDraft } from "../src/session/drafts";
+
+beforeEach(forgetDrafts);
+
+test("the words typed in a session's box are found again by the box that replaces it", () => {
+  writeDraft("session:r_1", { value: "fix the login test", quotes: [{ key: 1, text: "line" }] });
+  expect(readDraft("session:r_1")).toEqual({ value: "fix the login test", quotes: [{ key: 1, text: "line" }] });
+});
+
+test("another session has its own", () => {
+  writeDraft("session:r_1", { value: "one", quotes: [] });
+  expect(readDraft("session:r_2").value).toBe("");
+});
+
+test("a box that was sent empty keeps nothing", () => {
+  writeDraft("session:r_1", { value: "one", quotes: [] });
+  writeDraft("session:r_1", { value: "", quotes: [] });
+  expect(readDraft("session:r_1")).toEqual({ value: "", quotes: [] });
+});
+
+test("a box with no place keeps nothing", () => {
+  writeDraft(undefined, { value: "lost", quotes: [] });
+  expect(readDraft(undefined).value).toBe("");
+});
+
+test("only the last few drafts are kept", () => {
+  for (let index = 0; index < 60; index++) writeDraft(`session:r_${index}`, { value: `draft ${index}`, quotes: [] });
+  expect(readDraft("session:r_0").value).toBe("");
+  expect(readDraft("session:r_59").value).toBe("draft 59");
+});
