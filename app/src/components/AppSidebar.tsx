@@ -294,7 +294,7 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
           </span>
         ) : null}
         {thread.starting ? (
-          <span className="size-1.5 shrink-0 animate-status-pulse rounded-full bg-warning" title={t("Starting")} />
+          <span className="size-1.5 shrink-0 rounded-full bg-warning" title={t("Starting")} />
         ) : thread.running ? (
           <span className="size-1.5 shrink-0 rounded-full bg-success" title={t("Hosted now")} />
         ) : null}
