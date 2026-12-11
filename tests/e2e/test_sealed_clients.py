@@ -17,7 +17,7 @@ from tests.doubles import FakeProvider, reply
 from tests.e2e.support import CLIENT, running_session
 from tests.e2e.test_handover import Room, link_for, offered, stop, take_over, token_of
 from tests.e2e.test_handover import room as room
-from tests.e2e.test_sealed_host import open_for_guests
+from tests.e2e.test_sealed_host import open_for_guests, plain_link
 from tests.e2e.test_sealed_host import written as written
 
 
@@ -40,6 +40,25 @@ async def test_the_relay_reads_nothing_of_a_room_whose_people_are_all_on_the_cha
         private = ("cellar", "thanks a lot", "Alia", "session.", token_of(owner), token_of(alia))
         assert [words for words in private if words in everything] == []
         assert everything.count("seal.data") > 10
+
+
+async def test_one_person_without_the_channel_opens_the_whole_room_to_the_relay(
+    tmp_path: Path, written: list[str]
+) -> None:
+    """The limit of the channel, so that nobody calls such a room encrypted: the host tells each
+    person everything, and to this one it can only say it in plain text."""
+    async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
+        alia = await session.guest("Alia")
+        await alia.client.send(ChatSend(text="before they came"))
+        await alia.next(ChatPosted)
+        assert "before they came" not in "\n".join(written)
+
+        await session.watch(plain_link(session.host), "Cleo")
+        await alia.client.send(ChatSend(text="now they are here"))
+        await alia.next(ChatPosted)
+        async with asyncio.timeout(5):
+            while "now they are here" not in "\n".join(written):
+                await asyncio.sleep(0.02)
 
 
 async def test_many_messages_at_once_keep_their_order(tmp_path: Path) -> None:

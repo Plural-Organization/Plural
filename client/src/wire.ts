@@ -17,6 +17,13 @@ export class CommandRejected extends Error {
 
 export class ConnectionClosed extends Error {}
 
+/** A host that proves a key answers at once. One that says nothing runs a Plural from before the channel, or is cut off. */
+export class HostSilent extends ConnectionClosed {
+  constructor() {
+    super("The host did not answer the encrypted greeting. It may run an older Plural.");
+  }
+}
+
 // A relay may serve only Plural clients. A browser cannot set this header and is let in by its origin.
 export const USER_AGENT = "plural-client";
 
@@ -77,12 +84,16 @@ export class Wire {
 
   private async greet(key: string): Promise<void> {
     this.seal = new Seal(this.socket, (text) => this.take(text), () => this.close());
-    const timer = setTimeout(() => this.close(), REQUEST_TIMEOUT_MS);
+    let silent = false;
+    const timer = setTimeout(() => {
+      silent = true;
+      this.close();
+    }, REQUEST_TIMEOUT_MS);
     try {
       await this.seal.greet(this.room, key);
     } catch (error) {
       this.close();
-      throw error;
+      throw silent ? new HostSilent() : error;
     } finally {
       clearTimeout(timer);
     }

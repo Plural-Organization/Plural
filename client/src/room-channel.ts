@@ -15,6 +15,13 @@ export class HostNotProven extends Error {
   }
 }
 
+/** Web Crypto is missing here, or too old for the channel: an old browser, or a page not served over https. */
+export class ChannelUnsupported extends Error {
+  constructor() {
+    super("This browser cannot open an encrypted session. Use a recent Chrome, Edge, Safari or Firefox over https, or the Plural app.");
+  }
+}
+
 /** The other side does hold `key`, but it is not the key this room is known by. */
 export class UnexpectedHost extends Error {
   constructor(readonly key: string) {
@@ -61,7 +68,12 @@ export class Greeting {
   ) {}
 
   static async start(room: string, expectedKey: string, mine?: Ephemeral): Promise<Greeting> {
-    return new Greeting(room, expectedKey, mine ?? (await ephemeral()));
+    try {
+      await crypto.subtle.importKey("raw", fromBase64url(expectedKey), { name: "Ed25519" }, false, ["verify"]);
+      return new Greeting(room, expectedKey, mine ?? (await ephemeral()));
+    } catch {
+      throw new ChannelUnsupported();
+    }
   }
 
   get hello(): { type: "seal.hello"; v: 1; ephemeral: string } {

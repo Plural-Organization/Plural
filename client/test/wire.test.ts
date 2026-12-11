@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { base64url, Channel, ephemeral, sign, UnexpectedHost } from "../src";
+import { base64url, Channel, ChannelUnsupported, ephemeral, HostSilent, parseLink, SessionClient, sign, UnexpectedHost } from "../src";
 import { Wire } from "../src/wire";
 
 // A link that is open but carries nothing back, as a socket left over from another network.
@@ -143,4 +143,31 @@ test("a message too large for the relay is refused and the connection goes on", 
   await expect(wire.request({ type: "chat.send", text: "я".repeat(1_600_000), to: null, mentions: [] }, null)).rejects.toThrow("too large");
   void wire.request({ type: "chat.send", text: "small", to: null, mentions: [] }, null).catch(() => undefined);
   await vi.waitFor(() => expect(host.opened).toHaveLength(1));
+});
+
+test("a host that does not answer the greeting is said to be silent, and the session goes on trying", async () => {
+  vi.stubGlobal("WebSocket", SilentSocket);
+  await HostSocket.keys();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const opening = expect(Wire.open("ws://relay/r_1", "r_1", HostSocket.key)).rejects.toBeInstanceOf(HostSilent);
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+  await vi.advanceTimersByTimeAsync(15_000);
+  await opening;
+
+  const client = new SessionClient(parseLink(`ws://relay/r_1?invite=i&key=${HostSocket.key}`), { name: "Alia", client: { kind: "test", version: "0" } });
+  const seen: (string | null)[] = [];
+  client.onStatus((status) => seen.push(status, client.refusal));
+  void client.events().next();
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+  await vi.advanceTimersByTimeAsync(15_000);
+  await vi.waitFor(() => expect(seen).toEqual(["offline", new HostSilent().message]));
+  client.close();
+});
+
+test("a browser without the ciphers says so, and tells the relay nothing", async () => {
+  await HostSocket.keys();
+  vi.stubGlobal("WebSocket", HostSocket);
+  vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  await expect(Wire.open("ws://relay/r_1", "r_1", HostSocket.key)).rejects.toBeInstanceOf(ChannelUnsupported);
+  expect(HostSocket.last.raw).toEqual([]);
 });

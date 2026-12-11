@@ -3,7 +3,7 @@ import { decodeEvent, decodeRecord, ProtocolError } from "./decode";
 import type { JoinLink } from "./link";
 import { Projection } from "./projection";
 import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof } from "./protocol";
-import { CommandRejected, ConnectionClosed, Wire } from "./wire";
+import { CommandRejected, ConnectionClosed, HostSilent, Wire } from "./wire";
 
 const INITIAL_DELAY_MS = 250;
 const MAX_DELAY_MS = 2000;
@@ -130,6 +130,7 @@ export class SessionClient implements Session {
           wire.close();
         }
       } catch (error) {
+        if (error instanceof HostSilent) this.refused = error.message;
         this.setStatus("offline");
         if (error instanceof CommandRejected && FATAL.has(error.error.code)) {
           throw error;

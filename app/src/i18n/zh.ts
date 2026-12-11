@@ -1628,4 +1628,6 @@ export const zh: Record<string, string> = {
   "This action waits for the host": "此操作需等待主持人批准",
   "Another computer answered for this room, so nothing was sent to it. If the host moved to a new computer, leave this session and join it again.": "另一台电脑回应了这个房间，因此没有向它发送任何内容。如果主持人换了电脑，请离开此会话后重新加入。",
   "The host could not prove who it is, so nothing was sent to it. Try again, or ask the host for a new link.": "主持人无法证明其身份，因此没有向它发送任何内容。请重试，或向主持人要一个新链接。",
+  "This browser cannot open an encrypted session. Use a recent Chrome, Edge, Safari or Firefox over https, or the Plural app.": "此浏览器无法打开加密会话。请通过 https 使用较新的 Chrome、Edge、Safari 或 Firefox，或使用 Plural 应用。",
+  "The host did not answer the encrypted greeting. It may run an older Plural.": "主持人没有响应加密握手。对方可能在运行旧版 Plural。",
 };
