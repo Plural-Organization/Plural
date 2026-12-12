@@ -14,7 +14,6 @@ from plural.protocol.hub import (
     OrgMemberPage,
 )
 
-
 HANDOFF_AS_TASK = (
     "Hand over your work on this so I can go on with it: the branch, whether it is pushed, "
     "what is done, what is left and how to check it."

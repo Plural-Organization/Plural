@@ -279,7 +279,9 @@ def test_the_sender_follows_what_they_sent_and_never_sees_a_snooze() -> None:
 
     later = (START + timedelta(days=1)).isoformat()
     assert act(hub, "a_col", told["id"], verb="snooze", snooze_until=later).status_code == 200
-    assert act(hub, "a_col", asked["id"], verb="answer", text="it reads the token").status_code == 200
+    assert (
+        act(hub, "a_col", asked["id"], verb="answer", text="it reads the token").status_code == 200
+    )
     states = {i["id"]: (i["state"], i["snoozed_until"]) for i in sent(hub, "a_own")}
     assert states == {asked["id"]: ("answered", None), told["id"]: ("seen", None)}
     # The hub's reply is the answerer's, but it is no send of theirs to follow.

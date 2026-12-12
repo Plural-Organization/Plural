@@ -158,7 +158,8 @@ async def test_a_hub_without_the_handoff_kind_gets_a_task_that_says_what_it_is()
     await HubColleagues(hub).send("aigerim", "handoff", "the sidebar redesign", None)  # type: ignore[arg-type]
     ((_, body),) = hub.posted
     assert b'"kind":"task"' in body
-    assert b"Hand over your work" in body and b"the sidebar redesign" in body
+    assert b"Hand over your work" in body
+    assert b"the sidebar redesign" in body
 
 
 async def test_only_a_handoff_is_sent_again_as_a_task() -> None:

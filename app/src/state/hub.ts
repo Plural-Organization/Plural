@@ -83,11 +83,15 @@ export interface Inbox {
   sent: HubInboxItem[] | null;
 }
 
+// A hub that cannot list what was sent says so once; it is not asked again while the app runs.
+let sentListed = true;
+
 /** What colleagues sent this account, in every organization. A hub without an inbox leaves `data` null. */
 export function useInbox(who: string | null): Polled<Inbox> {
   return usePolled("inbox", who, async () => {
     const found = hub();
-    const [items, sent] = await Promise.all([found.inbox(), found.sentInbox().catch(() => null)]);
+    const [items, sent] = await Promise.all([found.inbox(), sentListed ? found.sentInbox().catch(() => null) : null]);
+    if (sent === null) sentListed = false;
     const organizations = [...new Set([...items, ...(sent ?? [])].map((item) => item.organization_id))];
     const members = await Promise.all(organizations.map((id) => found.members(id)));
     return { items, sent, members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
