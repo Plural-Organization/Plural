@@ -21,6 +21,7 @@ export * from "./reduce";
 export * from "./quote";
 export * from "./trim";
 export * from "./remote";
+export * from "./device-proof";
 export * from "./room-channel";
 export * from "./seal";
 export * from "./search";

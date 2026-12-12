@@ -73,6 +73,11 @@ export class Wire {
     return this.seal?.hostKey ?? null;
   }
 
+  /** The handshake that sealed this connection, which a device signs (ADR 0039); null when it is not sealed. */
+  get transcript(): Uint8Array | null {
+    return this.seal?.transcript ?? null;
+  }
+
   private static connect(url: string, room: string): Promise<Wire> {
     return new Promise((resolve, reject) => {
       const socket = openSocket(url);
@@ -220,6 +225,7 @@ export class Wire {
 /** The sealed side of one connection (ADR 0037). Messages are counted, so both directions go one at a time, in order. */
 class Seal {
   hostKey: string | null = null;
+  transcript: Uint8Array | null = null;
   private channel: Channel | null = null;
   private sending: Promise<unknown> = Promise.resolve();
   private opening: Promise<unknown>;
@@ -244,6 +250,7 @@ class Seal {
     const met = await greeting.finish(parsed(await this.welcome));
     this.channel = met.channel;
     this.hostKey = met.hostKey;
+    this.transcript = met.transcript;
     this.ready();
   }
 

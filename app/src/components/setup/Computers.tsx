@@ -112,15 +112,15 @@ function ThisComputer({ email, ready }: { email: string | null; ready: boolean }
             </Button>
           </Row>
           {status.devices.map((device) => (
-            <Row key={device.key} title={`${device.name} · ${device.key.slice(0, 8)}`}>
+            <Row key={device.key} title={`${device.name} · ${device.key.slice(0, 8)}`} note={deviceNote(device)}>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.revokeDevice(device.key))}>
                 {t("Revoke")}
               </Button>
             </Row>
           ))}
           <Row
-            title="Paired devices"
-            note={pairing === null ? "Pair a phone or another browser with this computer." : "Open this link on the other device, signed in to the same account, then answer the dialog here. It works once, for five minutes. Send it only to yourself."}
+            title="Devices with host rights"
+            note={pairing === null ? "A paired phone or browser is you in this computer's sessions and can control it. Its name is what the device says it is. Danger mode stays on this computer." : "Open this link on the other device, signed in to the same account, then answer the dialog here. It works once, for five minutes. Send it only to yourself."}
             footer={pairing === null ? undefined : <CopyBox text={`${window.location.origin}${window.location.pathname}${pairingFragment(pairing)}`} label="Copy the pairing link" />}
           >
             {pairing === null ? (
@@ -133,6 +133,12 @@ function ThisComputer({ email, ready }: { email: string | null; ready: boolean }
       ) : null}
     </Section>
   );
+}
+
+function deviceNote(device: { last_seen: string | null; expires_at: string | null }): string {
+  const day = (iso: string) => new Date(iso).toLocaleDateString();
+  const seen = device.last_seen === null ? t("Not used yet") : t("Last used {date}", { date: day(device.last_seen) });
+  return device.expires_at === null ? seen : `${seen} · ${t("Pair again after {date}", { date: day(device.expires_at) })}`;
 }
 
 // ——— Computers this browser is paired with ———

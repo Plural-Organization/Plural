@@ -24,6 +24,7 @@ import { notify } from "../state/preferences";
 import { clientInfo } from "../platform";
 import { forgetRoom, rememberRoom } from "../lib/saved";
 import { passFor } from "../state/hub";
+import { hostDevice } from "../shell/computers";
 import { joined } from "../state/joined";
 import { attachLive } from "../state/mission";
 import { peopleIn, track, trackCommand } from "../lib/analytics";
@@ -171,7 +172,7 @@ export class SessionStore {
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
     const channel = joined().find((item) => item.room === this.link.room)?.channel;
     this.viaChannel = channel !== undefined;
-    const client = new SessionClient(link, { name: this.name, client: clientInfo(), ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
+    const client = new SessionClient(link, { name: this.name, client: clientInfo(), device: hostDevice, ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
     this.client = client;
     if (before) this.replied = before.replied;
     this.update({

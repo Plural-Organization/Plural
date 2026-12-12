@@ -4,6 +4,7 @@
 import { SessionClient, type JoinLink } from "@plural/client";
 import { useSyncExternalStore } from "react";
 import { clientInfo } from "~/platform";
+import { hostDevice } from "~/shell/computers";
 
 const KEY = "plural.desktop.lending";
 
@@ -57,7 +58,7 @@ export function taskPrompt(task: string, from: string): string {
  * the agent wrote. `onLine` gets each step as it starts. Stopping `signal` stops the run.
  */
 export async function runTask(link: JoinLink, name: string, prompt: string, onLine: (line: string) => void, signal: AbortSignal): Promise<string> {
-  const client = new SessionClient(link, { name, client: clientInfo() });
+  const client = new SessionClient(link, { name, client: clientInfo(), device: hostDevice });
   let asked = false;
   let promptId: string | null = null;
   let runId: string | null = null;
