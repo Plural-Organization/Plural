@@ -155,6 +155,10 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
   const work = item.kind !== "message";
   // A handoff asks for the state of this person's own work: their agent writing it up comes first.
   const handoff = item.kind === "handoff";
+  // Shown with the draft and over the editor it opens in: what to check before sending stays in sight.
+  const draftNote = handoff
+    ? t("Handoff written by your agent. Check that the branch is pushed; nothing is sent until you send it.")
+    : t("Draft reply from your agent. Nothing is sent until you send it.");
 
   const run = async (does: () => Promise<unknown>) => {
     setBusy(true);
@@ -212,11 +216,13 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
       return link;
     });
   // An answer from a colleague goes on in a session only when the person says so; then it is dealt with.
-  const continueWith = (title: string, send: (command: ReturnType<typeof startCommand>) => Promise<void>) =>
+  // The card is gone once the answer is dealt with, so the session it went to is opened: the person sees where.
+  const continueWith = (session: Card) =>
     run(async () => {
-      await send(startCommand(item, from, "follow_up"));
+      await sendTo(session.room, startCommand(item, from, "follow_up"));
       await hub().actOnInboxItem(item.id, { verb: "done" }, once());
-      setStarted(title);
+      setStarted(session.title);
+      fresh.open(session.room);
     });
   const continueNew = (folder: string) =>
     run(async () => {
@@ -255,7 +261,7 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
       <header className="flex items-center gap-2 text-xs text-muted-foreground">
         <PersonAvatar profile={undefined} account={item.from_account} name={from} size={20} />
         <span className="font-medium text-foreground">{from}</span>
-        <span>{t(KIND[item.kind])}</span>
+        <span>{isAnswer(item) ? t("Answer") : t(KIND[item.kind])}</span>
         <time className="ms-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
       </header>
       <p className="mt-2 max-h-48 overflow-y-auto text-sm break-words whitespace-pre-wrap">{item.text}</p>
@@ -273,7 +279,7 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
       ) : null}
       {draft !== null && writing === null ? (
         <div className="mt-2 rounded-lg border border-dashed p-2">
-          <p className="text-2xs text-muted-foreground">{handoff ? t("Handoff written by your agent. Check that the branch is pushed; nothing is sent until you send it.") : t("Draft reply from your agent. Nothing is sent until you send it.")}</p>
+          <p className="text-2xs text-muted-foreground">{draftNote}</p>
           <p className="mt-1 max-h-32 overflow-y-auto text-sm break-words whitespace-pre-wrap">{draft}</p>
           <Button size="sm" className="mt-2" disabled={busy} onClick={() => { setText(draft); setWriting("answer"); }}>{t("Edit and send")}</Button>
         </div>
@@ -281,7 +287,8 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
       {problem !== null ? <p role="alert" className="mt-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{problem}</p> : null}
       {writing !== null ? (
         <div className="mt-2 flex flex-col gap-2">
-          <Textarea autoFocus value={text} maxLength={8000} aria-label={t(WRITE_LABEL[writing])} placeholder={t(WRITE_LABEL[writing])} onChange={(event) => setText(event.target.value)} />
+          {writing === "answer" && draft !== null ? <p className="text-2xs text-muted-foreground">{draftNote}</p> : null}
+            <Textarea autoFocus value={text} maxLength={8000} aria-label={t(WRITE_LABEL[writing])} placeholder={t(WRITE_LABEL[writing])} onChange={(event) => setText(event.target.value)} />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setWriting(null)}>{t("Cancel")}</Button>
             <Button size="sm" disabled={busy || (writing === "answer" && text.trim() === "")} onClick={() => void act({ verb: writing, ...(text.trim() === "" ? {} : { text: text.trim() }) })}>{t("Send")}</Button>
@@ -320,7 +327,7 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
                       <MenuGroupLabel>{t("The answer goes to the session as a prompt from {name}", { name: from })}</MenuGroupLabel>
                       {sessions.length === 0 ? <MenuItem disabled>{t("No session of yours is open")}</MenuItem> : null}
                       {sessions.map((session) => (
-                        <MenuItem key={session.room} onClick={() => void continueWith(session.title, (command) => sendTo(session.room, command))}>{sessionLabel(session)}</MenuItem>
+                        <MenuItem key={session.room} onClick={() => void continueWith(session)}>{sessionLabel(session)}</MenuItem>
                       ))}
                     </MenuGroup>
                     <MenuSeparator />
