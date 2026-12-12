@@ -39,6 +39,8 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "grep": {"*": "allow"},
         "glob": {"*": "allow"},
         "ls": {"*": "allow"},
+        # Reads what a command the person already allowed prints in the background.
+        "bash_output": {"*": "allow"},
         "web_search": {"*": "ask"},
         "web_fetch": {"*": "ask"},
         "skill": {"*": "allow"},
