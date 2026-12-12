@@ -1073,6 +1073,8 @@ export const zh: Record<string, string> = {
   "Your browser may be asking to reach the local network: choose Allow.": "浏览器可能正在请求访问本地网络：请选择“允许”。",
   "Looking for Plural on this computer…": "正在这台电脑上查找 Plural…",
   "Plural runs on this computer but is not signed in.": "Plural 在这台电脑上运行，但尚未登录。",
+  "A workspace for your team and its agents.": "为团队和它的智能体打造的工作空间。",
+  "Everyone keeps their own agent on their own computer, with their own login. Plural gives the agents the team's context, hands tasks from one to another, and opens live sessions in channels, where every risky step waits for a yes.": "每个人的智能体都在自己的电脑上运行，使用自己的登录。Plural 为智能体提供团队的上下文，在它们之间传递任务，并在频道中开启实时会话，每一个有风险的步骤都会等待确认。",
   "Set up Plural": "设置 Plural",
   "Or take it from a terminal on this computer, in the folder the agent should work in. The command carries your own access to the room, so do not share it.": "或者在这台电脑的终端里、在代理要工作的文件夹中接手。该命令包含你本人进入房间的权限，请勿分享。",
   "You are already taking this over from another window.": "你已经在另一个窗口中接手了。",

@@ -1073,6 +1073,8 @@ export const kk: Record<string, string> = {
   "Your browser may be asking to reach the local network: choose Allow.": "Браузер жергілікті желіге қол жеткізуді сұрауы мүмкін: «Рұқсат ету» таңдаңыз.",
   "Looking for Plural on this computer…": "Осы компьютерден Plural ізделуде…",
   "Plural runs on this computer but is not signed in.": "Plural осы компьютерде жұмыс істеп тұр, бірақ жүйеге кірілмеген.",
+  "A workspace for your team and its agents.": "Команда мен оның агенттеріне арналған жұмыс кеңістігі.",
+  "Everyone keeps their own agent on their own computer, with their own login. Plural gives the agents the team's context, hands tasks from one to another, and opens live sessions in channels, where every risky step waits for a yes.": "Әркімнің өз агенті өз компьютерінде, өз аккаунтымен жұмыс істейді. Plural агенттерге команданың контекстін береді, тапсырмаларды бірінен біріне береді және арналарда тірі сессиялар ашады, онда әр қауіпті қадам «иә» деген жауапты күтеді.",
   "Set up Plural": "Plural орнату",
   "Or take it from a terminal on this computer, in the folder the agent should work in. The command carries your own access to the room, so do not share it.": "Немесе осы компьютердегі терминалдан, агент жұмыс істейтін папкада алыңыз. Команда бөлмеге жеке қолжетімділігіңізді қамтиды, сондықтан онымен бөліспеңіз.",
   "You are already taking this over from another window.": "Сіз мұны басқа терезеден қабылдап жатырсыз.",

@@ -73,8 +73,8 @@ export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: S
             <div className="flex flex-col items-center gap-6 text-center">
               <LogoMark className="size-20 text-foreground drop-shadow-[0_8px_24px_rgb(0_0_0/45%)]" />
               <div className="space-y-3">
-                <h1 className="text-4xl font-semibold tracking-tight text-balance">One coding agent. Your whole team.</h1>
-                <p className="mx-auto max-w-md text-base text-muted-foreground text-pretty">Plural runs the agent on your computer with your model. Teammates join the same session, prompt it, and every risky step waits for your yes.</p>
+                <h1 className="text-4xl font-semibold tracking-tight text-balance">{t("A workspace for your team and its agents.")}</h1>
+                <p className="mx-auto max-w-md text-base text-muted-foreground text-pretty">{t("Everyone keeps their own agent on their own computer, with their own login. Plural gives the agents the team's context, hands tasks from one to another, and opens live sessions in channels, where every risky step waits for a yes.")}</p>
               </div>
               <div className="flex gap-2">
                 {SHOWCASE.map((id) => (
@@ -82,7 +82,7 @@ export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: S
                 ))}
               </div>
               <Button size="lg" className="h-11 rounded-xl px-6" onClick={() => go(1)}>
-                Set up Plural <ArrowRightIcon />
+                {t("Set up Plural")} <ArrowRightIcon />
               </Button>
               {onJoin ? (
                 <button type="button" className="text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline" onClick={onJoin}>

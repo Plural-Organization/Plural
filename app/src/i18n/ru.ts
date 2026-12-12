@@ -1042,6 +1042,8 @@ export const ru: Record<string, string> = {
   "Your browser may be asking to reach the local network: choose Allow.": "Браузер, возможно, спрашивает доступ к локальной сети: выберите «Разрешить».",
   "Looking for Plural on this computer…": "Ищем Plural на этом компьютере…",
   "Plural runs on this computer but is not signed in.": "Plural запущен на этом компьютере, но вход не выполнен.",
+  "A workspace for your team and its agents.": "Рабочее пространство для команды и её агентов.",
+  "Everyone keeps their own agent on their own computer, with their own login. Plural gives the agents the team's context, hands tasks from one to another, and opens live sessions in channels, where every risky step waits for a yes.": "У каждого свой агент на своём компьютере и со своим входом. Plural даёт агентам контекст команды, передаёт задачи от одного к другому и открывает живые сессии в каналах, где каждый рискованный шаг ждёт «да».",
   "Set up Plural": "Настроить Plural",
   "Or take it from a terminal on this computer, in the folder the agent should work in. The command carries your own access to the room, so do not share it.": "Или примите роль из терминала на этом компьютере, в папке, где должен работать агент. Команда содержит ваш личный доступ к сессии, поэтому не делитесь ею.",
   "You are already taking this over from another window.": "Вы уже принимаете роль из другого окна.",
