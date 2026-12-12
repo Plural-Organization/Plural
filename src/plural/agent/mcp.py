@@ -44,6 +44,9 @@ UNSAFE: Final = re.compile(r"[^A-Za-z0-9_-]")
 BROWSER_SERVER: Final = "playwright"
 PLAYWRIGHT_MCP: Final = "@playwright/mcp@0.0.83"
 BUILTINS_OFF: Final = "disabledBuiltins"
+# The built-in browser stops this long after its last call: its Chrome holds ~450 MB. Logins stay
+# in its profile; open tabs close, and the next call starts it again, a few seconds.
+BROWSER_IDLE_S: Final = 15 * 60.0
 
 
 class McpError(Exception):
@@ -246,6 +249,11 @@ class _Server:
     stop: asyncio.Event = field(default_factory=asyncio.Event)
     up: asyncio.Event = field(default_factory=asyncio.Event)
     wake: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Calls under way, and when the last one ended, on the event loop's clock.
+    calls: int = 0
+    used: float = 0.0
+    # Parks it again once it has been idle long enough, for a server that may.
+    nap: asyncio.Task[None] | None = None
 
     def view(self) -> McpServerView:
         return McpServerView(
@@ -299,12 +307,15 @@ class McpHub:
         on_change: Callable[[], None] = lambda: None,
         builtin: Mapping[str, ServerSpec] | None = None,
         cache: Path | None = None,
+        idle: Mapping[str, float] | None = None,
     ) -> None:
         # Where the tool lists of servers that started once are kept, so the next host can offer
         # the tools at once and start a server only when one of them is called.
         self._cache = cache
         self._workspace = workspace
         self._builtin = dict(builtin or {})
+        # Built-in servers that stop after this many idle seconds, their tools still offered.
+        self._idle = dict(idle or {})
         self._home = home
         self._logs = logs
         self._on_change = on_change
@@ -363,6 +374,10 @@ class McpHub:
                 self._launch(server)
 
     async def close(self) -> None:
+        naps = [server.nap for server in self._servers.values() if server.nap is not None]
+        for nap in naps:
+            nap.cancel()
+        await asyncio.gather(*naps, return_exceptions=True)
         for server in self._servers.values():
             server.stop.set()
         tasks = [server.task for server in self._servers.values() if server.task is not None]
@@ -471,19 +486,55 @@ class McpHub:
 
     async def call(self, server_name: str, tool: str, args: dict[str, Any]) -> ToolResult:
         server = self._servers.get(server_name)
-        if server is not None and server.parked:
-            await self._wake(server)
-        if server is None or server.client is None or server.status is not McpStatus.READY:
+        if server is None:
             raise ToolError(f"the {server_name} MCP server is not connected")
+        # Counted before any await, so a nap never stops a server a call is about to use.
+        server.calls += 1
         try:
-            result = await asyncio.wait_for(
-                server.client.call_tool(tool, args), timeout=CALL_TIMEOUT_S
-            )
-        except TimeoutError:
-            raise ToolError(f"{server_name}/{tool} did not answer in {CALL_TIMEOUT_S:g}s") from None
-        except Exception as error:
-            raise ToolError(f"{server_name}/{tool} failed: {error}") from None
-        return _result(result)
+            if server.parked:
+                await self._wake(server)
+            if server.client is None or server.status is not McpStatus.READY:
+                raise ToolError(f"the {server_name} MCP server is not connected")
+            try:
+                result = await asyncio.wait_for(
+                    server.client.call_tool(tool, args), timeout=CALL_TIMEOUT_S
+                )
+            except TimeoutError:
+                raise ToolError(
+                    f"{server_name}/{tool} did not answer in {CALL_TIMEOUT_S:g}s"
+                ) from None
+            except Exception as error:
+                raise ToolError(f"{server_name}/{tool} failed: {error}") from None
+            return _result(result)
+        finally:
+            server.calls -= 1
+            server.used = asyncio.get_running_loop().time()
+
+    def _naps(self, server: _Server) -> float | None:
+        """How long this server may sit idle before it stops: only a built-in one, as built."""
+        if server.spec != self._builtin.get(server.name):
+            return None
+        return self._idle.get(server.name)
+
+    async def _nap(self, server: _Server, after: float) -> None:
+        """Stop the server once no call has used it for `after` seconds, its tools still
+        offered: the next call starts it again, as one from the saved list does."""
+        loop = asyncio.get_running_loop()
+        while True:
+            # A call under way sets `used` when it ends; until then, look again later.
+            await asyncio.sleep(after if server.calls else server.used + after - loop.time())
+            async with server.wake:
+                if self._servers.get(server.name) is not server or server.parked:
+                    return
+                if server.status is not McpStatus.READY or server.task is None:
+                    return
+                if server.calls or server.used + after > loop.time():
+                    continue
+                # Under the lock: a call that comes now waits in `_wake` until it has stopped.
+                server.parked = True
+                await self._halt(server)
+            log.info("mcp.server_parked", server=server.name, idle_s=after)
+            return
 
     async def _wake(self, server: _Server) -> None:
         """Start a server whose tools were offered from the saved list, for its first call."""
@@ -554,6 +605,13 @@ class McpHub:
             server.client, server.tools, server.status = client, tools, McpStatus.READY
             await self._remember(server.spec, tools)
             server.up.set()
+            if (after := self._naps(server)) is not None:
+                server.used = asyncio.get_running_loop().time()
+                if server.nap is not None:
+                    server.nap.cancel()
+                server.nap = asyncio.create_task(
+                    self._nap(server, after), name=f"nap:{server.name}"
+                )
             if changed or not server.parked:
                 self._on_change()
             await server.stop.wait()
@@ -570,7 +628,8 @@ class McpHub:
             if client is not None:
                 with contextlib.suppress(BaseException):
                     await asyncio.wait_for(client.__aexit__(None, None, None), timeout=5)
-            if server.status is McpStatus.READY:
+            # A parked server keeps offering its tools; the next call starts it again.
+            if server.status is McpStatus.READY and not server.parked:
                 server.status = McpStatus.OFF
                 server.tools = {}
 
