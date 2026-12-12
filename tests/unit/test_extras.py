@@ -59,7 +59,7 @@ def test_each_extra_names_its_own_sdk_and_nothing_else() -> None:
 
 
 def test_the_adapters_map_to_the_sdk_they_import() -> None:
-    assert extras.extra_for("anthropic") == extras.extra_for("anthropic_oauth") == "anthropic"
+    assert extras.extra_for("anthropic") == "anthropic"
     assert extras.extra_for("openai") == "openai"
     assert extras.extra_for("claude_code") is None
     assert extras.extra_for("codex_cli") is None

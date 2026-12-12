@@ -433,7 +433,7 @@ Open them from the app. On the first start, when no agent is set up, the app wal
 
 From a terminal, `plural agent list` shows every provider and what it still needs, `plural agent key <provider>` saves its key (read from the terminal, not an argument), `plural agent use <provider>` makes it the agent, and `plural agent test` asks it one short question.
 
-The key is kept in `~/.plural/credentials.json`, readable only by you, and it is sent only to your own host, never over the network. Claude OAuth tokens are kept in `~/.plural/anthropic-oauth.json`; the host uses and refreshes them locally. Keys in the environment (`ANTHROPIC_API_KEY` and so on) keep working. Participants do not see the agent's settings: the agent and its credentials belong to the host.
+The key is kept in `~/.plural/credentials.json`, readable only by you, and it is sent only to your own host, never over the network. Keys in the environment (`ANTHROPIC_API_KEY` and so on) keep working. Participants do not see the agent's settings: the agent and its credentials belong to the host.
 
 The model choice is kept in `tui.json` in the data directory.
 

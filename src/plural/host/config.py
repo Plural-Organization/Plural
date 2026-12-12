@@ -139,8 +139,6 @@ class HostSettings(BaseSettings):
         provider = self.resolved_provider(environ)
         if provider == "fake":
             return "demo agent (scripted)"
-        if provider == "anthropic_oauth":
-            return f"Claude OAuth · {self.model or 'claude-haiku-4-5'}"
         cli = CLI_PROVIDERS.get(provider)
         if cli is not None:
             return f"{cli.label} · {self.model or next(iter(cli.models), 'default')}"

@@ -377,3 +377,10 @@ def test_a_relay_an_older_client_saved_is_ignored_and_the_file_still_loads(tmp_p
     store = AgentStore(tmp_path)
     assert store.current().preset == "openai"
     assert not hasattr(store, "relay")
+
+
+def test_a_saved_claude_oauth_choice_leaves_no_agent_chosen(tmp_path: Path) -> None:
+    (tmp_path / "tui.json").write_text(
+        json.dumps({"agent": {"preset": "anthropic_oauth", "model": "claude-haiku-4-5"}})
+    )
+    assert AgentStore(tmp_path).current() == Choice(preset="demo")

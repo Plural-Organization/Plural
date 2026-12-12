@@ -12,7 +12,6 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/"
     ("settings", "environ", "expected"),
     [
         (HostSettings(provider="anthropic"), NO_ENV, ("anthropic", "claude-haiku-5-5")),
-        (HostSettings(provider="anthropic_oauth"), NO_ENV, ("anthropic_oauth", "claude-haiku-5-5")),
         (HostSettings(provider="openai", model="gpt-5"), NO_ENV, ("openai", "gpt-5-mini")),
         (
             HostSettings(provider="openai", model="gemini-2.5-pro", base_url=GEMINI),

@@ -173,7 +173,7 @@ installed_extras() {
 host_extras() {
   wanted="$(printf '%s\n' "$EXTRAS" | tr ',' ' ')"
   case "${PLURAL_PROVIDER:-}" in
-    anthropic | anthropic_oauth) wanted="$wanted anthropic" ;;
+    anthropic) wanted="$wanted anthropic" ;;
     openai) wanted="$wanted openai" ;;
     *) ;;
   esac

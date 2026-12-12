@@ -290,9 +290,7 @@ def build_web_search(
         return None
     try:
         from plural.agent.providers.api.anthropic import adapter as anthropic_api
-        from plural.agent.providers.api.anthropic.oauth import AnthropicOAuthProvider
         from plural.agent.providers.web_search import (
-            anthropic_oauth_search,
             anthropic_search,
             openai_search,
             web_search_tool,
@@ -312,16 +310,12 @@ def build_web_search(
         blocked_domains=settings.web_search_blocked_domains,
         location={key: value for key, value in place.items() if value},
     )
-    family = "anthropic" if provider_name in {"anthropic", "anthropic_oauth"} else provider_name
+    family = provider_name
     chosen, _, named = (settings.web_search_model or "").rpartition(":")
     model = named if chosen == family else settings.model
     match provider_name:
         case "anthropic" if api_key:
             return anthropic_search(model or anthropic_api.DEFAULT_MODEL, api_key, tool)
-        case "anthropic_oauth" if isinstance(provider, AnthropicOAuthProvider):
-            return anthropic_oauth_search(
-                model or anthropic_api.DEFAULT_OAUTH_MODEL, provider.token, tool
-            )
         case "openai" if api_key and model:
             return openai_search(model, api_key, tool)
         case _:

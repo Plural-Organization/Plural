@@ -32,7 +32,6 @@ const OPENAI_PATH = /<path d="([^"]+)"/.exec(openai)?.[1] ?? "";
 
 const ICONS: Record<string, SimpleIcon> = {
   anthropic: siClaude,
-  anthropic_oauth: siClaude,
   claude_code: siClaude,
   gemini: siGooglegemini,
   gemini_cli: siGooglegemini,

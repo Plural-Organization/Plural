@@ -16,7 +16,7 @@ Extra = Literal["anthropic", "openai"]
 
 EXTRAS: Final[tuple[Extra, ...]] = ("anthropic", "openai")
 LABELS: Final[dict[Extra, str]] = {
-    "anthropic": "Anthropic SDK (Claude API and Claude OAuth)",
+    "anthropic": "Anthropic SDK (Claude API)",
     "openai": "OpenAI SDK (OpenAI and OpenAI-compatible servers)",
 }
 # The packages that must import for the extra to work.
@@ -26,7 +26,6 @@ MODULES: Final[dict[Extra, tuple[str, ...]]] = {
 }
 ADAPTER_EXTRA: Final[dict[str, Extra]] = {
     "anthropic": "anthropic",
-    "anthropic_oauth": "anthropic",
     "openai": "openai",
 }
 DISTRIBUTION: Final = "plural-agent"

@@ -23,7 +23,6 @@ from plural.host.providers import ConfigError
 
 LAST_CHARS: Final = 4
 LAST_CHARS_MIN_KEY: Final = 20
-_OAUTH_FILE: Final = "anthropic-oauth.json"
 
 
 class State(StrEnum):
@@ -102,10 +101,6 @@ def key_source(
     return None
 
 
-def _oauth_saved(directory: Path) -> bool:
-    return (directory / _OAUTH_FILE).is_file()
-
-
 def readiness_of(
     entry: Preset,
     store: AgentStore,
@@ -158,15 +153,6 @@ def readiness_of(
     if extra is not None and not extras.is_installed(extra):
         return Readiness(
             state=State.NEEDS_SDK, detail=extras.LABELS[extra], command=extras.hint(extra)
-        )
-    if adapter == "anthropic_oauth":
-        if _oauth_saved(directory):
-            return READY
-        return Readiness(
-            state=State.NEEDS_SIGN_IN,
-            # shortcut: the sign-in lived in the terminal client (removed in 0.4.10); a saved one
-            # still works. Port it to the app if people ask; until then Claude Code or a key does.
-            detail="No Claude sign-in on this computer: use Claude Code or an Anthropic API key",
         )
     if entry.needs_key and key_source(entry, store, environ) is None:
         return Readiness(state=State.NEEDS_KEY, detail=f"{entry.label} needs an API key")

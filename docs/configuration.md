@@ -1,14 +1,14 @@
 # Configuration
 
-Every host setting can be passed as an environment variable with the `PLURAL_` prefix. The model and the API key are normally set in the app (Settings → AI provider) or with `plural agent`: the choice is kept in `tui.json` and the key in `credentials.json`, readable only by you, both in the data directory. Claude OAuth tokens are kept separately in `anthropic-oauth.json` with owner-only permissions. Environment variables still work and are used when nothing is chosen there.
+Every host setting can be passed as an environment variable with the `PLURAL_` prefix. The model and the API key are normally set in the app (Settings → AI provider) or with `plural agent`: the choice is kept in `tui.json` and the key in `credentials.json`, readable only by you, both in the data directory. Environment variables still work and are used when nothing is chosen there.
 
 ## Settings
 
 | Variable | Default | Description |
 |---|---|---|
 | `PLURAL_PRESET` | none | A provider from the catalog, for example `nvidia`, `groq`, `deepseek`, `openrouter` or `ollama`. It sets the provider, endpoint and default model, and reads the key from the preset's own variable (`NVIDIA_API_KEY`, `GROQ_API_KEY`, …) or `PLURAL_API_KEY`, never another vendor's key. The list is in `src/plural/agent/providers/catalog.py` |
-| `PLURAL_PROVIDER` | by key | `fake`, `anthropic`, `anthropic_oauth`, `claude_code` or `openai`. When unset it follows `ANTHROPIC_API_KEY`, then `OPENAI_API_KEY` or `PLURAL_BASE_URL` with `PLURAL_MODEL`, and falls back to the demo agent |
-| `PLURAL_MODEL` | `claude-opus-5-5` for Anthropic API keys; `claude-haiku-4-5` for Claude OAuth; `claude-sonnet-5-5` for Claude Code | Model id, required for `openai` |
+| `PLURAL_PROVIDER` | by key | `fake`, `anthropic`, `claude_code` or `openai`. When unset it follows `ANTHROPIC_API_KEY`, then `OPENAI_API_KEY` or `PLURAL_BASE_URL` with `PLURAL_MODEL`, and falls back to the demo agent |
+| `PLURAL_MODEL` | `claude-opus-5-5` for Anthropic API keys; `claude-sonnet-5-5` for Claude Code | Model id, required for `openai` |
 | `PLURAL_API_KEY` | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Provider API key |
 | `PLURAL_BASE_URL` | provider default | Custom endpoint, for example a local server |
 | `PLURAL_EFFORT` | provider default | `low`, `medium`, `high`, `xhigh` or `max` |
@@ -40,12 +40,12 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | `PLURAL_TOKEN_TTL_S` | `86400` | Capability token lifetime, at most 24 hours |
 | `PLURAL_INVITE_TTL_S` | `3600` | Invite link lifetime |
 | `PLURAL_MAX_IMAGE_BYTES` | `3750000` | Largest image a participant may attach (PNG, JPEG, GIF or WebP), at most `3750000`, which is Anthropic's 5 MB once in base64. The desktop and web apps shrink a bigger picture to fit. Claude Code and Codex CLI receive them too; an OpenAI-compatible model without vision does not see them, and the room is told |
-| `PLURAL_MAX_DOCUMENT_BYTES` | `20000000` | Largest PDF a participant may attach, at most `24000000`. Claude models (API, Claude OAuth, Claude Code) read it as it is; any other model is told only that one was attached, and so is the room |
+| `PLURAL_MAX_DOCUMENT_BYTES` | `20000000` | Largest PDF a participant may attach, at most `24000000`. Claude models (API, Claude Code) read it as it is; any other model is told only that one was attached, and so is the room |
 | `PLURAL_MAX_ATTACHMENT_BYTES` | `10000000` | Largest text file a participant may attach: any UTF-8 (or UTF-16, or single-byte) text, whatever its extension. Files that look like secrets (`.env`, keys) are refused; templates such as `.env.example` are not. Other binary files (zip, docx, video) are refused with a note of what is supported |
 | `PLURAL_MAX_INLINE_TEXT_BYTES` | `256000` | How much of each text attachment goes into the prompt; a longer file is cut there, with a note saying so |
 | `PLURAL_TYPING_TTL_S` | `6` | Seconds after which a typing indicator lapses without a refresh |
-| `PLURAL_WEB_SEARCH` | `true` | Give the agent `web_search`: Pydantic AI's `WebSearchTool`, run by the session provider's own search engine. Works with an Anthropic or OpenAI API key and with Claude OAuth; there is no search with Claude Code, Codex CLI or a custom `PLURAL_BASE_URL`. Each search waits for approval like other tools |
-| `PLURAL_WEB_SEARCH_MODEL` | session model | Model that runs the search, written as `provider:model` like Pydantic AI, for example `anthropic:claude-haiku-4-5` to search cheaply. It applies only while the session uses that provider (`anthropic` covers Claude OAuth too) |
+| `PLURAL_WEB_SEARCH` | `true` | Give the agent `web_search`: Pydantic AI's `WebSearchTool`, run by the session provider's own search engine. Works with an Anthropic or OpenAI API key; there is no search with Claude Code, Codex CLI or a custom `PLURAL_BASE_URL`. Each search waits for approval like other tools |
+| `PLURAL_WEB_SEARCH_MODEL` | session model | Model that runs the search, written as `provider:model` like Pydantic AI, for example `anthropic:claude-haiku-4-5` to search cheaply. It applies only while the session uses that provider |
 | `PLURAL_WEB_SEARCH_CONTEXT_SIZE` | `medium` | `low`, `medium` or `high`: how much page text the search reads (OpenAI) |
 | `PLURAL_WEB_SEARCH_MAX_USES` | `5` | Searches per `web_search` call (Anthropic) |
 | `PLURAL_WEB_SEARCH_ALLOWED_DOMAINS` / `PLURAL_WEB_SEARCH_BLOCKED_DOMAINS` | none | JSON lists such as `["docs.python.org"]`; only one of the two at a time on Anthropic |
@@ -56,11 +56,9 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 
 Two adapters cover most models. `anthropic` uses the official Anthropic SDK. `openai` speaks the OpenAI Chat Completions format, which also covers OpenRouter, Groq, Gemini, DeepSeek and local servers such as Ollama.
 
-Claude OAuth was signed in from the terminal client's settings, which are gone; no client signs in to it now. A login saved before keeps working: the host refreshes the token automatically, and `PLURAL_PROVIDER=anthropic_oauth` (or `plural agent use anthropic_oauth`) selects it. To use a Claude subscription today, choose Claude Code.
+For a direct Claude Code session, install the official `claude` CLI, run `claude auth login`, then choose Claude Code in the app (Settings → AI provider) or run `plural agent use claude_code`. Plural invokes `claude -p` with the selected model. Claude Code's own tools are disabled so tool requests still run through Plural's host approval flow. `PLURAL_PROVIDER=claude_code` also selects it for a standalone host.
 
-For a direct Claude Code session, install the official `claude` CLI, run `claude auth login`, then choose Claude Code in the app (Settings → AI provider) or run `plural agent use claude_code`. Plural invokes `claude -p` with the selected model. Claude Code's own tools are disabled so tool requests still run through Plural's host approval flow. This provider uses Claude Code's sign-in, not Plural's OAuth token. `PLURAL_PROVIDER=claude_code` also selects it for a standalone host.
-
-Claude OAuth defaults to Haiku 4.5 because an OAuth account can receive an opaque `429` for other models even when the token works. The list of Claude model IDs is a catalog, not proof of access: `plural agent test` checks that the model answers. The choice for each provider is remembered in `tui.json`. This access behavior is controlled by Anthropic. The same models are available through an Anthropic API key when your API account has access. A generic OAuth `429` without `retry-after` is reported as a possible model-access restriction; usage-credit limits can also cause a `429`.
+The list of Claude model IDs is a catalog, not proof of access: `plural agent test` checks that the model answers. The choice for each provider is remembered in `tui.json`.
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-… plural host
@@ -79,8 +77,8 @@ Without any of these the host runs a scripted demo agent: any text lists the wor
 > [!NOTE]
 > Local servers truncate silently when a prompt is longer than their window, and Ollama defaults to 4096 tokens. Start the server with a larger window (`OLLAMA_CONTEXT_LENGTH`) and set `PLURAL_CONTEXT_WINDOW` to the same value so compaction starts in time.
 
-> [!IMPORTANT]
-> Plural's Claude OAuth mode stores its own login and does not read credentials stored by Claude Code or pi. The separate Claude Code mode launches the installed CLI, which uses its own login. [Anthropic says](https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account) third-party OAuth usage may draw from paid usage credits rather than subscription limits and may be restricted. Plural does not identify its own requests as Claude Code or promise subscription billing.
+> [!NOTE]
+> To use a Claude subscription, choose Claude Code: Plural runs the official `claude` CLI with its own sign-in and never handles a Claude login itself. Plural had a Claude OAuth provider until 0.4.10; a choice of it is forgotten on update and the agent goes back to the demo until you pick one.
 
 ## Relay
 

@@ -15,6 +15,8 @@ from typing import Any, Final, cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
+from plural.agent.providers.catalog import preset
+
 CREDENTIALS: Final = "credentials.json"
 SETTINGS: Final = "tui.json"
 DEFAULT_PRESET: Final = "demo"
@@ -119,7 +121,11 @@ class AgentStore:
         _write(self._credentials, data)
 
     def current(self) -> Choice:
-        return _choice(_read(self._settings).get("agent")) or Choice(preset=DEFAULT_PRESET)
+        found = _choice(_read(self._settings).get("agent"))
+        # A provider Plural no longer has (Claude OAuth, gone in 0.4.10) leaves no agent chosen.
+        if found is None or preset(found.preset) is None:
+            return Choice(preset=DEFAULT_PRESET)
+        return found
 
     def saved(self, preset: str) -> Choice | None:
         choices = _read(self._settings).get("agentChoices")

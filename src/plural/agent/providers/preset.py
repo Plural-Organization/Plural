@@ -17,7 +17,7 @@ CliAdapter = Literal[
     "opencode_cli",
 ]
 CLI_ADAPTERS: Final[tuple[CliAdapter, ...]] = get_args(CliAdapter)
-Adapter = Literal["fake", "anthropic", "anthropic_oauth", "openai"] | CliAdapter
+Adapter = Literal["fake", "anthropic", "openai"] | CliAdapter
 Connection = Literal["api_key", "oauth", "local"]
 
 
