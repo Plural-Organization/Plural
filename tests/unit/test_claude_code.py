@@ -421,3 +421,82 @@ async def test_the_context_is_the_last_request_of_the_answer(tmp_path: Path) -> 
     assert report.usage.prompt_tokens == 3830
     assert report.last is not None
     assert report.last.prompt_tokens == 1979
+
+
+def _short_idle(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(claude_code, "SWEEP_EVERY_S", 0.05)
+    monkeypatch.setattr(claude_code, "DEFAULT_CACHE_TTL_S", 0.2)
+    monkeypatch.setattr(claude_code, "IDLE_GRACE_S", 0.0)
+
+
+async def test_a_process_idle_past_the_cache_is_closed_and_the_next_call_sends_everything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _short_idle(monkeypatch)
+    provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(lasting_cli(tmp_path)))
+    first = (LlmMessage(role="user", content="hello"),)
+    second = (
+        *first,
+        LlmMessage(role="assistant", content="ok"),
+        LlmMessage(role="user", content="again"),
+    )
+    try:
+        request = LlmRequest(system="s", messages=first)
+        [event async for event in provider.stream(request, cancel=asyncio.Event())]
+        process = next(iter(provider._sessions.values())).process  # pyright: ignore[reportPrivateUsage]
+        await asyncio.sleep(0.5)
+        # The cache has lapsed (the answer named none, so the default): the process is gone.
+        assert provider._sessions == {}  # pyright: ignore[reportPrivateUsage]
+        assert process.returncode is not None
+        request = LlmRequest(system="s", messages=second)
+        events = [event async for event in provider.stream(request, cancel=asyncio.Event())]
+        assert events[-1] == Stop(reason="end_turn")
+    finally:
+        await provider.close()
+    assert (tmp_path / "starts").read_text() == "xx"
+    sent = (tmp_path / "sent.jsonl").read_text().splitlines()
+    # The new process is told the whole conversation, the first message included.
+    assert "hello" in sent[1]
+    assert "again" in sent[1]
+
+
+async def test_a_process_answering_is_never_closed_as_idle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _short_idle(monkeypatch)
+    # Thinks for longer than the cache lasts before it answers.
+    script = tmp_path / "claude"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys, time\n"
+        "for line in sys.stdin:\n"
+        "    time.sleep(0.6)\n"
+        "    answer = {'text': 'slow', 'tool_calls': []}\n"
+        "    print(json.dumps({'type': 'result', 'structured_output': answer}), flush=True)\n"
+    )
+    script.chmod(0o755)
+    provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(script))
+    try:
+        request = LlmRequest(system="s", messages=(LlmMessage(role="user", content="hi"),))
+        events = [event async for event in provider.stream(request, cancel=asyncio.Event())]
+        assert TextDelta(text="slow") in events
+        assert events[-1] == Stop(reason="end_turn")
+    finally:
+        await provider.close()
+
+
+async def test_the_cache_an_answer_names_sets_how_long_a_process_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _short_idle(monkeypatch)
+    provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(lasting_cli(tmp_path)))
+    try:
+        request = LlmRequest(system="s", messages=(LlmMessage(role="user", content="hi"),))
+        [event async for event in provider.stream(request, cancel=asyncio.Event())]
+        provider.cache_ttl_s = 3600.0
+        await asyncio.sleep(0.5)
+        assert len(provider._sessions) == 1  # pyright: ignore[reportPrivateUsage]
+    finally:
+        await provider.close()
+    # Closing the provider stops the watch too.
+    assert provider._sweeper is None  # pyright: ignore[reportPrivateUsage]

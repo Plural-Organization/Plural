@@ -1,16 +1,18 @@
 """Use the installed Claude Code CLI as a genuine, non-interactive model backend."""
 
 import asyncio
+import contextlib
 import json
 import os
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Final, cast
 from uuid import uuid4
 
+import structlog
 from pydantic import JsonValue
 
 from plural.agent.providers.base import (
@@ -191,8 +193,17 @@ class _Gone(Exception):
     """The Claude Code process ended before it answered."""
 
 
+log = structlog.get_logger(__name__)
+
 # How many conversations keep a Claude Code process of their own: the room's, and its sub-agents'.
 MAX_SESSIONS = 4
+# A process nobody has asked anything for longer than the prompt cache lasts is closed: past that
+# the next answer reads the whole conversation again either way, so a new process with all of it
+# costs only its start, about a second and a half, and an idle one holds ~55 MB.
+IDLE_GRACE_S = 30.0
+# How long the cache lasts until an answer says: Anthropic's default.
+DEFAULT_CACHE_TTL_S = 300.0
+SWEEP_EVERY_S = 30.0
 
 
 @dataclass(slots=True)
@@ -212,6 +223,8 @@ class _Session:
     # The end of what Claude Code wrote to stderr, for an error message.
     errors: bytearray = field(default_factory=bytearray)
     reader: asyncio.Task[None] | None = None
+    # When it was last handed to a call or finished one, on the event loop's clock.
+    used: float = 0.0
 
     @property
     def alive(self) -> bool:
@@ -268,8 +281,13 @@ class ClaudeCodeProvider(CliProvider):
         # None until an answer writes to the prompt cache and so says how long it lasts.
         self.cache_ttl_s: float | None = None
         self._sessions: OrderedDict[str, _Session] = OrderedDict()
+        self._sweeper: asyncio.Task[None] | None = None
 
     async def close(self) -> None:
+        if self._sweeper is not None:
+            self._sweeper.cancel()
+            await asyncio.gather(self._sweeper, return_exceptions=True)
+            self._sweeper = None
         sessions, self._sessions = list(self._sessions.values()), OrderedDict()
         await asyncio.gather(*(session.close() for session in sessions), return_exceptions=True)
 
@@ -320,6 +338,32 @@ class ClaudeCodeProvider(CliProvider):
     async def _session(self, request: LlmRequest) -> tuple[_Session, bytes]:
         """The process for this request's conversation and what to send it: only the new
         messages when it already holds the ones before, or everything to a new process."""
+        session, payload = await self._pick(request)
+        session.used = asyncio.get_running_loop().time()
+        if self._sweeper is None or self._sweeper.done():
+            self._sweeper = asyncio.create_task(self._close_idle(), name="claude-code-idle")
+        return session, payload
+
+    async def _close_idle(self) -> None:
+        """Close the processes idle past the prompt cache, until none is left to watch."""
+        loop = asyncio.get_running_loop()
+        while self._sessions:
+            await asyncio.sleep(SWEEP_EVERY_S)
+            # Read each time: an answer can switch the cache between five minutes and an hour.
+            limit = (self.cache_ttl_s or DEFAULT_CACHE_TTL_S) + IDLE_GRACE_S
+            now = loop.time()
+            idle = [
+                key
+                for key, session in self._sessions.items()
+                if not session.lock.locked() and now - session.used > limit
+            ]
+            # Taken out before any await, so no call is handed a process that is closing.
+            closing = [self._sessions.pop(key) for key in idle]
+            if closing:
+                log.info("claude_code.idle_closed", processes=len(closing), after_s=limit)
+                await asyncio.gather(*(session.close() for session in closing))
+
+    async def _pick(self, request: LlmRequest) -> tuple[_Session, bytes]:
         key = _key(request)
         session = self._sessions.get(key)
         if session is not None:
@@ -343,6 +387,14 @@ class ClaudeCodeProvider(CliProvider):
             await oldest.close()
         return session, _input(request)
 
+    @contextlib.asynccontextmanager
+    async def _using(self, session: _Session) -> AsyncGenerator[None]:
+        """Marks the process used when the call ends, so its idle time counts from the answer."""
+        try:
+            yield
+        finally:
+            session.used = asyncio.get_running_loop().time()
+
     async def _forget(self, session: _Session) -> None:
         for key, held in list(self._sessions.items()):
             if held is session:
@@ -365,7 +417,7 @@ class ClaudeCodeProvider(CliProvider):
     ) -> AsyncIterator[LlmEvent]:
         session, payload = await self._session(request)
         reused = bool(session.sent)
-        async with session.lock:
+        async with session.lock, self._using(session):
             finished = False
             said = False
             try:
@@ -385,7 +437,7 @@ class ClaudeCodeProvider(CliProvider):
         if not finished and not cancel.is_set():
             # The process it kept had ended in the meantime: one fresh start with everything.
             fresh, payload = await self._session(request)
-            async with fresh.lock:
+            async with fresh.lock, self._using(fresh):
                 finished = False
                 try:
                     async for event in self._turn(request, fresh, payload, cancel):
