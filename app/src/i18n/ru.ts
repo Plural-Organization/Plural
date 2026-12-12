@@ -117,7 +117,7 @@ export const ru: Record<string, string> = {
   // Welcome
   "What are we": "Что мы",
   "building today?": "строим сегодня?",
-  "Open a project to host a session, or join one with the link a teammate sent. Everyone prompts the same agent.": "Откройте проект, чтобы вести сессию, или войдите по ссылке коллеги. Все пишут одному агенту.",
+  "Open a project to start a session with your agent, or join a teammate's with the link they sent.": "Откройте проект, чтобы начать сессию со своим агентом, или войдите в сессию коллеги по ссылке, которую он прислал.",
   "Join with a link": "Войти по ссылке",
   "Continue where you left off": "Продолжить с того места",
   "This computer": "Этот компьютер",
@@ -1603,7 +1603,7 @@ export const ru: Record<string, string> = {
   "A channel to talk in": "Канал для разговоров",
   "Where the team writes, shares sessions and asks @Plural": "Здесь команда пишет, делится сессиями и спрашивает @Plural",
   "Bring in your team": "Позвать команду",
-  "They join your sessions and prompt the same agent": "Они заходят в ваши сессии и пишут тому же агенту",
+  "They bring their own agents and join your sessions": "Они приходят со своими агентами и заходят в ваши сессии",
   "Share a session in a channel": "Поделиться сессией в канале",
   "The team sees it live and can step in": "Команда видит её вживую и может подключиться",
   "Write down how things work": "Записать, как всё устроено",

@@ -148,7 +148,7 @@ export const zh: Record<string, string> = {
   // Welcome
   "What are we": "今天我们",
   "building today?": "要构建什么？",
-  "Open a project to host a session, or join one with the link a teammate sent. Everyone prompts the same agent.": "打开项目来主持会话，或通过队友发来的链接加入。所有人与同一个智能体对话。",
+  "Open a project to start a session with your agent, or join a teammate's with the link they sent.": "打开一个项目，与你的智能体开始会话；或用同事发来的链接加入他的会话。",
   "Join with a link": "通过链接加入",
   "Continue where you left off": "从上次离开处继续",
   "This computer": "这台电脑",
@@ -1603,7 +1603,7 @@ export const zh: Record<string, string> = {
   "A channel to talk in": "交流的频道",
   "Where the team writes, shares sessions and asks @Plural": "团队在这里交流、分享会话并询问 @Plural",
   "Bring in your team": "邀请你的团队",
-  "They join your sessions and prompt the same agent": "他们加入你的会话，与同一个智能体对话",
+  "They bring their own agents and join your sessions": "他们带着自己的智能体加入你的会话",
   "Share a session in a channel": "在频道中分享会话",
   "The team sees it live and can step in": "团队实时可见，并可随时加入",
   "Write down how things work": "记下项目如何运作",

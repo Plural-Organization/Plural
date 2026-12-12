@@ -148,7 +148,7 @@ export const kk: Record<string, string> = {
   // Welcome
   "What are we": "Бүгін біз",
   "building today?": "не жасаймыз?",
-  "Open a project to host a session, or join one with the link a teammate sent. Everyone prompts the same agent.": "Сессия жүргізу үшін жобаны ашыңыз немесе әріптесіңіздің сілтемесімен кіріңіз. Барлығы бір агентке жазады.",
+  "Open a project to start a session with your agent, or join a teammate's with the link they sent.": "Агентіңізбен сессия бастау үшін жобаны ашыңыз немесе әріптесіңіз жіберген сілтеме арқылы оның сессиясына кіріңіз.",
   "Join with a link": "Сілтемемен кіру",
   "Continue where you left off": "Тоқтаған жерден жалғастыру",
   "This computer": "Осы компьютер",
@@ -1603,7 +1603,7 @@ export const kk: Record<string, string> = {
   "A channel to talk in": "Сөйлесетін арна",
   "Where the team writes, shares sessions and asks @Plural": "Мұнда команда жазады, сессиялармен бөліседі және @Plural-дан сұрайды",
   "Bring in your team": "Команданы шақыру",
-  "They join your sessions and prompt the same agent": "Олар сессияларыңызға кіріп, сол агентке жазады",
+  "They bring their own agents and join your sessions": "Олар өз агенттерімен келіп, сессияларыңызға қосылады",
   "Share a session in a channel": "Арнада сессиямен бөлісу",
   "The team sees it live and can step in": "Команда оны тікелей көріп, қосыла алады",
   "Write down how things work": "Бәрі қалай жұмыс істейтінін жазу",

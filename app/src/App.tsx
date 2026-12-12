@@ -1486,7 +1486,7 @@ function Welcome({
               <span className="text-foreground/55">{t("building today?")}</span>
             </h1>
             <p className="max-w-[46ch] text-base leading-relaxed text-pretty text-foreground/80">
-              {engineMissing ? t("Join a session with the link a teammate sent. To host one, set Plural up on this computer.") : t("Open a project to host a session, or join one with the link a teammate sent. Everyone prompts the same agent.")}
+              {engineMissing ? t("Join a session with the link a teammate sent. To host one, set Plural up on this computer.") : t("Open a project to start a session with your agent, or join a teammate's with the link they sent.")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

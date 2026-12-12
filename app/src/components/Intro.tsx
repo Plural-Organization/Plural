@@ -60,7 +60,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
 
       <div className="relative flex flex-col items-center text-center">
         <p className="intro-word bg-linear-to-br from-white via-[#e9e3ff] to-[#b9a8ff] bg-clip-text font-display text-7xl font-bold tracking-tight text-transparent">Plural</p>
-        <p className="intro-tag mt-3 text-base text-white/60">Your team, one agent, the same room.</p>
+        <p className="intro-tag mt-3 text-base text-white/60">Your team and its agents, in one workspace.</p>
       </div>
 
       <p className="intro-skip absolute bottom-6 text-2xs tracking-[0.2em] text-white/30 uppercase">{handheld() ? "Tap to skip" : "Click or press any key to skip"}</p>
