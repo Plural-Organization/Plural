@@ -146,8 +146,9 @@ class Connection:
         if offer.confirm == "dialog":
             try:
                 allowed = await self._confirm.ask(
-                    f'Let the device "{name}" ({fingerprint}) control Plural on this computer? '
-                    "It can open sessions in your shared projects and act as their host."
+                    f'Give the device "{name}" ({fingerprint}) host rights on this computer? '
+                    "It will be you in every session here and can control Plural, but cannot "
+                    "turn on danger mode. The name is what the device says it is."
                 )
             except ConfirmUnavailable as error:
                 self._refuse("no_confirm", str(error))
