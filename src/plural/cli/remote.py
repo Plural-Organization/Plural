@@ -108,14 +108,16 @@ def pair(
         raise _fail("remote access is off: run `plural remote on`")
     if port_state(port) is not PortState.DAEMON:
         raise _fail("the daemon is not running: run `plural daemon`")
-    from plural.agent_setup import AgentSetup
     from plural.daemon.remote.link import computer_name
 
     key = account.signer().verifier.public_b64()
     offer = store.open_offer("terminal")
-    relay = AgentSetup(settings.state_dir).store.relay() or DEFAULT_RELAY_URL
     fragment = pairing_fragment(
-        machine=machine_id(key), key=key, secret=offer.secret, relay=relay, name=computer_name()
+        machine=machine_id(key),
+        key=key,
+        secret=offer.secret,
+        relay=DEFAULT_RELAY_URL,
+        name=computer_name(),
     )
     console.print("Open this on the other device, within five minutes. Send it only to yourself:")
     print(f"{web}{fragment}", flush=True)

@@ -183,14 +183,13 @@ class Operations:
         *,
         name: str,
         choice: Choice,
-        relay: str | None = None,
         relay_on_request: bool = False,
         local: bool = False,
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
     ) -> dict[str, object]:
-        """A new room, through `relay`, or off it until asked with `relay_on_request`. A `local`
+        """A new room, on the relay, or off it until asked with `relay_on_request`. A `local`
         room stays on this computer and has none."""
         config = self.agent_config(choice)
         try:
@@ -199,7 +198,6 @@ class Operations:
                 (title or "").strip()[:80] or None,
                 name=name,
                 agent=config,
-                relay=relay,
                 relay_on_request=relay_on_request,
                 local=local,
                 channel=channel,
@@ -261,7 +259,6 @@ class Operations:
                 title,
                 name=name,
                 agent=config,
-                relay=self.agent.store.relay() or None,
                 relay_on_request=relay_on_request,
                 resume=room,
                 channel=channel,
@@ -294,11 +291,9 @@ class Operations:
         return label
 
     async def set_relay(self, room: str, *, on: bool) -> dict[str, object]:
-        """Open a running room to other computers through this computer's relay, or close it."""
+        """Open a running room to other computers through the relay, or close it."""
         try:
-            switched = await self.rooms.set_relay(
-                room, on=on, url=self.agent.store.relay() or None if on else None
-            )
+            switched = await self.rooms.set_relay(room, on=on)
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
         if switched is None:

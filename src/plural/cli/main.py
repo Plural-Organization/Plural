@@ -109,12 +109,12 @@ def host(
     workspace: Annotated[
         Path | None, typer.Option(help="Project directory the agent works in.")
     ] = None,
-    bind: Annotated[str | None, typer.Option(help="Address for direct mode.")] = None,
-    port: Annotated[int | None, typer.Option(help="Port for direct mode.")] = None,
-    relay: Annotated[
-        str | None,
-        typer.Option(help="Relay URL. Default: the Plural relay."),
+    bind: Annotated[
+        str | None, typer.Option(help="Address a --local room listens on.", hidden=True)
     ] = None,
+    port: Annotated[int | None, typer.Option(help="Port a --local room listens on.")] = None,
+    # Internal: the daemon and tests point a host at a relay of their own; people use ours.
+    relay: Annotated[str | None, typer.Option(hidden=True)] = None,
     local: Annotated[
         bool, typer.Option("--local", help="Stay on this machine: no relay, direct mode.")
     ] = False,
@@ -125,7 +125,6 @@ def host(
             help="Stay off the relay until the room is opened to others.",
         ),
     ] = False,
-    public_url: Annotated[str | None, typer.Option(help="Public ws(s) URL for links.")] = None,
     mcp_url: Annotated[
         str | None,
         typer.Option(help="MCP gateway that lets Claude, ChatGPT or Grok send chats here."),
@@ -187,8 +186,6 @@ def host(
         "workspace": workspace,
         "bind_host": bind,
         "port": port,
-        "relay_url": relay,
-        "public_url": public_url,
         "mcp_url": mcp_url,
         "room": room,
         "title": title,
@@ -205,6 +202,8 @@ def host(
     options["audience"] = audience
     options["organization"] = organization
     options["relay_on_request"] = relay_on_request
+    if relay is not None:
+        options["relay_url"] = relay
     if audience is not None and channel is None:
         raise typer.BadParameter("--audience is for a room shared with --channel")
     if local and channel is not None:
@@ -217,10 +216,13 @@ def host(
     if local:
         settings = settings.model_copy(update={"relay_url": None, "mcp_url": None})
     else:
-        if settings.mcp_url is None:
-            settings = settings.model_copy(update={"mcp_url": DEFAULT_MCP_URL})
-        if _wants_relay(settings):
-            settings = settings.model_copy(update={"relay_url": DEFAULT_RELAY_URL})
+        # Our relay; PLURAL_RELAY_URL is only for development and tests against a local one.
+        settings = settings.model_copy(
+            update={
+                "relay_url": settings.relay_url or DEFAULT_RELAY_URL,
+                "mcp_url": settings.mcp_url or DEFAULT_MCP_URL,
+            }
+        )
     from plural.host.account_gate import AccountRequired
     from plural.host.handover import HandedAway
     from plural.host.providers import ConfigError
@@ -289,12 +291,6 @@ def _progress(machine: bool) -> "Callable[[str], None]":
         print(text, file=sys.stderr, flush=True)
 
     return say if machine else console.print
-
-
-def _wants_relay(settings: HostSettings) -> bool:
-    """A host with no address of its own goes through a relay; --bind and --public-url opt out."""
-    direct = settings.public_url or "bind_host" in settings.model_fields_set
-    return settings.relay_url is None and not direct
 
 
 async def _reached_by_others(settings: HostSettings) -> bool:

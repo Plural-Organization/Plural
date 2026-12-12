@@ -13,8 +13,7 @@ from plural.agent.providers.preset import Adapter
 from plural.protocol.hub import RoomVisibility
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 
-# The relay a host uses when none is named. Everything else is opt-in: --local stays on
-# this machine, --bind and --public-url serve directly, --relay picks another relay.
+# The relay every room goes through, unless --local keeps it on this machine.
 DEFAULT_RELAY_URL = "wss://relay.plrl.host"
 # The gateway a chat service (Claude, ChatGPT, Grok) sends chats through. --local turns it off.
 DEFAULT_MCP_URL = "https://mcp.plrl.host"
@@ -38,7 +37,6 @@ class HostSettings(BaseSettings):
     admission: AdmissionMode | None = None
     bind_host: str = "127.0.0.1"
     port: int = 7777
-    public_url: str | None = None
     relay_url: str | None = None
     # Stay off that relay until the room is opened to others; one that was open comes back open.
     relay_on_request: bool = False
@@ -155,7 +153,7 @@ class HostSettings(BaseSettings):
         return self.data_dir.expanduser()
 
     def room_url(self, room: str) -> str:
-        base = self.public_url or self.relay_url or f"ws://{self.bind_host}:{self.port}"
+        base = self.relay_url or f"ws://{self.bind_host}:{self.port}"
         return f"{base.rstrip('/')}/{room}"
 
 

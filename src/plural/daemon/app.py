@@ -74,8 +74,6 @@ class StartRoom(Sharing, RelayUse):
     folder: str
     title: str | None = None
     agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
-    # None: the relay this computer uses. "": the Plural relay. An address: that relay, from now on.
-    relay: str | None = None
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
@@ -272,15 +270,10 @@ class Daemon:
         body = await _body(request, StartRoom)
         if body.local:
             _require_local(request)
-            if body.relay is not None:
-                raise Problem(400, "bad_request", "a room that stays here has no relay")
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
         choice = body.agent or self._agent.store.current()
-        # Refused before the relay below is saved as this computer's.
-        self._operations.agent_config(choice)
-        relay = self._relay(body.relay) or None
         room = await self._operations.start(
             folder,
             body.title,
@@ -288,7 +281,6 @@ class Daemon:
             organization=body.organization,
             name=name,
             choice=choice,
-            relay=relay,
             relay_on_request=body.relay_on_request,
             local=body.local,
             channel=body.channel,
@@ -305,27 +297,11 @@ class Daemon:
         room = await self._operations.take_over(folder, body.link, name=name)
         return JSONResponse(room, 201)
 
-    def _relay(self, asked: str | None) -> str:
-        """The relay for a new room. One the page names becomes this computer's relay."""
-        store = self._agent.store
-        if asked is None:
-            return store.relay()
-        try:
-            if asked.strip() != store.relay():
-                store.set_relay(asked)
-        except AgentSetupError as error:
-            raise Problem(400, "bad_relay", str(error)) from error
-        return store.relay()
-
     async def hub(self, request: Request) -> Response:
         """The app's requests to the hub, signed as this computer's account. A web page asks the
         hub itself, with its own session."""
         _require_local(request)
         return await hub_routes.forward(self._accounts, request)
-
-    async def settings(self, request: Request) -> Response:
-        self.authorize(request)
-        return JSONResponse({"relay": self._agent.store.relay() or None})
 
     async def set_room_agent(self, request: Request) -> Response:
         self.authorize(request)
@@ -613,7 +589,7 @@ def create_app(
     remote_store = RemoteStore(state, clock=clock)
 
     def relay() -> str:
-        return agent.store.relay() or DEFAULT_RELAY_URL
+        return DEFAULT_RELAY_URL
 
     def owner() -> str:
         linked = linked_account(accounts)
@@ -678,7 +654,6 @@ def create_app(
                 _guarded(daemon.set_room_relay),
                 methods=["PUT", "DELETE"],
             ),
-            Route("/v1/settings", _guarded(daemon.settings)),
             Route("/v1/hub/{path:path}", _guarded(daemon.hub), methods=hub_routes.METHODS),
             Route("/v1/bridges", _guarded(daemon.list_bridges)),
             Route("/v1/bridges/{provider}", _guarded(daemon.save_bridge), methods=["PUT"]),

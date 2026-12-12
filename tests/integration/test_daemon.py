@@ -867,58 +867,21 @@ def relay_of(arguments: list[str]) -> str | None:
     return arguments[arguments.index("--relay") + 1] if "--relay" in arguments else None
 
 
-async def test_a_room_goes_through_the_relay_the_page_names_and_it_is_remembered(
+async def test_a_relay_a_page_names_is_ignored_and_the_room_goes_through_ours(
     tmp_path: Path,
 ) -> None:
-    own = "wss://relay.example.org"
     async with running_daemon(tmp_path) as daemon:
-        status, settings, _ = await daemon.call(
-            "GET", "/v1/settings", ticket=daemon.ticket(nonce="s")
-        )
-        assert (status, settings) == (200, {"relay": None})
         folder = await picked(daemon, tmp_path / "one", "a")
         status, _, _ = await daemon.call(
             "POST",
             "/v1/rooms",
             ticket=daemon.ticket(nonce="b"),
-            body={"folder": folder, "relay": own},
+            body={"folder": folder, "relay": "wss://relay.example.org"},
         )
         assert status == 201
-        folder = await picked(daemon, tmp_path / "two", "c")
-        await daemon.call(
-            "POST", "/v1/rooms", ticket=daemon.ticket(nonce="d"), body={"folder": folder}
-        )
-        assert [relay_of(arguments) for arguments in daemon.host_arguments()] == [own, own]
-        _, settings, _ = await daemon.call("GET", "/v1/settings", ticket=daemon.ticket(nonce="e"))
-        assert settings == {"relay": own}
-        assert daemon.agent.store.relay() == own
-        folder = await picked(daemon, tmp_path / "three", "f")
-        await daemon.call(
-            "POST",
-            "/v1/rooms",
-            ticket=daemon.ticket(nonce="g"),
-            body={"folder": folder, "relay": ""},
-        )
-        assert relay_of(daemon.host_arguments()[-1]) is None
-        assert daemon.agent.store.relay() == ""
-
-
-async def test_a_relay_that_is_not_one_is_refused_and_starts_nothing(tmp_path: Path) -> None:
-    async with running_daemon(tmp_path) as daemon:
-        for nonce, bad in (
-            ("a", "https://relay.example.org"),
-            ("b", "wss://user:pw@relay.example"),
-            ("c", "wss://"),
-        ):
-            folder = await picked(daemon, tmp_path / f"p{nonce}", f"pick{nonce}")
-            status, body, _ = await daemon.call(
-                "POST",
-                "/v1/rooms",
-                ticket=daemon.ticket(nonce=nonce),
-                body={"folder": folder, "relay": bad},
-            )
-            assert (status, body["error"]["code"]) == (400, "bad_relay"), bad
-        assert daemon.host_arguments() == []
+        (arguments,) = daemon.host_arguments()
+        # No relay is named to the host: it goes through the Plural relay.
+        assert relay_of(arguments) is None
 
 
 async def test_a_room_is_shared_only_when_both_the_visibility_and_the_channel_say_so(

@@ -264,9 +264,8 @@ class HubPresence:
         self._sent_at = float("-inf")
         self.stopped = False
         self._gone = False
-        # A direct host's address is its own computer's; only a relay's or a public one is sent.
-        reachable = settings.public_url or settings.relay_url
-        self._url = public_address(settings.room_url(room)) if reachable else None
+        # A local host's address is its own computer's; only the relay's is sent.
+        self._url = public_address(settings.room_url(room)) if settings.relay_url else None
 
     @property
     def channel(self) -> str | None:

@@ -104,9 +104,9 @@ class HostControl:
         answer = await self._ask({"type": "configure", "config": payload}, "agent_failed")
         return str(answer.get("agent") or "")
 
-    async def relay(self, *, on: bool, url: str | None = None) -> tuple[str, str]:
+    async def relay(self, *, on: bool) -> tuple[str, str]:
         """Turn the relay on or off under the running room. Returns its host and guest links."""
-        message = {"type": "relay_on", "relay": url} if on else {"type": "relay_off"}
+        message = {"type": "relay_on"} if on else {"type": "relay_off"}
         answer = await self._ask(message, "relay_failed")
         return str(answer["host_link"]), str(answer["guest_link"])
 
@@ -253,7 +253,6 @@ class Rooms:
         *,
         name: str | None = None,
         agent: AgentConfig | None = None,
-        relay: str | None = None,
         resume: str | None = None,
         takeover: str | None = None,
         local: bool = False,
@@ -277,7 +276,6 @@ class Rooms:
                 title,
                 name,
                 agent,
-                relay,
                 resume,
                 takeover,
                 local,
@@ -295,7 +293,6 @@ class Rooms:
         title: str | None,
         name: str | None,
         agent: AgentConfig | None,
-        relay: str | None,
         resume: str | None = None,
         takeover: str | None = None,
         local: bool = False,
@@ -316,8 +313,6 @@ class Rooms:
             arguments += ["--title", title]
         if name:
             arguments += ["--name", name]
-        if relay and not local:
-            arguments += ["--relay", relay]
         if relay_on_request and not local:
             arguments += ["--relay-on-request"]
         if channel and not local:
@@ -395,13 +390,13 @@ class Rooms:
         room.agent = await room.control.configure(agent)
         return room.agent
 
-    async def set_relay(self, room_id: str, *, on: bool, url: str | None = None) -> Room | None:
+    async def set_relay(self, room_id: str, *, on: bool) -> Room | None:
         """Open a room to other computers, or close it to them, while it runs. None if there is
         no such room."""
         room = self._rooms.get(room_id)
         if room is None:
             return None
-        room.host_link, room.guest_link = await room.control.relay(on=on, url=url)
+        room.host_link, room.guest_link = await room.control.relay(on=on)
         return room
 
     async def stop(self, room_id: str) -> bool:

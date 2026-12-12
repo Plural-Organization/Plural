@@ -23,9 +23,6 @@ async def test_the_person_at_the_computer_needs_no_ticket(tmp_path: Path) -> Non
     async with running_daemon(tmp_path, local_socket=True) as daemon:
         assert await daemon.local("GET", "/v1/rooms") == (200, {"rooms": []})
         assert await daemon.local("GET", "/v1/sessions") == (200, {"sessions": []})
-        status, settings = await daemon.local("GET", "/v1/settings")
-        assert status == 200
-        assert "relay" in settings
         assert await daemon.local("GET", "/v1/account") == (200, {"email": "alia@example.com"})
 
 
@@ -226,13 +223,6 @@ async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
         )
         assert (status, body["error"]["code"]) == (403, "local_only")
         assert daemon.host_arguments() == []
-        # It has no relay to name.
-        status, body = await daemon.local(
-            "POST",
-            "/v1/rooms",
-            {"folder": picked["folder"], "local": True, "relay": "wss://r.example"},
-        )
-        assert (status, body["error"]["code"]) == (400, "bad_request")
         status, room = await daemon.local(
             "POST", "/v1/rooms", {"folder": picked["folder"], "local": True}
         )
