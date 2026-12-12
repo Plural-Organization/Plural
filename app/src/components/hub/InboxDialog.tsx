@@ -343,7 +343,7 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
               <Button size="sm" variant={isAnswer(item) ? "outline" : "default"} disabled={busy} onClick={() => void act({ verb: "done" })}>{t("Got it")}</Button>
             </>
           )}
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("answer")}>{t("Answer")}</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("answer")}>{isAnswer(item) ? t("Reply") : t("Answer")}</Button>
           {work && !handoff ? draftMenu : null}
           {item.state === "accepted" ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("done")}>{t("Done")}</Button>
