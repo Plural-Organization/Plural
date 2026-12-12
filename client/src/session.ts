@@ -3,7 +3,7 @@ import { decodeEvent, decodeRecord, ProtocolError } from "./decode";
 import type { JoinLink } from "./link";
 import { Projection } from "./projection";
 import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof } from "./protocol";
-import { CommandRejected, ConnectionClosed, HostSilent, Wire } from "./wire";
+import { CommandRejected, ConnectionClosed, HostSilent, JoinRefused, Wire } from "./wire";
 
 const INITIAL_DELAY_MS = 250;
 const MAX_DELAY_MS = 2000;
@@ -183,7 +183,7 @@ export class SessionClient implements Session {
         this.projection.waiting = true;
         break;
       case "session.refused":
-        throw new CommandRejected({ code: "forbidden", message: event.reason });
+        throw new JoinRefused(event.reason);
       case "session.welcome":
         this.projection.waiting = false;
         this.token = event.token;

@@ -861,9 +861,6 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 <MenuGroup>
                   <MenuGroupLabel>{t("Share this session")}</MenuGroupLabel>
                   {hosted.relayLink === null ? <p className="max-w-60 px-2 pb-1.5 text-xs text-muted-foreground">{t("Only this computer reaches it now. Copying a link opens it to others.")}</p> : null}
-                  <MenuItem onClick={() => { send({ type: "invite.create", role: "participant", ttl_s: 3600, reusable: true }); }}>
-                    <LinkIcon /> {t("Copy an invite link (1 hour)")}
-                  </MenuItem>
                   <MenuItem onClick={() => { send({ type: "invite.create", role: "participant", ttl_s: 3600 }); }}>
                     <LinkIcon /> {t("Copy a one-use invite")}
                   </MenuItem>

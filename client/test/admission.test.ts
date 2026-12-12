@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { CommandRejected, parseLink, SessionClient, type Event } from "../src";
+import { CommandRejected, JoinRefused, parseLink, SessionClient, type Event } from "../src";
 import { startHost, type RunningHost } from "./support/host";
 
 const CLIENT = { kind: "test", version: "0" };
@@ -70,6 +70,8 @@ describe("the room link against a Python host that approves", () => {
     await owner.client.send({ type: "join.decide", request_id: request!.id, decision: "deny" });
     await guest.pump;
     expect(guest.failure()).toBeInstanceOf(CommandRejected);
+    // Told apart from a removal, so the app can say what happened instead of "removed you".
+    expect(guest.failure()).toBeInstanceOf(JoinRefused);
     expect(String(guest.failure())).toContain("did not let you in");
 
     await owner.client.send({ type: "invite.create", role: "participant", ttl_s: 3600, reusable: true });

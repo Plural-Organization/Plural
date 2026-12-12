@@ -5,6 +5,7 @@ import {
   emptyFeed,
   label,
   mentionsMe,
+  JoinRefused,
   Projection,
   SessionClient,
   UnexpectedHost,
@@ -518,8 +519,16 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// The host words a refusal for any client, a terminal's line among them.
+function asSentence(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed === "") return "The host did not let you in.";
+  return `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}${/[.!?]$/.test(trimmed) ? "" : "."}`;
+}
+
 function describe(error: CommandRejected, viaTeam: boolean): string {
-  // Someone joining through a team holds no invite; the host says what is really wrong.
+  // Someone joining through a team holds no invite, and a knock is answered in the host's words: the host says what is really wrong.
+  if (error instanceof JoinRefused) return asSentence(error.error.message);
   if (viaTeam && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
     return error.error.message;
   }

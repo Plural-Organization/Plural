@@ -15,6 +15,13 @@ export class CommandRejected extends Error {
   }
 }
 
+/** The host answered a knock with no: its reason is meant for the person, as it is. */
+export class JoinRefused extends CommandRejected {
+  constructor(reason: string) {
+    super({ code: "forbidden", message: reason });
+  }
+}
+
 export class ConnectionClosed extends Error {}
 
 /** A host that proves a key answers at once. One that says nothing runs a Plural from before the channel, or is cut off. */
