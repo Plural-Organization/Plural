@@ -85,13 +85,12 @@ Without any of these the host runs a scripted demo agent: any text lists the wor
 
 ## Relay
 
-A relay lets people connect over the internet without opening a port on the host. It only routes frames: it never decides permissions and never stores content.
+A relay lets people connect over the internet without opening a port on the host. It only routes frames: it never decides permissions and never stores content. Every room goes through the Plural relay at `wss://relay.plrl.host`, or stays on this computer with `--local`.
+
+The relay server is in this repository. We run it from `deploy/relay.Dockerfile`; to run one for development:
 
 ```bash
-plural-host relay --bind 0.0.0.0 --port 8787
-plural --relay wss://relay.example.com
+plural-host relay --bind 127.0.0.1 --port 8787
 ```
 
-The relay takes its port from `PORT` and its address from `PLURAL_RELAY_BIND` when no option is given. In the client, `F2` → Session → *Over the internet* saves the relay address, see [sharing a session](self-hosting.md).
-
-Running the relay and a host on Railway, Render, any VM or your own machine is described in [running on a server](self-hosting.md).
+The relay takes its port from `PORT` and its address from `PLURAL_RELAY_BIND` when no option is given.

@@ -39,10 +39,3 @@ updates:
     schedule:
       interval: weekly
       day: monday
-
-  # Images in deploy/docker-compose.yml (caddy)
-  - package-ecosystem: docker-compose
-    directory: /deploy
-    schedule:
-      interval: weekly
-      day: monday

@@ -25,7 +25,7 @@ plural
 | `--port <n>`, `--bind <addr>` | Where the host listens in direct mode |
 | `--relay <url>`, `--public-url <url>` | Connect through another relay than the Plural relay and set the address in invite links |
 | `--local` | Stay on this machine: no relay, the invite works only here |
-| `--tunnel cloudflared\|ngrok` | Start a tunnel and put its address in the invite links, see [sharing a session](self-hosting.md) |
+| `--tunnel cloudflared\|ngrok` | Start a tunnel and put its address in the invite links, |
 
 An option that does not exist is refused, so a typing mistake does not reach the host by accident. A long dash typed by a chat or a keyboard (`—tunnel`) is read as `--tunnel`.
 
@@ -117,7 +117,7 @@ The address belongs to your machine, so it stays the same for every session and 
 
 ## Share a session
 
-By default the session goes through the Plural relay (`relay.plrl.host`), so a link works for anyone you let in. To keep it to your computer, open `F2` → Session and choose *This machine* (or start with `--local`); *Same network* serves it on your network instead. [Sharing a session](self-hosting.md) explains the three ways and how to run a relay.
+By default the session goes through the Plural relay (`relay.plrl.host`), so a link works for anyone you let in. To keep it to your computer, open `F2` → Session and choose *This machine* (or start with `--local`); *Same network* serves it on your network instead.
 
 ## Join a session
 

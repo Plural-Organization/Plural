@@ -1,7 +1,7 @@
 # ADR 0022: the desktop app asks the daemon, over a local socket
 
-Status: accepted. Part of ADR 0021 (one UI for web and desktop); the order of work is in
-[`docs/plans/plural-v2.md`](../plans/plural-v2.md).
+Status: accepted. Part of ADR 0021 (one UI for web and desktop); the order of work was in
+the internal v2 plan.
 
 ## Context
 

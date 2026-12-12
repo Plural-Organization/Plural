@@ -6,7 +6,7 @@ Status: proposed.
 
 An agent in a room knows the repository it runs in and what the people in the room tell it. It does
 not know what the company makes, the words the team uses, or what the backend channel agreed last
-week, so every room starts by asking or guessing. The plan in `PLAN_PLURAL_CONTEXT.md` asks for a
+week, so every room starts by asking or guessing. The internal context plan asks for a
 context that is written by people, grows from rooms and chat, is searched by agents rather than read
 whole, and is open to everyone who reads it: what is in it, who added it, from where, and when.
 
