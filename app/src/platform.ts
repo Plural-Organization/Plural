@@ -303,8 +303,8 @@ export interface Capabilities {
   /** Answer a computer's request to link itself to the account (`plural login`), which the browser's page does with the accounts service. */
   device: boolean;
   /**
-   * Control a paired computer from this page, and set remote access up on the computer it runs on (ADR 0020). Browser
-   * only, and only in a build made with VITE_REMOTE=true: the desktop app's daemon routes carry nothing of it.
+   * Control a paired computer from this page (ADR 0020): a browser build made with VITE_REMOTE=true. Setting remote
+   * access up on this computer, and its devices with host rights, is also in the desktop app (ADR 0039).
    */
   remote: boolean;
   /** Organizations, channels and shared rooms (ADR 0021): the desktop app always, a browser build made for a Plural with accounts. */

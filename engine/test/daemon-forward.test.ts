@@ -110,7 +110,7 @@ describe("a call the page may not make never reaches the daemon", () => {
     await daemon();
     const refusals = [
       { method: "POST", path: "/v1/folders", body: { path: "/" } },
-      { method: "GET", path: "/v1/remote" },
+      { method: "GET", path: "/v1/unknown" },
       { method: "DELETE", path: "/v1/rooms/%2e%2e" },
       { method: "GET", path: "/v1/rooms?x=1" },
       { method: "GET", path: "http://127.0.0.1/v1/rooms" },

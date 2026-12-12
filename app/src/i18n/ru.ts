@@ -1009,6 +1009,7 @@ export const ru: Record<string, string> = {
   "Pair a device": "Связать устройство",
   "Pair this device with {name}": "Связать это устройство с {name}",
   "Devices with host rights": "Устройства с правами хоста",
+  "Turn on control from another device above to pair a new one. Revoking works either way.": "Чтобы привязать новое устройство, включите выше управление с другого устройства. Отозвать можно в любом случае.",
   "A paired phone or browser is you in this computer's sessions and can control it. Its name is what the device says it is. Danger mode stays on this computer.": "Привязанный телефон или браузер — это вы в сессиях этого компьютера, и он может им управлять. Имя устройство называет само. Опасный режим включается только на этом компьютере.",
   "Not used yet": "Ещё не использовалось",
   "Last used {date}": "Последний вход {date}",

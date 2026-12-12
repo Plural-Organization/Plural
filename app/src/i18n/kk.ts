@@ -1040,6 +1040,7 @@ export const kk: Record<string, string> = {
   "Pair a device": "Құрылғыны жұптау",
   "Pair this device with {name}": "Бұл құрылғыны {name} компьютерімен жұптау",
   "Devices with host rights": "Хост құқығы бар құрылғылар",
+  "Turn on control from another device above to pair a new one. Revoking works either way.": "Жаңа құрылғыны жұптастыру үшін жоғарыда басқа құрылғыдан басқаруды қосыңыз. Қайтарып алу кез келген жағдайда жұмыс істейді.",
   "A paired phone or browser is you in this computer's sessions and can control it. Its name is what the device says it is. Danger mode stays on this computer.": "Жұптастырылған телефон не браузер — осы компьютердің сессияларындағы сіз, және ол компьютерді басқара алады. Атауын құрылғы өзі айтады. Қауіпті режим тек осы компьютерде қосылады.",
   "Not used yet": "Әлі пайдаланылмаған",
   "Last used {date}": "Соңғы рет {date}",

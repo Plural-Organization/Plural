@@ -1040,6 +1040,7 @@ export const zh: Record<string, string> = {
   "Pair a device": "配对设备",
   "Pair this device with {name}": "将此设备与 {name} 配对",
   "Devices with host rights": "拥有主持人权限的设备",
+  "Turn on control from another device above to pair a new one. Revoking works either way.": "要配对新设备，请先在上方开启从其他设备控制。撤销随时都可以。",
   "A paired phone or browser is you in this computer's sessions and can control it. Its name is what the device says it is. Danger mode stays on this computer.": "已配对的手机或浏览器在这台电脑的会话中就是你，并可以控制这台电脑。名称由设备自己声明。危险模式只能在这台电脑上开启。",
   "Not used yet": "尚未使用",
   "Last used {date}": "上次使用 {date}",
