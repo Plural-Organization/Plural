@@ -174,6 +174,7 @@ export interface CommandsSchema {
  */
 export interface SessionHello {
   client: ClientInfo;
+  device?: DeviceProof | null;
   handovers?: number;
   hub?: HubProof | null;
   invite?: string | null;
@@ -190,6 +191,16 @@ export interface SessionHello {
 export interface ClientInfo {
   kind: string;
   version: string;
+}
+/**
+ * A device with host rights on the host's computer, proven on this connection (ADR 0039).
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "DeviceProof".
+ */
+export interface DeviceProof {
+  key: string;
+  signature: string;
 }
 /**
  * How a member of an organization joins a shared room (ADR 0025): the hub's pass and a

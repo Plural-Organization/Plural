@@ -10,6 +10,8 @@ class CapabilityClaims(Model):
     iat: datetime
     exp: datetime
     jti: str
+    # The device key it was given to: it counts only with a fresh proof by that key (ADR 0039).
+    device: str | None = None
 
 
 class SuccessionClaims(Model):

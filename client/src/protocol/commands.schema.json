@@ -827,6 +827,25 @@
       ],
       "type": "string"
     },
+    "DeviceProof": {
+      "description": "A device with host rights on the host's computer, proven on this connection (ADR 0039).",
+      "properties": {
+        "key": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        },
+        "signature": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "signature"
+      ],
+      "type": "object"
+    },
     "FileAttach": {
       "description": "Attaches a file. One too big for a WebSocket frame comes in `parts`, in order, each with\nthe sha256 of the whole file; the room hears of it once the last part is in.",
       "properties": {
@@ -2017,6 +2036,17 @@
       "properties": {
         "client": {
           "$ref": "#/$defs/ClientInfo"
+        },
+        "device": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceProof"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "handovers": {
           "default": 0,

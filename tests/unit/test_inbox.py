@@ -7,6 +7,7 @@ from plural.host.inbox import Disconnected, Inbox, McpUpdated
 class Connection:
     id = "c_test"
     sealed = False
+    transcript: bytes | None = None
 
     def send(self, envelope: Any) -> None:
         pass

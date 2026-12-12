@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from plural.protocol.envelope import Envelope
 from plural.protocol.sealed import FROM_GUEST, MAX_SUCCESSIONS, SealData, SealHello
 from plural.security.channel import Channel, ChannelError
-from plural.security.room_channel import MAX_PLAIN_BYTES, answer
+from plural.security.room_channel import MAX_PLAIN_BYTES, RoomTranscript, answer
 from plural.security.tokens import TokenSigner
 
 log = structlog.get_logger(__name__)
@@ -38,11 +38,17 @@ class Line:
     def __init__(self, seal: HostSeal) -> None:
         self._seal = seal
         self._channel: Channel | None = None
+        self._transcript: bytes | None = None
         self._started = False
 
     @property
     def sealed(self) -> bool:
         return self._channel is not None
+
+    @property
+    def transcript(self) -> bytes | None:
+        """What both sides agreed on to seal this connection, which a device signs (ADR 0039)."""
+        return self._transcript
 
     def read(self, raw: str | bytes) -> Envelope | str | None:
         """The envelope that came in, or the text to send back at once, or nothing.
@@ -80,6 +86,9 @@ class Line:
             signer=self._seal.signer,
             successions=tuple(self._seal.successions[-MAX_SUCCESSIONS:]),
         )
+        self._transcript = RoomTranscript(
+            self._seal.room, welcome.host_key, hello.ephemeral, welcome.ephemeral
+        ).bytes()
         return welcome.model_dump_json()
 
 

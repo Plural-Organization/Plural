@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from plural.protocol.capability import SuccessionClaims
 from plural.security.channel import Ephemeral
+from plural.security.device_proof import join_message
 from plural.security.room_channel import Greeting, answer
 from plural.security.succession import sign_succession
 from plural.security.tokens import TokenSigner, b64encode
@@ -102,7 +103,9 @@ def render() -> str:
         successions=(handed(signer(1), host),),
         ephemeral=Ephemeral(X25519PrivateKey.from_private_bytes(HOST_EPHEMERAL)),
     )
-    at_guest = greeting.finish(welcome).channel
+    met = greeting.finish(welcome)
+    at_guest = met.channel
+    device = signer(9)
     document: dict[str, Any] = {
         "room": ROOM,
         "host_key": key(host),
@@ -113,6 +116,13 @@ def render() -> str:
         "to_host": [{"plain": text, "sealed": at_guest.seal(text)} for text in TO_HOST],
         "to_guest": [{"plain": text, "sealed": at_host.seal(text)} for text in TO_GUEST],
         "trust": trust(),
+        # A paired device's proof on this connection (ADR 0039), and the key that made it.
+        "device": {
+            "private": b64encode(bytes([9]) * 32),
+            "key": key(device),
+            "transcript": b64encode(met.transcript),
+            "signature": device.prove(join_message(met.transcript)),
+        },
     }
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 

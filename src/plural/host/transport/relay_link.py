@@ -85,6 +85,10 @@ class RelayConnection:
     def sealed(self) -> bool:
         return self.line.sealed
 
+    @property
+    def transcript(self) -> bytes | None:
+        return self.line.transcript
+
     def send(self, envelope: Envelope) -> None:
         # Asked first: a message that was sealed and then not sent would break the count.
         if self._outbox.full():

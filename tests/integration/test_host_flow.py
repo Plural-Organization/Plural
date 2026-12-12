@@ -48,6 +48,7 @@ CLIENT = ClientInfo(kind="test", version="0")
 
 class MemoryConnection:
     sealed = False
+    transcript: bytes | None = None
 
     def __init__(self, connection_id: str) -> None:
         self._id = connection_id

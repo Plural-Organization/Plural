@@ -49,6 +49,7 @@ from plural.core.ports import Clock, EventStore, IdGenerator
 from plural.core.provenance import direct, from_inbox, from_proposal, merge
 from plural.core.roles import authorize
 from plural.core.state import reduce
+from plural.daemon.remote.store import RemoteState, RemoteStore, RemoteStoreError
 from plural.host import history
 from plural.host.agent_run import AgentRun
 from plural.host.approval_registry import ApprovalRegistry
@@ -336,10 +337,21 @@ from plural.protocol.preview import (
     PreviewTarget,
     SiteTarget,
 )
+from plural.security import device_proof
 from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
 from plural.storage.sessions import fork_session, read_session, session_path
 
 log = structlog.get_logger(__name__)
+
+
+def _turns_danger_on(command: Command) -> bool:
+    """What a device may not do: run commands unasked (ADR 0039)."""
+    match command:
+        case PermissionModeSet(mode=PermissionMode.DANGER) | TrustedSet(enabled=True):
+            return True
+        case _:
+            return False
+
 
 # What a host refuses once its successor has accepted: nothing new for the agent starts.
 NEW_WORK = (PromptSubmit, ProposalDecide, ContextCompact, CommandRun, SessionFork)
@@ -364,6 +376,10 @@ AFTER_PACK = (
 HANDING_OVER = "the host is being handed over; this waits for the new host"
 NOT_SHARED = "this session is no longer shared on the hub"
 CANNOT_ASK = "cannot check with the hub right now, try again"
+NOT_PAIRED = "this device has no host rights on this computer: pair it again"
+# How often a device's connection looks for a change in the computer's list, and reads it anyway.
+DEVICE_POLL_S = 1.0
+DEVICE_RECHECK_S = 30.0
 
 PLAN_NOTE = prompt("plan")
 MAX_REPLY_CHARS = 8000
@@ -530,6 +546,9 @@ class SessionActor:
         self._agents = agents
         self._plugins = plugins
         self._data_dir = data_dir
+        # The connections of devices with host rights (ADR 0039), each with its key.
+        self._devices: dict[str, tuple[Connection, str]] = {}
+        self._watching_devices = False
         self._jobs: set[asyncio.Task[None]] = set()
         self._typing_ttl_s = typing_ttl_s
         self._disconnect_grace_s = disconnect_grace_s
@@ -940,6 +959,9 @@ class SessionActor:
         assert not isinstance(command, SessionHello), "a hello authenticates nobody yet"
         participant = self._authenticate(connection, token)
         authorize(participant.role, command)
+        if connection.id in self._devices and _turns_danger_on(command):
+            # Checked per connection: a device and the computer are the same participant.
+            raise Forbidden("danger mode is turned on only at the computer")
         if self._desk is not None and (
             (self._desk.frozen and isinstance(command, NEW_WORK))
             or (self._desk.packed and not isinstance(command, AFTER_PACK))
@@ -1351,6 +1373,10 @@ class SessionActor:
         if hello.token is None and self._desk is not None and self._desk.packed:
             # Someone new now would be unknown to the successor. Refused before an invite is spent.
             raise Conflict(HANDING_OVER)
+        if hello.device is not None:
+            # Before the hub: a device's own key decides, and a hub that is down keeps nobody out.
+            await self._device_hello(connection, hello)
+            return False
         if hello.hub is not None:
             if self._hub is None:
                 raise Forbidden("this session is not shared on the hub")
@@ -1374,6 +1400,68 @@ class SessionActor:
         since = hello.since if hello.handovers == self._state.handovers else None
         await self._welcome(connection, admission, since=since)
         return False
+
+    async def _device_hello(self, connection: Connection, hello: SessionHello) -> None:
+        """A device with host rights on this computer joins as the host (ADR 0039)."""
+        assert hello.device is not None
+        transcript = connection.transcript
+        if transcript is None:
+            raise Unauthorized("a device proves itself only on an encrypted connection")
+        key = hello.device.key
+        if not device_proof.proves(key, transcript, hello.device.signature):
+            raise Unauthorized("the device did not prove its key")
+        device = (await self._device_list()).device(key)
+        if device is None or not device.valid(self._clock.now()):
+            raise Unauthorized(NOT_PAIRED)
+        # A pass that names someone else: the device is in another person's browser.
+        if (
+            hello.hub is not None
+            and self._hub is not None
+            and device.account is not None
+            and self._hub.admit(hello.hub).account != device.account
+        ):
+            raise Unauthorized("this device was paired under another account")
+        admission = self._gateway.admit_device(key, self._state)
+        since = hello.since if hello.handovers == self._state.handovers else None
+        await self._welcome(connection, admission, since=since)
+        self._devices[connection.id] = (connection, key)
+        if self._data_dir is not None:
+            self._background(asyncio.to_thread(RemoteStore(self._data_dir).seen, key))
+        if not self._watching_devices:
+            self._watching_devices = True
+            self._background(self._watch_devices())
+
+    async def _device_list(self) -> RemoteState:
+        if self._data_dir is None:
+            return RemoteState()
+        try:
+            return await asyncio.to_thread(RemoteStore(self._data_dir).load)
+        except RemoteStoreError:
+            log.warning("devices.list_unreadable")
+            return RemoteState()
+
+    async def _watch_devices(self) -> None:
+        """Closes a device's connections once it is revoked or lapses. The list is a file the
+        daemon and `plural remote` change, so a change shows in its time; it is read again when it
+        changed, and every `DEVICE_RECHECK_S` for the ones that lapse."""
+        store = RemoteStore(self._data_dir) if self._data_dir is not None else None
+        seen, checked = None, 0.0
+        try:
+            while self._devices:
+                await asyncio.sleep(DEVICE_POLL_S)
+                changed = await asyncio.to_thread(store.changed_at) if store else None
+                now = asyncio.get_running_loop().time()
+                if changed == seen and now - checked < DEVICE_RECHECK_S:
+                    continue
+                seen, checked = changed, now
+                devices = await self._device_list()
+                for connection_id, (connection, key) in list(self._devices.items()):
+                    device = devices.device(key)
+                    if device is None or not device.valid(self._clock.now()):
+                        self._devices.pop(connection_id, None)
+                        connection.close(NOT_PAIRED)
+        finally:
+            self._watching_devices = False
 
     def _hold(self, arrival: HubArrival) -> None:
         self._arrivals[arrival.connection.id] = arrival
@@ -1520,7 +1608,10 @@ class SessionActor:
     def _authenticate(self, connection: Connection, token: str | None) -> Participant:
         if token is None:
             raise Unauthorized("token required")
-        participant = self._gateway.identify(token, self._state)
+        device = self._devices.get(connection.id)
+        participant = self._gateway.identify(
+            token, self._state, device=device[1] if device else None
+        )
         bound = self._publisher.participant_of(connection)
         if bound is None:
             raise Unauthorized("this connection has not joined the session, reconnect")
@@ -2546,6 +2637,7 @@ class SessionActor:
 
     async def _on_disconnect(self, connection: Connection) -> None:
         self._arrivals.pop(connection.id, None)
+        self._devices.pop(connection.id, None)
         knock = self._knocking.pop(connection.id, None)
         if knock is not None:
             knock.timer.cancel()

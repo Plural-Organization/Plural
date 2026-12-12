@@ -100,7 +100,7 @@ export interface RemoteStatus {
   /** Whether the computer is on the relay right now. */
   connected: boolean;
   computer: string;
-  devices: { key: string; name: string; added_at: string }[];
+  devices: { key: string; name: string; added_at: string; expires_at: string | null; last_seen: string | null }[];
   projects: { id: string; name: string; path: string }[];
 }
 

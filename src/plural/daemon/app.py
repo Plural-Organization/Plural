@@ -27,7 +27,7 @@ from plural.daemon.guard import LoopbackGuard
 from plural.daemon.operations import Operations, Problem
 from plural.daemon.remote.link import POLL_S, RemoteLink
 from plural.daemon.remote.routes import RemoteRoutes
-from plural.daemon.remote.store import RemoteStore
+from plural.daemon.remote.store import RemoteStore, RemoteStoreError
 from plural.daemon.rooms import Rooms
 from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
@@ -587,6 +587,8 @@ def create_app(
         clock=clock,
     )
     remote_store = RemoteStore(state, clock=clock)
+    with suppress(RemoteStoreError):
+        remote_store.date_devices()
 
     def relay() -> str:
         return DEFAULT_RELAY_URL

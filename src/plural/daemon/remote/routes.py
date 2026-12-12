@@ -71,7 +71,13 @@ class RemoteRoutes:
                 "connected": self._link.connected,
                 "computer": computer_name(),
                 "devices": [
-                    {"key": d.key, "name": d.name, "added_at": d.added_at.isoformat()}
+                    {
+                        "key": d.key,
+                        "name": d.name,
+                        "added_at": d.added_at.isoformat(),
+                        "expires_at": d.expires_at.isoformat() if d.expires_at else None,
+                        "last_seen": d.last_seen.isoformat() if d.last_seen else None,
+                    }
                     for d in state.devices
                 ],
                 # The whole path: this answer stays on the computer that has the folder.
