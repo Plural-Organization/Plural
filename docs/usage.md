@@ -447,7 +447,7 @@ The model choice is kept in `tui.json` in the data directory.
 | `plural whoami [--json]` | Show the account this computer is linked to |
 | `plural logout` | Forget the account on this computer |
 | `plural daemon` | Run the daemon the web and desktop apps use to start rooms; `plural login` starts it for you |
-| `plural stop [--daemon] [--dry-run]` | Stop every Plural process on this computer: the daemon, rooms, relays, agents and tools |
+| `plural stop [--daemon] [--dry-run]` | Stop every Plural process on this computer: the daemon, rooms, relays, agents and tools. `--daemon` stops only the daemon of this data directory (`PLURAL_DATA_DIR`) and the rooms it started |
 | `plural sessions`, `plural rm <id>`, `plural fork <id>` | List, delete and fork saved sessions, see [Resume a session](#resume-a-session) |
 | `plural export <room> [--out <file>]` | Dump a session's event log to JSONL |
 | `plural doctor` | Check the environment, the workspace and the provider |

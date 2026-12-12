@@ -59,17 +59,23 @@ def snapshot() -> list[Proc]:
     return found
 
 
-def select(procs: list[Proc], *, daemon_only: bool, me: int) -> list[Proc]:
-    """What to stop: the roots (every Plural process, or just the daemons) and all they started,
-    the agents and their tools included. Never this command or what it runs under."""
+def select(
+    procs: list[Proc], *, daemon_only: bool, me: int, daemon: int | None = None
+) -> list[Proc]:
+    """What to stop: the roots (every Plural process, or just `daemon`, this data directory's) and
+    all they started, the agents and their tools included. Never this command or what it runs
+    under. A daemon of another data directory (a second account, a dev stand) is not touched."""
     by_pid = {item.pid: item for item in procs}
     protected = {me}
     cursor = by_pid.get(me)
     while cursor is not None and cursor.ppid not in protected and cursor.ppid > 1:
         protected.add(cursor.ppid)
         cursor = by_pid.get(cursor.ppid)
-    match = is_daemon if daemon_only else is_plural
-    chosen = {item.pid for item in procs if match(item.command)} - protected
+    if daemon_only:
+        roots = {item.pid for item in procs if item.pid == daemon and is_daemon(item.command)}
+    else:
+        roots = {item.pid for item in procs if is_plural(item.command)}
+    chosen = roots - protected
     grew = True
     while grew:
         grew = False
@@ -117,10 +123,17 @@ def terminate(
     return [pid for pid in pids if pid not in killed], killed
 
 
+def _own_daemon() -> int | None:
+    from plural.daemon.lock import DaemonLock
+    from plural.host.config import HostSettings
+
+    return DaemonLock.running(HostSettings().state_dir)
+
+
 def stop_daemon() -> int:
-    """Ends the daemon and the rooms it started, quietly. How many processes went."""
+    """Ends this data directory's daemon and the rooms it started, quietly. How many went."""
     try:
-        found = select(snapshot(), daemon_only=True, me=os.getpid())
+        found = select(snapshot(), daemon_only=True, me=os.getpid(), daemon=_own_daemon())
     except (OSError, subprocess.CalledProcessError):
         return 0
     terminate([item.pid for item in found])
@@ -129,7 +142,10 @@ def stop_daemon() -> int:
 
 def stop(
     daemon_only: Annotated[
-        bool, typer.Option("--daemon", help="Only the daemon and the rooms it started.")
+        bool,
+        typer.Option(
+            "--daemon", help="Only this data directory's daemon and the rooms it started."
+        ),
     ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show what would stop, stop nothing.")
@@ -137,7 +153,8 @@ def stop(
 ) -> None:
     """Stop every Plural process on this computer: the daemon, rooms, relays, agents and tools."""
     try:
-        found = select(snapshot(), daemon_only=daemon_only, me=os.getpid())
+        own = _own_daemon() if daemon_only else None
+        found = select(snapshot(), daemon_only=daemon_only, me=os.getpid(), daemon=own)
     except (OSError, subprocess.CalledProcessError) as error:
         console.print(f"[red]Could not list processes: {escape(str(error))}[/red]")
         raise typer.Exit(1) from error
