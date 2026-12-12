@@ -2,6 +2,7 @@
 // Keys stay on the hub; a room's agent gets tools, never keys. The organization's are added by its
 // owners and admins and turned on per channel; a personal one is its owner's alone.
 import { ArrowLeftIcon, CheckIcon, GlobeIcon, HashIcon, KeyRoundIcon, PlugIcon, PlusIcon, ScrollTextIcon, SearchIcon, Trash2Icon, UserIcon, XIcon } from "lucide-react";
+import { ListSkeleton } from "../ui/skeleton";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import type { ChannelConnectors, Connector, ConnectorCallRecord, ConnectorConsent, HubChannel, OrganizationView, OrgMember } from "@plural/client";
 import { t } from "~/i18n";
@@ -300,7 +301,7 @@ export function ConnectorsDialog({ view, members, onClose }: { view: Organizatio
             </ul>
           ) : (
             <>
-              {list.data === null && list.problem === null ? <Spinner /> : null}
+              {list.data === null && list.problem === null ? <ListSkeleton rows={3} /> : null}
               <ul className="divide-y">
                 {shown.map((connector) => {
                   const may = tab === "mine" || admin;
@@ -394,7 +395,7 @@ export function ChannelConnectorsDialog({ channel, organization, may, onManage, 
           <DialogDescription>{t("Sessions in this channel get the tools of what is on here. Their agents call them through the hub, with no keys on anyone's computer.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-2">
-          {list.data === null || on === null ? <Spinner /> : null}
+          {list.data === null || on === null ? <ListSkeleton rows={3} /> : null}
           <ul className="divide-y">
             {theirs.map((connector) => {
               const enabled = on?.connectors.includes(connector.id) ?? false;

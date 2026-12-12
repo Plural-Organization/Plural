@@ -128,6 +128,8 @@ const bridge: PluralDesktop = {
   copy: (text) => navigator.clipboard.writeText(text),
   paste: () => navigator.clipboard.readText().then((text) => text.slice(0, 4096), () => ""),
   reveal: async () => NOT_HERE,
+  editors: async () => [],
+  openInEditor: async () => NOT_HERE,
   saveImage: async (name, data) => download(name, data, false),
   openImage: async (name, data) => download(name, data, true),
   onMenu: nothing,

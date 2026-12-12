@@ -2,6 +2,7 @@
 // the open page on the right, written in place and saved as you type. Every page says who wrote it
 // and where it came from, and keeps its versions, so nothing in the context is a mystery.
 import type { Editor } from "@tiptap/react";
+import { ListSkeleton } from "../ui/skeleton";
 import { DialogSheet } from "~/components/ui/dialog";
 import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, HashIcon, HistoryIcon, InboxIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SmileIcon, Trash2Icon, XIcon } from "lucide-react";
 import { ConfirmDelete } from "../ConfirmDelete";
@@ -200,7 +201,7 @@ export function ContextPanel({ organization, channel, version, me, manages, name
                   </button>
                 </div>
                 {pages === null ? (
-                  <Spinner className="mx-auto mt-6" />
+                  <ListSkeleton rows={4} lines={1} className="mt-1" />
                 ) : pages.length === 0 ? (
                   <button type="button" onClick={() => void create(null)} className="mx-1 mt-1 flex w-[calc(100%-0.5rem)] items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent">
                     <PlusIcon className="size-4" />

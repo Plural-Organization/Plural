@@ -71,3 +71,21 @@ export function FeedSkeleton({ rows = 4, className }: { rows?: number; className
     </div>
   );
 }
+
+/** Rows of a list that is not here yet: an icon or avatar and a line or two beside it. */
+export function ListSkeleton({ rows = 4, avatar = false, lines = 2, className, label }: { rows?: number; avatar?: boolean; lines?: 1 | 2; className?: string; label?: string }) {
+  return (
+    <div className={cn("flex flex-col gap-1", className)} aria-busy="true">
+      <span className="sr-only" role="status">{label ?? t("Loading…")}</span>
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="flex items-center gap-2.5 px-2 py-1.5">
+          <Skeleton className={cn("shrink-0", avatar ? "size-7 rounded-full" : "size-4 rounded-md")} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Skeleton className="h-3 rounded-full" style={{ width: `${72 - ((index * 17) % 30)}%` }} />
+            {lines === 2 ? <Skeleton className="h-2.5 rounded-full" style={{ width: `${44 - ((index * 11) % 18)}%` }} /> : null}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

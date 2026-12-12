@@ -254,10 +254,10 @@ function DialogSheet({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className={scrim} data-slot="dialog-backdrop" />
+        <DialogPrimitive.Backdrop className={cn("transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0", scrim)} data-slot="dialog-backdrop" />
         {/* Electron drag regions ignore z-index: without no-drag a click over the title bar would not land. */}
         <DialogPrimitive.Viewport className={cn("[-webkit-app-region:no-drag]", layout)} data-slot="dialog-viewport">
-          <DialogPrimitive.Popup ref={panelRef} aria-label={label} initialFocus={initialFocus} className={cn("outline-none", className)} data-slot="dialog-sheet" {...props}>
+          <DialogPrimitive.Popup ref={panelRef} aria-label={label} initialFocus={initialFocus} className={cn("outline-none transition-[opacity,scale] duration-200 ease-out data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0 motion-reduce:transition-none", className)} data-slot="dialog-sheet" {...props}>
             {children}
           </DialogPrimitive.Popup>
         </DialogPrimitive.Viewport>

@@ -35,7 +35,7 @@ function inlineNodes(text: string, depth = 0, files = false): ReactNode[] {
       );
     } else if (match[1]) {
       nodes.push(
-        <code key={key++} className="rounded-[0.3em] bg-foreground/[0.07] px-[0.35em] py-[0.1em] font-mono text-[0.86em] text-foreground/90 [box-decoration-break:clone]">
+        <code key={key++} className="rounded-md bg-foreground/[0.06] px-[0.4em] py-[0.12em] font-mono text-[0.85em] text-foreground/90 ring-1 ring-foreground/10 ring-inset [box-decoration-break:clone]">
           {token.slice(1, -1)}
         </code>,
       );
@@ -82,7 +82,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
   const inline = (text: string) => inlineNodes(text, 0, files);
   let code = -1;
   return (
-    <div className={cn("chat-markdown min-w-0 space-y-3.5 text-sm leading-relaxed text-foreground/92 wrap-break-word", className)}>
+    <div className={cn("chat-markdown min-w-0 space-y-4 text-[15px] leading-[1.7] text-foreground/92 wrap-break-word", className)}>
       {blocks(text).map((block, index) => {
         switch (block.kind) {
           case "code": {
@@ -93,20 +93,21 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
               return <DocCard key={index} title={block.lang || "code"} meta={t("{count} lines", { count: String(lines) })} preview={block.text} onOpen={() => openDoc(id)} />;
             }
             return (
-              <div key={index} className="min-w-0 overflow-hidden rounded-lg bg-code ring-1 ring-foreground/8 ring-inset" data-lang={block.lang || undefined}>
+              <div key={index} className="min-w-0 overflow-hidden rounded-xl bg-code ring-1 ring-foreground/8 ring-inset" data-lang={block.lang || undefined}>
                 {block.lang ? (
                   <div className="border-b border-foreground/6 px-3.5 py-1 font-mono text-2xs text-muted-foreground select-none">{block.lang}</div>
                 ) : null}
-                <pre className="overflow-x-auto px-3.5 py-3 font-mono text-xs leading-relaxed text-foreground/90">
+                <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[13px] leading-relaxed text-foreground/90">
                   <code>{block.text}</code>
                 </pre>
               </div>
             );
           }
           case "heading": {
-            const size = ["pt-3 text-xl tracking-tight", "pt-3 text-lg tracking-tight", "pt-2 text-[15px]", "pt-1 text-sm text-foreground/85"][block.level - 1] ?? "text-sm";
+            // A heading opens a part of the answer: air above it, so the eye finds the parts before the words.
+            const size = ["pt-6 text-2xl font-bold tracking-tight", "pt-5 text-xl font-bold tracking-tight", "pt-3 text-[17px] font-semibold", "pt-2 text-[15px] font-semibold text-foreground/85"][block.level - 1] ?? "text-[15px] font-semibold";
             return (
-              <p key={index} role="heading" aria-level={block.level} className={cn("leading-snug font-semibold text-foreground text-pretty first:pt-0", size)}>
+              <p key={index} role="heading" aria-level={block.level} className={cn("font-display leading-snug text-foreground text-pretty first:pt-0", size)}>
                 {inline(block.text)}
               </p>
             );
@@ -114,7 +115,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
           case "list": {
             const Tag = block.ordered ? "ol" : "ul";
             return (
-              <Tag key={index} className={cn("space-y-1.5 ps-5 marker:text-muted-foreground", block.ordered ? "list-decimal marker:tabular-nums" : "list-disc")}>
+              <Tag key={index} className={cn("space-y-2 ps-5 marker:text-muted-foreground", block.ordered ? "list-decimal marker:tabular-nums" : "list-disc")}>
                 {block.items.map((item, position) => (
                   <li key={position}>{inline(item)}</li>
                 ))}
@@ -124,11 +125,11 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
           case "table":
             return (
               <div key={index} className="min-w-0 overflow-x-auto">
-                <table className="w-full border-collapse text-[13px]">
+                <table className="w-full border-collapse text-sm">
                   <thead>
                     <tr>
                       {block.headers.map((cell, column) => (
-                        <th key={column} className="border-b border-foreground/12 py-2 pe-4 text-left font-medium text-muted-foreground last:pe-0">
+                        <th key={column} className="border-b border-foreground/12 py-2.5 pe-5 text-left font-medium text-muted-foreground last:pe-0">
                           {inline(cell)}
                         </th>
                       ))}
@@ -138,7 +139,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
                     {block.rows.map((row, position) => (
                       <tr key={position} className="border-b border-foreground/6 last:border-b-0">
                         {row.map((cell, column) => (
-                          <td key={column} className="py-2 pe-4 align-top last:pe-0">
+                          <td key={column} className="py-2.5 pe-5 align-top last:pe-0">
                             {inline(cell)}
                           </td>
                         ))}
@@ -150,7 +151,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
             );
           case "quote":
             return (
-              <blockquote key={index} className="border-s-2 border-foreground/15 ps-3 text-muted-foreground">
+              <blockquote key={index} className="border-s-2 border-foreground/15 ps-4 text-muted-foreground">
                 {inline(block.text)}
               </blockquote>
             );
