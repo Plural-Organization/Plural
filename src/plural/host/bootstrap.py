@@ -427,7 +427,8 @@ async def _assemble(
             if settings.browser not in {"", "off"}
             else None
         ),
-        idle={BROWSER_SERVER: BROWSER_IDLE_S},
+        # Only a Chrome of its own: one attached over CDP is the person's, and stays as it is.
+        idle={BROWSER_SERVER: BROWSER_IDLE_S} if settings.browser == "launch" else None,
     )
     tools.add_source(mcp, exposure=Exposure.DEFERRED)
     mcp.start()
