@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Command, HubInboxItem } from "@plural/client";
-import { arrivals, startItem, unseenCount, waitingItems } from "../src/state/inbox";
+import { arrivals, isAnswer, startCommand, startItem, unseenCount, waitingItems, waitingOn } from "../src/state/inbox";
 
 const item = (id: string, state: HubInboxItem["state"], more: Partial<HubInboxItem> = {}): HubInboxItem => ({
   id, organization_id: "org_1", from_account: "a_col", from_room: null, to_account: "a_me", to_room: null,
-  kind: "task", text: "check the notes", attachments: [], state, snoozed_until: null, result: null,
+  kind: "task", text: "check the notes", attachments: [], state, snoozed_until: null, result: null, reply_to: null,
   created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z", ...more,
 });
 const now = Date.parse("2026-12-07T00:00:00Z");
@@ -39,10 +39,23 @@ describe("the inbox", () => {
     const accept = async () => void done.push("accept");
     const send = async (command: Command) => void done.push(command);
     await startItem(item("itm_1", "seen"), "Aigerim", "follow_up", accept, send);
-    expect(done).toEqual(["accept", { type: "inbox.start", item_id: "itm_1", from_account: "a_col", from_name: "Aigerim", text: "check the notes", delivery: "follow_up", attachments: [], mode: "work" }]);
+    expect(done).toEqual(["accept", { type: "inbox.start", item_id: "itm_1", from_account: "a_col", from_name: "Aigerim", text: "check the notes", delivery: "follow_up", attachments: [], mode: "work", kind: "task" }]);
     done.length = 0;
     await startItem(item("itm_1", "accepted"), "Aigerim", "steer", accept, send);
     expect(done).toHaveLength(1);
+  });
+
+  it("tells the host a draft is for a handoff, so it writes the state of the work and not a reply", () => {
+    const draft = startCommand(item("itm_2", "seen", { kind: "handoff" }), "Aigerim", "follow_up", "draft");
+    expect(draft).toMatchObject({ mode: "draft", kind: "handoff" });
+    expect(draft.client_request_id).toMatch(/^draft-itm_2-/);
+  });
+
+  it("follows what was sent until someone resolves it, and knows an answer from a note", () => {
+    const sent = [item("open", "new"), item("working", "accepted", { created_at: "2026-12-06T09:00:00Z" }), item("answered", "answered"), item("gone", "withdrawn")];
+    expect(waitingOn(sent).map((found) => found.id)).toEqual(["working", "open"]);
+    expect(isAnswer(item("a", "new", { kind: "message", reply_to: "itm_1" }))).toBe(true);
+    expect(isAnswer(item("b", "new", { kind: "message" }))).toBe(false);
   });
 
   it("gives the room nothing when the hub refuses", async () => {

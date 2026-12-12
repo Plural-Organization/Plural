@@ -157,7 +157,7 @@ why something was decided. Their session is not running, so `ask_session` has no
 nobody should wait in the room for the answer. Decided with the team:
 
 - **Not waiting is the default.** `ask_colleague` sends and returns at once; the answer reaches the
-  sender's inbox. `ask_session` still waits, and says so: it is for a session that runs and an answer
+  sender's inbox. `/handoff @name <what>` sends one from the composer. `ask_session` still waits, and says so: it is for a session that runs and an answer
   needed in this run. When the label names no running session, its error points the agent to
   `ask_colleague`.
 - **`handoff` is its own kind**: "hand your work over so I can go on". Its card offers the draft first,
@@ -167,9 +167,11 @@ nobody should wait in the room for the answer. Decided with the team:
   pushing is the addressee's own act, outside the draft. The instruction is chosen by the host from
   `InboxStart.kind` and travels as `Provenance.handoff`; the item's text never chooses it. A hub that
   does not know the kind answers `422`, and the host sends it again as a `task` that says what it is.
-- **An answer goes on only by a button.** "Continue with this" puts the answer in the composer of the
-  room that asked (`from_room`), or of a new session, for the person to read and send. No rule turns an
-  answer into a prompt by itself: it is a colleague's text, untrusted like the item.
+- **An answer goes on only by a button.** On a colleague's answer (a `message` with `reply_to`),
+  "Continue with this" lets the person pick one of their sessions or a new one; the answer goes there as
+  an `inbox.start` prompt attributed to the colleague, under the person's approvals, and the item is
+  done. No rule turns an answer into a prompt by itself: it is a colleague's text, untrusted like the
+  item.
 - **The sender follows what they sent.** `GET /v1/inbox/sent` lists it with its state, so the bell's
   Work tab shows "Waiting on colleagues" with a way to withdraw. A snooze is the addressee's business:
   the sender sees it as seen.

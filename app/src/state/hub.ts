@@ -77,18 +77,20 @@ export function useOrganizations(who: string | null): Polled<OrganizationView[]>
 
 export interface Inbox {
   items: HubInboxItem[];
-  /** The members of each organization an item came from, to name its people. */
+  /** The members of each organization an item came from or went to, to name its people. */
   members: Record<string, OrgMember[]>;
+  /** What this account sent and is still open, to follow; null from a hub that cannot list it. */
+  sent: HubInboxItem[] | null;
 }
 
 /** What colleagues sent this account, in every organization. A hub without an inbox leaves `data` null. */
 export function useInbox(who: string | null): Polled<Inbox> {
   return usePolled("inbox", who, async () => {
     const found = hub();
-    const items = await found.inbox();
-    const organizations = [...new Set(items.map((item) => item.organization_id))];
+    const [items, sent] = await Promise.all([found.inbox(), found.sentInbox().catch(() => null)]);
+    const organizations = [...new Set([...items, ...(sent ?? [])].map((item) => item.organization_id))];
     const members = await Promise.all(organizations.map((id) => found.members(id)));
-    return { items, members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
+    return { items, sent, members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
     // Asked while the window is covered or minimised too: that is when an alert matters.
   }, true);
 }
