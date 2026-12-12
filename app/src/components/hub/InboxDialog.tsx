@@ -233,7 +233,9 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
       fresh.open(made.room);
     });
   const draftInNew = (folder: string) => draftWith(async () => (await fresh.start(folder)).link);
-  const idle = sessions.filter((session) => session.status === "idle" && linkOf(session.room) !== null);
+  const reachable = sessions.filter((session) => linkOf(session.room) !== null);
+  // A running session takes an answer as a follow-up; a draft needs one that is not running.
+  const idle = reachable.filter((session) => session.status === "idle");
   const sessionLabel = (session: Card) => `${session.title} · ${session.place}`;
   // The read-only draft: a reply, or for a handoff the state of the work, written by the person's own agent.
   const draftMenu = (
@@ -325,8 +327,8 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
                   <MenuPopup align="start" className="min-w-64">
                     <MenuGroup>
                       <MenuGroupLabel>{t("The answer goes to the session as a prompt from {name}", { name: from })}</MenuGroupLabel>
-                      {sessions.length === 0 ? <MenuItem disabled>{t("No session of yours is open")}</MenuItem> : null}
-                      {sessions.map((session) => (
+                      {reachable.length === 0 ? <MenuItem disabled>{t("No session of yours is open")}</MenuItem> : null}
+                      {reachable.map((session) => (
                         <MenuItem key={session.room} onClick={() => void continueWith(session)}>{sessionLabel(session)}</MenuItem>
                       ))}
                     </MenuGroup>

@@ -83,15 +83,26 @@ export interface Inbox {
   sent: HubInboxItem[] | null;
 }
 
-// A hub that cannot list what was sent says so once; it is not asked again while the app runs.
-let sentListed = true;
+// Accounts whose hub cannot list what was sent (404/405): not asked again while the app runs.
+const noSentList = new Set<string>();
+
+/** What this account sent and is still followed, or null. A failed call hides it for this poll only. */
+export async function sentList(found: { sentInbox(): Promise<HubInboxItem[] | null> }, who: string): Promise<HubInboxItem[] | null> {
+  if (noSentList.has(who)) return null;
+  try {
+    const sent = await found.sentInbox();
+    if (sent === null) noSentList.add(who);
+    return sent;
+  } catch {
+    return null;
+  }
+}
 
 /** What colleagues sent this account, in every organization. A hub without an inbox leaves `data` null. */
 export function useInbox(who: string | null): Polled<Inbox> {
   return usePolled("inbox", who, async () => {
     const found = hub();
-    const [items, sent] = await Promise.all([found.inbox(), sentListed ? found.sentInbox().catch(() => null) : null]);
-    if (sent === null) sentListed = false;
+    const [items, sent] = await Promise.all([found.inbox(), sentList(found, who ?? "")]);
     const organizations = [...new Set([...items, ...(sent ?? [])].map((item) => item.organization_id))];
     const members = await Promise.all(organizations.map((id) => found.members(id)));
     return { items, sent, members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
