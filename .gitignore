@@ -61,7 +61,7 @@ session*.jsonl
 *.log
 
 # Web
-node_modules/
+node_modules
 # Left behind in a checkout that built the old web client.
 /web/
 dist-bin/
