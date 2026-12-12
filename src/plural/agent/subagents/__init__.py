@@ -164,9 +164,6 @@ class AgentLibrary:
     def get(self, name: str) -> AgentSpec | None:
         return None if name in self._off else self._agents.get(name)
 
-    def is_off(self, name: str) -> bool:
-        return name in self._off
-
     def turn(self, name: str, *, enabled: bool) -> None:
         if name not in self._agents:
             raise AgentError(f"no sub-agent named {name}")

@@ -458,7 +458,10 @@ class Assistant:
         for connector in self._connectors(channel):
             try:
                 listing = await self.hub.connectors._listing(connector)
-            except Exception:
+            except Exception as error:
+                log.warning(
+                    "assistant.connector_listing_failed", connector=connector.name, error=str(error)
+                )
                 continue
             for tool in listing:
                 if self.hub.connectors.in_search(connector, tool.name):

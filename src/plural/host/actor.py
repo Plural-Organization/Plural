@@ -1359,7 +1359,6 @@ class SessionActor:
             member = self._hub.admit(hello.hub)
             self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
             return True
-        # A v1 team's proof (`hello.team`) is not read: teams were replaced (ADR 0032).
         admission = self._gateway.admit(hello, self._state)
         if (
             isinstance(admission, Admission)
