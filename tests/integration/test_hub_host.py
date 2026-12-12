@@ -38,6 +38,7 @@ from plural.storage.sessions import fork_session, session_path
 from plural.storage.sqlite_store import SqliteEventStore
 
 ROOM = "r_01M8YEAQSYHQS4KYQ2K3GJBY5S"
+RELAY = "ws://127.0.0.1:9"
 OWNER = {"x-plural-fake-account": "a_dev", "idempotency-key": "setup-request"}
 
 
@@ -67,7 +68,7 @@ class Hub:
 
 
 @contextmanager
-def serving(relays: tuple[str, ...] = ()) -> Generator[Hub]:
+def serving(relays: tuple[str, ...] = (RELAY,)) -> Generator[Hub]:
     hub = Hub(relays)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -88,7 +89,8 @@ def start_host(tmp_path: Path, *extra: str, **environment: str) -> subprocess.Po
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
     command = [str(Path(sys.executable).parent / "plural"), "host", "--json"]
-    command += ["--workspace", str(project), "--bind", "127.0.0.1", "--port", "0", *extra]
+    # A relay nothing listens on: a test never reaches ours, and the fake hub knows this address.
+    command += ["--workspace", str(project), "--port", "0", "--relay", RELAY, *extra]
     return subprocess.Popen(
         command,
         stdin=subprocess.PIPE,
