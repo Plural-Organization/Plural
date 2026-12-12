@@ -195,7 +195,23 @@ Plural is run by us: our relay, accounts and hub. ADR 0021 already dropped self-
 - `--local` rooms, which never leave the computer;
 - one internal way for tests to point a host at a local relay. Today 9 test files use `relay_url=` or `PLURAL_RELAY_URL`. Keep `HostSettings.relay_url` as a field that code and tests set, but don't read it from the environment or offer it on the CLI. The daemon passes the address to its host over the internal `--relay` argument (`rooms.py:305`): hide that argument from `--help`, or move it into the warm host's JSON line.
 
-**Decide in the same PR:** `--public-url` (`cli/main.py:128`) and `--tunnel cloudflared|ngrok` (`docs/usage.md:28`) let a host hand out links that skip our relay. By "only our relay" they go too; confirm before deleting.
+**Links that skip the relay go too (decided 2026-12-12).** Tunnels, a public URL and sharing on the local network hand out links to the host itself, bypassing our relay:
+
+| Where | What goes |
+|---|---|
+| `engine/src/tunnel.ts` (whole file), `engine/src/options.ts:8,88,212–213` `--tunnel` | Starting `cloudflared` or `ngrok` and putting its address in the links. Goes with the TUI removal if that lands first. |
+| `engine/src/share.ts:21,78` | The local-network choice (`--bind 0.0.0.0 --public-url ws://<lan>:<port>`) and `--public-url` in `ADDRESS_FLAGS`. |
+| `engine/src/options.ts:40` `--public-url` | The option. |
+| `src/plural/cli/main.py:128,191` `--public-url`, `:295–297` the "direct" opt-out | The host's option. `--bind` stays only as far as `--local` needs it. |
+| `src/plural/host/config.py:17,42,158` `public_url` and the comment, `src/plural/host/hub.py:265` | The link base becomes the relay, or the loopback address for `--local`. |
+| `app/src/lib/analytics-schema.ts:33` `share: "tunnel"` | The analytics value. Keep reading old events if dashboards use it. |
+| `app/src/i18n/{ru,kk,zh}.ts` "Hosting a team through a tunnel" block (ru `:907`, kk/zh `:938`) | Its keys, if 1.3 has not dropped them already. |
+| `app/src/state/joined.ts:56,82` | Comments about tunnels that change address. Check that the code under them still needs to exist. |
+| `docs/usage.md:26,28`, `docs/configuration.md:21` | The rows for `--relay`, `--public-url` and `--tunnel`, and "your own address" in `PLURAL_RELAY_URL`'s row. |
+
+Not this: `validate_public_url` in `src/plural/agent/tools/extra/web.py` is the web tool's SSRF check, not a link setting.
+
+The one test file that covers tunnels or the public URL goes or shrinks with it.
 
 **Compatibility:** a setup file or a 0.4.9 app that names another relay is ignored, not rejected: the room starts on ours. Say so in the release notes.
 
