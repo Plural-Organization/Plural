@@ -6,7 +6,7 @@ Line numbers are at `origin/main` `28761d28` (release 0.4.8). They will drift; s
 
 ## Summary, in order
 
-1. **Wave 1, now:** delete what is verified dead. That is about 600 lines of TypeScript (3 unused `ui/` files, `tui/src/folders.ts`, about 15 exports), 5 Python symbols, 118+ i18n keys in each of 3 locales, and 2 stale root docs. Also fix the licence mismatch and scrub a personal path from `docs/plans`. Almost nothing here touches the open branches.
+1. **Wave 1, now:** delete what is verified dead, and drop self-hosting with its deploy files and docs (1.7). That is about 600 lines of TypeScript (3 unused `ui/` files, `tui/src/folders.ts`, about 15 exports), 5 Python symbols, 118+ i18n keys in each of 3 locales, and 2 stale root docs. Also fix the licence mismatch and scrub a personal path from `docs/plans`. Almost nothing here touches the open branches.
 2. **Wave 2, before device pairing:**
    - Now, on `main`: separate the token desk, the hub-id helpers and the writers file from admission, and route "who holds the host's rights" through one question.
    - After 0.4.9 merges: take the 330 lines of admission out of `actor.py`.
@@ -136,10 +136,51 @@ Leave these as they are: the docstrings that are long next to one-line bodies (`
 | Item | Size | Risk |
 |---|---|---|
 | `docs/plans/qa-audit-0.3.1.md:6` gives a personal local scratch path. Scrub it. | S | **Med** (personal info) |
-| `PLAN_PLURAL_CONTEXT.md` (root, 219 lines, Russian, internal): move it to `docs/plans/` or delete it. | S | Low |
+| `PLAN_PLURAL_CONTEXT.md` (root, 219 lines, Russian, internal): delete it. ADR 0027 names it; change that line to say the plan was internal. | S | Low |
 | `docs/REPO_OVERVIEW.md` (111 lines, Russian): describes the old TUI-only product (`plural join "ws://…"`) and duplicates README and `development.md`. Delete it. | S | Low |
 | Licence mismatch: `desktop/package.json:98` says `GPL-3.0-only`, while `pyproject.toml:6` and the README say `GPL-3.0-or-later`. The other four workspace `package.json` files have no `license` field. | S | **Med** (legal) |
 | Two ADRs are numbered 0018 (`0018-approvers.md`, `0018-chat-bridges.md`). Also, `feat/friends` adds `0039-friends-and-home.md`, while the device-pairing ADR is being drafted on `docs/adr-0039-host-devices`. Settle the numbers before both merge. | S | Low |
+
+### 1.7 Self-hosting goes (decided 2026-12-12)
+
+Plural is run by us: our relay, accounts and hub. ADR 0021 already dropped self-hosting for v2, and nobody deploys these files any more. The production relay is built by hand from `deploy/relay.Dockerfile` only. Delete the self-hosting setups and the docs for them, and keep what the relay, the sandbox and CI still use.
+
+**Delete**
+
+| Item | Size | Note |
+|---|---|---|
+| `render.yaml` | S | Render blueprint for a relay and a host. Untouched since 2026-10-27. |
+| `deploy/railway/` (`host.json`, `relay.json`) | S | Railway. |
+| `deploy/cloud-init.yaml` | S | A VM that builds the host image. |
+| `deploy/docker-compose.yml`, `deploy/Caddyfile` | S | Relay plus Caddy for TLS. Also drop the `docker-compose` entry in `.github/dependabot.yml:43–44`. |
+| `deploy/systemd/`, `deploy/launchd/` | S | Units that run `plural-host` as a service. Nothing in the code uses them; the desktop's daemon starts itself. |
+| `docs/self-hosting.md` | M | "Running on a server". |
+| `docs/plans/*` except `plural-v2-handoff.md` (a colleague works from it) and this plan until it is done | M | Internal plans and audits, not for a public repo. Answers "Not covered" below. |
+| `docs/REPO_OVERVIEW.md` | S | Already in 1.6. |
+
+**Keep**
+
+| Item | Why |
+|---|---|
+| `deploy/relay.Dockerfile` | The production relay is built from it (by hand, on the relay box). |
+| `deploy/host.Dockerfile`, `deploy/host-entrypoint.sh` | `scripts/plural-sandbox` builds the agent's sandbox from them; `security.yml:58` scans both images. |
+| `docs/adr/` | Records of why. ADRs that mention self-hosting (0013, 0016, 0017, 0021, 0023, 0032, 0037) stay as written; history is not rewritten. |
+| `docs/threat-model.md`, `configuration.md`, `development.md`, `protocol.md`, `usage.md`, `plugins.md`, `desktop/docs/` | `SECURITY.md`, the READMEs, `CONTRIBUTING.md` and code comments link to them. |
+
+**Links to fix in the same PR**
+
+| Where | Change |
+|---|---|
+| `docs/configuration.md:97` | Drop the "Running the relay and a host on Railway, Render…" line. |
+| `docs/usage.md:28` | `--tunnel` links to `self-hosting.md`: describe it in place or drop the link. |
+| `tui/src/settingsModel.ts:306` | The relay hint points at `docs/self-hosting.md`. Moot if the TUI removal lands first. |
+| `docs/adr/0021-plural-v2.md:129` | Names `docs/self-hosting.md`. Leave the ADR, or add "(since removed)". |
+| `docs/adr/0021-plural-v2.md:4,153`, `0022:4` | Link `docs/plans/plural-v2.md`. If it is deleted, say the plan was internal. |
+| README | Check for a link to self-hosting or the deleted plans. |
+
+**Not in this item:** the relay URL setting (`PLURAL_RELAY_URL`, F2 → Session → relay) stays. Tests and development point it at a local relay. Removing it is a product change of its own.
+
+**Order with the rename below:** land 1.7 before the `plural-host` → `plural` rename. Its row for self-hosting files then shrinks to `deploy/host.Dockerfile`, `host-entrypoint.sh`, `relay.Dockerfile` and `scripts/plural-sandbox`, and the warning about existing self-hosted setups breaking no longer applies.
 
 ---
 
@@ -370,4 +411,4 @@ Leave alone: the joined-rooms stores (`app/src/state/joined.ts` and `tui/src/joi
 
 - The 310 `isinstance` calls and 54 `if not x: return` guards in Python were counted but not checked one by one against their callers.
 - The CLI flags in `docs/usage.md` and `docs/self-hosting.md` were not checked against the real CLI.
-- Whether `docs/plans/*` should stay public at all is the maintainers' call.
+- ~~Whether `docs/plans/*` should stay public at all is the maintainers' call.~~ Decided: they go, see 1.7.
