@@ -10,7 +10,11 @@ Line numbers are at `origin/main` `28761d28` (release 0.4.8). They will drift; s
 2. **Wave 2, before device pairing:**
    - Now, on `main`: separate the token desk, the hub-id helpers and the writers file from admission, and route "who holds the host's rights" through one question.
    - After 0.4.9 merges: take the 330 lines of admission out of `actor.py`.
-3. **Wave 3, after each release merge:**
+3. **TUI removal, 0.4.10 then 0.4.11:**
+   - 0.4.10: deprecate the TUI and move the thin `plural` CLI into the Python CLI.
+   - 0.4.11: delete `tui/` (about 16k lines) and what only it used in `engine/` and `client/`.
+   - This makes several wave 3 items smaller or removes them.
+4. **Wave 3, after each release merge:**
    - Split `actor.py`, `plugins.py`, `SessionView.tsx`, both `App.tsx` files and `bootstrap._assemble`.
    - Move the duplicated formatters and the diff parser into `client/`.
    - Bring `development.md` and `CONTRIBUTING.md` in line with CI.
@@ -93,7 +97,7 @@ No workspace had `node_modules`, so knip was not run. Each export in the 534 TS/
 | `app/src/components/ui/shared-tooltip.tsx` | M (387) | Low | Clear |
 | `app/src/components/ui/collapsible.tsx` | S (44) | Low | Clear |
 | `app/src/components/ui/separator.tsx` | S (20) | Low | Clear |
-| `tui/src/folders.ts`: only `tui/test/folders.test.ts` imports it. Delete both. | M (67 + test) | Low | Clear |
+| `tui/src/folders.ts`: only `tui/test/folders.test.ts` imports it. Skip it if the TUI removal (below) lands first. | M (67 + test) | Low | Clear |
 
 These three `ui/` files look like UI-kit files kept on purpose. Delete them anyway: it is easy to bring one back from git when a screen needs it.
 
@@ -177,6 +181,93 @@ Leave these as they are: the docstrings that are long next to one-line bodies (`
 
 ---
 
+## TUI removal (0.4.10 deprecate, 0.4.11 delete)
+
+Agreed with the maintainers:
+- The interactive terminal UI goes: the chat, panels, picker, onboarding and the rest of `tui/`. That is 118 files, about 16,200 lines of TS/TSX.
+- The team uses the desktop app and the web app.
+- Linux, WSL and headless devbox hosts still need a command line for `login`, `update`, `stop` and starting a host. So the thin CLI moves into the Python CLI, which takes the name `plural`.
+
+### What exists today
+
+**Two executables.** `install.sh` installs both, as frozen executables from the release:
+- `plural` (`install_client`, `install.sh:314–316`) is compiled from `tui/src/cli.tsx` with Bun:
+  - `release.yml:63`: `bun build src/cli.tsx --compile`, one target per platform at `:47–50`.
+  - The Bun runtime is most of its size (`release.yml:72`).
+- `plural-host` (`install_host_any`, `install.sh:318–327`) is the PyInstaller build of `plural.cli.main:app` (`scripts/build-host.sh`, `release.yml:96–110`). It falls back to `uv tool install plural-agent` (`install.sh:228–232`).
+
+`install.sh` never installs Bun itself; Bun lives only inside the `plural` binary. If `plural` is no longer built, `install.sh` loses `install_client` and the `for name in plural plural-host` progress loop (`install.sh:134`), and nothing else.
+
+**Nothing in `app/` or `desktop/` imports from `tui/`** (`@plural/tui`, `tui/src`). The few places that still mention the TUI:
+- `client/src/commands.ts:13` `Surface = "tui" | "web"`, plus the TUI-only commands `/fork`, `/resume` and `/settings` (`:79,80,84`) and the `unlisted: ["tui"]` at `:51`.
+- The settings file is named `tui.json`. Both `engine/src/settings.ts:62` and the Python side, `src/plural/agent_setup/store.py:20`, read it. **Keep the name**: users' saved agent choices live there. Renaming it needs a migration and is not part of this work.
+- `desktop/docs/development.md:62` refers to `tui.json` for docs screenshots.
+
+**The `engine/` workspace is shared.** `desktop/` imports three of its modules:
+- `engine/src/daemon-forward.ts`, `engine/src/daemon-start.ts`, `engine/src/host-process.ts`;
+- through them, also `daemon-routes`, `paths`, `private-dir` and `control`.
+
+Only the TUI uses `agent`, `credentials`, `extras`, `options`, `presets`, `sessions`, `settings`, `share`, `theme`, `tools` and `tunnel`. Those go in 0.4.11; check each once more against `app/` and `desktop/` then.
+
+`engine/src/host-process.ts:22` runs `plural-host` by name unless `PLURAL_HOST_CMD` is set. `desktop/electron/services.ts` and `coalesce.ts` assume the same.
+
+**`client/` exports that only the TUI uses:** `client/src/diff.ts` (82 lines, exported via `client/src/index.ts:9`) with `languageFor`. The app has its own `parseDiff` in `app/src/lib/diff.ts` and does not import the client one.
+
+### What each `plural` command does today, and where it goes
+
+`engine/src/options.ts:31` already hands most commands to `plural-host` (`PASSTHROUGH`: `relay, doctor, export, sessions, rm, login, logout, whoami, daemon, stop, bridge, remote`). So the move is smaller than it looks.
+
+| `plural …` today | Implemented in | After the move |
+|---|---|---|
+| `login`, `logout`, `whoami`, `stop` | Python already: `src/plural/cli/main.py:40–60` (lazy group), `cli/account.py:28,178,189`, `cli/stop.py:129` | Unchanged |
+| `relay`, `doctor`, `export`, `sessions`, `rm`, `daemon`, `bridge`, `remote` | Python already: `cli/main.py:502,626,714,738,819,850`, `cli/bridge.py`, `cli/remote.py` | Unchanged |
+| `plural [prompt]`: start a host here and open the TUI | TS: `tui/src/cli.tsx:463` → `run()` | `plural host` already starts a host (`cli/main.py:107`). It needs to print the link (and open it in the browser on a desktop). The prompt argument goes, or becomes `--prompt`. |
+| `plural import claude[:id]` | TS, but it only adds `--import` to the host's arguments (`engine/src/options.ts:125–131`) | `plural host --import …` (the host already takes `--import`, `cli/main.py:138`). |
+| `plural update [--check]` | TS: `tui/src/update.ts` (189 lines). Asks the GitHub releases API, then downloads and runs `install.sh` (`:4–5,56`) | **Port it to Python.** It is small: version check plus run the installer. |
+| `plural join <link>` | TS: opens the TUI in a room (`cli.tsx:458`) | Goes. Open the link in the browser. Say so in the release notes. |
+| `plural -r`, `-c` (resume, continue) | TS, TUI only | Goes. The desktop and web apps list sessions. |
+| `plural --version` | TS | **Add it to the Python CLI**: today it shows the version only inside the `doctor` and `host` JSON (`cli/main.py:355`), with no `--version` flag. |
+| `plural --selftest` | TS, a renderer probe used by CI (`ci.yml:72–73`) | Goes with the TUI. |
+
+### 0.4.10: deprecate, and move the thin CLI
+
+| Item | Size | Risk |
+|---|---|---|
+| Rename the Python CLI from `plural-host` to `plural` (`pyproject.toml:47`, `typer.Typer(name=…)` at `cli/main.py:73`, `prog_name` at `:282`). **Keep `plural-host` as a second name** at least until 0.4.12. `engine/src/host-process.ts:22`, the desktop app and users' scripts call it by that name, and a desktop app from 0.4.10 must still find its host after the update. | S | **High** if the old name is dropped; Low with the alias |
+| Add `plural update [--check]` and `plural --version` to the Python CLI (port `tui/src/update.ts`). | M | Med (self-update of a frozen binary) |
+| `plural host` prints the room link and opens it in the browser on a desktop. | S | Low |
+| `install.sh`: install the frozen Python build as `plural`, with `plural-host` as a link to it. Stop downloading the Bun binary. Remove an old Bun-built `plural` on upgrade; the existing `ours=…` / other-copies check at `install.sh:375–394` already finds copies on `PATH`. | M | **Med**: users who installed with an old `install.sh` get their `plural` replaced |
+| `release.yml`: keep the Bun `plural` build for this one release (so `plural update` from 0.4.9 still finds an asset), but publish the Python build under the `plural-*` asset names too. Or decide that 0.4.9 users reinstall with `install.sh`. **Decide this before the release.** | M | High |
+| Help strings that name `plural-host`: `cli/main.py:324,571`, `bridge/bridge.py:355,471`, `host/takeover.py:4`. Change them to `plural`. | S | Low |
+| Docs: about 60 lines name `plural-host` or TUI-only commands. `docs/usage.md` (29) and `docs/self-hosting.md` (12) have the most; then `development.md` (6), `plugins.md` (5), `protocol.md` (4), `README.md`, `configuration.md` and `chat-bridge.md` (1 each). `docs/REPO_OVERVIEW.md` (4) is deleted in wave 1 anyway. | M | Low |
+| Release notes: the TUI is deprecated and goes in 0.4.11. `plural join` becomes opening the link. `plural -r`/`-c` become the session list in the apps. | S | Low |
+
+### 0.4.11: delete
+
+| Item | Size | Risk |
+|---|---|---|
+| The `tui/` workspace (118 files, about 16.2k lines) and its entry in the root `package.json` workspaces. | L | Low (nothing imports it) |
+| `ci.yml:62,63,70–73`: TUI typecheck, test, build, the native renderer install and `--selftest`. | S | Low |
+| `release.yml:32` (the TUI version check) and the Bun build job (`:42–72`). `scripts/release-downloads.sh:5` counts `plural` tarballs; align it and `.github/workflows/downloads.yml`. | M | Med (release pipeline; do a dry run) |
+| The `tui` keyword in `pyproject.toml:9`. | S | Low |
+| Engine modules only the TUI used (list above, 1,209 of `engine/`'s 2,111 lines today). | M | Med |
+| In `client/`: `src/diff.ts`, the `"tui"` surface and the TUI-only commands in `src/commands.ts`, and other exports with no remaining user (run the dead-export sweep from 1.4 again). | M | Low |
+| `desktop/docs/development.md:62` and the mention of Bun in `CONTRIBUTING.md` and `development.md`. | S | Low |
+| Keep the settings file name `tui.json` (see above). | | |
+
+**Before deleting**, ask the teammates who commit to `tui/`. Since 2026-11-01 (`git log --since=2026-11-01 --format=%an -- tui`): Tamirlan Kustanaev 34, Ilya Kuleshov 16 (13 + 3 under a second name), suttegi 8. Also check whether any open branch still changes `tui/`; the 0.4.9 stack touches five TUI files (+34 lines).
+
+### What this changes in wave 3
+
+- **3.1:** the `tui/src/App.tsx` row goes.
+- **3.2:**
+  - The pairs that involve the TUI go: `tokens()`/`shortTokens`, `truncate`, the elapsed-time formatter in `tui/`, highlighting, the command wrappers, and the connection groups in `tui/src/settingsModel.ts`.
+  - **The high-risk diff-parser merge goes too.** Once the TUI is gone, `client/src/diff.ts` has no user and is deleted; the app keeps `app/src/lib/diff.ts`.
+  - What is left is duplication inside `app/` and `client/`: the two token formatters in client, `compactDuration` versus `DetailsPanel`, the two `ago` in app, the byte sizes, the tool kinds and verbs, and the two `GROUPS` in app.
+- **3.3:** the TUI i18n gap goes, and so does Bun in the contributor setup.
+
+---
+
 ## Wave 3: everything else (right after each release merge)
 
 Schedule each item for the day after a release branch merges, when the long branches have just rebased. One file per PR; moves only, with no behaviour change in the same PR.
@@ -191,11 +282,13 @@ Generated files are excluded: `client/src/protocol/{hub,events,commands}.ts` com
 | `src/plural/host/plugins.py` | 1527 | (a) The public context and info types (:138–585: `CommandContext`, `HookContext`, `*Info`, `Verdict`…) become `host/plugin_api.py`. (b) `PluginTool` and `OverrideTool` (:586–770) become `host/plugin_tools.py`. (c) `PluginApi` and `PluginHost` (:776–1483) stay. Plugins receive the `plural` object rather than importing modules (`docs/plugins.md`), so moving internal modules breaks no plugin. 9 internal importers. | Med | Clear |
 | `app/src/components/SessionView.tsx` | 1278 | `Connected` (:133) is one component of about 1,100 lines, with 645 lines of hooks before its render at :778. Pull these into hooks: `useCanvasDocs` (:175–251), `useTaskRuns` (:298–353), `useBranchVersions` (:414–515), `useEditing` (:516–560), and the reach/restart state (:140–168, :252–266). Then split the render into panes. | Med | Stack +28 |
 | `app/src/App.tsx` | 1582 | Hooks: `useRooms` (sessions, lineage, versions, projects, :118–410), `useFolderPast` (:411–444), `useOrgShell` (org, chat, inbox, context, :445–520). The five `return (` blocks (:82, :834, :1418, :1538, :1571) are separate screens and can become separate components. | Med | notification-center +51 |
-| `tui/src/App.tsx` | 1806 | About 50 `useState` calls (:155–204+) before the render at :1635. Pull out hooks for settings, feed, dialogs and tray, and the keyboard handling. Coordinate with 3.2: the feed and settings models may move to `client/`. | Med | Stack +9 |
+| ~~`tui/src/App.tsx`~~ | 1806 | **Dropped: the TUI is removed (see above).** Before that, about 50 `useState` calls (:155–204+) before the render at :1635. Pull out hooks for settings, feed, dialogs and tray, and the keyboard handling. Coordinate with 3.2: the feed and settings models may move to `client/`. | — | Stack +9 |
 | `src/plural/host/bootstrap.py` | 810 | `_assemble` (:387–739). Wave 2.6 takes the admission part; split the rest by subsystem (tools, plugins, relay). | Med | Stack +46 |
 | `src/plural/fake_hub/{app,assistant,chat,connectors}.py` | 1089 / 877 / 782 / 620 | A dev fake, so it is low priority. Leave it unless it gets in the way. | Low | Clear |
 
 ### 3.2 Duplication across app, client and tui
+
+After the TUI removal, only the rows without a `tui/` path still apply, and the diff-parser row becomes "delete `client/src/diff.ts`".
 
 The big pieces are already shared. Events are folded once in `client/` (`reduce.ts`, the projection), and slash commands and model catalogs live in `client/src/commands.ts` and `engine/src/presets.ts`. What is left are helpers, and `client/` owns each of them:
 
@@ -227,7 +320,6 @@ Leave alone: the joined-rooms stores (`app/src/state/joined.ts` and `tui/src/joi
 | CI: no workflow sets `timeout-minutes`. The `client` job also runs `uv sync` and the Python codegen, so rename it. `frozen-host-smoke.yml`, `release-retry.yml` and `downloads.yml` each need a one-line comment on what they do. | S | Low |
 | SPDX licence headers: no source file has one. Optional under GPL. If wanted, add them in one mechanical PR right after a release; it touches every file. | M | Low (conflicts with everything) |
 | `README.md:34`: "our hub does not serve them yet" will go stale. Track it with the hub work. | S | Low |
-| The `tui/` has no i18n. All strings are English. Say so in the docs, or plan for it. | S | Low |
 | Sort the i18n locale keys so diffs between locales line up. This rewrites whole files, so do it right after a release merge. | M | Low |
 
 ---
