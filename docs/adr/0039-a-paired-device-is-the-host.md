@@ -1,6 +1,6 @@
 # ADR 0039: a second device of the host gets host rights after it is paired
 
-Status: proposed, for 0.4.10. Amends ADR 0020 (remote control) and ADR 0025 (joining through the hub). Needs ADR 0037 (sealed rooms, 0.4.9, on `integrate/sealed-rooms`).
+Status: accepted; 0.4.10 ships the first part (see Rollout). Amends ADR 0020 (remote control) and ADR 0025 (joining through the hub). Builds on ADR 0037 (sealed rooms, 0.4.9).
 
 ## Context
 
@@ -57,8 +57,8 @@ What is missing is the path in between: a paired device that opens a room from t
 - **"Devices with host rights"** on the computer, in the desktop settings and in `plural remote devices`, lists each device: its name, when it was paired, when it was last seen and when it expires. Revoke is one button.
 - **Revoking drops the device at once, everywhere.**
   - The daemon removes it from the store and closes its remote-control connections, as today.
-  - The daemon tells every running host on the control channel: `device_revoked {key}`. Each host closes that key's connections and refuses its token from then on.
-  - A host also reads the store again at every device join, and every 30 seconds for the devices it has open. This catches a host the daemon did not reach, for example one started in a terminal.
+  - Every host with a device connected looks at the list's file once a second and reads it again when it changed, and every 30 seconds anyway for devices that lapse. A revoked or lapsed device's connections close, and its token is refused from then on.
+  - The file is the one source: the daemon, `plural remote` and a host started in a terminal all see the same change, with no message on the control channel to miss.
 
 ### Limits of the web
 
@@ -112,8 +112,14 @@ Not covered:
 
 ## Rollout
 
+What 0.4.10 ships (steps 1, 3 and 4 below for browsers): a browser paired for remote control joins its computer's rooms as the host. Left for later, each its own change:
+
+- Pairing from the room (the second way in, with the dialog on the computer). Until then a device is paired from the computer, as in ADR 0020, and the host's own account that comes through the hub unpaired is a viewer, as today.
+- The desktop app and the terminal on another computer as devices (`kind: computer`).
+- The account a device was paired under. The remote-control pairing does not know it yet, so a hub pass is compared with it only when it is there.
+
 1. **Protocol and host:**
-   - `session.hello.device`, the `device` claim on capability tokens, `device_revoked` on the control channel.
+   - `session.hello.device`, the `device` claim on capability tokens.
    - The store gains `expires_at`, `last_seen`, `account` and `kind`.
    - Hosts accept device proofs. Without a paired device nothing changes.
 2. **Daemon:** pairing from the room (the system dialog), the device list with expiry, and telling hosts about revocation.
