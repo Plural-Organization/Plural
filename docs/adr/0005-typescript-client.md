@@ -2,6 +2,8 @@
 
 Status: accepted. The rendering part (Ink, inline mode) is superseded by ADR 0006.
 
+The terminal client was removed in 0.4.10 (#299): the TypeScript code that remains is `@plural/client`, the engine and the apps.
+
 ## Context
 
 The terminal client is a Textual app. Textual draws on the alternate screen, so the transcript is not

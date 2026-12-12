@@ -3,6 +3,8 @@
 Status: accepted. Part of ADR 0021 (one UI for web and desktop); the order of work was in
 the internal v2 plan.
 
+Since 0.4.10 (#299) the terminal client is gone and `plural-host` is named `plural`.
+
 ## Context
 
 A client on a computer has to do things a page cannot: start a room in a folder, list and continue saved
