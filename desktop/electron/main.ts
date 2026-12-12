@@ -1,6 +1,6 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, shell, systemPreferences } from "electron";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
@@ -244,6 +244,14 @@ ipcMain.on("plural:tray", (_event, payload: unknown) => {
   if (valid) tray?.update(payload as TrayPayload);
 });
 ipcMain.handle("plural:whoami", () => ({ name: userInfo().username, platform: process.platform }));
+// Until macOS lets Plural itself use the microphone, a page gets silence rather than an error: ask once, then say.
+ipcMain.handle("plural:microphone", async () => {
+  if (process.platform !== "darwin") return true;
+  const status = systemPreferences.getMediaAccessStatus("microphone");
+  if (status === "granted") return true;
+  if (status === "not-determined") return systemPreferences.askForMediaAccess("microphone");
+  return false;
+});
 // The person chooses in the app's own dialog, and the main process tells the daemon which folder it was: the
 // page only ever holds the id it gets back, never a path it could name itself (ADR 0022).
 ipcMain.handle("plural:pick-folder", async () => {

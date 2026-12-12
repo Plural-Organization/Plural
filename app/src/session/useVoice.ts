@@ -123,6 +123,8 @@ export function useVoice(onText: (text: string) => void): Voice {
       }
       let stream: MediaStream;
       try {
+        // Until macOS lets Plural use the microphone, the page hears silence rather than an error.
+        if (window.plural?.microphone && !(await window.plural.microphone())) throw new DOMException("microphone", "NotAllowedError");
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       } catch {
         setMessage(t("Plural cannot use the microphone. Allow it in System Settings, Privacy and security."));
@@ -134,6 +136,7 @@ export function useVoice(onText: (text: string) => void): Voice {
         return;
       }
       const context = new AudioContext();
+      if (context.state === "suspended") await context.resume().catch(() => undefined);
       const analyser = context.createAnalyser();
       analyser.fftSize = 512;
       context.createMediaStreamSource(stream).connect(analyser);

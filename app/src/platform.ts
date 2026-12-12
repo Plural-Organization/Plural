@@ -199,6 +199,8 @@ export interface PluralDesktop {
   /** Counts that an agent was set up (opt-in usage data); the main process names the provider and the model's family. */
   agentConfigured(provider: string, model: string | null): void;
   whoami(): Promise<{ name: string; platform: string }>;
+  /** Whether the system lets Plural use the microphone, asking the first time; absent in a browser and older shells. */
+  microphone?(): Promise<boolean>;
   /** The person chooses in the app's dialog; the engine names the folder with an id, and the path is for showing. */
   pickFolder(): Promise<{ folder: string; name: string; path: string } | null>;
   mcpRegistry(query: string, cursor: string | null): Promise<{ servers: unknown[]; metadata?: { nextCursor?: string } }>;
