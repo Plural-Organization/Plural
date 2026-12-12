@@ -1593,6 +1593,8 @@ export const kk: Record<string, string> = {
   "Continue with this": "Осымен жалғастыру",
   "The answer goes to the session as a prompt from {name}": "Жауап сессияға {name} атынан промпт ретінде барады",
   "{count} new in your inbox": "Кірісте жаңасы: {count}",
+  "{name} mentioned you in #{channel}": "{name} сізді #{channel} арнасында атады",
+  "{name} mentioned you": "{name} сізді атады",
   "Get the team going": "Команданы бастау",
   "{done} of {all}": "{all} ішінен {done}",
   "A channel to talk in": "Сөйлесетін арна",

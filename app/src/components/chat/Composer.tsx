@@ -56,9 +56,11 @@ interface ComposerProps {
   onTyping: (text: string) => void;
   /** A new key adds its text to the draft as a quote. */
   quote?: { text: string; key: number } | null;
+  /** A new key answers a colleague: their tag goes in the box and their message rides along as a quote. */
+  reply?: { name: string; text: string; key: number } | null;
 }
 
-export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null }: ComposerProps) {
+export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null, reply = null }: ComposerProps) {
   // What is typed stays with the room, not with this box: it is built again when the screen around it changes.
   const { value, setValue, quotes, setQuotes } = useDraft(draftKey, editing !== null);
   const picker = useRef<HTMLInputElement>(null);
@@ -141,6 +143,24 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
     }, 120);
     return () => clearTimeout(timer);
   }, [quote?.key]);
+
+  useEffect(() => {
+    if (reply === null || disabled !== null) return;
+    const tag = `@${reply.name}`;
+    // The quote goes first when sent, so the message stays in the room rather than going to them privately.
+    setValue((now) => (now.includes(tag) ? now : `${tag} ${now.trimStart()}`));
+    const said = reply.text.trim();
+    const text = said.length > 300 ? `${said.slice(0, 300)}…` : said;
+    if (text !== "") setQuotes((now) => (now.some((item) => item.text === text) ? now : [...now, { key: -reply.key, text }]));
+    const timer = setTimeout(() => {
+      const element = area.current;
+      if (element) {
+        element.focus();
+        element.setSelectionRange(element.value.length, element.value.length);
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [reply?.key]);
 
   useEffect(() => {
     if (editing === null) return;

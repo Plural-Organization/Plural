@@ -39,6 +39,12 @@ export interface ChatSnapshot {
   error: Error | null;
 }
 
+/** A message for this person: it mentions them, or came in one of their direct messages. */
+export interface Ping {
+  message: ChatMessage;
+  direct: boolean;
+}
+
 const EMPTY: ChatSnapshot = { me: null, profiles: {}, threads: {}, topics: {}, typing: {}, unread: {}, contextAt: 0, inboxAt: 0, entries: [], consents: [], conversations: [], live: false, error: null };
 const TYPING_MS = 8_000;
 const TYPING_EVERY_MS = 4_000;
@@ -77,6 +83,8 @@ export class OrgChat {
   private typedAt = 0;
   /** The chat on screen: its messages are seen as they come. */
   private looking = new Set<string>();
+  /** Told of each message for this person that is not on screen, or is while the window is hidden. */
+  onPing: ((ping: Ping) => void) | null = null;
 
   constructor(
     readonly organization: string,
@@ -157,6 +165,7 @@ export class OrgChat {
   private apply(page: HubEventPage): void {
     let { threads, topics, typing, profiles, me, unread, contextAt, inboxAt, entries, conversations, consents } = this.state;
     let roster = false;
+    const pings: Ping[] = [];
     for (const event of page.items) {
       if (event.kind === "message") {
         const key = threadOfMessage(event.message);
@@ -164,6 +173,12 @@ export class OrgChat {
         if (thread !== undefined) threads = { ...threads, [key]: { ...thread, items: upsert(thread.items, event.message) } };
         const fresh = event.message.edited_at == null && event.message.deleted_at == null && thread?.items.every((item) => item.id !== event.message.id) !== false;
         if (fresh && event.message.author_account_id !== me?.account_id && !this.looking.has(key)) unread = { ...unread, [key]: true };
+        if (fresh && me !== null && event.message.author_account_id !== me.account_id) {
+          const direct = conversations.some((item) => item.id === event.message.channel_id);
+          const mentioned = (event.message.mentions ?? []).includes(me.account_id);
+          const hidden = typeof document !== "undefined" && document.hidden;
+          if ((direct || mentioned) && (hidden || !this.looking.has(key))) pings.push({ message: event.message, direct });
+        }
         // A message ends its author's typing.
         const typers = typing[key];
         if (typers?.[event.message.author_account_id] !== undefined) {
@@ -209,6 +224,7 @@ export class OrgChat {
       }
     }
     this.set({ threads, topics, typing, profiles, me, unread, contextAt, inboxAt, entries, conversations, consents });
+    if (this.onPing !== null) for (const ping of pings) this.onPing(ping);
     if (roster) this.onRoster();
   }
 

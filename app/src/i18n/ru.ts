@@ -1593,6 +1593,8 @@ export const ru: Record<string, string> = {
   "Continue with this": "Продолжить с этим",
   "The answer goes to the session as a prompt from {name}": "Ответ уйдёт в сессию как промпт от {name}",
   "{count} new in your inbox": "Новых во входящих: {count}",
+  "{name} mentioned you in #{channel}": "Вас упомянул(а) {name} в #{channel}",
+  "{name} mentioned you": "Вас упомянул(а) {name}",
   "Get the team going": "Запуск команды",
   "{done} of {all}": "{done} из {all}",
   "A channel to talk in": "Канал для разговоров",

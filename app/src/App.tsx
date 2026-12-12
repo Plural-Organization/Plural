@@ -1,4 +1,5 @@
-import { preferences } from "~/state/preferences";
+import { notify, preferences } from "~/state/preferences";
+import { beep } from "~/lib/alert";
 import { t, useLang } from "~/i18n";
 import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +21,7 @@ import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity, type BellTab } from "./components/TitleActivity";
 import { canShare, hub, useInbox, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
 import { useInboxAlerts } from "./state/useInboxAlerts";
+import { RoomAccounts, roomAccounts } from "./components/chat/Timeline";
 import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
@@ -485,6 +487,28 @@ export function App() {
   };
   useInboxAlerts(inbox.data, openWork);
   useRuleRunner(inbox.data, openWork);
+  // Mentions and direct messages are heard like the inbox: a sound, and a system alert that opens the chat.
+  const pingNames = useRef({ members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] });
+  pingNames.current = { members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] };
+  useEffect(() => {
+    if (chat === null) return;
+    chat.onPing = ({ message, direct }) => {
+      if (preferences().notify === "off") return;
+      const { members, channels } = pingNames.current;
+      const who = members.find((member) => member.account_id === message.author_account_id)?.name ?? chat.snapshot().profiles[message.author_account_id]?.display_name ?? message.author_account_id;
+      const where = channels.find((channel) => channel.id === message.channel_id)?.name;
+      const title = direct ? who : where ? t("{name} mentioned you in #{channel}", { name: who, channel: where }) : t("{name} mentioned you", { name: who });
+      beep();
+      notify(title, message.body.slice(0, 200) || "…", () => {
+        setSettings(null);
+        setMission(false);
+        setChatAt({ channel: message.channel_id, topic: message.topic_id ?? null });
+      }, true);
+    };
+    return () => {
+      chat.onPing = null;
+    };
+  }, [chat]);
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
     if (chat === null || channelIds === "") return;
@@ -1044,6 +1068,7 @@ export function App() {
               return (
                 <SessionSlot key={room} shown={shown} covered={channelOpen}>
                   <ErrorBoundary>
+                    <RoomAccounts value={roomAccounts(Object.values(organization.data?.rooms ?? {}).flat().find((shared) => shared.id === room)?.owner_account_id ?? null)}>
                     <SessionView
                       // Trusting another key of the host starts the session again, with that key.
                       key={guest.link.key}
@@ -1065,6 +1090,7 @@ export function App() {
                       }}
                       active={shown}
                     />
+                    </RoomAccounts>
                   </ErrorBoundary>
                 </SessionSlot>
               );
@@ -1073,6 +1099,7 @@ export function App() {
             return (
               <SessionSlot key={room} shown={shown} covered={channelOpen}>
                 <ErrorBoundary>
+                  <RoomAccounts value={roomAccounts(view?.me.account_id ?? null)}>
                   <SessionView
                     source={{ kind: "hosted", hosted: entry }}
                     onReach={(now) => setHosted((current) => current.map((item) => (item.room === now.room ? now : item)))}
@@ -1102,6 +1129,7 @@ export function App() {
                     versions={versions}
                     active={shown}
                   />
+                  </RoomAccounts>
                 </ErrorBoundary>
               </SessionSlot>
             );

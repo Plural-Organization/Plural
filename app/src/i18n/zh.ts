@@ -1593,6 +1593,8 @@ export const zh: Record<string, string> = {
   "Continue with this": "据此继续",
   "The answer goes to the session as a prompt from {name}": "回复将作为来自 {name} 的提示发送到会话",
   "{count} new in your inbox": "收件箱有 {count} 条新内容",
+  "{name} mentioned you in #{channel}": "{name} 在 #{channel} 中提到了你",
+  "{name} mentioned you": "{name} 提到了你",
   "Get the team going": "让团队用起来",
   "{done} of {all}": "{done}/{all}",
   "A channel to talk in": "交流的频道",
