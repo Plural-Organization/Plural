@@ -55,6 +55,7 @@ export const ROUTES: readonly Route[] = [
   route("POST", "/v1/hub/invites/{id}/accept"),
   // The inbox between colleagues (ADR 0026).
   paged("/v1/hub/inbox"),
+  paged("/v1/hub/inbox/sent"),
   route("POST", "/v1/hub/inbox/items"),
   route("POST", "/v1/hub/inbox/items/{id}/actions"),
   paged("/v1/hub/channels/{id}/rooms"),
