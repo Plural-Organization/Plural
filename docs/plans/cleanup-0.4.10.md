@@ -187,7 +187,7 @@ Agreed with the maintainers:
 - The interactive terminal UI goes: the chat, panels, picker, onboarding and the rest of `tui/`. That is 118 files, about 16,200 lines of TS/TSX.
 - Nobody uses it: the team runs the desktop app and the web app.
 - It goes in one release, with no deprecation step first.
-- Linux, WSL and headless devbox hosts still need a command line for `login`, `stop` and starting a host. The Python CLI already has those commands and becomes the only `plural`.
+- Linux, WSL and headless devbox hosts still need a command line for `login`, `stop` and starting a host. The Python CLI already has those commands. It becomes the only `plural`: `plural-host` is renamed, with no alias.
 
 ### What exists today
 
@@ -234,20 +234,68 @@ Only the TUI uses `agent`, `credentials`, `extras`, `options`, `presets`, `sessi
 
 | Item | Size | Risk |
 |---|---|---|
-| Expose `plural.cli.main:app` under both names, `plural` and `plural-host` (`pyproject.toml:47`). The Typer name (`cli/main.py:73`) and `prog_name` (`:282`) become `plural`. **Keep `plural-host`**: `engine/src/host-process.ts:22`, the desktop app (`desktop/electron/services.ts`, `coalesce.ts`) and users' scripts call it by that name. | S | Low |
+| **Rename `plural-host` to `plural`, with no alias.** One mechanical PR in this release; every place is listed in "The rename, place by place" below. | M | **Med** (many files; the daemon upgrade below) |
 | Add `plural --version` to the Python CLI. | S | Low |
 | `plural host` prints the room link (and opens it in the browser on a desktop). | S | Low |
-| `install.sh`: remove `install_client` (`:314–316`) and the `plural` entry in the progress loop at `:134`. Install the frozen Python build under both names, with `plural` as a link to `plural-host`. | S | Med (the installer is what everyone runs; try it on macOS and Linux) |
+| `install.sh`: remove `install_client` (`:314–316`) and the progress loop entry at `:134`. Install the frozen Python build as `plural` only. Remove a leftover `$BIN_DIR/plural-host` (default `~/.local/bin`) from older installs, next to `retire_uv_host` (`:402`). Also update `warn_other_copies plural-host` (`:522`), the check at `:519`, the step texts at `:225,228,492` and the progress file names at `:482`. | S | Med (the installer is what everyone runs; try it on macOS and Linux) |
 | Delete the `tui/` workspace (118 files, about 16.2k lines) and its entry in the root `package.json` workspaces. | L | Low (nothing imports it) |
 | `ci.yml:62,63,70–73`: remove the TUI typecheck, test, build, native renderer install and `--selftest`. | S | Low |
 | `release.yml`: remove the TUI version check (`:32`) and the Bun build job (`:42–72`). Align `scripts/release-downloads.sh:5`, which counts `plural` tarballs, and `.github/workflows/downloads.yml`. | M | Med (release pipeline; do a dry run) |
 | Delete the `engine/` modules only the TUI used (list above, 1,209 of `engine/`'s 2,111 lines today). | M | Med |
 | In `client/`: delete `src/diff.ts`, the `"tui"` surface and the TUI-only commands in `src/commands.ts`. Then run the dead-export sweep from 1.4 again. | M | Low |
 | Remove the `tui` keyword in `pyproject.toml:9`. | S | Low |
-| Change help strings that name `plural-host` to `plural`: `cli/main.py:324,571`, `bridge/bridge.py:355,471`, `host/takeover.py:4`. | S | Low |
 | Docs: about 60 lines name `plural-host` or TUI-only commands. `docs/usage.md` (29) and `docs/self-hosting.md` (12) have the most; then `development.md` (6), `plugins.md` (5), `protocol.md` (4), `README.md`, `configuration.md` and `chat-bridge.md` (1 each). Also `desktop/docs/development.md:62` and the mention of Bun in `CONTRIBUTING.md`. `docs/REPO_OVERVIEW.md` (4) is deleted in wave 1 anyway. | M | Low |
-| Release notes. The TUI is gone. `plural join` becomes opening the link in a browser. `plural -r`/`-c` become the session list in the apps. `plural update` becomes rerunning `install.sh`. **Anyone who installed the old Bun-built `plural` (0.4.9 or earlier) reinstalls with `install.sh`**: there is no compatibility for that binary, and nothing is published under its old download names. | S | Low |
+| Release notes. The TUI is gone. `plural join` becomes opening the link in a browser. `plural -r`/`-c` become the session list in the apps. `plural update` becomes rerunning `install.sh`. `plural-host` is now `plural`: scripts, systemd units and Docker setups that call `plural-host` must change. **Anyone who installed the old Bun-built `plural` (0.4.9 or earlier) reinstalls with `install.sh`**: there is no compatibility for that binary, and nothing is published under its old download names. | S | Low |
 | Keep the settings file name `tui.json` (see above). | | |
+
+### The rename, place by place
+
+`git grep -n "plural-host\|PLURAL_HOST_CMD"` at `28761d28` finds about 150 lines outside `docs/` and `tui/`. Rename them all in the same PR.
+
+| Where | Lines | Note |
+|---|---|---|
+| `pyproject.toml:47` | `[project.scripts]` becomes only `plural = "plural.cli.main:app"` | |
+| `src/plural/cli/main.py:73,282` | Typer `name` and `prog_name` | |
+| `src/plural/cli/main.py:324,571`, `bridge/bridge.py:355,471`, `host/takeover.py:4`, `cli/lazy.py:3`, `agent/skills/builtin/plural-plugins/SKILL.md:244` | help texts, docstrings and the plugins skill | The skill text reaches the agent; keep it right. |
+| `src/plural/cli/main.py:836` | `doctor`'s list of copies on `PATH` (`plural`, `plural-host`) | Keep `plural-host` here so `doctor` warns about a leftover copy. |
+| `src/plural/cli/stop.py:15` `NAMES` | which processes `plural stop` recognizes | **Keep `plural-host` in this set.** It is how the new `plural stop --daemon` finds a 0.4.9 daemon (see below). |
+| `src/plural/daemon/rooms.py:45–50` | how the daemon finds the host to start: `PLURAL_HOST_CMD`, else `plural-host` beside `sys.executable`, else on `PATH` | Must change, or the daemon starts no rooms. |
+| `.github/workflows/release.yml:109–111,149–151` | `stage/plural-host/plural-host` | Becomes `stage/plural/plural`. |
+| `.github/workflows/release.yml:114–116,154–156,123–126,163–166` | archive names `plural-host-<os>-<arch>.tar.{xz,gz}`, their `tar -C stage plural-host`, and the checksum globs | Become `plural-<os>-<arch>…`. These are the names the removed Bun `plural` used. A 0.4.9 `plural update` will now download the Python build under that name, which is fine: users reinstall anyway. |
+| `.github/workflows/release.yml:175,185` | the desktop bundle: unpack into `desktop/host`, and `Contents/Resources/plural-host/plural-host` | Change together with `desktop/package.json:65–66` and `desktop/scripts/before-pack.cjs:7`. |
+| `.github/workflows/frozen-host-smoke.yml:25–27` | the smoke test's binary path | |
+| `scripts/build-host.sh:4,15,26,27` | PyInstaller `--name plural-host` and the spec file name | This sets the output path everything above relies on. |
+| `scripts/release-downloads.sh:5`, `.github/workflows/downloads.yml` | counting downloads by name | Use the new archive names. Counts of `plural-*` from before 0.4.10 are the Bun client, so the series breaks. |
+| `desktop/electron/main.ts:25–37` | `.venv/bin/plural-host` for a checkout, and `resources/plural-host/plural-host` in the packaged app | |
+| `desktop/electron/services.ts:1,13,82`, `coalesce.ts:1` | comments and an error text | |
+| `engine/src/host-process.ts:22` | the default command when `PLURAL_HOST_CMD` is unset | Keep the `PLURAL_HOST_CMD` variable name: users and docs set it, and it names the host role, not the program. |
+| `engine/src/daemon-start.ts:244`, `engine/src/sessions.ts:48`, `engine/package.json:6`, `engine/test/daemon-start.test.ts:8,115` | comments, an error text and tests | `sessions.ts` may go with the TUI anyway. |
+| `app/src/components/setup/Onboarding.tsx:96,196` | texts shown to the user | Not translated today, so there are no i18n keys to change. |
+| `client/src/takeover.ts:3` and `client/src/takeover.test.ts:6–7`; `app/tests/takeover.test.tsx:9,51,56` | the takeover command the app tells people to run | |
+| `app/src/lib/bridge.ts:35` `TO_FRAME = "plural-host"` | **not a program name**: the tag on `postMessage` between the app and its preview frame | Both ends come from this one constant (`app/src/components/canvas/frameShare.tsx:46` sends it, and the script injected at `bridge.ts:91` checks it), so a rename stays consistent. It does not have to change; rename it only for clarity. |
+| `client/test/support/host.ts:83,169`; `tests/integration/test_{handover_process,host_control,host_process,hub_host}.py`; `tests/integration/test_install_script.py:49–50,190,292,297,344`; `tests/unit/test_{stop,copies_and_daemon_version,daemon_lock}.py` | tests that start or expect `plural-host` | `test_stop.py` should keep one case for a `plural-host daemon` process line (see `NAMES` above). |
+| `deploy/host.Dockerfile:18–22`, `deploy/host-entrypoint.sh:24`, `deploy/relay.Dockerfile:16`, `deploy/cloud-init.yaml:14–15`, `deploy/systemd/plural-host.service:8`, `deploy/launchd/dev.plural.host.plist:11`, `render.yaml:10`, `scripts/plural-sandbox:14,19,64` | self-hosting files | **Existing self-hosted setups break** when they pull 0.4.10: the systemd unit and relay image call `plural-host`. Put this in the release notes. The Docker image and service names (`plural-host`) can stay; only the command inside changes. |
+| `desktop/README.md:26,127–166`, `desktop/docs/{architecture,development,features,security}.md` | desktop docs | |
+| `README.md`, `docs/*.md` (about 60 lines, see the docs row above) | user docs | |
+
+### A 0.4.9 daemon during the upgrade
+
+The daemon a 0.4.9 desktop app or terminal started runs as `plural-host daemon`. After the upgrade, the new app has to stop it before it starts `plural daemon`, so two daemons never compete for `~/.plural/daemon.sock`.
+
+The code already does this:
+1. `engine/src/daemon-start.ts:224–242` asks the socket (or the old port) for the running daemon's version.
+2. If that version is older than the engine the app carries, it runs `<new engine> stop --daemon` (`stopDaemons`, `:245`).
+3. It waits up to 15 s for the socket to go quiet.
+
+`stop --daemon` finds processes by name through `src/plural/cli/stop.py:15` `NAMES`. **So the upgrade works only while `NAMES` still contains `plural-host`.** Keep it there for at least this release, and keep the test case in `tests/unit/test_stop.py:16,27`.
+
+A daemon the person started by hand from a terminal is stopped the same way, as long as it answers on the socket.
+
+**Risk: Med.** Test it on macOS:
+1. Run 0.4.9 with a room open.
+2. Install 0.4.10 over it.
+3. Check that one daemon is left (`pgrep -fl "daemon"`), that it is the new `plural daemon`, and that the room list loads.
+
 
 **Before deleting**, ask the teammates who commit to `tui/`. Since 2026-11-01 (`git log --since=2026-11-01 --format=%an -- tui`): Tamirlan Kustanaev 34, Ilya Kuleshov 16 (13 + 3 under a second name), suttegi 8. Also check whether any open branch still changes `tui/`; the 0.4.9 stack touches five TUI files (+34 lines).
 
