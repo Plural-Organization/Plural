@@ -1777,6 +1777,7 @@ export const ru: Record<string, string> = {
   "Check the code…": "Проверить код…",
   // The bell in the title bar
   "Your rules for questions ({count})": "Ваши правила для вопросов ({count})",
+  "Waiting on colleagues ({count})": "Ждёте от коллег ({count})",
   "Nothing new for you": "Ничего нового",
   "Work": "Работа",
   "Your sessions wait": "Ждут ваши сессии",

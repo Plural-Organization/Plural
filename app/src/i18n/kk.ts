@@ -1777,6 +1777,7 @@ export const kk: Record<string, string> = {
   "Check the code…": "Кодты тексеру…",
   // The bell in the title bar
   "Your rules for questions ({count})": "Сұрақтарға арналған ережелеріңіз ({count})",
+  "Waiting on colleagues ({count})": "Әріптестерден күтудесіз ({count})",
   "Nothing new for you": "Жаңа ештеңе жоқ",
   "Work": "Жұмыс",
   "Your sessions wait": "Сессияларыңыз күтуде",

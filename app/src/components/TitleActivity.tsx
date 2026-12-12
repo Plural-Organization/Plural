@@ -9,7 +9,7 @@ import type { HubInboxItem, InboxChoice } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { hub, type Inbox } from "~/state/hub";
-import { isAnswer, unseenCount, waitingItems as colleagueItems } from "~/state/inbox";
+import { isAnswer, unseenCount, waitingItems as colleagueItems, waitingOn } from "~/state/inbox";
 import { activeSessions, isWorking, type Card } from "~/state/mission";
 import { useInboxRules } from "~/state/inboxRules";
 import { waitingItems } from "~/state/missionBridge";
@@ -94,6 +94,8 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
   const sent = bell.inbox === null ? [] : colleagueItems(bell.inbox.items, now);
   const unseen = bell.inbox === null ? 0 : unseenCount(bell.inbox.items, now);
   const rules = useInboxRules().length;
+  // What this person sent and still waits on; the panel lists it, with Withdraw, even when nothing came in.
+  const followed = bell.inbox === null || bell.inbox.sent === null ? 0 : waitingOn(bell.inbox.sent).length;
   const work = blocking.length + sent.length;
   const fresh = blocking.length + unseen;
   const label = fresh === 0 ? t("Nothing new for you") : t("{count} waiting for you", { count: String(fresh) });
@@ -162,17 +164,11 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
                 ))}
               </Section>
             ) : null}
-            {rules > 0 && bell.inbox !== null ? (
-              <button
-                type="button"
-                className="mt-1 flex w-full items-center rounded-lg border-t px-2 py-2 text-start text-2xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:bg-foreground/5"
-                onClick={() => {
-                  bell.onOpenChange(false);
-                  bell.onItem(null);
-                }}
-              >
-                {t("Your rules for questions ({count})", { count: String(rules) })}
-              </button>
+            {(rules > 0 || followed > 0) && bell.inbox !== null ? (
+              <div className="mt-1 border-t pt-1">
+                {followed > 0 ? <FooterLink onClick={() => { bell.onOpenChange(false); bell.onItem(null); }}>{t("Waiting on colleagues ({count})", { count: String(followed) })}</FooterLink> : null}
+                {rules > 0 ? <FooterLink onClick={() => { bell.onOpenChange(false); bell.onItem(null); }}>{t("Your rules for questions ({count})", { count: String(rules) })}</FooterLink> : null}
+              </div>
             ) : null}
           </TabsPanel>
           <TabsPanel value="people" className="p-1">
@@ -213,6 +209,15 @@ function ago(at: string): string {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return t("{count} h", { count: String(hours) });
   return new Date(at).toLocaleDateString();
+}
+
+/** A quiet line under the bell's list that opens the inbox panel without an item. */
+function FooterLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full items-center rounded-lg px-2 py-2 text-start text-2xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:bg-foreground/5 focus-visible:outline-none">
+      {children}
+    </button>
+  );
 }
 
 /** One thing a colleague sent: who, what kind, its first lines. A message is put away here; work opens in the panel. */

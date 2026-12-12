@@ -1777,6 +1777,7 @@ export const zh: Record<string, string> = {
   "Check the code…": "核对代码…",
   // The bell in the title bar
   "Your rules for questions ({count})": "你的问题规则（{count}）",
+  "Waiting on colleagues ({count})": "等待同事回复（{count}）",
   "Nothing new for you": "没有新消息",
   "Work": "工作",
   "Your sessions wait": "你的会话在等待",
