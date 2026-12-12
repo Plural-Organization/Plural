@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseSend, type OrganizationView, type OrgMember } from "@plural/client";
+import { HubError, parseSend, type OrganizationView, type OrgMember } from "@plural/client";
 import { sendToColleague, type InboxHub } from "../src/state/inboxSend";
 
 const member = (account_id: string, name: string): OrgMember => ({ organization_id: "o", account_id, name, role: "member", billing_role: "guest", seat_status: "none", joined_at: "2026-12-06T00:00:00Z", invite_id: null, about: null, avatar: null, pronouns: null });
 const view = (id: string, me: string): OrganizationView => ({ organization: { id } as OrganizationView["organization"], me: member(me, "Vlad") });
 
-function fake(orgs: Record<string, OrgMember[]>, mine = "acc_me") {
+function fake(orgs: Record<string, OrgMember[]>, mine = "acc_me", old = false) {
   const sent: unknown[] = [];
   const hub: InboxHub = {
     organizations: async () => Object.keys(orgs).map((id) => view(id, mine)),
@@ -13,6 +13,7 @@ function fake(orgs: Record<string, OrgMember[]>, mine = "acc_me") {
     sendToInbox: async (item) => {
       sent.push(item);
       if (item.text === "refuse") throw new Error("too many open");
+      if (old && item.kind === "handoff") throw new HubError(422, "validation_failed", "kind: not a valid value");
       return {} as never;
     },
   };
@@ -53,6 +54,19 @@ describe("sending to a colleague", () => {
     expect(await sendToColleague(alone.hub, ask("Vlad"), null, "k")).toEqual({ ok: false, problem: "self" });
     expect(await sendToColleague(alone.hub, ask("Nobody"), null, "k")).toEqual({ ok: false, problem: "none" });
     expect(alone.sent).toEqual([]);
+  });
+
+  it("sends a handoff as its own kind, and as a task that says so to a hub without it", async () => {
+    const handoff = parseSend("handoff", "@Aigerim the sidebar redesign")!;
+    const today = fake({ org_1: [member("acc_a", "Aigerim")] });
+    expect((await sendToColleague(today.hub, handoff, null, "k")).ok).toBe(true);
+    expect(today.sent).toEqual([{ organization: "org_1", toAccount: "acc_a", kind: "handoff", text: "the sidebar redesign" }]);
+
+    const older = fake({ org_1: [member("acc_a", "Aigerim")] }, "acc_me", true);
+    expect(await sendToColleague(older.hub, handoff, null, "k")).toEqual({ ok: true, to: "Aigerim", organization: "org_1" });
+    const [, retried] = older.sent as { kind: string; text: string }[];
+    expect(retried!.kind).toBe("task");
+    expect(retried!.text).toMatch(/^Hand over your work[\s\S]*the sidebar redesign$/);
   });
 
   it("passes the hub's refusal on", async () => {

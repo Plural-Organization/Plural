@@ -129,7 +129,9 @@ def attribute(turn: UserTurn) -> str:
         source = turn.author.name
         note = prompt("inbox_note").format(source=source)
         if turn.provenance.read_only:
-            note = f"{note}\n{prompt('inbox_draft_note').format(source=source)}"
+            # The instruction is ours, never the item's: the item only says which kind it is.
+            draft = "inbox_handoff_note" if turn.provenance.handoff else "inbox_draft_note"
+            note = f"{note}\n{prompt(draft).format(source=source)}"
         return f"{note}\n{tag('inbox_item', turn.text, source=source)}"
     return f"[{turn.author.name}]\n{turn.text}"
 

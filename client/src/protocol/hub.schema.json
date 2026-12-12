@@ -2783,7 +2783,8 @@
         "message",
         "ask",
         "task",
-        "review"
+        "review",
+        "handoff"
       ],
       "type": "string"
     },

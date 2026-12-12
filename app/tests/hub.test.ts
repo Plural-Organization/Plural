@@ -103,3 +103,17 @@ test("a plan that counts who shares runs out of places; one that does not never 
   expect(sharingFull(organization(2), members)).toBe(true);
   expect(sharingFull(organization(null), members)).toBe(false);
 });
+
+test("what was sent is hidden for a poll when the hub fails, and for good only where the hub has no list", async () => {
+  const { sentList } = await import("../src/state/hub.ts");
+  const failing = { sentInbox: () => Promise.reject(new Error("502")) };
+  const listing = { sentInbox: () => Promise.resolve([]) };
+  const without = { sentInbox: vi.fn(() => Promise.resolve(null)) };
+  expect(await sentList(failing, "a_me")).toBeNull();
+  expect(await sentList(listing, "a_me")).toEqual([]);
+  expect(await sentList(without, "a_old")).toBeNull();
+  expect(await sentList(without, "a_old")).toBeNull();
+  expect(without.sentInbox).toHaveBeenCalledTimes(1);
+  // Another account may be on a hub that has it.
+  expect(await sentList(listing, "a_new")).toEqual([]);
+});

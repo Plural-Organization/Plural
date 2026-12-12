@@ -44,7 +44,7 @@ export type SeatStatus = "none" | "inactive" | "active";
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "InboxKind".
  */
-export type InboxKind = "message" | "ask" | "task" | "review";
+export type InboxKind = "message" | "ask" | "task" | "review" | "handoff";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "InboxState".

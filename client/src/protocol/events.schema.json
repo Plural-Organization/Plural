@@ -3663,6 +3663,10 @@
     },
     "Provenance": {
       "properties": {
+        "handoff": {
+          "default": false,
+          "type": "boolean"
+        },
         "initiator_id": {
           "type": "string"
         },
@@ -3686,6 +3690,7 @@
         "initiator_role",
         "origin",
         "read_only",
+        "handoff",
         "mixed"
       ],
       "type": "object"

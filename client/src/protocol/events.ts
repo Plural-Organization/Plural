@@ -1045,6 +1045,7 @@ export interface PromptAccepted {
  * via the `definition` "Provenance".
  */
 export interface Provenance {
+  handoff: boolean;
   initiator_id: string;
   initiator_role: Role;
   mixed: boolean;

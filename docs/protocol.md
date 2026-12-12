@@ -120,7 +120,7 @@ How a host shares a room:
 The inbox between colleagues (ADR 0026, proposed: the models exist, no hub serves them yet):
 
 - An `InboxItem` goes from one member of an organization to another. `kind` is `message`, `ask`,
-  `task` or `review`; `text` is 1-8,000 characters; at most 8 `attachments`, each a `room` or `branch`
+  `task`, `review` or `handoff` (hand work in progress over to the sender); `text` is 1-8,000 characters; at most 8 `attachments`, each a `room` or `branch`
   reference, a `card` or a `quote` of at most 4,000 characters. A private room is never named, only
   quoted by hand.
 - `POST /v1/inbox/items` (`InboxItemCreate`, `Idempotency-Key` required) creates one. The sender is the
@@ -128,6 +128,9 @@ The inbox between colleagues (ADR 0026, proposed: the models exist, no hub serve
   organization, or the sender themselves, is `404`.
 - `GET /v1/inbox` lists the caller's items (`?state=`, cursor paging). Changes arrive on the event
   stream as `inbox.item`.
+- `GET /v1/inbox/sent` lists what the caller sent, to follow it (cursor paging). The hub's own replies
+  are left out, and a `snoozed` item reads as `seen` with no `snoozed_until`: a snooze is the
+  addressee's. A hub without the route answers `404` or `405`, and the client shows no such list.
 - `POST /v1/inbox/items/{item}/actions` (`InboxAction`, `Idempotency-Key` required) changes the state.
   `verb` is `seen`, `snooze` (needs `snooze_until`), `accept`, `answer` (needs `text`), `decline`,
   `pass_on` (needs `pass_to_account`), `done`, or `withdraw` (the sender, while `new` or `seen`). A
@@ -187,7 +190,7 @@ Lent agents: a participant (never the host) sends `helper.set` with `agent` (a l
 
 Sessions asking sessions: in a room shown in a channel, the agent's `ask_session` tool (asks the host by default) lists the other rooms of the organization from the hub, joins one with a room pass as the hub's member, and sends `peer.ask` (`text` up to 8,000 characters, `from_repo`). Only an organization member's connection may send it, one open ask per session. See ADR 0032. `SessionState.briefing_sharing` decides there too: `off` refuses, `ask` waits for the host's `peer.decide` (`request_id`, `allow`), `team` lets it straight in, except in `danger` permission mode, where the host always decides. `peer.asked` (`request`: `id`, `participant_id`, `name`, `from_repo`, `text`, `asked_at`) lives in `SessionState.peer_requests` until `peer.resolved` (`granted`, `decided_by`); an allowed ask becomes a follow-up prompt with `via` `session`, so that session's own rules apply to its agent, and when the run ends `peer.answered` (`to`, `text` of the run's last message, or `error`) goes back. All three go only to the host and the asking session. The asking tool streams the other session's tool calls into its own output and gives up after 30 minutes.
 
-Inbox items (ADR 0026, proposed): `inbox.start` (host only: `item_id`, `from_account`, `from_name`, `text` up to 8,000 characters, up to 8 `attachments` as the hub has them, `delivery` `follow_up` by default or `now`/`steer`, `mode` `work` or `draft`, an optional `client_request_id`) puts a colleague's item to work in this room. It is accepted as a prompt of a synthetic viewer `p_inbox_<account>` named `from_name`, with `Provenance.origin` `inbox`, so it is a guest's prompt whoever sent the command: no rule that allows a tool by itself, and no permission mode, danger included, applies to the run, and every write or command asks the host. The text and what the sender attached (a branch, a quote, a room's card, a link to a shared room) reach the agent inside one `<inbox_item>` wrapper, labelled as written by the colleague. Starting the same `item_id` twice in `work` mode is `conflict`; a participant sending it is `forbidden`.
+Inbox items (ADR 0026, proposed): `inbox.start` (host only: `item_id`, `from_account`, `from_name`, `text` up to 8,000 characters, up to 8 `attachments` as the hub has them, `delivery` `follow_up` by default or `now`/`steer`, `mode` `work` or `draft`, the item's `kind` (optional), an optional `client_request_id`) puts a colleague's item to work in this room. It is accepted as a prompt of a synthetic viewer `p_inbox_<account>` named `from_name`, with `Provenance.origin` `inbox`, so it is a guest's prompt whoever sent the command: no rule that allows a tool by itself, and no permission mode, danger included, applies to the run, and every write or command asks the host. The text and what the sender attached (a branch, a quote, a room's card, a link to a shared room) reach the agent inside one `<inbox_item>` wrapper, labelled as written by the colleague. A `draft` of a `handoff` sets `Provenance.handoff`, and the agent is told to write a handoff note (the branch and whether it is pushed, what is done and left, how to check it) instead of a reply; it stays read-only. Starting the same `item_id` twice in `work` mode is `conflict`; a participant sending it is `forbidden`.
 
 `mode` `draft` is "check and answer": the run has `Provenance.read_only`, which denies every tool that is not read-only (writes, commands, `ask_colleague`, `ask_session` and MCP tools) before any rule or mode, with no question to anyone, and stays on for whatever joins the run. A draft is refused with `conflict` while the room has a run, so it never makes a running run read-only; it may be asked again and does not use up the item's `work` start. The agent is told to write the reply as a draft; the person edits and sends it.
 

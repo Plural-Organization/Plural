@@ -3,7 +3,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from plural.protocol.hub import InboxAttachment
+from plural.protocol.hub import InboxAttachment, InboxKind
 from plural.protocol.models import (
     BOARD_POINTS_LIMIT,
     BOARD_TEXT_CHARS,
@@ -561,6 +561,8 @@ class InboxStart(Model):
     # What the sender attached, shown to the agent inside the same untrusted wrapper as the text.
     attachments: tuple[InboxAttachment, ...] = Field(default=(), max_length=8)
     mode: InboxStartMode = InboxStartMode.WORK
+    # The item's kind: a draft of a `handoff` writes a handoff note instead of a reply.
+    kind: InboxKind | None = None
     # Names the prompt in the log, so a client finds the answer to this one.
     client_request_id: str | None = Field(default=None, min_length=1, max_length=64)
 

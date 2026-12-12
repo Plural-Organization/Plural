@@ -430,6 +430,8 @@ class InboxKind(StrEnum):
     ASK = "ask"
     TASK = "task"
     REVIEW = "review"
+    # Hand over work in progress (the branch, what is done and what is left) so the sender goes on.
+    HANDOFF = "handoff"
 
 
 class InboxState(StrEnum):

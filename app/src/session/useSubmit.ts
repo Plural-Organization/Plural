@@ -200,6 +200,7 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
       case "ask":
       case "task":
       case "review":
+      case "handoff":
       case "tell":
         sendToInbox(found.name, rest.join(" "));
         return true;

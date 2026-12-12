@@ -4,7 +4,7 @@ import type { HubInboxItem, InboxChoice, JoinLink, OrgMember } from "@plural/cli
 import { t } from "~/i18n";
 import { reason } from "~/platform";
 import { hub, type Inbox } from "~/state/hub";
-import { startCommand, startItem, waitingItems } from "~/state/inbox";
+import { isAnswer, startCommand, startItem, waitingItems, waitingOn } from "~/state/inbox";
 import { dropDraft, keepDraft, useDraft } from "~/state/inboxDrafts";
 import { draftIn, sendOnce } from "~/state/inboxRun";
 import { setRule, useInboxRules } from "~/state/inboxRules";
@@ -15,7 +15,7 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, Me
 import { Textarea } from "../ui/textarea";
 import { PersonAvatar } from "./people";
 
-const KIND = { message: "Message", ask: "Question", task: "Task", review: "Review" } as const;
+const KIND = { message: "Message", ask: "Question", task: "Task", review: "Review", handoff: "Handoff" } as const;
 const once = () => crypto.randomUUID();
 
 function tomorrowMorning(): Date {
@@ -54,10 +54,40 @@ export function InboxDialog({ inbox, sessions, fresh, onChanged, onClose }: { in
           {items.map((item) => (
             <InboxCard key={item.id} item={item} members={inbox.members[item.organization_id] ?? []} sessions={sessions} fresh={fresh} onChanged={onChanged} />
           ))}
+          {inbox.sent === null ? null : <WaitingOn sent={waitingOn(inbox.sent)} inbox={inbox} onChanged={onChanged} />}
           <Rules inbox={inbox} />
         </DialogPanel>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+const FOLLOW_STATE = { new: "not seen yet", seen: "seen", snoozed: "seen", accepted: "in work" } as const;
+
+/** What the person sent and still waits on, with the way to take it back while nobody has started it. */
+function WaitingOn({ sent, inbox, onChanged }: { sent: HubInboxItem[]; inbox: Inbox; onChanged: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  if (sent.length === 0) return null;
+  const nameOf = (item: HubInboxItem) => (inbox.members[item.organization_id] ?? []).find((member) => member.account_id === item.to_account)?.name ?? item.to_account;
+  const withdraw = (item: HubInboxItem) => {
+    setProblem(null);
+    void hub().actOnInboxItem(item.id, { verb: "withdraw" }, once()).catch((error: unknown) => setProblem(reason(error))).finally(onChanged);
+  };
+  return (
+    <section className="border-t pt-3">
+      <h3 className="text-xs font-medium text-muted-foreground">{t("Waiting on colleagues")}</h3>
+      {problem !== null ? <p role="alert" className="mt-1 text-2xs text-destructive-foreground">{problem}</p> : null}
+      <ul className="mt-1 flex flex-col gap-1">
+        {sent.map((item) => (
+          <li key={item.id} className="flex items-center gap-2 text-sm">
+            <span className="shrink-0 font-medium">{nameOf(item)}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{t(KIND[item.kind])} · {t(FOLLOW_STATE[item.state as keyof typeof FOLLOW_STATE] ?? item.state)}</span>
+            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={item.text}>{item.text}</span>
+            {item.state === "new" || item.state === "seen" ? <Button size="xs" variant="ghost" onClick={() => withdraw(item)}>{t("Withdraw")}</Button> : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -123,6 +153,12 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
   const from = members.find((member) => member.account_id === item.from_account)?.name ?? item.from_account;
   const others = members.filter((member) => member.account_id !== item.to_account && member.account_id !== item.from_account);
   const work = item.kind !== "message";
+  // A handoff asks for the state of this person's own work: their agent writing it up comes first.
+  const handoff = item.kind === "handoff";
+  // Shown with the draft and over the editor it opens in: what to check before sending stays in sight.
+  const draftNote = handoff
+    ? t("Handoff written by your agent. Check that the branch is pushed; nothing is sent until you send it.")
+    : t("Draft reply from your agent. Nothing is sent until you send it.");
 
   const run = async (does: () => Promise<unknown>) => {
     setBusy(true);
@@ -179,16 +215,55 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
       if (link === null) throw new Error(t("That session cannot be reached now."));
       return link;
     });
+  // An answer from a colleague goes on in a session only when the person says so; then it is dealt with.
+  // The card is gone once the answer is dealt with, so the session it went to is opened: the person sees where.
+  const continueWith = (session: Card) =>
+    run(async () => {
+      await sendTo(session.room, startCommand(item, from, "follow_up"));
+      await hub().actOnInboxItem(item.id, { verb: "done" }, once());
+      setStarted(session.title);
+      fresh.open(session.room);
+    });
+  const continueNew = (folder: string) =>
+    run(async () => {
+      const made = await fresh.start(folder);
+      await sendOnce(made.link, "inbox", startCommand(item, from, "follow_up"));
+      await hub().actOnInboxItem(item.id, { verb: "done" }, once());
+      setStarted(made.title);
+      fresh.open(made.room);
+    });
   const draftInNew = (folder: string) => draftWith(async () => (await fresh.start(folder)).link);
-  const idle = sessions.filter((session) => session.status === "idle" && linkOf(session.room) !== null);
+  const reachable = sessions.filter((session) => linkOf(session.room) !== null);
+  // A running session takes an answer as a follow-up; a draft needs one that is not running.
+  const idle = reachable.filter((session) => session.status === "idle");
   const sessionLabel = (session: Card) => `${session.title} · ${session.place}`;
+  // The read-only draft: a reply, or for a handoff the state of the work, written by the person's own agent.
+  const draftMenu = (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" variant={handoff ? "default" : "outline"} disabled={busy || drafting !== null} />}>{handoff ? t("Write the handoff") : t("Check and answer")}</MenuTrigger>
+      <MenuPopup align="start" className="min-w-64">
+        <MenuGroup>
+          <MenuGroupLabel>{handoff ? t("Pick the session with the work. Your agent only reads, then writes what is done and left") : t("Your agent only reads, then drafts a reply")}</MenuGroupLabel>
+          {idle.length === 0 ? <MenuItem disabled>{t("No idle session of yours is open")}</MenuItem> : null}
+          {idle.map((session) => (
+            <MenuItem key={session.room} onClick={() => void draftInOpen(session)}>{sessionLabel(session)}</MenuItem>
+          ))}
+        </MenuGroup>
+        <MenuSeparator />
+        <MenuGroup>
+          <MenuGroupLabel>{t("In a new session")}</MenuGroupLabel>
+          <FolderItems fresh={fresh} onFolder={(folder) => void draftInNew(folder)} />
+        </MenuGroup>
+      </MenuPopup>
+    </Menu>
+  );
 
   return (
     <article className="rounded-xl border bg-card p-3">
       <header className="flex items-center gap-2 text-xs text-muted-foreground">
         <PersonAvatar profile={undefined} account={item.from_account} name={from} size={20} />
         <span className="font-medium text-foreground">{from}</span>
-        <span>{t(KIND[item.kind])}</span>
+        <span>{isAnswer(item) ? t("Answer") : t(KIND[item.kind])}</span>
         <time className="ms-auto" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
       </header>
       <p className="mt-2 max-h-48 overflow-y-auto text-sm break-words whitespace-pre-wrap">{item.text}</p>
@@ -200,13 +275,13 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
       {item.state === "accepted" ? <p className="mt-2 text-xs text-muted-foreground">{started ? t("Started in {title}", { title: started }) : t("In work")}</p> : null}
       {drafting !== null ? (
         <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-          {t("Your agent is reading, and changes nothing. A draft reply will appear here.")}
+          {handoff ? t("Your agent is reading the session and the repository, and changes nothing. The handoff will appear here.") : t("Your agent is reading, and changes nothing. A draft reply will appear here.")}
           <Button size="xs" variant="ghost" onClick={() => drafting.abort()}>{t("Stop")}</Button>
         </p>
       ) : null}
       {draft !== null && writing === null ? (
         <div className="mt-2 rounded-lg border border-dashed p-2">
-          <p className="text-2xs text-muted-foreground">{t("Draft reply from your agent. Nothing is sent until you send it.")}</p>
+          <p className="text-2xs text-muted-foreground">{draftNote}</p>
           <p className="mt-1 max-h-32 overflow-y-auto text-sm break-words whitespace-pre-wrap">{draft}</p>
           <Button size="sm" className="mt-2" disabled={busy} onClick={() => { setText(draft); setWriting("answer"); }}>{t("Edit and send")}</Button>
         </div>
@@ -214,7 +289,8 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
       {problem !== null ? <p role="alert" className="mt-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{problem}</p> : null}
       {writing !== null ? (
         <div className="mt-2 flex flex-col gap-2">
-          <Textarea autoFocus value={text} maxLength={8000} aria-label={t(WRITE_LABEL[writing])} placeholder={t(WRITE_LABEL[writing])} onChange={(event) => setText(event.target.value)} />
+          {writing === "answer" && draft !== null ? <p className="text-2xs text-muted-foreground">{draftNote}</p> : null}
+            <Textarea autoFocus value={text} maxLength={8000} aria-label={t(WRITE_LABEL[writing])} placeholder={t(WRITE_LABEL[writing])} onChange={(event) => setText(event.target.value)} />
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setWriting(null)}>{t("Cancel")}</Button>
             <Button size="sm" disabled={busy || (writing === "answer" && text.trim() === "")} onClick={() => void act({ verb: writing, ...(text.trim() === "" ? {} : { text: text.trim() }) })}>{t("Send")}</Button>
@@ -222,9 +298,10 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
         </div>
       ) : (
         <div className="mt-2 flex flex-wrap gap-2">
+          {handoff ? draftMenu : null}
           {work ? (
             <Menu>
-              <MenuTrigger render={<Button size="sm" disabled={busy} />}>{t("Start in a session")}</MenuTrigger>
+              <MenuTrigger render={<Button size="sm" variant={handoff ? "outline" : "default"} disabled={busy} />}>{t("Start in a session")}</MenuTrigger>
               <MenuPopup align="start" className="min-w-64">
                 {sessions.length === 0 ? <MenuItem disabled>{t("No session of yours is open")}</MenuItem> : null}
                 {sessions.flatMap((session) =>
@@ -243,28 +320,31 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
               </MenuPopup>
             </Menu>
           ) : (
-            <Button size="sm" disabled={busy} onClick={() => void act({ verb: "done" })}>{t("Got it")}</Button>
+            <>
+              {isAnswer(item) ? (
+                <Menu>
+                  <MenuTrigger render={<Button size="sm" disabled={busy} />}>{t("Continue with this")}</MenuTrigger>
+                  <MenuPopup align="start" className="min-w-64">
+                    <MenuGroup>
+                      <MenuGroupLabel>{t("The answer goes to the session as a prompt from {name}", { name: from })}</MenuGroupLabel>
+                      {reachable.length === 0 ? <MenuItem disabled>{t("No session of yours is open")}</MenuItem> : null}
+                      {reachable.map((session) => (
+                        <MenuItem key={session.room} onClick={() => void continueWith(session)}>{sessionLabel(session)}</MenuItem>
+                      ))}
+                    </MenuGroup>
+                    <MenuSeparator />
+                    <MenuGroup>
+                      <MenuGroupLabel>{t("In a new session")}</MenuGroupLabel>
+                      <FolderItems fresh={fresh} onFolder={(folder) => void continueNew(folder)} />
+                    </MenuGroup>
+                  </MenuPopup>
+                </Menu>
+              ) : null}
+              <Button size="sm" variant={isAnswer(item) ? "outline" : "default"} disabled={busy} onClick={() => void act({ verb: "done" })}>{t("Got it")}</Button>
+            </>
           )}
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("answer")}>{t("Answer")}</Button>
-          {work ? (
-            <Menu>
-              <MenuTrigger render={<Button size="sm" variant="outline" disabled={busy || drafting !== null} />}>{t("Check and answer")}</MenuTrigger>
-              <MenuPopup align="start" className="min-w-64">
-                <MenuGroup>
-                  <MenuGroupLabel>{t("Your agent only reads, then drafts a reply")}</MenuGroupLabel>
-                  {idle.length === 0 ? <MenuItem disabled>{t("No idle session of yours is open")}</MenuItem> : null}
-                  {idle.map((session) => (
-                    <MenuItem key={session.room} onClick={() => void draftInOpen(session)}>{sessionLabel(session)}</MenuItem>
-                  ))}
-                </MenuGroup>
-                <MenuSeparator />
-                <MenuGroup>
-                  <MenuGroupLabel>{t("In a new session")}</MenuGroupLabel>
-                  <FolderItems fresh={fresh} onFolder={(folder) => void draftInNew(folder)} />
-                </MenuGroup>
-              </MenuPopup>
-            </Menu>
-          ) : null}
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("answer")}>{isAnswer(item) ? t("Reply") : t("Answer")}</Button>
+          {work && !handoff ? draftMenu : null}
           {item.state === "accepted" ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => setWriting("done")}>{t("Done")}</Button>
           ) : (
@@ -276,7 +356,7 @@ function InboxCard({ item, members, sessions, fresh, onChanged }: { item: HubInb
                   <MenuItem onClick={() => void act({ verb: "snooze", snoozeUntil: tomorrowMorning().toISOString() })}>{t("Tomorrow morning")}</MenuItem>
                 </MenuPopup>
               </Menu>
-              {work && others.length > 0 ? (
+              {work && !handoff && others.length > 0 ? (
                 <Menu>
                   <MenuTrigger render={<Button size="sm" variant="ghost" disabled={busy} />}>{t("Pass on")}</MenuTrigger>
                   <MenuPopup align="start" className="max-h-64">

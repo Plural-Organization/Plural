@@ -6,8 +6,9 @@ const member = (account_id: string, name: string): OrgMember => ({ organization_
 const people = [member("acc_me", "Vlad"), member("acc_a", "Aigerim"), member("acc_b", "Tamirlan"), member("acc_c", "aigerim")];
 
 describe("inbox commands", () => {
-  it("names the four commands and what they send", () => {
-    expect(["ask", "task", "review", "tell"].every(isSendCommand)).toBe(true);
+  it("names the five commands and what they send", () => {
+    expect(["ask", "task", "review", "handoff", "tell"].every(isSendCommand)).toBe(true);
+    expect(parseSend("handoff", "@Tamirlan the sidebar redesign")).toEqual({ kind: "handoff", target: "Tamirlan", text: "the sidebar redesign" });
     expect(isSendCommand("brief")).toBe(false);
     expect(isSendCommand("toString")).toBe(false);
     expect(parseSend("tell", "@Tamirlan fyi")?.kind).toBe("message");

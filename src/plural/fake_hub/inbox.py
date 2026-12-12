@@ -166,6 +166,26 @@ class FakeInbox:
         page, cursor = hub._page(request, records)  # pyright: ignore[reportPrivateUsage]
         return hub._json(InboxPage(items=page, next_cursor=cursor))  # pyright: ignore[reportPrivateUsage]
 
+    async def sent(self, request: Request) -> Response:
+        """What the caller sent, in the order of the inbox. The hub's own replies
+        are not sends of the one who answered. A snooze is the addressee's: the sender sees seen."""
+        hub = self.hub
+        account, _, _ = await hub._identity(request)  # pyright: ignore[reportPrivateUsage]
+        mine = [
+            self._for_sender(self._view(i))
+            for i in self.items.values()
+            if i.from_account == account and i.reply_to is None
+        ]
+        records = [(i.id, i) for i in mine]
+        page, cursor = hub._page(request, records)  # pyright: ignore[reportPrivateUsage]
+        return hub._json(InboxPage(items=page, next_cursor=cursor))  # pyright: ignore[reportPrivateUsage]
+
+    @staticmethod
+    def _for_sender(item: InboxItem) -> InboxItem:
+        if item.state == InboxState.SNOOZED:
+            return item.model_copy(update={"state": InboxState.SEEN, "snoozed_until": None})
+        return item
+
     def _tell_sender(self, item: InboxItem, text: str) -> None:
         reply = self._add(
             organization_id=item.organization_id,
@@ -292,6 +312,7 @@ class FakeInbox:
     def routes(self) -> list[Route]:
         return [
             Route("/v1/inbox", self.mine, methods=["GET"]),
+            Route("/v1/inbox/sent", self.sent, methods=["GET"]),
             Route("/v1/inbox/items", self.create, methods=["POST"]),
             Route("/v1/inbox/items/{item}/actions", self.act, methods=["POST"]),
         ]
