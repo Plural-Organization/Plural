@@ -241,7 +241,7 @@ export async function replaceStaleDaemon(options: ReplaceOptions): Promise<Repla
   return "replaced";
 }
 
-/** `plural-host stop --daemon` of the engine the app carries: the daemon and what it started, not a room a terminal runs. */
+/** `plural stop --daemon` of the engine the app carries: the daemon and what it started, not a room a terminal runs. */
 function stopDaemons(command?: string[]): Promise<void> {
   const [program, ...prefix] = command ?? hostCommand();
   return new Promise((resolve) => {

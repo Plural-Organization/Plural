@@ -1,4 +1,4 @@
-"""A handover between two real `plural-host` processes, the way the terminal client runs them."""
+"""A handover between two real `plural` processes, the way the terminal client runs them."""
 
 import asyncio
 import json
@@ -20,7 +20,7 @@ from plural.protocol.models import HOST_PARTICIPANT_ID, Role
 from plural.storage.sessions import SessionInfo, read_session, session_path
 
 ROOM = "r_process_handover"
-HOST = str(Path(sys.executable).parent / "plural-host")
+HOST = str(Path(sys.executable).parent / "plural")
 
 
 def start(tmp: Path, who: str, *args: str, relay: str) -> subprocess.Popen[str]:

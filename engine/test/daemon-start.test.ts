@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonAnswers, ensureDaemon, forgetFailedStarts, forwardStarting, replaceStaleDaemon, sendStarting } from "../src/daemon-start";
 
-// A stand-in for `plural-host daemon`: it answers /v1/status on the socket it is told, and writes down
+// A stand-in for `plural daemon`: it answers /v1/status on the socket it is told, and writes down
 // how it was called. A socket path is short (104 bytes on a Mac), so the folder is right under the temporary one.
 const FAKE = `
 const http = require("node:http");
@@ -112,7 +112,7 @@ describe("making sure the daemon is there", () => {
   });
 
   test("an engine that is not installed is a problem, not a crash", async () => {
-    const problem = await run({}, { command: ["/nonexistent/plural-host"], waitMs: 1000, spawn: undefined });
+    const problem = await run({}, { command: ["/nonexistent/plural"], waitMs: 1000, spawn: undefined });
     expect(problem).toContain("stopped right after it started");
   });
 });

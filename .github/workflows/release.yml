@@ -29,7 +29,6 @@ jobs:
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/plural/__init__.py)
           test "v${version}" = "${GITHUB_REF_NAME}"
-          test "$(node -p "require('./tui/package.json').version")" = "${version}"
           # The app carries the host of its release, and the daemon running is compared with the app's version.
           test "$(node -p "require('./desktop/package.json').version")" = "${version}"
       - run: uv build
@@ -37,53 +36,6 @@ jobs:
         with:
           name: dist
           path: dist/
-
-  binaries:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { os: darwin, arch: arm64, target: bun-darwin-arm64 }
-          - { os: darwin, arch: x64, target: bun-darwin-x64 }
-          - { os: linux, arch: x64, target: bun-linux-x64 }
-          - { os: linux, arch: arm64, target: bun-linux-arm64 }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Install the native renderer for every platform
-        run: sh scripts/install-native-renderer.sh
-      - name: Compile the client
-        run: |
-          mkdir -p stage
-          npx --workspace tui bun build src/cli.tsx --compile --target=${{ matrix.target }} --outfile ../stage/plural
-      - name: Smoke test
-        if: matrix.os == 'linux' && matrix.arch == 'x64'
-        run: |
-          ./stage/plural --version
-          script -qec "timeout 30 ./stage/plural --selftest" /dev/null
-      - name: Package
-        run: |
-          base=plural-${{ matrix.os }}-${{ matrix.arch }}
-          # The xz archive is a third smaller than gzip (the Bun runtime is most of the binary),
-          # which is what a slow connection waits for. The gzip one stays for hosts without xz
-          # and for installers older than the xz archive.
-          tar -cf - -C stage plural | xz -9e -T0 > "$base.tar.xz"
-          tar -czf "$base.tar.gz" -C stage plural
-          sha256sum "$base.tar.xz" > "$base.tar.xz.sha256"
-          sha256sum "$base.tar.gz" > "$base.tar.gz.sha256"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: bin-${{ matrix.os }}-${{ matrix.arch }}
-          path: |
-            plural-*.tar.xz
-            plural-*.tar.xz.sha256
-            plural-*.tar.gz
-            plural-*.tar.gz.sha256
 
   hosts:
     # PyInstaller cannot cross-compile, so every platform builds on its own runner. The frozen host
@@ -106,24 +58,24 @@ jobs:
         run: sh scripts/build-host.sh stage
       - name: Smoke test
         run: |
-          ./stage/plural-host/plural-host --help
-          ./stage/plural-host/plural-host doctor
-          ./stage/plural-host/plural-host --frozen-selftest
+          ./stage/plural/plural --help
+          ./stage/plural/plural doctor
+          ./stage/plural/plural --frozen-selftest
       - name: Package
         run: |
-          base=plural-host-linux-${{ matrix.arch }}
-          tar -cf - -C stage plural-host | xz -9e -T0 > "$base.tar.xz"
-          tar -czf "$base.tar.gz" -C stage plural-host
+          base=plural-linux-${{ matrix.arch }}
+          tar -cf - -C stage plural | xz -9e -T0 > "$base.tar.xz"
+          tar -czf "$base.tar.gz" -C stage plural
           sha256sum "$base.tar.xz" > "$base.tar.xz.sha256"
           sha256sum "$base.tar.gz" > "$base.tar.gz.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: host-linux-${{ matrix.arch }}
           path: |
-            plural-host-*.tar.xz
-            plural-host-*.tar.xz.sha256
-            plural-host-*.tar.gz
-            plural-host-*.tar.gz.sha256
+            plural-*.tar.xz
+            plural-*.tar.xz.sha256
+            plural-*.tar.gz
+            plural-*.tar.gz.sha256
 
   mac:
     # One runner per architecture freezes the host and builds the app that carries it: macOS runners
@@ -146,24 +98,24 @@ jobs:
         run: sh scripts/build-host.sh stage
       - name: Smoke test
         run: |
-          ./stage/plural-host/plural-host --help
-          ./stage/plural-host/plural-host doctor
-          ./stage/plural-host/plural-host --frozen-selftest
+          ./stage/plural/plural --help
+          ./stage/plural/plural doctor
+          ./stage/plural/plural --frozen-selftest
       - name: Package the host
         run: |
-          base=plural-host-darwin-${{ matrix.arch }}
-          tar -cf - -C stage plural-host | xz -9e -T0 > "$base.tar.xz"
-          tar -czf "$base.tar.gz" -C stage plural-host
+          base=plural-darwin-${{ matrix.arch }}
+          tar -cf - -C stage plural | xz -9e -T0 > "$base.tar.xz"
+          tar -czf "$base.tar.gz" -C stage plural
           shasum -a 256 "$base.tar.xz" > "$base.tar.xz.sha256"
           shasum -a 256 "$base.tar.gz" > "$base.tar.gz.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: host-darwin-${{ matrix.arch }}
           path: |
-            plural-host-*.tar.xz
-            plural-host-*.tar.xz.sha256
-            plural-host-*.tar.gz
-            plural-host-*.tar.gz.sha256
+            plural-*.tar.xz
+            plural-*.tar.xz.sha256
+            plural-*.tar.gz
+            plural-*.tar.gz.sha256
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -172,7 +124,7 @@ jobs:
       - name: Put the frozen host into the app
         run: |
           mkdir -p desktop/host
-          tar -xf plural-host-darwin-${{ matrix.arch }}.tar.xz -C desktop/host
+          tar -xf plural-darwin-${{ matrix.arch }}.tar.xz -C desktop/host
       - name: Build the app
         run: |
           npm run build --workspace desktop
@@ -182,7 +134,7 @@ jobs:
         run: |
           app=$(find desktop/release -maxdepth 2 -name Plural.app | head -n 1)
           test -n "$app"
-          "$app/Contents/Resources/plural-host/plural-host" --frozen-selftest
+          "$app/Contents/Resources/plural/plural" --frozen-selftest
           lipo -archs "$app/Contents/Resources/plural-speech"
       - name: Checksums, which `install.sh --app` checks
         run: |
@@ -210,7 +162,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    needs: [publish, binaries, hosts, mac]
+    needs: [publish, hosts, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write

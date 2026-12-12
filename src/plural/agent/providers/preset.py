@@ -36,7 +36,7 @@ class Preset:
     key_env: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, object]:
-        """The client's shape of a preset (camelCase, as tui/src/catalog.json holds it)."""
+        """The client's shape of a preset (camelCase, as `engine/src/presets.ts` types it)."""
         data = asdict(self)
         return {
             "id": data["id"],

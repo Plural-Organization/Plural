@@ -2,13 +2,13 @@
 
 A bot can bring your sessions into Telegram or Discord: mention it in a group and the agent of the session that chat follows answers there, with its steps, its streaming reply and buttons for the things it asks you to allow. Other services use the same bridge: a service is one module and one entry in the list of providers.
 
-The bridge runs on the computer where your sessions run, next to them. It needs no server of yours and no open port: it polls Telegram, holds a gateway connection to Discord, and joins the sessions the way the terminal does.
+The bridge runs on the computer where your sessions run, next to them. It needs no server of yours and no open port: it polls Telegram, holds a gateway connection to Discord, and joins the sessions the way the apps do.
 
 ## Set it up
 
 Chat apps are set up on the host's computer, in either of two places. They write the same settings, so use whichever you have open.
 
-- **Terminal client:** settings (`F2`) → *Chat apps*.
+- **Desktop or web app:** Settings → *Chat apps*.
 - **Command line:** `plural bridge list`, `plural bridge set telegram`, `plural bridge test telegram`, `plural bridge remove telegram`.
 
 Each service shows what to do in it first (Telegram: [@BotFather](https://t.me/BotFather) → `/newbot`; Discord: Developer Portal → application → Bot, with *Message Content Intent* turned on), then asks for the bot's token. **Test** connects once and tells you the bot's name without saving anything; **Save and connect** keeps the token on your computer and connects at once.
@@ -27,9 +27,9 @@ From then on, start a message with its name (`plural, how does auth work?`), men
 
 ## Alerts: it finds you when you are away
 
-An owner's private chat with the bot gets a message for sessions that chat does not follow, so a session started at the terminal can reach your phone:
+An owner's private chat with the bot gets a message for sessions that chat does not follow, so a session you are not watching can reach your phone:
 
-- **The agent waits for you.** An approval that is still unanswered after 15 seconds appears with its buttons and the project's name. Answer at the terminal first and nothing is sent.
+- **The agent waits for you.** An approval that is still unanswered after 15 seconds appears with its buttons and the project's name. Answer in the app first and nothing is sent.
 - **A long run is done.** A run longer than 30 seconds that finished or failed sends the start of its answer, with a *Follow here* button that makes the chat follow that session.
 
 `/mute` turns both off, `/unmute` brings them back. For a session the chat follows, everything shows in the chat as usual.
@@ -38,7 +38,7 @@ An owner's private chat with the bot gets a message for sessions that chat does 
 
 - Each service runs one bot, and the bot serves every chat it is in. Telegram and Discord can run side by side, and a session can be followed from both.
 - A chat follows one session at a time. A private chat with an owner follows the running session by itself. In a Telegram group with topics, each topic is a chat of its own, so one group can follow several sessions, a topic each. On Discord a channel (or a thread, which is a channel of its own) is a chat.
-- Several chats can follow the same session, and the terminal and the web client keep working alongside them. What happens in the session shows up in every chat that follows it, whoever asked.
+- Several chats can follow the same session, and the desktop and web apps keep working alongside them. What happens in the session shows up in every chat that follows it, whoever asked.
 - A link survives restarts: when the session's host stops, the chat says so, and when `plural -c` brings the session back, the chat follows it again on its own.
 
 ## Who can do what
@@ -55,7 +55,7 @@ A guest's prompt is treated like any guest's: the commands and writes it leads t
 
 - **A reply** is a rich message. While the agent works, a Telegram private chat shows Telegram's own *Thinking…* draft with a stop button; a group, and every Discord channel, shows the message growing, edited every couple of seconds, with a **Stop** button for owners. A Discord reply over 2000 characters continues in a second message.
 - **Steps** the agent took fold into a block at the top of the reply that opens on a tap (Telegram), or sit in a short list of the last few (Discord).
-- **A request to allow** something is a message of its own with **Allow**, **Always** and **Reject**, or **Read** and **Read and write** for a folder outside the project. Once answered, it says who answered and how. A request too long to show in full in one message can only be rejected from the chat: allow it in the terminal or the web client.
+- **A request to allow** something is a message of its own with **Allow**, **Always** and **Reject**, or **Read** and **Read and write** for a folder outside the project. Once answered, it says who answered and how. A request too long to show in full in one message can only be rejected from the chat: allow it in the app.
 - **The rest of the group's talk** goes to the session's chat, under each person's name. The agent does not answer it, but reads it before its next answer, so "what did we decide about the deploy?" works. It needs the bot to see every message: make it an admin of the group or turn privacy mode off in @BotFather (`/setprivacy` → Disable). With privacy mode on it sees only commands and replies to it. Like a guest's prompt, a guest's message makes the next run a guest turn, so writes and commands in it wait for an owner.
 
 A guest the host removes from a session (*revoke access*) stays removed: the bridge does not bring that person back into it, from any chat.
@@ -76,7 +76,7 @@ On Discord they are slash commands, which the bot registers when it connects. No
 
 ## What to know
 
-- The token is a secret: anyone with it can read what the bot reads. It lives in `~/.plural/bridge/config.json`, readable by you only, and is never logged. The settings screens and the daemon never send it back: they say only that one is saved. Terminal and command-line changes pass it on standard input, never in the arguments.
+- The token is a secret: anyone with it can read what the bot reads. It lives in `~/.plural/bridge/config.json`, readable by you only, and is never logged. The settings screens and the daemon never send it back: they say only that one is saved. Command-line changes read it from the terminal, never from the arguments.
 - What the agent writes goes through the chat service's servers, like any message in the chat. Don't link a chat to a session whose code must not leave your company.
 - Owners and links are in `~/.plural/bridge/<service>.json`, also readable by you only. Each running host leaves a file with its host link in `~/.plural/running/` while it runs, so the bridge can offer it in `/link`; it is as private as the host key next to it.
 - Alerts mean the bridge joins every session running on this computer, not only the linked ones, as a participant named `bridge`, for as long as an owner has a private chat with the bot and has not muted it. What it sends there (the project's folder name, what the agent asks to do, the start of its answer) goes through the chat service like any message. `/mute` stops the alerts and, with no linked chats left, the bridge leaves those sessions.
@@ -88,4 +88,4 @@ On Discord they are slash commands, which the bot registers when it connects. No
 A service is two things, and no screen changes:
 
 1. A module in `plural/bridge/` with a class that implements `ChatPlatform` (`platform.py`): it turns the service's updates into `Said` and `Pressed`, and turns `Answer` and `Notice` into the service's messages. `live.py` gives a message that is edited as the agent works, with the service's rate limits.
-2. A `Provider` in `providers.py`: its name, what to do in the service, the fields it needs (marked secret or not) and how to build the platform from them. The web client, the terminal and the command line draw their forms from this description.
+2. A `Provider` in `providers.py`: its name, what to do in the service, the fields it needs (marked secret or not) and how to build the platform from them. The apps and the command line draw their forms from this description.

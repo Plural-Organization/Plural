@@ -3,9 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "What a client on a computer needs to start and talk to plural-host: the host process, the agent and provider catalog, credentials, saved sessions, settings.",
+  "description": "What the desktop app needs to start and talk to plural: the daemon, the host process and its control link.",
   "exports": {
-    "./test-catalog": "./test/support/catalog.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {

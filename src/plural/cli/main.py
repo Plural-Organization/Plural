@@ -70,7 +70,25 @@ class _Group(LazyGroup):
     }
 
 
-app = typer.Typer(name="plural-host", no_args_is_help=True, add_completion=False, cls=_Group)
+app = typer.Typer(name="plural", no_args_is_help=True, add_completion=False, cls=_Group)
+
+
+def _show_version(value: bool) -> None:
+    if value:
+        print(__version__)
+        raise typer.Exit
+
+
+@app.callback()
+def _plural(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version", callback=_show_version, is_eager=True, help="Show the version and exit."
+        ),
+    ] = False,
+) -> None:
+    """Plural: your team and its agents in one room. Start one with `plural host`."""
 
 
 class _LazyConsole:
@@ -281,7 +299,7 @@ def warm() -> None:
     )
     if not arguments or arguments[0] != "host":
         raise typer.Exit(2)
-    app(args=arguments, prog_name="plural-host")
+    app(args=arguments, prog_name="plural")
 
 
 def _progress(machine: bool) -> "Callable[[str], None]":
@@ -316,9 +334,7 @@ def _saved_workspace(room: str) -> Path:
         raise typer.Exit(2) from error
     info = read_session(path) if path.exists() else None
     if info is None:
-        console.print(
-            f"[red]There is no session {room}. List them with plural-host sessions.[/red]"
-        )
+        console.print(f"[red]There is no session {room}. List them with plural sessions.[/red]")
         raise typer.Exit(1)
     if info.workspace is None:
         return Path.cwd()
@@ -564,7 +580,7 @@ def relay(
         Path | None,
         typer.Option(
             help="SQLite file for a journal of who connected and when, as hashes. Without it "
-            "the relay keeps none. Read it with `plural-host relay-report`.",
+            "the relay keeps none. Read it with `plural relay-report`.",
             envvar="PLURAL_RELAY_JOURNAL",
         ),
     ] = None,
@@ -829,6 +845,7 @@ def doctor(
     table = Table("check", "status", "detail")
     for title, ok, detail in checks:
         table.add_row(title, "[green]ok[/green]" if ok else "[red]fail[/red]", detail)
+    # plural-host is the name before 0.4.10: a copy left on the PATH is worth a note.
     for program in ("plural", "plural-host"):
         # Not a failure: an older copy that comes first runs instead of the one just installed.
         found = copies_of(program)

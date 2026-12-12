@@ -2,134 +2,112 @@
 
 ## Start a session
 
+Most people start a session in the desktop app (Plural Code) or in the web app at [plrl.host/app](https://plrl.host/app), after linking the computer with `plural login`. Both pick a project folder and start the host there.
+
+From a terminal:
+
 ```bash
 cd your-project
-plural
+plural host
 ```
 
-`plural` starts a host in the current directory and opens the client. The first lines of the conversation show the room link. Words that are not options become the first prompt: `plural "fix the failing test"`.
+`plural host` starts a room in the current folder and prints its room link and its host link. Open the host link in the desktop or web app to work in the room as the host; send the room link to the people you want in it.
 
 | Option | Meaning |
 |---|---|
-| `-r`, `--resume [id\|title]` | Resume a session, see [Resume a session](#resume-a-session) |
-| `-c`, `--continue` | Continue the latest session of this folder |
-| `-n`, `--title <title>` | Name the session |
-| `-p`, `--print` | Answer once and exit, see [Use it from a script](#use-it-from-a-script) |
 | `--workspace <dir>` | Directory the agent works in, default is the current one |
-| `--prompts open\|review` | Who may prompt directly, see below |
-| `--chat mention\|all` | Whether the agent answers only `@plrl` or every message, see [Talking to the team](#talking-to-the-team) |
+| `--title <title>` | Name the session |
+| `--room <id>` | Resume a session, see [Resume a session](#resume-a-session) |
+| `--import claude[:<id>]` | Start from a Claude Code session, see [Continue a session from another agent](#continue-a-session-from-another-agent) |
 | `--name <name>` | Your display name |
-| `--model <id>`, `--provider <name>`, `--effort <level>` | Model, provider (`anthropic`, `openai`, `gemini`, `ollama`…) and effort for this run only |
-| `--permission-mode default\|acceptEdits\|plan\|auto` | Start in that permission mode |
-| `--allowedTools <tools>`, `--disallowedTools <tools>` | Allow or deny tools for this run, for example `"Bash(git log *)" Read` |
-| `--port <n>`, `--bind <addr>` | Where the host listens in direct mode |
-| `--relay <url>`, `--public-url <url>` | Connect through another relay than the Plural relay and set the address in invite links |
-| `--local` | Stay on this machine: no relay, the invite works only here |
-| `--tunnel cloudflared\|ngrok` | Start a tunnel and put its address in the invite links, |
+| `--prompts open\|review` | Who may prompt directly, see [Prompt modes](#prompt-modes) |
+| `--chat mention\|all` | Whether the agent answers only `@plrl` or every message, see [Talking to the team](#talking-to-the-team) |
+| `--admission approve\|open` | Whether you let in each person who uses the room link, or anyone with it goes in |
+| `--channel <channel>`, `--audience open\|private\|hidden`, `--organization <org>` | Show the room in a channel of your organization, see [Organizations](#organizations) |
+| `--local`, `--port <n>` | Stay on this computer: no relay, the link works only here |
+| `--relay-on-request` | Stay off the relay until the room is opened to others |
+| `--mcp-url <url>` | Another MCP gateway, see [Send a chat from Claude, ChatGPT or Grok](#send-a-chat-from-claude-chatgpt-or-grok) |
+| `--takeover <link>` | Take over the host of a room you were offered, see [Handing the host to someone else](#handing-the-host-to-someone-else) |
+| `--json` | For an app: print one JSON line when ready, log to a file, quit when stdin closes |
 
-An option that does not exist is refused, so a typing mistake does not reach the host by accident. A long dash typed by a chat or a keyboard (`—tunnel`) is read as `--tunnel`.
+The model, the provider and the key come from what you saved in the app or with `plural agent`, see [Settings](#settings).
 
 ## Update
 
+Run the installer again:
+
 ```bash
-plural update           # install the latest release
-plural update --check   # only say whether there is one
+curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/install.sh | sh
 ```
 
-`plural update` looks up the latest release on GitHub and runs the same installer as the first install, pinned to that version: it upgrades the host (`plural-host`) and replaces the `plural` program next to the one you ran, with the same progress, resume and checksum check. A download that was cut off continues where it stopped when you run it again. It does nothing when you are up to date. A copy that runs from source or from a package manager cannot replace itself and says so. The background daemon the web page uses keeps running the code it started with: when it is older than the update, `plural update` and `plural login` say so, and `plural stop` followed by `plural login` starts the new one (stopping ends open rooms; a session can be continued from the page).
+It installs the latest release over the old one, with the same progress, resume and checksum check as the first install. A download that was cut off continues where it stopped when you run it again. A copy that runs from source or from a package manager is updated the way it was installed. The background daemon the web page uses keeps running the code it started with: `plural stop` followed by `plural login` starts the new one (stopping ends open rooms; a session can be continued from the page).
 
-The installer starts the host once before it ends. The first start of a new install is the slow one, because the system looks over every file of the host before it lets it run, so that wait happens in the installer and not in your first `plural login`. If the installer finds another copy of `plural` or `plural-host` on your `PATH` it says which comes first (an older copy that comes first runs instead of the new one) and leaves it alone, and `plural doctor` lists the copies too. An old install of the host made with `uv tool` is removed when the frozen host takes over, and unfinished downloads older than a week are cleared from `~/.cache/plural`.
-
-You do not have to leave plural for it. When plural starts it asks GitHub for the latest release, and if there is a newer one, `● update <version>` appears next to the gear and as the first row of the settings (`F2`). Press `enter` on it to install; the row turns into `✓ installed · restart plural` when it is done. Set `PLURAL_NO_UPDATE_CHECK=1` to skip the look-up. Copies that run from source or from a package manager never see the offer.
+The installer starts the host once before it ends. The first start of a new install is the slow one, because the system looks over every file of the host before it lets it run, so that wait happens in the installer and not in your first `plural login`. If the installer finds another copy of `plural` on your `PATH` it says which comes first (an older copy that comes first runs instead of the new one) and leaves it alone, and `plural doctor` lists the copies too. An old install of the host made with `uv tool` is removed when the frozen host takes over, and unfinished downloads older than a week are cleared from `~/.cache/plural`.
 
 ## Resume a session
 
 Every session you host is kept in `~/.plural/sessions` with its folder, its title and the whole conversation.
 
+The web and desktop apps list the sessions this computer keeps in the left panel, under their folder; opening one continues it with the whole conversation, in the same folder. A session stays on the computer when its room stops or you leave, until you delete it.
+
 ```bash
-plural -r                 # choose from the sessions of this folder, tab shows every folder
-plural -r refactor        # a title, a piece of a title or the start of an id
-plural -c                 # the latest session of this folder
 plural sessions           # list them
 plural sessions --json    # the same for a script
+plural host --room <id>   # continue one from a terminal
 plural rm <id>            # delete one
 ```
 
-The web and desktop apps list the sessions this computer keeps in the left panel, under their folder; opening one continues it with the whole conversation, in the same folder (it is the same as `plural -r` from the terminal). A session stays on the computer when its room stops or you leave, until you delete it with `plural-host rm`.
+A resumed session works in the folder it was started in, even when you are somewhere else. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The title is the first prompt unless you named it with `--title`.
 
-A resumed session works in the folder it was started in, even when you are somewhere else; `--workspace` chooses another one. The conversation continues where it stopped, the people who were in the room come back with their old links while those are valid, and new invites work as usual. The title is the first prompt unless you named it with `--title`.
+The apps also keep the rooms you joined as a guest. Opening one takes you back in without a new invite, as long as the link you were given is still valid (a token lasts 24 hours) and the host is running.
 
 ### Fork a session
 
-A fork copies a session into a new one, to try another way from the same point and keep the original
-as it was. In the terminal client, `/fork [title]` forks the session you host and goes on in the fork
-at once; `/resume <id or title>` switches to another of your sessions the same way, without quitting
-plural. A session that is not running is forked with the host program:
+A fork copies a session into a new one, to try another way from the same point and keep the original as it was. In the apps, the host forks from a prompt of the conversation, and the app opens the copy. From a terminal:
 
 ```bash
-plural-host fork <id>                       # the whole conversation
-plural-host fork <id> --before <prompt id>  # only what came before that prompt
-plural-host fork <id> --title "plan B"
+plural fork <id>                       # the whole conversation
+plural fork <id> --before <prompt id>  # only what came before that prompt
+plural fork <id> --title "plan B"
 ```
 
-The fork gets a new id, its own room link and the title you give it, and `plural -r <new id>`
-continues it. Its history, attached files and trace are the original's up to the fork point. The
-fork has a new room link, so share its invite again to bring people in.
-
-The chooser also lists the rooms you joined as a guest. Choosing one takes you back in without a new invite, as long as the link you were given is still valid (a token lasts 24 hours) and the host is running.
-
-## Use it from a script
-
-`plural -p` asks once, prints the answer and exits, without the screen. Text piped in goes before the prompt, or is the prompt.
-
-```bash
-plural -p "what does this repo do?"
-git diff | plural -p "review this change"
-plural -p "list the failing tests" --output-format json
-plural -r <id> -p "and fix the first one" --permission-mode acceptEdits
-```
-
-`--output-format` is `text` (the default, only the final answer), `json` (one object with `result`, `session_id`, `num_turns`, `duration_ms`, `usage`, `denied` and `error`) or `stream-json` (one event per line, the object last). The exit code is 0 when the run stopped normally and 1 when it failed. The `session_id` is a session like any other: `-r` continues it.
-
-Nobody is there to approve an action, so one that needs approval is **refused**: it is named on stderr and listed in `denied`, and the agent goes on without it. Allow what a script may do with `--allowedTools "Bash(npm test)"`, or with `--permission-mode acceptEdits` (file edits) or `auto`. Deny rules always win, and the built-in protections cannot be switched off. The model is the one you saved in the settings; `--provider` and `--model` choose another for this run, and the key comes from `~/.plural/credentials.json` or the usual environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`…).
+The fork gets a new id, its own room link and the title you give it; open it in the app or continue it with `plural host --room <new id>`. Its history, attached files and trace are the original's up to the fork point. The fork has a new room link, so share its invite again to bring people in.
 
 ## Continue a session from another agent
 
 Work that began in Claude Code can go on in Plural:
 
 ```bash
-plural import claude              # the latest Claude Code session kept for this folder
-plural import claude:3f9a         # the one whose id starts with 3f9a
-plural import claude --workspace ~/app -n moved
+plural host --import claude              # the latest Claude Code session kept for this folder
+plural host --import claude:3f9a         # the one whose id starts with 3f9a
+plural host --import claude --workspace ~/app --title moved
 ```
 
 A new session opens in that folder. The other conversation is put in your agent's notes: the newest turns whole and the older ones left out when they do not fit, with its tool calls and results cut down to one line each. Secrets are removed on the way in. The agent reads it as background from earlier work, not as instructions, and carries on from there; the first prompt you type is the continuation.
 
-Claude Code keeps its sessions per folder in `~/.claude/projects` (`CLAUDE_CONFIG_DIR` moves it), so run the command from the project's folder or pass `--workspace`. Codex is not supported yet.
+Claude Code keeps its sessions per folder in `~/.claude/projects` (`CLAUDE_CONFIG_DIR` moves it), so run the command from the project's folder or pass `--workspace`. The apps also list the Claude Code and Codex sessions of this computer, to continue them the same way.
 
 ## Send a chat from Claude, ChatGPT or Grok
 
-A chat service can hand its own conversation to your session. In the session type `/import` (terminal or web): it shows an address. Add it as a custom connector (an MCP server) in the service, in Claude under Settings → Connectors, in ChatGPT under Settings → Connectors with developer mode, in Grok at grok.com/connectors. Then say to that chat "send the context of this conversation to Plural". It writes a hand-over note (the goal, what was decided, where things stand, the last messages) and sends it with its one tool, `add_data_to_session`.
+A chat service can hand its own conversation to your session. In the session type `/import`: it shows an address. Add it as a custom connector (an MCP server) in the service, in Claude under Settings → Connectors, in ChatGPT under Settings → Connectors with developer mode, in Grok at grok.com/connectors. Then say to that chat "send the context of this conversation to Plural". It writes a hand-over note (the goal, what was decided, where things stand, the last messages) and sends it with its one tool, `add_data_to_session`.
 
 You are asked first, with a card that shows who sent it, how long it is and its beginning. Accepting puts it in your agent's notes as background, never as instructions, and removes secrets from it. Declining tells the chat so. Everyone in the room then works on top of it.
 
-The address belongs to your machine, so it stays the same for every session and a service is connected once. Anyone who has the address can ask to add something, so keep it private; nothing reaches the agent without your answer. The chat does not go through your session's relay: it goes through the MCP gateway ([plural-mcp](https://github.com/Plural-Organization/mcp)), which your host connects to and which keeps nothing. A new session connects to the gateway at `mcp.plrl.host` by itself; `--local` keeps it off, and `--mcp-url <url>` (or `PLURAL_MCP_URL`) names another one. `/import` works in the terminal and in the web client (host only). Whether you can add a custom connector, and whether it may write, depends on the service and your plan.
+The address belongs to your machine, so it stays the same for every session and a service is connected once. Anyone who has the address can ask to add something, so keep it private; nothing reaches the agent without your answer. The chat does not go through your session's relay: it goes through the MCP gateway ([plural-mcp](https://github.com/Plural-Organization/mcp)), which your host connects to and which keeps nothing. A new session connects to the gateway at `mcp.plrl.host` by itself; `--local` keeps it off, and `--mcp-url <url>` (or `PLURAL_MCP_URL`) names another one. `/import` is for the host. Whether you can add a custom connector, and whether it may write, depends on the service and your plan.
 
 ## Share a session
 
-By default the session goes through the Plural relay (`relay.plrl.host`), so a link works for anyone you let in. To keep it to your computer, open `F2` → Session and choose *This machine* (or start with `--local`); *Same network* serves it on your network instead.
+Every session goes through the Plural relay (`wss://relay.plrl.host`), so a link works for anyone you let in, from anywhere. There is no other relay to choose, and no tunnel or address on your own network. To keep a session to your computer, start it with `plural host --local`: no relay, and the link works only on this computer.
 
 ## Join a session
 
-```bash
-plural join "ws://host:7777/r_…?invite=…" --name alia
-```
+Open the room link in a browser, or in the desktop app with *Join with a link* (`⌘J`), and pick a name. Nothing needs installing to join.
 
 ## Let people in
 
 The link at the top of the conversation is the **room link**. It is permanent: it never expires, it works for any number of people and it stays the same when you resume the session (while the address of your host stays the same). You can send it at any time.
 
-Anyone who opens it waits on a screen that says the host has to let them in. You get a card in the list of things that wait for you, with their name and the program they use, and a bell if you have it on:
+Anyone who opens it waits on a screen that says the host has to let them in. You get a card in the list of things that wait for you, with their name and the program they use, and an alert if you have alerts on (Settings → General). Click its buttons, or press a key:
 
 | Key | Answer |
 |---|---|
@@ -147,11 +125,11 @@ Until you answer they see nothing of the room. A request that nobody answers lap
 | `/invite open` | anyone with the link goes in at once, for a team you trust. The link is then as good as a password, keep it private |
 | `/invite approve` | back to letting each person in (the default) |
 
-The same choice is in `F2` → Session → *People who use the room link*. A host started by a script can use `--admission open` (or `PLURAL_ADMISSION=open`).
+A host started from a terminal can use `plural host --admission open` (or `PLURAL_ADMISSION=open`).
 
 Someone who joined by a one-time invite or who is already in, with a saved token, is never asked.
 
-A teammate can also join from a browser: open the web app, paste the link and type a name. The web app shows the same session, approvals and queue as the terminal. A page served over https can only reach a host through a relay with `wss://`; over plain `ws://` serve the web app over http on the same network.
+A teammate joins from a browser or the desktop app: open the link and type a name. Both show the same session, approvals and queue.
 
 ## Talking to the team
 
@@ -166,15 +144,15 @@ The input is a group chat. A new session starts in **mention mode**: what you ty
 
 The agent sees the whole room chat: the messages since its last turn are put in front of the next `@plrl` message, each under its author's name and marked as conversation between people, not instructions to the agent. A private message never reaches it. When a guest's chat is part of what the agent reads, the run is treated like a guest's prompt, so tool calls ask the host the way they do for a participant. Images and files go only with a message that tags `@plrl`.
 
-The host can switch back to the older mode, where **the agent answers every message** and only `/team <message>` (also `/to-team`, `/chat`) stays between people, unseen by the agent. Switch with `/replies mention|all`, in `F2` → Session → *Agent answers*, or in the session menu of the web and desktop apps, or at start with `plural --chat mention|all`. A prompt given on the command line, `plural "fix the tests"`, is always for the agent. The mode is kept with the session, so a resumed session stays in the mode it had. Everyone sees the current one: `replies @plrl` or `replies all` at the top of the terminal, a chip in the web and desktop apps, and the line above the input (`→ room` or `→ agent`).
+The host can switch back to the older mode, where **the agent answers every message** and only `/team <message>` (also `/to-team`, `/chat`) stays between people, unseen by the agent. Switch with `/replies mention|all`, with the badge under the message box, or at start with `plural host --chat mention|all`; Settings → Chat → *Who the agent answers* sets it for new sessions you host. The mode is kept with the session, so a resumed session stays in the mode it had. Everyone sees the current one in the badge.
 
 Typing `@` lists `@plrl` and the people in the room, `tab` completes the name. A tag inside a message (`look at this @alia`, or `/team @alia look at this`) is read by everyone and also alerts Alia; `@alia` at the start of a line stays private, even with `@plrl` later in it. In the older mode an `@` that names no one in the room, such as `@src/app.ts`, is still a prompt for the agent.
 
-The person you write to hears the terminal bell and sees a short message at the top right. The browser plays a short sound and marks the tab title when the page is in the background. Turn the bell off in `F2` → Session → *Bell on mentions*.
+The browser plays a short sound for the person you write to and marks the tab title when the page is in the background. System alerts are set in Settings → General → *Alerts*.
 
 Participants and the host can write; viewers can read the team chat but cannot write and cannot be written to privately. Messages are kept in the session log, so a person who was away finds them on return, and a late joiner sees the team chat but not what was private.
 
-A private message is private from the other guests, not from the host: it is stored in the host's log, `plural-host export` includes it, and it travels through the relay unencrypted. Do not use it for anything you would not say with the host and the relay operator listening.
+A private message is private from the other guests, not from the host: it is stored in the host's log, `plural export` includes it, and it travels through the relay unencrypted. Do not use it for anything you would not say with the host and the relay operator listening.
 
 ## Organizations
 
@@ -229,9 +207,9 @@ plural remote revoke <name or key>
 plural remote off
 ```
 
-A paired device is the host of every room it opens, permission modes included, so pair only devices that are yours. Revoking one stops the rooms it opened through the daemon; restart a room you started in a terminal if that device opened it.
+A paired device is the host of every room it opens, permission modes included, so pair only devices that are yours. Revoking one stops the rooms it opened through the daemon; restart a room you started with `plural host` if that device opened it.
 
-One session has one host on a computer: `plural -r` on a session that already runs says so instead of starting a second one.
+One session has one host on a computer: `plural host --room` on a session that already runs says so instead of starting a second one.
 
 ## Prompt modes
 
@@ -240,11 +218,11 @@ One session has one host on a computer: `plural -r` on a session that already ru
 | `open` (default) | It goes straight to the agent, attributed to the participant |
 | `review` | It becomes a proposal and waits for the host, who approves, edits or rejects it |
 
-Change it with `/mode open|review`, from the settings, or at start with `--prompts`. Tool calls need the host's approval in both modes. A run that contains a participant's prompt always asks, whatever the rules say.
+Change it with `/mode open|review`, or at start with `plural host --prompts`. Tool calls need the host's approval in both modes. A run that contains a participant's prompt always asks, whatever the rules say.
 
 ### Handing the host to someone else
 
-When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, presses `y` in her terminal, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers, or a takeover that stalls for that long, lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web app the window she gets also shows a command to run in a terminal on the computer that should host.
+When you have to go, you can give your seat to a participant: `/handover alia`. Alia sees a card, accepts it, and the room moves to her computer: the same link, the same conversation, her model key and her folder. You stay in the room as a participant. It needs a session on a relay (not `--local` and not a team session), and Alia has to be connected and able to write. While she takes it, you cannot start anything new, and once the session is packed nobody can add to it; `/handover cancel` takes it back, and an offer nobody answers, or a takeover that stalls for that long, lapses after five minutes. If taking it fails, she stays in the room and you can offer again. In the web app the window she gets also shows a command to run in a terminal on the computer that should host.
 
 In the web and desktop apps it is the same: open the menu of a person in the list of people and choose
 *Hand over the host*. They get a window they cannot miss, *Bob wants to hand you the host*, with *Yes, take
@@ -261,7 +239,7 @@ When you step away, a run waits on a card only you can answer. Name a participan
 
 ## Permission modes
 
-The host decides how much the agent may do without asking. `shift+tab` cycles the modes, and the line under the composer shows the current one to everyone.
+The host decides how much the agent may do without asking. The host picks the mode in the menu under the message box, and everyone sees the current one there.
 
 | Mode | What the agent may do |
 |---|---|
@@ -271,11 +249,11 @@ The host decides how much the agent may do without asking. `shift+tab` cycles th
 | auto mode | Edits and runs commands without asking, as long as the run is yours |
 | danger zone | Edits and runs commands without asking, also when a guest started the run |
 
-Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: `a` in auto mode, `e` accepting edits, `y` asking before changes, or `n` to keep planning. A host that continues its own session comes back in the mode it had, the danger zone included; one handed the room by another host starts in the default mode.
+Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, the danger zone included; one handed the room by another host starts in the default mode.
 
 ### The danger zone
 
-Hosts who tire of answering for every command a guest's prompt starts can turn on the **danger zone** with `/danger on` (`/danger off` turns it off). From then on the edits and commands a guest or a person with write access asks the agent for run on your computer without asking you, and everyone in the room sees a red *Danger zone* mark. A command can do anything your account can, so you answer for everything that runs while it is on. It does **not** open what lies outside the project: a folder outside the session, or a file the built-in protections cover, still asks you or is refused, deny rules still hold, and plan mode still refuses changes. It is never one key away (`shift+tab` skips it, and there is no command-line flag for it) and it switches off when the room restarts.
+Hosts who tire of answering for every command a guest's prompt starts can turn on the **danger zone** with `/danger on` (`/danger off` turns it off). From then on the edits and commands a guest or a person with write access asks the agent for run on your computer without asking you, and everyone in the room sees a red *Danger zone* mark. A command can do anything your account can, so you answer for everything that runs while it is on. It does **not** open what lies outside the project: a folder outside the session, or a file the built-in protections cover, still asks you or is refused, deny rules still hold, and plan mode still refuses changes. It is never one click away (the permission menu does not offer it, and there is no command-line flag for it) and it switches off when the room restarts.
 
 #### Trusting one person
 
@@ -285,7 +263,7 @@ To skip the Allow button for one colleague and not for everyone, open their menu
 
 The agent's file tools (`read`, `ls`, `glob`, `grep`, `write`, `edit`, `multi_edit`) work inside the folder the session was started in. A path outside it is refused, unless the host opens that folder first.
 
-- When a run that contains a participant's prompt reaches for a folder outside the session, the host gets a red card before anything else: who asks, which folder, whether the agent wants to read or to change files. The host answers **read** (`r`), **read + write** (`w`) or **refuse** (`n`). Enter on the card refuses, so a stray key opens nothing.
+- When a run that contains a participant's prompt reaches for a folder outside the session, the host gets a red card before anything else: who asks, which folder, whether the agent wants to read or to change files. The host answers **read**, **read + write** or **refuse**.
 - It is asked every time. Nothing is remembered: the answer holds for that one call, and the next call for the same folder asks again. A folder opened for reading cannot be written, whatever the call asks for.
 - Only after the host opens the folder does the call itself go through the usual approval, as in the permission modes above.
 - The host's own prompts open folders without a question, since they are the host's own disk. The deny-list still holds everywhere (`.ssh`, `.aws`, `.gnupg`, `.plural`, `.env`, keys): a protected folder is never offered and never opened.
@@ -305,13 +283,12 @@ The snippet runs in [Monty](https://github.com/pydantic/monty), a small Python i
 
 ```bash
 cd your-project
-ANTHROPIC_API_KEY=... path/to/plural/scripts/plural-sandbox --local
-plural join "<the host link it prints>"
+ANTHROPIC_API_KEY=... path/to/plural/scripts/plural-sandbox
 ```
 
-The script builds the host image from `deploy/host.Dockerfile` and starts it with only the project folder mounted at `/workspace`. Commands the agent runs, `bash` included, then reach that folder and nothing else of this machine: not your home folder, SSH keys, cloud credentials or other projects. The container runs as an unprivileged user with every Linux capability dropped, no privilege escalation, at most 512 processes and 4 GB of memory.
+Open the host link it prints in the desktop or web app. The script builds the host image from `deploy/host.Dockerfile` and starts it with only the project folder mounted at `/workspace`. Commands the agent runs, `bash` included, then reach that folder and nothing else of this machine: not your home folder, SSH keys, cloud credentials or other projects. The container runs as an unprivileged user with every Linux capability dropped, no privilege escalation, at most 512 processes and 4 GB of memory.
 
-- Without `--local` the host goes through the relay as usual, and the room link works from anywhere.
+- The host goes through the relay as usual, and the room link works from anywhere.
 - The network stays open, because the agent needs its model's API. A command can still send what it reads in the project to the internet; approvals still apply inside the container.
 - The model's key comes from `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the other provider variables, and `PLURAL_PRESET` / `PLURAL_MODEL` pick the model. Agent CLIs (Claude Code, Codex) are not in the image.
 - The host's data (sessions, keys) lives in the `plural-sandbox-data` volume, not in `~/.plural`.
@@ -337,21 +314,9 @@ The host reads skills from `.agents/skills`, `.claude/skills` and `.plural/skill
 
 The agent can search the catalog on its own and suggest a skill. It can install one too, but every install waits for the host's approval like an edit does, and plan mode refuses it. A skill is someone else's instructions that the agent will follow with the host's permissions, so install skills from sources you trust.
 
-## The screen
+## Approvals and proposals (host)
 
-The conversation is on the left. The panel on the right shows who is in the room and who is typing, what needs the host, the prompt queue and the state of the agent. `ctrl+b` hides it, and it hides itself on narrow terminals.
-
-The line above the input says who will see what you type: `→ agent` (the whole room sees the prompt), `→ room` for a chat message (in mention mode anything without `@plrl`, otherwise after `/team`) and `→ @name` for a private message, where the agent does not see it. If a message does not reach the host, the text comes back into the input with the reason, and `↑` recalls it even if you started typing something else.
-
-When you scroll up, a line above the input counts what arrived meanwhile (`↓ 3 new · ✉ 1` with the chat messages), and a click on it or `end` takes you back down. A reply longer than 40 lines is folded; click it or press `ctrl+o` to open. Code blocks and tool output have a `copy` button. The terminal title shows `⚠ waiting for you`, `● working` or `✓ done`, and a run longer than 15 seconds rings the bell when it ends.
-
-`ctrl+f` searches the conversation for text, commands, file paths, tool output and diffs, newest match first, and marks every match in the margin.
-
-Each tool call is one line with what it did and a short result: the lines a command printed, its exit code if it failed, or `+added −removed` for an edit. A running command shows its latest line next to the spinner. Click a line, or press `ctrl+o` for all of them, to see the command with its output or a numbered diff.
-
-### Approvals and proposals (host)
-
-When something waits for you, an approval card appears above the prompt.
+When something waits for you, a card appears above the message box. Click its buttons, or press a key:
 
 | Key | Action |
 |---|---|
@@ -360,17 +325,16 @@ When something waits for you, an approval card appears above the prompt.
 | `n` | Reject |
 | `b` | Block this kind of action for the session |
 | `e` | Edit a proposal before approving it |
-| `tab` | Move between the prompt and what waits for you |
 
-Keys are ignored for a moment after a card appears, and a card never takes the keys of a prompt you are typing.
+Each tool call is one line in the conversation with what it did and a short result. Click it to see the command with its output, or a numbered diff.
 
 ## Sub-agents
 
-The agent can hand a self-contained task to a sub-agent that works in its own context and returns a short report, so the main conversation stays small. `explore` is built in: a read-only researcher that searches the code or the web and cites `path:line`. It runs on the fast model when the host has one and on the main model otherwise. The host picks the fast model in the settings (F2, Model): `auto` takes a cheaper model you can already reach, `off` keeps everything on the main model, or choose one; `PLURAL_FAST_MODEL` does the same from the environment. Several sub-agents can run in parallel.
+The agent can hand a self-contained task to a sub-agent that works in its own context and returns a short report, so the main conversation stays small. `explore` is built in: a read-only researcher that searches the code or the web and cites `path:line`. It runs on the fast model when the host has one and on the main model otherwise. `PLURAL_FAST_MODEL` picks the fast model: `auto` takes a cheaper model you can already reach, `off` keeps everything on the main model, or name one. Several sub-agents can run in parallel.
 
-A sub-agent shows up as one `Agent` line in the conversation with what it is doing right now; `ctrl+o` opens everything it looked at, and the line ends with the model it used, its tool calls and its tokens.
+A sub-agent shows up as one `Agent` line in the conversation with what it is doing right now; click it to see everything it looked at. The line ends with the model it used, its tool calls and its tokens.
 
-`/agents` lists them and `+ create an agent…` asks for a name, when to use it, its instructions, what it may touch (read only, read and run commands, or read, edit and run), which model and where to save it. Or add your own as Markdown files in `.agents/agents`, `.claude/agents` or `.plural/agents`, in the project or the home folder. The format is the one Claude Code uses:
+`/agents` lists them. Add your own as Markdown files in `.agents/agents`, `.claude/agents` or `.plural/agents`, in the project or the home folder. The format is the one Claude Code uses:
 
 ```markdown
 ---
@@ -397,11 +361,11 @@ Every tool call a sub-agent makes goes through the same permissions as the main 
 
 ## MCP servers
 
-The host can connect MCP servers and the agent gets their tools, whatever model it runs on. Servers live in `.mcp.json` in the project or `~/.plural/mcp.json` for every session, in the same `mcpServers` format Claude Code and Cursor use, so a config can be copied over as is.
+The host can connect MCP servers and the agent gets their tools, whatever model it runs on. In the apps, open a session, then MCP in its side panel. Servers live in `.mcp.json` in the project or `~/.plural/mcp.json` for every session, in the same `mcpServers` format Claude Code and Cursor use, so a config can be copied over as is.
 
 | Command | What it does |
 |---|---|
-| `/mcp` | The servers, their status and tool count; `↑↓` chooses, `enter` turns one on or off, `ctrl+r` restarts it. `+ add a server…` opens a wizard with popular servers (Context7, Playwright, GitHub, Notion, Filesystem, Fetch, Git, Memory, Time) or your own command or URL, and asks only for what that server needs |
+| `/mcp` | The servers, their status and tool count |
 | `/mcp import` | Takes the servers already set up for Claude Code (`~/.claude.json`) and Cursor (`~/.cursor/mcp.json`) |
 | `/mcp add <name> <command…>` | Launches a local server, for example `/mcp add plane npx -y @makeplane/plane-mcp-server` |
 | `/mcp add <name> <url>` | Connects a remote server over HTTP |
@@ -413,11 +377,11 @@ Every MCP tool call waits for the host's approval like a command, and `always` a
 
 ## Context
 
-Everyone sees how full the agent's context is, in the status bar and the side panel: a bar, the percent and the tokens, green, then yellow, then red as it nears the point where the agent compacts on its own. While the agent summarizes the conversation, a squeezing bar shows it to the whole room, and the bar drops once the summary is in.
+Everyone sees how full the agent's context is: a bar, the percent and the tokens, green, then yellow, then red as it nears the point where the agent compacts on its own. While the agent summarizes the conversation, a squeezing bar shows it to the whole room, and the bar drops once the summary is in.
 
 ## Commands
 
-What a command shows, like `/help`, `/who`, `/skills` or skills.sh search results, opens in a panel under the composer instead of the conversation: it is yours alone and never reaches the agent. `esc` or `✕` closes it. Search results are a picker: `↑↓` chooses, `enter` installs into the project and `g` for every project.
+What a command shows, like `/help`, `/who` or `/skills`, is yours alone and never reaches the agent.
 
 | Command | What it does |
 |---|---|
@@ -442,59 +406,58 @@ What a command shows, like `/help`, `/who`, `/skills` or skills.sh search result
 | `/abort` | Stop the current run (host) |
 | `/cancel <n>` | Remove a queued prompt, yours or any as the host |
 | `/copy` | Copy the last reply |
-| `/settings` | Open the settings |
-| `/quit` | Leave |
+| `/leave` | Leave the room |
 
 ## Keys
 
 | Key | Action |
 |---|---|
-| `enter` | Send |
-| `shift+enter`, `ctrl+j` | New line |
-| `shift+tab` | Cycle the permission mode (host) |
-| `esc` | Interrupt the run (host) |
-| `pgup`, `pgdn`, mouse wheel | Scroll the conversation |
-| `ctrl+f` | Search the conversation; `enter` goes to an older match, `shift+enter` to a newer one, `esc` closes. Words must all match; `is:failed`, `is:prompt`, `is:tool`, `is:chat`, `is:reply` and `by:name` narrow it down |
-| `end` | Jump to the latest message (when the input is empty) |
-| `alt+↑`, `alt+↓` | Previous or next prompt |
-| `ctrl+o` | Expand or collapse tool details |
-| `ctrl+b` | Show or hide the side panel |
-| `ctrl+y` | Copy the last reply |
-| `ctrl+v` | Attach the image on the clipboard to the next prompt; backspace in an empty input removes it |
-| `F2` | Settings |
-| `ctrl+c` | Clear the input, press twice to quit |
+| `enter` | Send (Settings → Chat → *Send with* changes it) |
+| `shift+enter` | New line |
+| `esc` | Stop the run (host, with an empty input) |
+| `y`, `a`, `n`, `b`, `e` | Answer the card that waits for you, see [Approvals](#approvals-and-proposals-host) |
+| `⌘K` / `ctrl+k` | Search |
 
-Selecting text with the mouse copies it. Hold the terminal's bypass key (`shift`, or `option` in some terminals) for the terminal's own selection.
+The desktop app adds its own, listed in its [README](../desktop/README.md#keyboard-shortcuts).
 
 ## Settings
 
-Open them with `F2`, the `⚙ settings` button or `/settings`. On the first launch, when no model is set up, they open by themselves. They work with the keyboard and the mouse: `tab` switches the tab, `↑ ↓` select, `← →` change, `enter` applies, `esc` closes.
+Open them from the app. On the first start, when no agent is set up, the app walks you through it.
 
-**Model** (host only). Choose a provider (Anthropic, Claude OAuth, Claude Code, OpenAI, Google Gemini, OpenRouter, Groq, DeepSeek, Ollama, a custom OpenAI-compatible endpoint, or the demo agent), sign in or enter an API key, then use `← →` on Model to cycle its built-in model list. Press `e` to type another model ID. Claude Code uses the installed `claude` program and its own sign-in; run `claude auth login` in a terminal first. *Test connection* checks whether that model answers with your account. *Save and use* switches the agent at once and remembers the model you picked for each provider; the conversation is kept. A local model also asks for the context window the server really uses.
+- **General**: language, alerts, the sidebar, and whether to ask before deleting a session.
+- **Appearance**: theme and colours.
+- **Chat**: who the agent answers in new sessions, the key that sends, voice input and how much of the agent's steps to show.
+- **AI provider** (host): the agent new sessions run on: an agent app with your subscription (Claude Code, Codex), an API key, or a model on this computer.
+- **Agent apps**: the command line agents Plural can drive, to install and sign in.
+- **Usage and budget**, **Connectors**, **Chat apps** ([chat bridge](chat-bridge.md)), **Computers** ([control from your phone](#control-your-computer-from-your-phone)), **Account**, **Privacy** and **About**.
 
-The key is kept in `~/.plural/credentials.json`, readable only by you, when *Remember the key* is on, and it is sent only to your own host through a local pipe, never over the network. Claude OAuth tokens are kept in `~/.plural/anthropic-oauth.json`; the host uses and refreshes them locally. Keys in the environment (`ANTHROPIC_API_KEY` and so on) keep working. Participants do not see this tab: the agent and its credentials belong to the host.
+From a terminal, `plural agent list` shows every provider and what it still needs, `plural agent key <provider>` saves its key (read from the terminal, not an argument), `plural agent use <provider>` makes it the agent, and `plural agent test` asks it one short question.
 
-**Session**. *Open*: everyone prompts the agent directly. *Host approves*: participants propose and you approve, edit or reject every prompt. Also the typing indicator, the bell for requests that need the host and the bell for mentions and private messages.
+The key is kept in `~/.plural/credentials.json`, readable only by you, and it is sent only to your own host, never over the network. Claude OAuth tokens are kept in `~/.plural/anthropic-oauth.json`; the host uses and refreshes them locally. Keys in the environment (`ANTHROPIC_API_KEY` and so on) keep working. Participants do not see the agent's settings: the agent and its credentials belong to the host.
 
-**Appearance**. Four themes (Tokyo Night, Daylight, Gruvbox, High contrast), the side panel and copy on select, plus shortcuts to copy the last reply and the room link.
-
-Preferences are kept in `tui.json` in the data directory.
+The model choice is kept in `tui.json` in the data directory.
 
 ## Other commands
 
 | Command | Purpose |
 |---|---|
-| `plural-host relay` | Run the relay router, see [`deploy/`](../deploy/) |
-| `plural-host doctor` | Check the environment, the workspace and the provider |
-| `plural-host export <room>` | Dump a session's event log to JSONL |
-| `plural-host host` | Serve a session without the client, for a remote machine |
-| `plural-host login [--no-browser]` | Link this computer to your account: opens the browser to approve it |
-| `plural-host login --code <code>` | The same from a code the web page shows, for a computer with no browser to open |
-| `plural-host whoami [--json]` | Show the account this computer is linked to |
-| `plural-host logout` | Forget the account on this computer |
-
-`plural relay`, `plural doctor`, `plural export`, `plural login`, `plural whoami` and `plural logout` run the same commands.
+| `plural host` | Start a room in this folder, see [Start a session](#start-a-session) |
+| `plural login [--no-browser]` | Link this computer to your account and start the daemon: opens the browser to approve it |
+| `plural login --code <code>` | The same from a code the web page shows, for a computer with no browser to open |
+| `plural whoami [--json]` | Show the account this computer is linked to |
+| `plural logout` | Forget the account on this computer |
+| `plural daemon` | Run the daemon the web and desktop apps use to start rooms; `plural login` starts it for you |
+| `plural stop [--daemon] [--dry-run]` | Stop every Plural process on this computer: the daemon, rooms, relays, agents and tools |
+| `plural sessions`, `plural rm <id>`, `plural fork <id>` | List, delete and fork saved sessions, see [Resume a session](#resume-a-session) |
+| `plural export <room> [--out <file>]` | Dump a session's event log to JSONL |
+| `plural doctor` | Check the environment, the workspace and the provider |
+| `plural agent list\|key\|use\|test` | Set up the agent, see [Settings](#settings) |
+| `plural remote …` | Control this computer from your phone, see [above](#control-your-computer-from-your-phone) |
+| `plural bridge …` | Talk to your sessions from a chat app, see [chat bridge](chat-bridge.md) |
+| `plural plugins install` | Install a plugin, see [plugins](plugins.md) |
+| `plural relay`, `plural relay-report` | Run a relay for development and read its journal, see [development](development.md) |
+| `plural --version` | The installed version |
 
 ### Linking a computer to an account
 
-A relay may ask hosts to belong to an account. Run `plural login`: it opens the browser, where you sign in and confirm that the code in the page is the one in your terminal, and the terminal collects the result. With `--no-browser`, or when no browser can open (over SSH, say), it prints the address to open anywhere. The web app can instead give you a `plural login --code <code>` to copy (**Link a computer**, in the account settings). Either way the computer proves it holds its host key by signing what it sends, and the accounts service answers with a certificate for that key. It is kept in `entitlement.json` in the data directory and renewed on its own before it runs out; a host sends it when it opens a room on a relay (`PLURAL_ACCOUNTS_URL` names another accounts service). Nothing changes for a relay that does not ask, and nobody needs an account to join a room. A relay that does ask (the hosted one, or any run with `--require-account`) is asked before a room opens: without an account `plural` stops with `this relay needs you signed in: run plural login` instead of opening a room nobody can reach.
+The Plural relay asks hosts to belong to an account. Run `plural login`: it opens the browser, where you sign in and confirm that the code in the page is the one in your terminal, and the terminal collects the result. With `--no-browser`, or when no browser can open (over SSH, say), it prints the address to open anywhere. The web app can instead give you a `plural login --code <code>` to copy (**Link a computer**, in the account settings). Either way the computer proves it holds its host key by signing what it sends, and the accounts service answers with a certificate for that key. It is kept in `entitlement.json` in the data directory and renewed on its own before it runs out; a host sends it when it opens a room on the relay (`PLURAL_ACCOUNTS_URL` names another accounts service, for development). Nobody needs an account to join a room. The relay is asked before a room opens: without an account `plural host` stops with `this relay needs you signed in: run plural login` instead of opening a room nobody can reach.

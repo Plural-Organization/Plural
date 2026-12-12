@@ -83,8 +83,6 @@ export interface SavedSession {
 export interface RoomOptions {
   /** The provider and model the person chose; the key is never sent, the daemon holds it. */
   agent?: AgentChoice;
-  /** The relay to go through: empty for the Plural relay. Left out: the one this computer uses. */
-  relay?: string;
   /** Stay off the relay until `setRoomRelay` opens the room to others. An older daemon ignores it and starts on the relay. */
   relayOnRequest?: boolean;
   /** A room that stays on this computer, with no relay: for the apps on this computer only. */

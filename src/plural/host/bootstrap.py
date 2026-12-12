@@ -271,7 +271,7 @@ async def _code_mode(tools: ToolRegistry) -> Closable:
         await code_mode.start()
     except ImportError as error:
         raise ConfigError(
-            "the code mode sandbox is missing from this install: run plural update"
+            "the code mode sandbox is missing from this install: install Plural again"
         ) from error
     tools.fold(FOLDED)
     tools.add_source(code_mode)

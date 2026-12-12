@@ -19,7 +19,7 @@ export class HostUnavailable extends Error {}
 
 export function hostCommand(): string[] {
   const configured = process.env["PLURAL_HOST_CMD"];
-  return configured ? configured.split(/\s+/).filter(Boolean) : ["plural-host"];
+  return configured ? configured.split(/\s+/).filter(Boolean) : ["plural"];
 }
 
 export function runHostCommand(args: string[], stdio: StdioOptions = "inherit"): ChildProcess {

@@ -144,7 +144,7 @@ from plural.host.providers import ConfigError
 try:
     asyncio.run(_code_mode(builtin_tools()))
 except ConfigError as error:
-    assert "plural update" in str(error)
+    assert "install Plural again" in str(error)
 else:
     raise AssertionError("the host started without its sandbox")
 """

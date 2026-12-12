@@ -62,8 +62,8 @@
           "to": "plural-speech"
         },
         {
-          "from": "host/plural-host",
-          "to": "plural-host"
+          "from": "host/plural",
+          "to": "plural"
         }
       ],
       "extendInfo": {

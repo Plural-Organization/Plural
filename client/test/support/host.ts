@@ -80,7 +80,7 @@ export interface RunningRelay {
 
 export async function startRelay(port?: number): Promise<RunningRelay> {
   const chosen = port ?? (await freePort());
-  const child = launch(["plural-host", "relay", "--port", String(chosen)], { PORT: "", PLURAL_RELAY_BIND: "" }, "ignore");
+  const child = launch(["plural", "relay", "--port", String(chosen)], { PORT: "", PLURAL_RELAY_BIND: "" }, "ignore");
   let output = "";
   child.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -166,7 +166,7 @@ export async function startHost(
   const port = await freePort();
   const child = launch(
     [
-      "plural-host",
+      "plural",
       "host",
       "--json",
       "--workspace",

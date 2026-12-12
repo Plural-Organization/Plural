@@ -1,6 +1,6 @@
 # Configuration
 
-Every host setting can be passed as an environment variable with the `PLURAL_` prefix. The model and the API key are normally set from the settings screen of the client (`F2`): the choice is kept in `tui.json` and the key in `credentials.json`, readable only by you, both in the data directory. Claude OAuth tokens are kept separately in `anthropic-oauth.json` with owner-only permissions. Environment variables still work and are used when nothing is chosen there.
+Every host setting can be passed as an environment variable with the `PLURAL_` prefix. The model and the API key are normally set in the app (Settings → AI provider) or with `plural agent`: the choice is kept in `tui.json` and the key in `credentials.json`, readable only by you, both in the data directory. Claude OAuth tokens are kept separately in `anthropic-oauth.json` with owner-only permissions. Environment variables still work and are used when nothing is chosen there.
 
 ## Settings
 
@@ -39,7 +39,7 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | `PLURAL_GUEST_RUN_TOKENS` | none | Token budget for a run that includes a guest's prompt. Input, cache writes and output count; cache reads do not. The run ends after the turn that reaches it |
 | `PLURAL_TOKEN_TTL_S` | `86400` | Capability token lifetime, at most 24 hours |
 | `PLURAL_INVITE_TTL_S` | `3600` | Invite link lifetime |
-| `PLURAL_MAX_IMAGE_BYTES` | `3750000` | Largest image a participant may attach (PNG, JPEG, GIF or WebP), at most `3750000`, which is Anthropic's 5 MB once in base64. The desktop and web apps shrink a bigger picture to fit, the terminal client scales pasted images to 1568 px. Claude Code and Codex CLI receive them too; an OpenAI-compatible model without vision does not see them, and the room is told |
+| `PLURAL_MAX_IMAGE_BYTES` | `3750000` | Largest image a participant may attach (PNG, JPEG, GIF or WebP), at most `3750000`, which is Anthropic's 5 MB once in base64. The desktop and web apps shrink a bigger picture to fit. Claude Code and Codex CLI receive them too; an OpenAI-compatible model without vision does not see them, and the room is told |
 | `PLURAL_MAX_DOCUMENT_BYTES` | `20000000` | Largest PDF a participant may attach, at most `24000000`. Claude models (API, Claude OAuth, Claude Code) read it as it is; any other model is told only that one was attached, and so is the room |
 | `PLURAL_MAX_ATTACHMENT_BYTES` | `10000000` | Largest text file a participant may attach: any UTF-8 (or UTF-16, or single-byte) text, whatever its extension. Files that look like secrets (`.env`, keys) are refused; templates such as `.env.example` are not. Other binary files (zip, docx, video) are refused with a note of what is supported |
 | `PLURAL_MAX_INLINE_TEXT_BYTES` | `256000` | How much of each text attachment goes into the prompt; a longer file is cut there, with a note saying so |
@@ -56,22 +56,22 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 
 Two adapters cover most models. `anthropic` uses the official Anthropic SDK. `openai` speaks the OpenAI Chat Completions format, which also covers OpenRouter, Groq, Gemini, DeepSeek and local servers such as Ollama.
 
-For Claude OAuth, open `F2` → Model → Claude OAuth → Sign in with Claude. The authorization page opens in your browser and its URL is copied to the clipboard. Paste the code it shows into Plural, then choose *Save and use*. The host refreshes the token automatically. `PLURAL_PROVIDER=anthropic_oauth` also selects a previously saved login for a standalone host. Signing out in the Model tab removes Plural's saved OAuth credentials.
+Claude OAuth was signed in from the terminal client's settings, which are gone; no client signs in to it now. A login saved before keeps working: the host refreshes the token automatically, and `PLURAL_PROVIDER=anthropic_oauth` (or `plural agent use anthropic_oauth`) selects it. To use a Claude subscription today, choose Claude Code.
 
-For a direct Claude Code session, install the official `claude` CLI, run `claude auth login`, then select `F2` → Model → Claude Code. Plural invokes `claude -p` with the selected model. Claude Code's own tools are disabled so tool requests still run through Plural's host approval flow. This provider uses Claude Code's sign-in, not Plural's OAuth token. `PLURAL_PROVIDER=claude_code` also selects it for a standalone host.
+For a direct Claude Code session, install the official `claude` CLI, run `claude auth login`, then choose Claude Code in the app (Settings → AI provider) or run `plural agent use claude_code`. Plural invokes `claude -p` with the selected model. Claude Code's own tools are disabled so tool requests still run through Plural's host approval flow. This provider uses Claude Code's sign-in, not Plural's OAuth token. `PLURAL_PROVIDER=claude_code` also selects it for a standalone host.
 
-Claude OAuth defaults to Haiku 4.5 because an OAuth account can receive an opaque `429` for other models even when the token works. The Model row lists current Claude model IDs; use `← →` to choose one or `e` to enter another ID. The list is a catalog, not proof of access: use *Test connection* before *Save and use*. The choice for each provider is remembered in `tui.json`. This access behavior is controlled by Anthropic. The same models are available through an Anthropic API key when your API account has access. A generic OAuth `429` without `retry-after` is reported as a possible model-access restriction; usage-credit limits can also cause a `429`.
+Claude OAuth defaults to Haiku 4.5 because an OAuth account can receive an opaque `429` for other models even when the token works. The list of Claude model IDs is a catalog, not proof of access: `plural agent test` checks that the model answers. The choice for each provider is remembered in `tui.json`. This access behavior is controlled by Anthropic. The same models are available through an Anthropic API key when your API account has access. A generic OAuth `429` without `retry-after` is reported as a possible model-access restriction; usage-credit limits can also cause a `429`.
 
 ```bash
-ANTHROPIC_API_KEY=sk-ant-… plural
+ANTHROPIC_API_KEY=sk-ant-… plural host
 
-PLURAL_PROVIDER=claude_code PLURAL_MODEL=claude-sonnet-5-5 plural
+PLURAL_PROVIDER=claude_code PLURAL_MODEL=claude-sonnet-5-5 plural host
 
-PLURAL_PROVIDER=openai PLURAL_MODEL=gpt-5 OPENAI_API_KEY=sk-… plural
+PLURAL_PROVIDER=openai PLURAL_MODEL=gpt-5 OPENAI_API_KEY=sk-… plural host
 
-PLURAL_MODEL=qwen3:4b PLURAL_BASE_URL=http://127.0.0.1:11434/v1 PLURAL_CONTEXT_WINDOW=4096 plural
+PLURAL_MODEL=qwen3:4b PLURAL_BASE_URL=http://127.0.0.1:11434/v1 PLURAL_CONTEXT_WINDOW=4096 plural host
 # NVIDIA NIM from the catalog
-PLURAL_PRESET=nvidia NVIDIA_API_KEY=nvapi-… plural
+PLURAL_PRESET=nvidia NVIDIA_API_KEY=nvapi-… plural host
 ```
 
 Without any of these the host runs a scripted demo agent: any text lists the workspace, and `$ cmd` asks to run `cmd` through `bash`.
@@ -89,7 +89,7 @@ A relay lets people connect over the internet without opening a port on the host
 The relay server is in this repository. We run it from `deploy/relay.Dockerfile`; to run one for development:
 
 ```bash
-plural-host relay --bind 127.0.0.1 --port 8787
+plural relay --bind 127.0.0.1 --port 8787
 ```
 
 The relay takes its port from `PORT` and its address from `PLURAL_RELAY_BIND` when no option is given.

@@ -36,7 +36,6 @@ const history = (path: string): Route => ({ ...route("GET", path), query: /^\?be
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
   route("GET", "/v1/account"),
-  route("GET", "/v1/settings"),
   // The hub, as this computer's account (the daemon's own list is in `daemon/hub.py`).
   paged("/v1/hub/orgs"),
   route("POST", "/v1/hub/orgs"),

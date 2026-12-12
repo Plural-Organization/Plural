@@ -60,12 +60,12 @@ def free_port() -> int:
 
 
 def host_command() -> list[str]:
-    """How to run the host: `PLURAL_HOST_CMD`, else the `plural-host` installed beside us."""
+    """How to run the host: `PLURAL_HOST_CMD`, else the `plural` installed beside us."""
     configured = os.environ.get("PLURAL_HOST_CMD")
     if configured:
         return configured.split()
-    beside = Path(sys.executable).parent / "plural-host"
-    return [str(beside)] if beside.exists() else [shutil.which("plural-host") or "plural-host"]
+    beside = Path(sys.executable).parent / "plural"
+    return [str(beside)] if beside.exists() else [shutil.which("plural") or "plural"]
 
 
 class HostControl:
@@ -172,7 +172,7 @@ class Room:
 
 
 class Rooms:
-    """Hosts the daemon started: `plural-host host --json` children that end with their stdin."""
+    """Hosts the daemon started: `plural host --json` children that end with their stdin."""
 
     def __init__(
         self,
@@ -183,7 +183,7 @@ class Rooms:
     ) -> None:
         self._command = list(command) if command is not None else host_command()
         self._limit = limit
-        # One idle `plural-host warm` process with the host's modules loaded, which the next room
+        # One idle `plural warm` process with the host's modules loaded, which the next room
         # takes instead of starting a cold interpreter. Off for a command given by a test, and on
         # a computer with little memory.
         self._warm = warm if warm is not None else command is None and warm_by_default()

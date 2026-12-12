@@ -6,18 +6,16 @@
 # projects. The network stays open, because the agent needs its model's API.
 #
 #   scripts/plural-sandbox                     # this folder, through the relay
-#   scripts/plural-sandbox --local             # direct mode on 127.0.0.1:7777
 #   PLURAL_SANDBOX_DIR=~/code/app scripts/plural-sandbox
 #
 # Model keys come from ANTHROPIC_API_KEY, OPENAI_API_KEY and the other variables passed below.
 # CLI providers (Claude Code, Codex) are not installed in the image. Any other argument goes to
-# `plural-host host`.
+# `plural host`.
 set -eu
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 project="$(cd "${PLURAL_SANDBOX_DIR:-$PWD}" && pwd)"
 image="${PLURAL_SANDBOX_IMAGE:-plural-host:sandbox}"
-port="${PLURAL_PORT:-7777}"
 
 if [ "$project" = "$HOME" ] || [ "$project" = "/" ]; then
   echo "plural-sandbox: run it in a project folder, not $project" >&2
@@ -29,9 +27,12 @@ if [ -z "${PLURAL_SANDBOX_NO_BUILD:-}" ]; then
     ${PLURAL_SANDBOX_UV_IMAGE:+--build-arg "UV_IMAGE=$PLURAL_SANDBOX_UV_IMAGE"} "$here" >/dev/null
 fi
 
-local_mode=""
+# A room in the container goes through the relay: a --local link would name the container's own address.
 for arg in "$@"; do
-  [ "$arg" = "--local" ] && local_mode=1
+  if [ "$arg" = "--local" ]; then
+    echo "plural-sandbox: --local is not available in the sandbox; its room goes through the relay" >&2
+    exit 2
+  fi
 done
 
 # A key is passed only when it is set, and by name, so it never shows in the command line.
@@ -43,13 +44,6 @@ for name in ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY G
   [ -n "$set_" ] && keys="$keys --env $name"
 done
 
-network=""
-extra=""
-if [ -n "$local_mode" ]; then
-  network="--publish 127.0.0.1:$port:$port"
-  extra="--bind 0.0.0.0 --port $port --public-url ws://127.0.0.1:$port"
-fi
-
 # shellcheck disable=SC2086
 exec docker run --rm -it \
   --name "plural-sandbox-$(basename "$project" | tr -c 'a-zA-Z0-9_.-\n' '-')" \
@@ -60,6 +54,6 @@ exec docker run --rm -it \
   --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/workspace \
   --cap-drop ALL --security-opt no-new-privileges \
   --pids-limit 512 --memory "${PLURAL_SANDBOX_MEMORY:-4g}" \
-  $keys $network \
-  --entrypoint plural-host \
-  "$image" host --workspace /workspace $extra "$@"
+  $keys \
+  --entrypoint plural \
+  "$image" host --workspace /workspace "$@"

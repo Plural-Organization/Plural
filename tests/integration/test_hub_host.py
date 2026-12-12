@@ -87,7 +87,7 @@ def serving(relays: tuple[str, ...] = ()) -> Generator[Hub]:
 def start_host(tmp_path: Path, *extra: str, **environment: str) -> subprocess.Popen[str]:
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
-    command = [str(Path(sys.executable).parent / "plural-host"), "host", "--json"]
+    command = [str(Path(sys.executable).parent / "plural"), "host", "--json"]
     command += ["--workspace", str(project), "--bind", "127.0.0.1", "--port", "0", *extra]
     return subprocess.Popen(
         command,

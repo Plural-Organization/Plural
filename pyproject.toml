@@ -6,7 +6,7 @@ readme = "README.md"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
 authors = [{ name = "Plural team" }]
-keywords = ["ai", "agent", "multiplayer", "coding-agent", "llm", "tui"]
+keywords = ["ai", "agent", "multiplayer", "coding-agent", "llm"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
@@ -44,7 +44,7 @@ Issues = "https://github.com/Plural-Organization/Plural/issues"
 Changelog = "https://github.com/Plural-Organization/Plural/releases"
 
 [project.scripts]
-plural-host = "plural.cli.main:app"
+plural = "plural.cli.main:app"
 
 [dependency-groups]
 dev = [

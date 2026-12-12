@@ -93,7 +93,7 @@ export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: S
           ) : null}
 
           {step === "engine" ? (
-            <Section title="The Plural engine" note="The app drives plural-host, the part that runs sessions and the agent on this computer.">
+            <Section title="The Plural engine" note="The app drives plural, the part that runs sessions and the agent on this computer.">
               {setup.loading ? (
                 <Spinner tone="muted" />
               ) : engineReady ? (
@@ -193,7 +193,7 @@ function EngineInstall({ problem, onCheck }: { problem: string | null; onCheck: 
   const [checking, setChecking] = useState(false);
   return (
     <div className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
-      <p className="text-sm">{problem ? `plural-host answered with a problem: ${problem}` : "plural-host is not on this computer yet. The installer puts it in ~/.local/bin and needs no admin rights."}</p>
+      <p className="text-sm">{problem ? `plural answered with a problem: ${problem}` : "plural is not on this computer yet. The installer puts it in ~/.local/bin and needs no admin rights."}</p>
       {command !== null ? (
         <div className="flex items-center gap-2 rounded-xl bg-code px-3 py-2 font-mono text-2xs">
           <span className="min-w-0 flex-1 truncate">{command}</span>

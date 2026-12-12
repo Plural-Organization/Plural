@@ -87,7 +87,7 @@ export function createDaemon(transport: DaemonTransport) {
       if (options.channel !== undefined) await requireSharing();
       // An older daemon would drop the field and show the room to everyone: refused before it starts.
       if (options.audience !== undefined && options.audience !== "open" && (await status())?.audience !== true) throw new DaemonError(426, "host_too_old", "Plural on this computer is too old to limit who sees a room.");
-      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }) };
+      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
@@ -122,12 +122,6 @@ export function createDaemon(transport: DaemonTransport) {
     deleteSession: (id: string) => call<void>("DELETE", session(id)),
     /** A text file of the folder a session works in. */
     sessionFile: (id: string, path: string) => call<{ path: string; text: string; truncated: boolean }>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
-
-    /** What this computer starts rooms with when a client says nothing. */
-    async settings(): Promise<{ relay: string }> {
-      const found = await call<{ relay: string | null }>("GET", "/v1/settings");
-      return { relay: found.relay ?? "" };
-    },
 
 
     // The agent this computer runs.

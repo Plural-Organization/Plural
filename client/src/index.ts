@@ -6,7 +6,6 @@ export * from "./commands";
 export * from "./context-text";
 export * from "./daemon";
 export * from "./decode";
-export * from "./diff";
 export * from "./feed";
 export * from "./history";
 export * from "./hub";

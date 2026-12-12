@@ -12,6 +12,7 @@ from rich.markup import escape
 
 console = Console()
 
+# plural-host is the name before 0.4.10: an upgrade stops a daemon that still runs under it.
 NAMES = frozenset({"plural", "plural-host"})
 GRACE_S = 5.0
 

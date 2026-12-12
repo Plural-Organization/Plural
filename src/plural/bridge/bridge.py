@@ -352,7 +352,7 @@ class Bridge:
             await self._say(
                 said,
                 "That code is not right or has expired. Get a new one in Chat apps in Plural's "
-                "settings, or with `plural-host bridge pair`.",
+                "settings, or with `plural bridge pair`.",
             )
 
     async def _offer_rooms(self, place: Place, *, again: bool = False) -> None:
@@ -468,4 +468,4 @@ def _project(entry: RunningRoom) -> str:
 _STRANGER = """This bot connects a chat to a Plural session.
 
 If it is yours, open Chat apps in Plural's settings on the host's computer (or run \
-`plural-host bridge pair`) and send me `/pair <code>` with the code it shows."""
+`plural bridge pair`) and send me `/pair <code>` with the code it shows."""

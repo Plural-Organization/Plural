@@ -164,7 +164,9 @@ def readiness_of(
             return READY
         return Readiness(
             state=State.NEEDS_SIGN_IN,
-            detail="Sign in with Claude from the terminal client's Model settings",
+            # shortcut: the sign-in lived in the terminal client (removed in 0.4.10); a saved one still
+            # works. Port it to the app if people ask, until then Claude Code or a key does the job.
+            detail="No Claude sign-in on this computer: use Claude Code or an Anthropic API key",
         )
     if entry.needs_key and key_source(entry, store, environ) is None:
         return Readiness(state=State.NEEDS_KEY, detail=f"{entry.label} needs an API key")

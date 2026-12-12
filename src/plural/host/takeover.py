@@ -1,7 +1,7 @@
 """The new host's side of a handover (ADR 0019): join the room as the person who was offered the
 host, take the session, and come up as the host of the same room.
 
-`plural-host host --takeover <link>` runs it. `receive` answers the offer and brings the session
+`plural host --takeover <link>` runs it. `receive` answers the offer and brings the session
 here, `finish` waits for the old host's word that this host's key holds the room, and then the
 host serves as usual: its first act with the relay is to show that word."""
 

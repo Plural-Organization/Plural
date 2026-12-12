@@ -1,6 +1,6 @@
 # Architecture
 
-Plural Code is a thin desktop shell around Plural's engine. The engine (`plural-host`, Python) runs the agent, the tools, approvals and the room protocol. The app starts engine processes, connects to rooms over WebSocket with Plural's TypeScript client, and draws them.
+Plural Code is a thin desktop shell around Plural's engine. The engine (`plural`, Python) runs the agent, the tools, approvals and the room protocol. The app starts engine processes, connects to rooms over WebSocket with Plural's TypeScript client, and draws them.
 
 ## Processes
 
@@ -13,15 +13,15 @@ flowchart LR
     R -- "ipcRenderer.invoke" --> P --> M
   end
   M -- "socket, started when nobody answers" --> D["plural daemon<br/>rooms, sessions, agent setup"]
-  D -- "spawns one per room" --> H1["plural-host host<br/>project folder A"]
-  D -- "spawns" --> H2["plural-host host<br/>project folder B"]
-  M -- "spawns commands" --> C["plural-host whoami / login / team"]
+  D -- "spawns one per room" --> H1["plural host<br/>project folder A"]
+  D -- "spawns" --> H2["plural host<br/>project folder B"]
+  M -- "spawns commands" --> C["plural whoami / login / team"]
   M -- "speech helper" --> S["plural-speech (Swift)"]
   R -- "WebSocket, @plural/client" --> H1
   R -- "WebSocket, @plural/client" --> H2
   H1 <-- "relay tunnel (shared sessions)" --> Relay[("Plural relay")]
   R -- "WebSocket (joined sessions)" --> Relay
-  Relay <--> Other["Someone else's plural-host"]
+  Relay <--> Other["Someone else's plural"]
 ```
 
 ### Main process (`electron/`)
@@ -67,18 +67,18 @@ The rooms are the daemon's (ADR 0022). The page asks the daemon through `window.
 Opening a folder:
 
 1. The main process shows the folder dialog and tells the daemon the path, which the daemon answers with an id (`POST /v1/folders`). The page holds the id and the path for showing; a page cannot name a path to the daemon, which is why the dialog is the main process's.
-2. The page starts the room (`POST /v1/rooms` with the id, or `POST /v1/sessions/{room}/resume` to continue a saved session). The daemon starts `plural-host host` and answers with its host link and guest link.
-3. The daemon configures the agent from the same settings and keys the terminal client saved in `~/.plural`, so every client uses the same model.
+2. The page starts the room (`POST /v1/rooms` with the id, or `POST /v1/sessions/{room}/resume` to continue a saved session). The daemon starts `plural host` and answers with its host link and guest link.
+3. The daemon configures the agent from the settings and keys saved in `~/.plural` (by the app or `plural agent`), so every room on this computer uses the same model.
 
-Each room is its own `plural-host` process, started by the daemon. Every room goes through the Plural relay; there is no other way to invite people. The relay lets one computer open five rooms at once, so the app keeps at most four (`MAX_HOSTED`) and leaves one for the terminal client. Starting a fifth ends the one looked at least recently (`touch` in `state/rooms.ts` records what is on screen). A room that stays on this computer, with no relay, exists only for a helper's private work when the agent is lent (`local` on the start call).
+Each room is its own `plural` process, started by the daemon. Every room goes through the Plural relay; there is no other way to invite people. The relay lets one computer open five rooms at once, so the app keeps at most four (`MAX_HOSTED`) and leaves one for a room started from the command line. Starting a fifth ends the one looked at least recently (`touch` in `state/rooms.ts` records what is on screen). A room that stays on this computer, with no relay, exists only for a helper's private work when the agent is lent (`local` on the start call).
 
-The daemon outlives the app, so the main process remembers the rooms the app started (`electron/rooms.ts`) and ends them when the app quits, or when it gets a `SIGINT` or `SIGTERM`. A room started anywhere else (the web, a terminal) is not the app's to end; the sidebar shows it, and a room a terminal hosts can be opened but not ended here.
+The daemon outlives the app, so the main process remembers the rooms the app started (`electron/rooms.ts`) and ends them when the app quits, or when it gets a `SIGINT` or `SIGTERM`. A room started anywhere else (the web, `plural host`) is not the app's to end; the sidebar shows it, and a room `plural host` runs can be opened but not ended here.
 
-The page then connects to the host link with `SessionClient` from `@plural/client`, the same client the web and terminal apps use. Sessions opened in the window stay mounted and connected, so switching between them is instant.
+The page then connects to the host link with `SessionClient` from `@plural/client`, the same client the web app uses. Sessions opened in the window stay mounted and connected, so switching between them is instant.
 
 ### Joined sessions
 
-A link someone else sent (a `wss://` room address, a `plrl.host/?join=` link, or a `plural join …` line, all parsed by `app/src/lib/joinLink.ts`) is opened directly from the page. No local process runs; the WebSocket goes to the relay, which forwards to the host's computer. `app/src/state/joined.ts` remembers joined rooms, and `app/src/lib/saved.ts` keeps the pass the host hands back on welcome so a rejoin is the same person again.
+A link someone else sent (a `wss://` room address, a `plrl.host/?join=` link, or an old `plural join …` line, all parsed by `app/src/lib/joinLink.ts`) is opened directly from the page. No local process runs; the WebSocket goes to the relay, which forwards to the host's computer. `app/src/state/joined.ts` remembers joined rooms, and `app/src/lib/saved.ts` keeps the pass the host hands back on welcome so a rejoin is the same person again.
 
 ### Lending an agent
 
@@ -86,14 +86,14 @@ A guest can lend their own agent to a room. When the room's agent hands it a tas
 
 ## The protocol client (`@plural/client`)
 
-`@plural/client` (`client/` at the repository root) is Plural's TypeScript client, shared with the terminal and web clients. It has:
+`@plural/client` (`client/` at the repository root) is Plural's TypeScript client, shared with the web app. It has:
 
 - the protocol types and JSON schemas for commands and events;
 - `SessionClient`, the WebSocket connection with reconnects;
 - `Projection`, the reducer that turns the event stream into session state (participants, approvals, questions, run, queue, board, preview, policy, usage);
 - the feed and presenter helpers (`label`, `PERMISSION_LABELS`, mentions, commands, the context meter).
 
-`@plural/engine` (`engine/` at the repository root) holds what the main process needs to start and configure `plural-host` (`host-process.ts`, `agent.ts`, `presets.ts`, `settings.ts`, `credentials.ts`, `sessions.ts`, `share.ts`, the tunnel and team hosting and others). The terminal client uses it too; the main process imports `@plural/engine/<module>`.
+`@plural/engine` (`engine/` at the repository root) holds what the main process needs to start and talk to the daemon and the host: `daemon-start.ts`, `daemon-routes.ts`, `daemon-forward.ts`, `host-process.ts`, `control.ts` (the host's control channel), `presets.ts`, `tools.ts`, `extras.ts`, `paths.ts` and `private-dir.ts`. The main process imports `@plural/engine/<module>`.
 
 Both are workspaces of the repository, TypeScript sources bundled into the app; they are not published packages.
 
@@ -133,4 +133,4 @@ The same cards feed three places: mission control, the quick prompt, and the men
 
 ## The client and the engine are shared
 
-`client/` and `engine/` are workspaces of the Plural repository this app lives in, so there is nothing to copy: change them there and the terminal, web and desktop clients all get the change. When the protocol changes, regenerate the types (`npm run gen --workspace client`) and use a matching `plural-host` (the repository's `.venv/bin/plural-host`, or `PLURAL_HOST_CMD`).
+`client/` and `engine/` are workspaces of the Plural repository this app lives in, so there is nothing to copy: change them there and the web and desktop apps both get the change. When the protocol changes, regenerate the types (`npm run gen --workspace client`) and use a matching `plural` (the repository's `.venv/bin/plural`, or `PLURAL_HOST_CMD`).

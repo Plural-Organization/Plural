@@ -1,4 +1,4 @@
-// Colours for code, from highlight.js as the terminal client uses it. Loaded on its own, when a diff first needs it.
+// Colours for code, from highlight.js. Loaded on its own, when a diff first needs it.
 import hljs from "highlight.js/lib/common";
 import dockerfile from "highlight.js/lib/languages/dockerfile";
 import protobuf from "highlight.js/lib/languages/protobuf";

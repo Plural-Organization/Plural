@@ -133,7 +133,6 @@ describe("the shared client and the list agree", () => {
     () => daemon.sessionFile("r", "src/a b.ts"),
     () => daemon.imports("f_abc"),
     () => daemon.openImport("codex:1"),
-    () => daemon.settings(),
     () => daemon.agentCatalog(),
     () => daemon.saveAgent(agent),
     () => daemon.saveKey("p", "k"),

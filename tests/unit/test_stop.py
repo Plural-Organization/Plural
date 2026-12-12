@@ -18,6 +18,7 @@ def test_plural_programs_are_told_from_other_commands() -> None:
     assert is_plural("python -c from plural.cli.main import app; app() daemon --port 47831")
     assert is_plural("uv run plural-host host --json")
     assert is_plural("plural")
+    assert is_plural("/home/a/.local/share/plural/plural/plural daemon --port 47831")
     assert not is_plural("/venv/bin/python3 .venv/bin/plural-accounts")
     assert not is_plural("vim plural-host")
     assert not is_plural("")
@@ -25,6 +26,7 @@ def test_plural_programs_are_told_from_other_commands() -> None:
 
 def test_only_the_daemon_is_a_daemon() -> None:
     assert is_daemon("plural-host daemon --port 47831")
+    assert is_daemon("plural daemon --port 47831")
     assert not is_daemon("plural-host host --json --workspace /w")
 
 
