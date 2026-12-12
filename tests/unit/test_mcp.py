@@ -279,3 +279,80 @@ async def test_a_changed_config_does_not_use_the_saved_tools(tmp_path: Path) -> 
         assert await settled(hub, "echo") is McpStatus.READY
     finally:
         await hub.close()
+
+
+SLOW = str(Path(__file__).parents[1] / "fixtures" / "slow_mcp.py")
+
+
+def napping_hub(tmp_path: Path, spec: ServerSpec, idle: float) -> McpHub:
+    return McpHub(
+        workspace=tmp_path,
+        home=tmp_path / "home",
+        logs=tmp_path / "logs",
+        builtin={BROWSER_SERVER: spec},
+        idle={BROWSER_SERVER: idle},
+    )
+
+
+async def test_an_idle_builtin_server_stops_and_its_next_call_starts_it(tmp_path: Path) -> None:
+    hub = napping_hub(tmp_path, echo_spec(), idle=0.3)
+    changes: list[None] = []
+    hub._on_change = lambda: changes.append(None)  # pyright: ignore[reportPrivateUsage]
+    hub.start()
+    server = hub._servers[BROWSER_SERVER]  # pyright: ignore[reportPrivateUsage]
+    try:
+        assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
+        seen = len(changes)
+        for _ in range(200):
+            if server.parked and server.task is None:
+                break
+            await asyncio.sleep(0.05)
+        assert server.parked
+        assert server.task is None
+        # Still offered as it was, and the app was not told anything changed.
+        view = next(view for view in hub.views() if view.name == BROWSER_SERVER)
+        assert view.status is McpStatus.READY
+        assert view.tools == 2
+        assert len(changes) == seen
+        tool = next(t for t in hub.tools() if t.name.endswith("__echo"))
+        result = await tool.prepare({"text": "back"}).execute(None)  # pyright: ignore[reportArgumentType]
+        assert result.content == "echo: back"
+        assert server.task is not None
+        assert not server.parked
+    finally:
+        await hub.close()
+
+
+async def test_a_server_in_the_middle_of_a_call_is_not_stopped(tmp_path: Path) -> None:
+    hub = napping_hub(tmp_path, ServerSpec(command=sys.executable, args=[SLOW]), idle=0.2)
+    hub.start()
+    server = hub._servers[BROWSER_SERVER]  # pyright: ignore[reportPrivateUsage]
+    try:
+        assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
+        # Longer than the server may idle, so a nap comes due while the call runs.
+        result = await hub.call(BROWSER_SERVER, "wait", {"seconds": 1.0})
+        assert result.content == "waited"
+        assert not server.parked
+        # And the idle time counts from when the call ended.
+        await asyncio.sleep(0.1)
+        assert not server.parked
+    finally:
+        await hub.close()
+
+
+async def test_a_configured_server_in_the_builtins_place_never_naps(tmp_path: Path) -> None:
+    (tmp_path / ".mcp.json").write_text(
+        json.dumps(
+            {"mcpServers": {BROWSER_SERVER: {"command": sys.executable, "args": [ECHO, "x"]}}}
+        )
+    )
+    hub = napping_hub(tmp_path, echo_spec(), idle=0.1)
+    hub.start()
+    server = hub._servers[BROWSER_SERVER]  # pyright: ignore[reportPrivateUsage]
+    try:
+        assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
+        await asyncio.sleep(0.4)
+        assert not server.parked
+        assert server.task is not None
+    finally:
+        await hub.close()

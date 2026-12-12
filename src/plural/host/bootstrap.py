@@ -13,7 +13,7 @@ import structlog
 from plural.agent.context.context import ContextBuilder, Environment
 from plural.agent.context.telemetry import RequestDump
 from plural.agent.loop.loop import AgentLoop, LoopLimits
-from plural.agent.mcp import BROWSER_SERVER, McpHub, browser_spec
+from plural.agent.mcp import BROWSER_IDLE_S, BROWSER_SERVER, McpHub, browser_spec
 from plural.agent.providers.base import LLMProvider
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
@@ -427,6 +427,7 @@ async def _assemble(
             if settings.browser not in {"", "off"}
             else None
         ),
+        idle={BROWSER_SERVER: BROWSER_IDLE_S},
     )
     tools.add_source(mcp, exposure=Exposure.DEFERRED)
     mcp.start()
