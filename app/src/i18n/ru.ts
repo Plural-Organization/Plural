@@ -187,6 +187,7 @@ export const ru: Record<string, string> = {
   "Copy": "Копировать",
   "Copy the invite code": "Скопировать код",
   "Copy the terminal line": "Скопировать команду",
+  "A terminal opened on this computer to run {command}.": "На этом компьютере открылся терминал, чтобы выполнить {command}.",
   "Could not reach the relay. Check your connection and try again.": "Не удалось связаться с relay. Проверьте соединение и попробуйте снова.",
   "Creating…": "Создаём…",
   "Done": "Готово",

@@ -218,6 +218,7 @@ export const kk: Record<string, string> = {
   "Copy": "Көшіру",
   "Copy the invite code": "Кодты көшіру",
   "Copy the terminal line": "Терминал жолын көшіру",
+  "A terminal opened on this computer to run {command}.": "{command} орындау үшін осы компьютерде терминал ашылды.",
   "Could not reach the relay. Check your connection and try again.": "Relay-ге қосылу мүмкін болмады. Байланысты тексеріп, қайталаңыз.",
   "Creating…": "Құрылуда…",
   "Done": "Дайын",

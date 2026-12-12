@@ -218,6 +218,7 @@ export const zh: Record<string, string> = {
   "Copy": "复制",
   "Copy the invite code": "复制邀请码",
   "Copy the terminal line": "复制终端命令",
+  "A terminal opened on this computer to run {command}.": "已在这台电脑上打开终端来运行 {command}。",
   "Could not reach the relay. Check your connection and try again.": "无法连接中继。请检查网络后重试。",
   "Creating…": "正在创建…",
   "Done": "完成",
