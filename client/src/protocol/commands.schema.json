@@ -1089,6 +1089,16 @@
       },
       "type": "object"
     },
+    "InboxKind": {
+      "enum": [
+        "message",
+        "ask",
+        "task",
+        "review",
+        "handoff"
+      ],
+      "type": "string"
+    },
     "InboxStart": {
       "description": "The host puts a colleague's inbox item to work in this room (ADR 0026).\n\nThe prompt runs as a guest's: under the room's policy, with the host's approvals, and never with\nthe host's own authority. `item_id` makes a second start of the same item a conflict, except\nfor a draft, which may be asked again. A draft runs read-only and only in a room with no run.",
       "properties": {
@@ -1153,6 +1163,17 @@
           "maxLength": 64,
           "minLength": 1,
           "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InboxKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "mode": {
           "$ref": "#/$defs/InboxStartMode",

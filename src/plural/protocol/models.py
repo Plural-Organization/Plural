@@ -171,6 +171,8 @@ class Provenance(Model):
     # A run that may only read: nothing it does may change or send anything, whatever the room's
     # mode and rules say. It stays on for everything that joins the run (ADR 0026).
     read_only: bool = False
+    # The item asks to hand work over: a read-only draft writes a handoff note, not a reply.
+    handoff: bool = False
     # Another guest's prompt joined the run: no one guest's trust covers it any more.
     mixed: bool = False
 

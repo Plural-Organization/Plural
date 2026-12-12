@@ -99,7 +99,9 @@ class AskSessionTool:
                 "change, such as the backend's API contract when you work on the frontend, or a "
                 "change you need made in their repo. It lands in their inbox: they choose when and "
                 "how to answer, so the answer can take a while, and their rules apply to what "
-                "their agent does. You get what they answer. "
+                "their agent does. You get what they answer, and this run waits for it. If the "
+                "answer is not needed now, or the person's session is not running, use "
+                "ask_colleague instead: it goes to their inbox and nothing waits. "
                 f"Sessions now: {listed or 'none of your organization is running one'}."
             ),
             parameters=parameters,
@@ -122,7 +124,11 @@ class AskSessionTool:
             found = next((item for item in await self._desk.refresh() if item.label == label), None)
         if found is None:
             listed = ", ".join(item.label for item in self._desk.known()) or "none running"
-            raise ToolError(f"no session {label} in your organization; running: {listed}")
+            raise ToolError(
+                f"no session {label} in your organization; running: {listed}. To reach a person "
+                "whose session is not running, use ask_colleague with their name: it goes to their "
+                "inbox and nothing waits for them (kind handoff asks them to hand their work over)"
+            )
         return await self._run(found, request, ctx)
 
     async def _run(self, session: OrgSession, request: str, ctx: ToolCtx) -> ToolResult:

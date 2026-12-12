@@ -3495,6 +3495,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           },
           "attachments": [],
@@ -3621,6 +3622,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         }
@@ -3711,6 +3713,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -3755,6 +3758,7 @@
             "initiator_role": "participant",
             "origin": "direct",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           },
           "attachments": [],
@@ -3856,6 +3860,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -3912,6 +3917,7 @@
             "initiator_role": "participant",
             "origin": "direct",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           },
           "attachments": [],
@@ -4019,6 +4025,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4175,6 +4182,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4324,6 +4332,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4468,6 +4477,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4617,6 +4627,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4763,6 +4774,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4909,6 +4921,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5062,6 +5075,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5229,6 +5243,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5332,6 +5347,7 @@
               "initiator_role": "participant",
               "origin": "proposal",
               "read_only": false,
+              "handoff": false,
               "mixed": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
@@ -5416,6 +5432,7 @@
               "initiator_role": "participant",
               "origin": "proposal",
               "read_only": false,
+              "handoff": false,
               "mixed": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
@@ -5453,6 +5470,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5633,6 +5651,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5815,6 +5834,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6037,6 +6057,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6220,6 +6241,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6442,6 +6464,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6654,6 +6677,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6875,6 +6899,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7090,6 +7115,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7300,6 +7326,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7521,6 +7548,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7736,6 +7764,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7951,6 +7980,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -8182,6 +8212,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -8400,6 +8431,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -8631,6 +8663,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -8862,6 +8895,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9108,6 +9142,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9362,6 +9397,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9604,6 +9640,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9860,6 +9897,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -10113,6 +10151,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -10246,6 +10285,7 @@
               "initiator_role": "participant",
               "origin": "proposal",
               "read_only": false,
+              "handoff": false,
               "mixed": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
@@ -10330,6 +10370,7 @@
               "initiator_role": "participant",
               "origin": "proposal",
               "read_only": false,
+              "handoff": false,
               "mixed": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
@@ -10421,6 +10462,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -10685,6 +10727,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -10813,6 +10856,7 @@
             "initiator_role": "participant",
             "origin": "direct",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           },
           "attachments": [],
@@ -10968,6 +11012,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },

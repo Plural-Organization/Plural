@@ -1,7 +1,7 @@
-// `/ask @name text`, `/task`, `/review` and `/tell`: work for a colleague, sent through the hub's inbox (ADR 0026).
+// `/ask @name text`, `/task`, `/review`, `/handoff` and `/tell`: work for a colleague, sent through the hub's inbox (ADR 0026).
 import type { InboxKind, OrgMember } from "./protocol/hub";
 
-export const SEND_COMMANDS = { ask: "ask", task: "task", review: "review", tell: "message" } as const satisfies Record<string, InboxKind>;
+export const SEND_COMMANDS = { ask: "ask", task: "task", review: "review", handoff: "handoff", tell: "message" } as const satisfies Record<string, InboxKind>;
 export type SendCommand = keyof typeof SEND_COMMANDS;
 
 export const isSendCommand = (name: string): name is SendCommand => Object.hasOwn(SEND_COMMANDS, name);

@@ -57,6 +57,11 @@ export type PermissionMode = "default" | "accept_edits" | "plan" | "auto" | "dan
 export type ChatMode = "mention" | "all";
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "InboxKind".
+ */
+export type InboxKind = "message" | "ask" | "task" | "review" | "handoff";
+/**
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "PolicyAction".
  */
 export type PolicyAction = "allow" | "ask" | "deny";
@@ -796,6 +801,7 @@ export interface InboxStart {
   from_account: string;
   from_name: string;
   item_id: string;
+  kind?: InboxKind | null;
   mode?: "work" | "draft";
   text: string;
   type?: "inbox.start";

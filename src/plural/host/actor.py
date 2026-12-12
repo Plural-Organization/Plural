@@ -288,7 +288,7 @@ from plural.protocol.events import (
     TrustedChanged,
     UsageRecorded,
 )
-from plural.protocol.hub import RoomQuestion
+from plural.protocol.hub import InboxKind, RoomQuestion
 from plural.protocol.models import (
     BOARD_DECIMALS,
     Actor,
@@ -2208,7 +2208,9 @@ class SessionActor:
             text=item_text(command.text, command.attachments),
             delivery=command.delivery,
             attachments=(),
-            provenance=from_inbox(sender.id, sender.role, read_only=draft),
+            provenance=from_inbox(
+                sender.id, sender.role, read_only=draft, handoff=command.kind is InboxKind.HANDOFF
+            ),
             client_request_id=command.client_request_id,
         )
 

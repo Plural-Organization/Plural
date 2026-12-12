@@ -257,3 +257,30 @@ def test_leaving_the_organization_takes_the_items_along() -> None:
     send(hub, "a_own", org, "a_col")
     assert hub.send("a_col", "DELETE", f"/v1/orgs/{org}/members/a_col").status_code == 204
     assert inbox(hub, "a_col") == []
+
+
+def sent(hub: Hub, who: str) -> list[Any]:
+    return hub.send(who, "GET", "/v1/inbox/sent").json()["items"]
+
+
+def test_a_handoff_is_its_own_kind() -> None:
+    hub, org = team()
+    made = send(hub, "a_own", org, "a_col", kind="handoff")
+    assert made.status_code == 201
+    assert [item["kind"] for item in inbox(hub, "a_col")] == ["handoff"]
+
+
+def test_the_sender_follows_what_they_sent_and_never_sees_a_snooze() -> None:
+    hub, org = team()
+    asked = send(hub, "a_own", org, "a_col").json()
+    told = send(hub, "a_own", org, "a_col", kind="handoff").json()
+    assert [i["id"] for i in sent(hub, "a_own")] == [asked["id"], told["id"]]
+    assert sent(hub, "a_col") == [], "what came to me is not what I sent"
+
+    later = (START + timedelta(days=1)).isoformat()
+    assert act(hub, "a_col", told["id"], verb="snooze", snooze_until=later).status_code == 200
+    assert act(hub, "a_col", asked["id"], verb="answer", text="it reads the token").status_code == 200
+    states = {i["id"]: (i["state"], i["snoozed_until"]) for i in sent(hub, "a_own")}
+    assert states == {asked["id"]: ("answered", None), told["id"]: ("seen", None)}
+    # The hub's reply is the answerer's, but it is no send of theirs to follow.
+    assert sent(hub, "a_col") == []

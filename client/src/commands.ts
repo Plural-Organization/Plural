@@ -52,6 +52,7 @@ const SPECS = [
   { name: "ask", usage: "/ask <question> · /ask give", description: "ask the host's agent about this session, then hand the answer to yours (host: /ask share off|ask|team)", kind: "local", describe: { web: "send a question to a colleague's inbox: /ask @name <question>" } },
   { name: "task", usage: "/task @name <work>", description: "send work to a colleague's inbox; it runs only when they start it, under their approvals", kind: "local", surfaces: ["web"] },
   { name: "review", usage: "/review @name <what to check>", description: "ask a colleague to check a branch, a diff or a room", kind: "local", surfaces: ["web"] },
+  { name: "handoff", usage: "/handoff @name <what to hand over>", description: "ask a colleague to hand their work over to you: the branch, what is done and what is left; nothing waits for them", kind: "local", surfaces: ["web"] },
   { name: "tell", usage: "/tell @name <message>", description: "leave a note in a colleague's inbox; nothing is asked of them", kind: "local", surfaces: ["web"] },
   { name: "handover", usage: "/handover <name> | cancel", description: "hand the host to a participant on their computer; the room and the conversation go with it", hostOnly: true, kind: "local" },
   { name: "approver", usage: "/approver [add|rm <name>]", description: "let a participant answer tool calls when you are away (once or refuse, never a rule)", hostOnly: true, kind: "local" },

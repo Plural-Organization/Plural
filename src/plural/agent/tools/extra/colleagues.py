@@ -23,7 +23,7 @@ from plural.protocol.models import ToolRisk
 
 ASK_COLLEAGUE_TOOL: Final = "ask_colleague"
 MAX_TEXT: Final = 8000
-Kind = Literal["ask", "task", "review", "message"]
+Kind = Literal["ask", "task", "review", "message", "handoff"]
 
 
 class NotSent(Exception):
@@ -42,7 +42,8 @@ class AskColleagueArgs(ToolArgs):
         default="ask",
         description=(
             "ask: a question that needs an answer. task: work to do. review: something to "
-            "check. message: a note that asks nothing."
+            "check. message: a note that asks nothing. handoff: ask them to hand over their "
+            "work in progress (the branch, what is done and what is left) so you can go on."
         ),
     )
     text: str = Field(
@@ -65,9 +66,11 @@ class AskColleagueTool:
         return ToolSchema(
             name=ASK_COLLEAGUE_TOOL,
             description=(
-                "Put a question, a task, a review request or a note in a colleague's inbox. "
-                "They decide when and how to handle it; nothing runs on their side until they "
-                "say so, and you get no answer back in this run. The host approves each send."
+                "Put a question, a task, a review request, a handoff request or a note in a "
+                "colleague's inbox. They decide when and how to handle it; nothing runs on their "
+                "side until they say so, and you get no answer back in this run: send it and go "
+                "on, their answer reaches the person's inbox. Use it when their session is not "
+                "running or the answer is not needed now. The host approves each send."
             ),
             parameters=args_schema(AskColleagueArgs),
         )

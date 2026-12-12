@@ -64,6 +64,8 @@ class Hub:
         self.posted: list[tuple[str, bytes]] = []
         self.same_name = same_name
         self.refuse: HubRefused | None = None
+        # A hub from before the handoff kind: it does not know the value.
+        self.old = False
 
     @staticmethod
     def member(account: str, name: str, org: str) -> dict[str, object]:
@@ -91,6 +93,8 @@ class Hub:
         if method == "POST":
             if self.refuse:
                 raise self.refuse
+            if self.old and b'"kind":"handoff"' in data:
+                raise HubRefused(422, "validation_failed", "kind: not a valid value")
             assert idempotency_key is not None
             self.posted.append((path, data))
             return b"{}"
@@ -139,3 +143,27 @@ async def test_the_hubs_refusal_reaches_the_agent() -> None:
     hub.refuse = HubRefused(429, "open_limit", "too many open")
     with pytest.raises(NotSent, match="too many open"):
         await HubColleagues(hub).send("aigerim", "ask", "hi", None)  # type: ignore[arg-type]
+
+
+async def test_a_handoff_goes_as_its_own_kind() -> None:
+    hub = Hub()
+    await HubColleagues(hub).send("aigerim", "handoff", "the sidebar redesign", "r_9")  # type: ignore[arg-type]
+    ((_, body),) = hub.posted
+    assert b'"kind":"handoff"' in body
+
+
+async def test_a_hub_without_the_handoff_kind_gets_a_task_that_says_what_it_is() -> None:
+    hub = Hub()
+    hub.old = True
+    await HubColleagues(hub).send("aigerim", "handoff", "the sidebar redesign", None)  # type: ignore[arg-type]
+    ((_, body),) = hub.posted
+    assert b'"kind":"task"' in body
+    assert b"Hand over your work" in body and b"the sidebar redesign" in body
+
+
+async def test_only_a_handoff_is_sent_again_as_a_task() -> None:
+    hub = Hub()
+    hub.refuse = HubRefused(422, "validation_failed", "text too long")
+    with pytest.raises(NotSent, match="text too long"):
+        await HubColleagues(hub).send("aigerim", "task", "hi", None)  # type: ignore[arg-type]
+    assert hub.posted == []
