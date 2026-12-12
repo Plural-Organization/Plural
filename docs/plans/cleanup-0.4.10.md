@@ -10,9 +10,9 @@ Line numbers are at `origin/main` `28761d28` (release 0.4.8). They will drift; s
 2. **Wave 2, before device pairing:**
    - Now, on `main`: separate the token desk, the hub-id helpers and the writers file from admission, and route "who holds the host's rights" through one question.
    - After 0.4.9 merges: take the 330 lines of admission out of `actor.py`.
-3. **TUI removal, 0.4.10 then 0.4.11:**
-   - 0.4.10: deprecate the TUI and move the thin `plural` CLI into the Python CLI.
-   - 0.4.11: delete `tui/` (about 16k lines) and what only it used in `engine/` and `client/`.
+3. **TUI removal, all in 0.4.10:**
+   - Delete `tui/` (about 16k lines) and what only it used in `engine/` and `client/`.
+   - The Python CLI becomes the only `plural`.
    - This makes several wave 3 items smaller or removes them.
 4. **Wave 3, after each release merge:**
    - Split `actor.py`, `plugins.py`, `SessionView.tsx`, both `App.tsx` files and `bootstrap._assemble`.
@@ -181,12 +181,13 @@ Leave these as they are: the docstrings that are long next to one-line bodies (`
 
 ---
 
-## TUI removal (0.4.10 deprecate, 0.4.11 delete)
+## TUI removal (one step, in 0.4.10)
 
 Agreed with the maintainers:
 - The interactive terminal UI goes: the chat, panels, picker, onboarding and the rest of `tui/`. That is 118 files, about 16,200 lines of TS/TSX.
-- The team uses the desktop app and the web app.
-- Linux, WSL and headless devbox hosts still need a command line for `login`, `update`, `stop` and starting a host. So the thin CLI moves into the Python CLI, which takes the name `plural`.
+- Nobody uses it: the team runs the desktop app and the web app.
+- It goes in one release, with no deprecation step first.
+- Linux, WSL and headless devbox hosts still need a command line for `login`, `stop` and starting a host. The Python CLI already has those commands and becomes the only `plural`.
 
 ### What exists today
 
@@ -207,7 +208,7 @@ Agreed with the maintainers:
 - `engine/src/daemon-forward.ts`, `engine/src/daemon-start.ts`, `engine/src/host-process.ts`;
 - through them, also `daemon-routes`, `paths`, `private-dir` and `control`.
 
-Only the TUI uses `agent`, `credentials`, `extras`, `options`, `presets`, `sessions`, `settings`, `share`, `theme`, `tools` and `tunnel`. Those go in 0.4.11; check each once more against `app/` and `desktop/` then.
+Only the TUI uses `agent`, `credentials`, `extras`, `options`, `presets`, `sessions`, `settings`, `share`, `theme`, `tools` and `tunnel`. They go with the TUI; check each once more against `app/` and `desktop/` in the same PR.
 
 `engine/src/host-process.ts:22` runs `plural-host` by name unless `PLURAL_HOST_CMD` is set. `desktop/electron/services.ts` and `coalesce.ts` assume the same.
 
@@ -223,36 +224,29 @@ Only the TUI uses `agent`, `credentials`, `extras`, `options`, `presets`, `sessi
 | `relay`, `doctor`, `export`, `sessions`, `rm`, `daemon`, `bridge`, `remote` | Python already: `cli/main.py:502,626,714,738,819,850`, `cli/bridge.py`, `cli/remote.py` | Unchanged |
 | `plural [prompt]`: start a host here and open the TUI | TS: `tui/src/cli.tsx:463` → `run()` | `plural host` already starts a host (`cli/main.py:107`). It needs to print the link (and open it in the browser on a desktop). The prompt argument goes, or becomes `--prompt`. |
 | `plural import claude[:id]` | TS, but it only adds `--import` to the host's arguments (`engine/src/options.ts:125–131`) | `plural host --import …` (the host already takes `--import`, `cli/main.py:138`). |
-| `plural update [--check]` | TS: `tui/src/update.ts` (189 lines). Asks the GitHub releases API, then downloads and runs `install.sh` (`:4–5,56`) | **Port it to Python.** It is small: version check plus run the installer. |
+| `plural update [--check]` | TS: `tui/src/update.ts` (189 lines). Asks the GitHub releases API, then downloads and runs `install.sh` (`:4–5,56`) | **Not ported for now.** The docs tell users to rerun `install.sh`. Record it in the code as `shortcut: update = rerun install.sh, port it if Linux users ask`. |
 | `plural join <link>` | TS: opens the TUI in a room (`cli.tsx:458`) | Goes. Open the link in the browser. Say so in the release notes. |
 | `plural -r`, `-c` (resume, continue) | TS, TUI only | Goes. The desktop and web apps list sessions. |
 | `plural --version` | TS | **Add it to the Python CLI**: today it shows the version only inside the `doctor` and `host` JSON (`cli/main.py:355`), with no `--version` flag. |
 | `plural --selftest` | TS, a renderer probe used by CI (`ci.yml:72–73`) | Goes with the TUI. |
 
-### 0.4.10: deprecate, and move the thin CLI
+### The 0.4.10 change, one release
 
 | Item | Size | Risk |
 |---|---|---|
-| Rename the Python CLI from `plural-host` to `plural` (`pyproject.toml:47`, `typer.Typer(name=…)` at `cli/main.py:73`, `prog_name` at `:282`). **Keep `plural-host` as a second name** at least until 0.4.12. `engine/src/host-process.ts:22`, the desktop app and users' scripts call it by that name, and a desktop app from 0.4.10 must still find its host after the update. | S | **High** if the old name is dropped; Low with the alias |
-| Add `plural update [--check]` and `plural --version` to the Python CLI (port `tui/src/update.ts`). | M | Med (self-update of a frozen binary) |
-| `plural host` prints the room link and opens it in the browser on a desktop. | S | Low |
-| `install.sh`: install the frozen Python build as `plural`, with `plural-host` as a link to it. Stop downloading the Bun binary. Remove an old Bun-built `plural` on upgrade; the existing `ours=…` / other-copies check at `install.sh:375–394` already finds copies on `PATH`. | M | **Med**: users who installed with an old `install.sh` get their `plural` replaced |
-| `release.yml`: keep the Bun `plural` build for this one release (so `plural update` from 0.4.9 still finds an asset), but publish the Python build under the `plural-*` asset names too. Or decide that 0.4.9 users reinstall with `install.sh`. **Decide this before the release.** | M | High |
-| Help strings that name `plural-host`: `cli/main.py:324,571`, `bridge/bridge.py:355,471`, `host/takeover.py:4`. Change them to `plural`. | S | Low |
-| Docs: about 60 lines name `plural-host` or TUI-only commands. `docs/usage.md` (29) and `docs/self-hosting.md` (12) have the most; then `development.md` (6), `plugins.md` (5), `protocol.md` (4), `README.md`, `configuration.md` and `chat-bridge.md` (1 each). `docs/REPO_OVERVIEW.md` (4) is deleted in wave 1 anyway. | M | Low |
-| Release notes: the TUI is deprecated and goes in 0.4.11. `plural join` becomes opening the link. `plural -r`/`-c` become the session list in the apps. | S | Low |
-
-### 0.4.11: delete
-
-| Item | Size | Risk |
-|---|---|---|
-| The `tui/` workspace (118 files, about 16.2k lines) and its entry in the root `package.json` workspaces. | L | Low (nothing imports it) |
-| `ci.yml:62,63,70–73`: TUI typecheck, test, build, the native renderer install and `--selftest`. | S | Low |
-| `release.yml:32` (the TUI version check) and the Bun build job (`:42–72`). `scripts/release-downloads.sh:5` counts `plural` tarballs; align it and `.github/workflows/downloads.yml`. | M | Med (release pipeline; do a dry run) |
-| The `tui` keyword in `pyproject.toml:9`. | S | Low |
-| Engine modules only the TUI used (list above, 1,209 of `engine/`'s 2,111 lines today). | M | Med |
-| In `client/`: `src/diff.ts`, the `"tui"` surface and the TUI-only commands in `src/commands.ts`, and other exports with no remaining user (run the dead-export sweep from 1.4 again). | M | Low |
-| `desktop/docs/development.md:62` and the mention of Bun in `CONTRIBUTING.md` and `development.md`. | S | Low |
+| Expose `plural.cli.main:app` under both names, `plural` and `plural-host` (`pyproject.toml:47`). The Typer name (`cli/main.py:73`) and `prog_name` (`:282`) become `plural`. **Keep `plural-host`**: `engine/src/host-process.ts:22`, the desktop app (`desktop/electron/services.ts`, `coalesce.ts`) and users' scripts call it by that name. | S | Low |
+| Add `plural --version` to the Python CLI. | S | Low |
+| `plural host` prints the room link (and opens it in the browser on a desktop). | S | Low |
+| `install.sh`: remove `install_client` (`:314–316`) and the `plural` entry in the progress loop at `:134`. Install the frozen Python build under both names, with `plural` as a link to `plural-host`. | S | Med (the installer is what everyone runs; try it on macOS and Linux) |
+| Delete the `tui/` workspace (118 files, about 16.2k lines) and its entry in the root `package.json` workspaces. | L | Low (nothing imports it) |
+| `ci.yml:62,63,70–73`: remove the TUI typecheck, test, build, native renderer install and `--selftest`. | S | Low |
+| `release.yml`: remove the TUI version check (`:32`) and the Bun build job (`:42–72`). Align `scripts/release-downloads.sh:5`, which counts `plural` tarballs, and `.github/workflows/downloads.yml`. | M | Med (release pipeline; do a dry run) |
+| Delete the `engine/` modules only the TUI used (list above, 1,209 of `engine/`'s 2,111 lines today). | M | Med |
+| In `client/`: delete `src/diff.ts`, the `"tui"` surface and the TUI-only commands in `src/commands.ts`. Then run the dead-export sweep from 1.4 again. | M | Low |
+| Remove the `tui` keyword in `pyproject.toml:9`. | S | Low |
+| Change help strings that name `plural-host` to `plural`: `cli/main.py:324,571`, `bridge/bridge.py:355,471`, `host/takeover.py:4`. | S | Low |
+| Docs: about 60 lines name `plural-host` or TUI-only commands. `docs/usage.md` (29) and `docs/self-hosting.md` (12) have the most; then `development.md` (6), `plugins.md` (5), `protocol.md` (4), `README.md`, `configuration.md` and `chat-bridge.md` (1 each). Also `desktop/docs/development.md:62` and the mention of Bun in `CONTRIBUTING.md`. `docs/REPO_OVERVIEW.md` (4) is deleted in wave 1 anyway. | M | Low |
+| Release notes. The TUI is gone. `plural join` becomes opening the link in a browser. `plural -r`/`-c` become the session list in the apps. `plural update` becomes rerunning `install.sh`. **Anyone who installed the old Bun-built `plural` (0.4.9 or earlier) reinstalls with `install.sh`**: there is no compatibility for that binary, and nothing is published under its old download names. | S | Low |
 | Keep the settings file name `tui.json` (see above). | | |
 
 **Before deleting**, ask the teammates who commit to `tui/`. Since 2026-11-01 (`git log --since=2026-11-01 --format=%an -- tui`): Tamirlan Kustanaev 34, Ilya Kuleshov 16 (13 + 3 under a second name), suttegi 8. Also check whether any open branch still changes `tui/`; the 0.4.9 stack touches five TUI files (+34 lines).
