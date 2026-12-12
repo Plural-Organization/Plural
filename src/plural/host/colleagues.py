@@ -5,7 +5,7 @@ import json
 import secrets
 from urllib.parse import urlencode
 
-from plural.agent.tools.extra.colleagues import Kind, NotSent
+from plural.agent.tools.extra.colleagues import MAX_TEXT, Kind, NotSent
 from plural.host.hub import HubClient, HubRefused, HubUnreachable
 from plural.protocol.hub import (
     InboxItemCreate,
@@ -14,10 +14,23 @@ from plural.protocol.hub import (
     OrgMemberPage,
 )
 
+HANDOFF_AS_TASK = (
+    "Hand over your work on this so I can go on with it: the branch, whether it is pushed, "
+    "what is done, what is left and how to check it."
+)
+
 
 class HubColleagues:
     def __init__(self, client: HubClient) -> None:
         self._client = client
+
+    async def _post(self, body: InboxItemCreate) -> None:
+        await self._client.forward(
+            "POST",
+            "/v1/inbox/items",
+            body.model_dump_json(exclude_unset=True).encode(),
+            idempotency_key=secrets.token_urlsafe(16),
+        )
 
     async def _pages(self, path: str) -> list[bytes]:
         pages: list[bytes] = []
@@ -56,12 +69,14 @@ class HubColleagues:
                 kind=InboxKind(kind),
                 text=text,
             )
-            await self._client.forward(
-                "POST",
-                "/v1/inbox/items",
-                body.model_dump_json(exclude_unset=True).encode(),
-                idempotency_key=secrets.token_urlsafe(16),
-            )
+            try:
+                await self._post(body)
+            except HubRefused as refused:
+                if body.kind is not InboxKind.HANDOFF or refused.status != 422:
+                    raise
+                # A hub older than the handoff kind takes it as a task that says what it is.
+                as_task = f"{HANDOFF_AS_TASK}\n\n{text}"[:MAX_TEXT]
+                await self._post(body.model_copy(update={"kind": InboxKind.TASK, "text": as_task}))
         except HubRefused as error:
             raise NotSent(f"the hub refused it: {error}") from error
         except HubUnreachable as error:

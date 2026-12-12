@@ -9,7 +9,7 @@ const ASKING = (id: string, initiator: string, folder = false): ApprovalView =>
   ({
     id,
     call: { id: "c1", name: "bash", risk: "exec", subject: "make test", args: {} },
-    provenance: { initiator_id: initiator, initiator_role: "participant", origin: "direct", read_only: false, mixed: false },
+    provenance: { initiator_id: initiator, initiator_role: "participant", origin: "direct", read_only: false, handoff: false, mixed: false },
     timeout_at: "2026-11-26T00:05:00Z",
     suggested_patterns: [],
     warnings: [],
@@ -20,10 +20,10 @@ function room(over: Partial<SessionState> = {}): SessionState {
   return {
     ...emptyState(),
     participants: {
-      p_host: { id: "p_host", name: "Host", role: "host", connected: true },
-      p_alia: { id: "p_alia", name: "Alia", role: "participant", connected: true },
-      p_bek: { id: "p_bek", name: "Bek", role: "participant", connected: true },
-      p_cleo: { id: "p_cleo", name: "Cleo", role: "viewer", connected: true },
+      p_host: { id: "p_host", name: "Host", role: "host", connected: true, sealed: false },
+      p_alia: { id: "p_alia", name: "Alia", role: "participant", connected: true, sealed: false },
+      p_bek: { id: "p_bek", name: "Bek", role: "participant", connected: true, sealed: false },
+      p_cleo: { id: "p_cleo", name: "Cleo", role: "viewer", connected: true, sealed: false },
     },
     ...over,
   };

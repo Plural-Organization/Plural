@@ -11,6 +11,16 @@ export function waitingItems(items: readonly HubInboxItem[], now: number): HubIn
   return items.filter((item) => OPEN.has(item.state) || due(item, now)).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+const FOLLOWED: ReadonlySet<string> = new Set(["new", "seen", "accepted", "snoozed"]);
+
+/** What the person sent and nobody has resolved yet: what they wait on. Newest first. */
+export function waitingOn(sent: readonly HubInboxItem[]): HubInboxItem[] {
+  return sent.filter((item) => FOLLOWED.has(item.state)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+/** A colleague's answer to something this person sent: it can be taken on into a session, by a button only. */
+export const isAnswer = (item: HubInboxItem): boolean => item.kind === "message" && item.reply_to !== null;
+
 const unseen = (items: readonly HubInboxItem[], now: number) => items.filter((item) => item.state === "new" || due(item, now));
 
 export const unseenCount = (items: readonly HubInboxItem[], now: number): number => unseen(items, now).length;
@@ -35,6 +45,8 @@ export function startCommand(item: HubInboxItem, from: string, delivery: "follow
     delivery,
     attachments: item.attachments ?? [],
     mode,
+    // The host picks the draft's instruction by kind: a handoff draft writes a handoff note, not a reply.
+    kind: item.kind,
     ...(mode === "draft" ? { client_request_id: `draft-${item.id}-${Date.now().toString(36)}` } : {}),
   };
 }

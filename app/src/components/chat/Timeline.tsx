@@ -9,6 +9,7 @@ import {
   ChevronRightIcon,
   FileDiffIcon,
   FileTextIcon,
+  FoldVerticalIcon,
   GlobeIcon,
   InfoIcon,
   SearchIcon,
@@ -18,8 +19,9 @@ import {
   WrenchIcon,
   XIcon,
   PanelRightOpenIcon,
+  ReplyIcon,
 } from "lucide-react";
-import { memo, use, useCallback, useMemo, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, memo, use, useCallback, useMemo, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
 import { Markdown } from "./Markdown";
@@ -33,6 +35,8 @@ import { Activity } from "./Activity";
 import { PromptActions, type BranchAction, type VersionStep } from "./PromptActions";
 import { MessageFiles, shownPictures, type FileRef } from "./MessageFiles";
 import { PromptEditor, type EditDraft } from "./PromptEditor";
+import { Mentioned, type MentionName } from "./Mentioned";
+import { OrgProfiles } from "../hub/people";
 import { lang, t } from "~/i18n";
 import { asPluralTool, changedFiles, importedFrom, isNoise, summary, verb, type Imported } from "./work";
 
@@ -67,6 +71,28 @@ export interface MessageExtras {
   editing: Editing | null;
   /** Opens a document of the session in the canvas beside the chat. */
   openDoc: (id: string) => void;
+  /** Answers a colleague's message: tags them and quotes it in the box; null where this person cannot write. */
+  reply: ((name: string, text: string) => void) | null;
+  /** Who a message can tag here, so each `@name` shows in colour. */
+  names: readonly MentionName[];
+}
+
+/** Shown on hover (always on touch): answers the message without typing the tag by hand. */
+function ReplyButton({ onReply, className }: { onReply: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onReply}
+      title={t("Reply")}
+      aria-label={t("Reply")}
+      className={cn(
+        "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 group-hover/chat:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none",
+        className,
+      )}
+    >
+      <ReplyIcon className="size-3.5" />
+    </button>
+  );
 }
 
 type Item<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>;
@@ -98,7 +124,26 @@ export function orbFor(seed: string): CSSProperties {
   return { background: `radial-gradient(circle at ${54 + (hash % 24)}% ${58 + (hash % 19)}%, ${core} 0, ${middle} 34%, transparent 68%), ${base}` };
 }
 
-export function Avatar({ name, className }: { name: string; className?: string }) {
+/** The account behind a participant of the room, when they came with one: their picture shows instead of an orb. */
+export const RoomAccounts = createContext<(participant: string) => string | null>(() => null);
+
+const HUB_PARTICIPANT = "p_hub_";
+const accountReaders = new Map<string, (participant: string) => string | null>();
+/** Who is behind each participant: one who came through the hub carries their account in their id; the host's seat is `host`'s. Kept per host so rows do not draw again. */
+export function roomAccounts(host: string | null): (participant: string) => string | null {
+  const key = host ?? "";
+  let found = accountReaders.get(key);
+  if (found === undefined) {
+    found = (participant) => (participant.startsWith(HUB_PARTICIPANT) ? participant.slice(HUB_PARTICIPANT.length) : participant === "p_host" ? host : null);
+    accountReaders.set(key, found);
+  }
+  return found;
+}
+
+export function Avatar({ name, className, participant }: { name: string; className?: string; participant?: string }) {
+  const account = use(RoomAccounts)(participant ?? "");
+  const picture = account === null ? null : (use(OrgProfiles)[account]?.avatar ?? null);
+  if (picture) return <img src={picture} alt="" title={name} draggable={false} className={cn("inline-block size-5 shrink-0 rounded-full object-cover", className)} />;
   return <span className={cn("inline-block size-5 shrink-0 rounded-full shadow-[inset_0_1px_1px_rgb(255_255_255/45%),0_1px_2px_rgb(0_0_0/30%)]", className)} style={orbFor(name)} title={name} aria-hidden />;
 }
 
@@ -135,11 +180,12 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
     <div className={cn("group flex flex-col gap-1.5", mine ? "items-end" : "items-start")} data-prompt-id={item.id}>
       {!mine ? (
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Avatar name={item.name} />
+          <Avatar name={item.name} participant={item.participantId} />
           <span className="font-medium text-foreground/80">{item.name}</span>
           {item.role !== "host" ? <span className="text-guest-foreground">{t("guest")}</span> : null}
           {item.viaProposal ? <span>· {t("approved by the host")}</span> : null}
           {item.viaInbox ? <span>· {t("from the host's inbox")}</span> : null}
+          {extras?.reply ? <ReplyButton className="size-5" onReply={() => extras.reply?.(item.name, shownText)} /> : null}
         </div>
       ) : null}
       {shownFiles.length > 0 ? <MessageFiles files={shownFiles} mine={mine} onFetch={fetch} onOpen={extras ? (id) => extras.openPictures(pictures, Math.max(0, pictures.findIndex((file) => file.id === id))) : undefined} /> : null}
@@ -155,7 +201,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
           data-user-message-bubble=""
         >
           {item.via ? <span className="me-1 font-mono text-xs text-muted-foreground">/{item.via}</span> : null}
-          {shownText.trim() === "" ? null : <MessageText text={shownText} anchor={item.id} />}
+          {shownText.trim() === "" ? null : <MessageText text={shownText} anchor={item.id} names={extras?.names} />}
         </div>
       ) : null}
       {pending ? (
@@ -181,17 +227,17 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
 
 // A message's own text, with the parts it quotes set apart. `anchor` names it for the selections people share: the
 // same words, in the same order, as on every other screen of the room.
-function MessageText({ text, anchor }: { text: string; anchor: string }) {
+function MessageText({ text, anchor, names = [] }: { text: string; anchor: string; names?: readonly MentionName[] }) {
   return (
     <span className="block" data-anchor={anchor}>
       {segments(text).map((segment, index) =>
         segment.quote ? (
           <blockquote key={index} className="my-1 border-s-2 border-foreground/25 ps-2.5 text-muted-foreground">
-            {segment.text}
+            <Mentioned text={segment.text} names={names} />
           </blockquote>
         ) : (
           <span key={index} className="block">
-            {segment.text}
+            <Mentioned text={segment.text} names={names} />
           </span>
         ),
       )}
@@ -199,10 +245,10 @@ function MessageText({ text, anchor }: { text: string; anchor: string }) {
   );
 }
 
-const ChatRow = memo(function ChatRow({ item }: { item: Item<"chat"> }) {
+const ChatRow = memo(function ChatRow({ item, onReply, names }: { item: Item<"chat">; onReply: ((name: string, text: string) => void) | null; names?: readonly MentionName[] }) {
   return (
-    <div className={cn("flex items-start gap-1.5", item.mine && "flex-row-reverse")}>
-      <Avatar name={item.name} />
+    <div className={cn("group/chat flex items-start gap-1.5", item.mine && "flex-row-reverse")}>
+      <Avatar name={item.name} participant={item.authorId} />
       <div className={cn("flex min-w-0 max-w-[75%] flex-col items-start gap-1.5", item.mine && "items-end")}>
         <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
           <span className="font-medium text-foreground/80">{item.mine ? t("You") : item.name}</span>
@@ -220,9 +266,10 @@ const ChatRow = memo(function ChatRow({ item }: { item: Item<"chat"> }) {
             item.mentioned ? "bg-primary/8 ring-primary/35" : item.mine ? "bg-message text-message-foreground ring-transparent" : "bg-card/80 ring-foreground/8",
           )}
         >
-          <MessageText text={item.text} anchor={item.id} />
+          <MessageText text={item.text} anchor={item.id} names={names} />
         </div>
       </div>
+      {!item.mine && onReply !== null ? <ReplyButton className="mt-6.5" onReply={() => onReply(item.name, item.text)} /> : null}
     </div>
   );
 });
@@ -364,7 +411,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         </div>
       ) : null}
       {open && canOpen && diffText ? (
-        <DiffView text={diffText} fallbackPath={item.call.subject} />
+        <div className="animate-reveal"><DiffView text={diffText} fallbackPath={item.call.subject} /></div>
       ) : open && canOpen ? (
         <>
         {tail ? (
@@ -374,7 +421,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         ) : null}
         <pre
           className={cn(
-            "ms-7 mt-1 mb-2 max-h-80 overflow-auto rounded-lg bg-code px-3 py-2 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset",
+            "ms-7 mt-1 mb-2 max-h-80 animate-reveal overflow-auto rounded-lg bg-code px-3 py-2 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset",
             // A diff keeps its columns; anything else wraps, so an error message reads whole.
             showDiff ? "whitespace-pre" : "whitespace-pre-wrap wrap-break-word",
           )}
@@ -434,7 +481,7 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
         </button>
       ) : null}
       {canFold ? (
-        <div id={regionId} hidden={!unfolded} className="flex min-w-0 flex-col">
+        <div id={regionId} hidden={!unfolded} className="flex min-w-0 animate-reveal flex-col">
           {unfolded ? items.slice(0, foldable).map(row) : null}
         </div>
       ) : null}
@@ -518,7 +565,7 @@ function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem
           ) : null}
         </span>
       </button>
-      <div id={regionId} hidden={!unfolded} className="ms-3 flex min-w-0 flex-col gap-1 border-s border-foreground/8 ps-2">
+      <div id={regionId} hidden={!unfolded} className="ms-3 flex animate-reveal min-w-0 flex-col gap-1 border-s border-foreground/8 ps-2">
         {unfolded ? steps.map(render) : null}
       </div>
       {!unfolded && standing.length > 0 ? <div className="flex min-w-0 flex-col">{standing.map((item) => toolRow(item, rows, item === endedOn))}</div> : null}
@@ -623,6 +670,31 @@ const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
     >
       <Icon className="mt-0.5 size-3.5 shrink-0" />
       <span className={cn("min-w-0 whitespace-pre-wrap wrap-break-word", long && "font-mono text-foreground/85")}>{item.text}</span>
+    </div>
+  );
+});
+
+/** How many tokens a compaction summarized, from its note ("120k tokens" live, "120000 tokens" in history). */
+export function compactedTokens(text: string): string | null {
+  const found = /(\d[\d.,]*)(k|m)?\s*tokens/i.exec(text);
+  if (!found) return null;
+  if (found[2]) return `${found[1]}${found[2].toLowerCase()}`;
+  const count = Number(found[1]!.replace(/[,.]/g, ""));
+  if (!Number.isFinite(count)) return null;
+  return count >= 1_000_000 ? `${(count / 1_000_000).toFixed(1)}m` : count >= 1000 ? `${Math.round(count / 1000)}k` : String(count);
+}
+
+/** A compaction is the room's bookkeeping, not part of anyone's answer: a quiet divider where it happened. */
+const CompactionRow = memo(function CompactionRow({ item }: { item: Item<"notice"> }) {
+  const tokens = compactedTokens(item.text);
+  return (
+    <div role="separator" aria-label={t("Context compacted")} className="flex animate-fade-in items-center gap-3 py-1 text-2xs text-muted-foreground">
+      <span className="h-px flex-1 bg-linear-to-r from-transparent to-foreground/10" />
+      <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2.5 py-1 ring-1 ring-foreground/8 ring-inset">
+        <FoldVerticalIcon className="size-3" />
+        <span>{tokens ? t("Context compacted · {tokens} tokens summarized", { tokens }) : t("Context compacted")}</span>
+      </span>
+      <span className="h-px flex-1 bg-linear-to-l from-transparent to-foreground/10" />
     </div>
   );
 });
@@ -733,9 +805,10 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
       if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={() => rows.toggle(item.id)} />;
       return <TeammateRow key={item.id} item={item} />;
     case "chat":
-      return <ChatRow key={item.id} item={item} />;
+      return <ChatRow key={item.id} item={item} onReply={extras?.reply ?? null} names={extras?.names} />;
     case "notice":
-      return extras?.hidden.has(item.id) ? null : <NoticeRow key={item.id} item={item} />;
+      if (extras?.hidden.has(item.id)) return null;
+      return item.code === "compacted" ? <CompactionRow key={item.id} item={item} /> : <NoticeRow key={item.id} item={item} />;
     case "briefing":
       return <CardRow key={item.id} anchor={item.id} title={item.update ? t("Briefing from {name} (update)", { name: item.from }) : t("Briefing from {name}", { name: item.from })} text={item.text} />;
     case "shown":

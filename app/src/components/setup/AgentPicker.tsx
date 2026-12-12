@@ -1,7 +1,7 @@
 // Choose the AI the agent runs on: agent apps signed in with their own account, API keys, or a
 // model on this computer. Every provider Plural knows, with its mark and what it still needs.
 import { Alert, Chip, Description, Input, Label, ListBox, SearchField, Select, Tabs, TextField, type Key } from "@heroui/react";
-import { DownloadIcon, LogInIcon, PlayIcon } from "lucide-react";
+import { ChevronRightIcon, DownloadIcon, LogInIcon, PlayIcon } from "lucide-react";
 import { t } from "~/i18n";
 import { useMemo, useState } from "react";
 import { cn } from "~/lib/utils";
@@ -32,6 +32,17 @@ const STATE: Record<string, { label: string; color: "success" | "warning" | "acc
   needs_sdk: { label: "Needs its SDK", color: "accent" },
   needs_sign_in: { label: "Sign in", color: "warning" },
   needs_server: { label: "Not running", color: "danger" },
+};
+
+// The colour of a card's status line.
+const TONE: Record<string, string> = {
+  current: "text-primary",
+  ready: "text-success",
+  needs_key: "text-warning",
+  needs_sign_in: "text-warning",
+  needs_sdk: "text-muted-foreground",
+  needs_install: "text-muted-foreground",
+  needs_server: "text-destructive",
 };
 
 export function ReadyBadge({ state }: { state: string }) {
@@ -83,7 +94,7 @@ export function AgentPicker({ catalog, onChanged, compact = false }: { catalog: 
             </SearchField.Group>
           </SearchField>
         ) : null}
-        <div role="radiogroup" aria-label={t("Providers")} className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2">
+        <div role="radiogroup" aria-label={t("Providers")} className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2.5">
           {list.map((item) => {
             const current = catalog.current.preset === item.id;
             const ready = item.readiness.state === "ready";
@@ -96,21 +107,20 @@ export function AgentPicker({ catalog, onChanged, compact = false }: { catalog: 
                 onClick={() => setPicked(item.id)}
                 title={item.hint}
                 className={cn(
-                  "group relative flex min-w-0 items-center gap-2.5 rounded-xl border bg-card p-2 pe-2.5 text-left outline-none transition hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring",
-                  picked === item.id && "border-primary ring-2 ring-primary/25",
+                  "provider-card group relative flex min-h-14 min-w-0 items-center gap-3 rounded-2xl border p-2.5 pe-3 text-left outline-none transition-[translate,border-color,box-shadow,background-color] duration-200 ease-out hover:-translate-y-px hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0 active:scale-[0.99]",
+                  current && "rim-light",
+                  picked === item.id && "border-primary/70 ring-2 ring-primary/25",
                 )}
               >
-                <ProviderLogo id={item.id} label={item.label} size={28} />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.label}</span>
-                {current ? (
-                  <Chip size="sm" variant="soft" color="accent" className="shrink-0">
-                    <Chip.Label>{t("In use")}</Chip.Label>
-                  </Chip>
-                ) : ready ? (
-                  <span className="size-1.5 shrink-0 rounded-full bg-success" role="img" aria-label={t("Ready")} title={t("Ready")} />
-                ) : (
-                  <ReadyBadge state={item.readiness.state} />
-                )}
+                <ProviderLogo id={item.id} label={item.label} size={32} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm leading-tight font-medium">{item.label}</span>
+                  <span className={cn("mt-0.5 flex items-center gap-1.5 truncate text-xs leading-tight", TONE[current ? "current" : item.readiness.state] ?? "text-muted-foreground")}>
+                    {current || ready ? <span className="provider-dot size-1.5 shrink-0 rounded-full bg-current" aria-hidden /> : null}
+                    <span className="truncate">{current ? t("In use") : t((STATE[item.readiness.state] ?? { label: item.readiness.state.replace(/_/g, " ") }).label)}</span>
+                  </span>
+                </span>
+                <ChevronRightIcon className={cn("size-4 shrink-0 text-muted-foreground opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-x-0.5 group-hover:opacity-70", picked === item.id && "text-primary opacity-100")} aria-hidden />
               </button>
             );
           })}
@@ -162,9 +172,11 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
   const primaryBusy = busy === "use" || busy === "key";
 
   return (
-    <div className="hero order-first flex h-fit min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 @3xl:sticky @3xl:top-0 @3xl:order-none">
+    <div className="provider-panel hero order-first flex h-fit min-w-0 flex-col gap-4 rounded-2xl border p-4 @3xl:sticky @3xl:top-0 @3xl:order-none">
       <div className="flex min-w-0 items-start gap-3">
-        <ProviderLogo id={preset.id} label={preset.label} size={40} />
+        <span className="provider-aura relative shrink-0">
+          <ProviderLogo id={preset.id} label={preset.label} size={44} />
+        </span>
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 font-semibold break-words">{preset.label}</span>
@@ -241,6 +253,7 @@ function ProviderPanel({ preset, catalog, onChanged }: { preset: Preset; catalog
           </Button>
           <Button
             size="sm"
+            className="gel-button"
             disabled={busy !== null || (preset.needsKey && !preset.key.set && key.trim() === "") || (current && !modelChanged && key.trim() === "")}
             aria-busy={primaryBusy}
             onClick={() => void useIt()}

@@ -9,10 +9,16 @@ def from_proposal(author_id: str, role: Role) -> Provenance:
     return Provenance(initiator_id=author_id, initiator_role=role, origin=Origin.PROPOSAL)
 
 
-def from_inbox(sender_id: str, role: Role, *, read_only: bool = False) -> Provenance:
+def from_inbox(
+    sender_id: str, role: Role, *, read_only: bool = False, handoff: bool = False
+) -> Provenance:
     """A colleague's item put to work. The sender is its initiator, never the host who said go."""
     return Provenance(
-        initiator_id=sender_id, initiator_role=role, origin=Origin.INBOX, read_only=read_only
+        initiator_id=sender_id,
+        initiator_role=role,
+        origin=Origin.INBOX,
+        read_only=read_only,
+        handoff=handoff,
     )
 
 

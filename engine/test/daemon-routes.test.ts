@@ -232,6 +232,7 @@ describe("the shared client and the list agree", () => {
     () => hub.contextHistory("ctx_1"),
     () => hub.searchContext("org_1", "auth tokens", "ch_1"),
     () => hub.inbox(),
+    () => hub.sentInbox(),
     () => hub.sendToInbox({ organization: "org_1", toAccount: "a_2", kind: "ask", text: "hi" }, "idempotency-10"),
     () => hub.actOnInboxItem("itm_1", { verb: "accept" }, "idempotency-11"),
   ];

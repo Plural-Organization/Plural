@@ -159,6 +159,9 @@ class Participant(Model):
     name: str
     role: Role
     connected: bool = False
+    # Every connection they have open is on the sealed channel (ADR 0037). One that is not opens
+    # the room to the relay, whoever speaks: the host tells each person everything.
+    sealed: bool = False
 
 
 class Provenance(Model):
@@ -168,6 +171,8 @@ class Provenance(Model):
     # A run that may only read: nothing it does may change or send anything, whatever the room's
     # mode and rules say. It stays on for everything that joins the run (ADR 0026).
     read_only: bool = False
+    # The item asks to hand work over: a read-only draft writes a handoff note, not a reply.
+    handoff: bool = False
     # Another guest's prompt joined the run: no one guest's trust covers it any more.
     mixed: bool = False
 

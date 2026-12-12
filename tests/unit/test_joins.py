@@ -6,7 +6,7 @@ from plural.core import joins, visibility
 from plural.core.errors import Conflict, NotFound, Unauthorized
 from plural.core.state import reduce
 from plural.host.gateway import Admission, Gateway, NeedsApproval
-from plural.host.invites import InviteBook, RoomLink
+from plural.host.invites import InviteBook, RoomAddress, RoomLink
 from plural.protocol.commands import ClientInfo, SessionHello
 from plural.protocol.events import ChatPosted, Event, EventRecord, JoinRequested, JoinResolved
 from plural.protocol.models import (
@@ -102,9 +102,12 @@ def test_the_state_sent_to_a_guest_does_not_list_the_people_waiting() -> None:
     assert list(visibility.state_for(state, HOST_PARTICIPANT_ID).join_requests) == ["j_1"]
 
 
+ADDRESS = RoomAddress(url="wss://h/r_1", host_key="k" * 43)
+
+
 def test_the_room_link_names_its_code_and_can_be_replaced() -> None:
-    link = RoomLink(code="CODE-1", link_base="wss://h/r_1")
-    assert link.link == "wss://h/r_1?join=CODE-1"
+    link = RoomLink(code="CODE-1", address=ADDRESS)
+    assert link.link == f"wss://h/r_1?join=CODE-1&key={ADDRESS.host_key}"
     assert link.matches("CODE-1")
     assert not link.matches("code-1")
     assert not link.matches("")
@@ -124,8 +127,8 @@ def gateway() -> Gateway:
                 "cryptography.hazmat.primitives.asymmetric.ed25519", fromlist=["x"]
             ).Ed25519PrivateKey.generate()
         ),
-        invites=InviteBook(clock=Clock(), link_base="wss://h/r_1"),
-        link=RoomLink(code="CODE-1", link_base="wss://h/r_1"),
+        invites=InviteBook(clock=Clock(), address=ADDRESS),
+        link=RoomLink(code="CODE-1", address=ADDRESS),
         ids=ids,
         clock=Clock(),
         token_ttl_s=3600,

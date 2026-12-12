@@ -7,6 +7,7 @@ import {
   contextLines,
   label,
   missedCache,
+  roomSeal,
   ruleLine,
   totalTokens,
   traceLines,
@@ -53,16 +54,27 @@ export function helpRows(role: Role | undefined, plugins: CommandHint[] = []): R
   ];
 }
 
-export function whoRows(projection: Projection): Row[] {
+/** `host`: the key this client saw the host prove, and its code to compare; null when its connection is not sealed (ADR 0037). */
+export function whoRows(projection: Projection, host: { key: string; code: string } | null): Row[] {
   const state = projection.state;
+  const { sealed, open } = roomSeal(state, host?.key ?? null);
   const people = Object.values(state.participants).sort((a, b) => Number(b.connected) - Number(a.connected));
-  return people.map((person): Row => [
+  const rows = people.map((person): Row => [
     { text: person.connected ? "● " : "○ ", fg: person.connected ? theme.ok : theme.dim },
     { text: label(state, person), fg: colorFor(person.id), bold: true },
     { text: person.id === projection.meId ? " (you)" : "", fg: theme.dim },
     { text: `  ${person.role}`, fg: person.role === "host" ? theme.accent : theme.dim },
     { text: person.connected ? "" : "  away", fg: theme.dim },
+    { text: open.includes(person) ? "  not encrypted" : "", fg: theme.warn },
   ]);
+  return [
+    ...rows,
+    [],
+    sealed
+      ? [{ text: "the relay cannot read this session", fg: theme.ok }, { text: ", only who connects and when, and a shared preview", fg: theme.dim }]
+      : [{ text: "the relay can read this session", fg: theme.warn }, { text: host === null ? ": you joined without the host's key, ask for a new link" : ": the host sends plain text to whoever is not encrypted", fg: theme.dim }],
+    ...(host === null ? [] : [[{ text: `host's code  ${host.code}`, bold: true }, { text: "  compare it with the host aloud", fg: theme.dim }] satisfies Row]),
+  ];
 }
 
 export function skillRows(projection: Projection, width: number): Row[] {

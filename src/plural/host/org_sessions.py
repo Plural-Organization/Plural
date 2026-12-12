@@ -11,6 +11,7 @@ import secrets
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import replace
 from typing import Final, Protocol
 
 import structlog
@@ -37,6 +38,7 @@ from plural.protocol.hub import (
     RoomStatus,
     SharedRoomPage,
 )
+from plural.security.channel import ChannelError
 
 log = structlog.get_logger(__name__)
 
@@ -90,7 +92,7 @@ class OrgSessions:
         self._repo = repo
         self._channel = channel
         # Room id → the channel it is shown in, and how the agent names it.
-        self._rooms: dict[str, tuple[str, OrgSession]] = {}
+        self._rooms: dict[str, tuple[str, OrgSession, str | None]] = {}
         self._at = float("-inf")
         self._refreshing: asyncio.Task[object] | None = None
         # Whether the hub has an inbox: learnt once, by the first ask.
@@ -110,7 +112,7 @@ class OrgSessions:
         return self.known_now()
 
     def known_now(self) -> tuple[OrgSession, ...]:
-        return tuple(session for _, session in self._rooms.values())
+        return tuple(session for _, session, _ in self._rooms.values())
 
     async def refresh(self) -> tuple[OrgSession, ...]:
         channel = self._channel()
@@ -124,7 +126,7 @@ class OrgSessions:
             log.warning("org_sessions.refresh_failed", error=str(error))
         return self.known_now()
 
-    async def _listed(self, channel: str) -> dict[str, tuple[str, OrgSession]]:
+    async def _listed(self, channel: str) -> dict[str, tuple[str, OrgSession, str | None]]:
         # shortcut: the hub has no "channel → organization" read, so every organization's
         # channels are read until this one is found; add that read when organizations grow many.
         for view in await self._all("/v1/orgs", OrganizationPage.model_validate_json):
@@ -139,7 +141,7 @@ class OrgSessions:
             f"/v1/orgs/{organization}/members", OrgMemberPage.model_validate_json
         )
         names = {member.account_id: member.name for member in members}
-        found: dict[str, tuple[str, OrgSession]] = {}
+        found: dict[str, tuple[str, OrgSession, str | None]] = {}
         for item in channels:
             if item.archived_at is not None:
                 continue
@@ -165,7 +167,7 @@ class OrgSessions:
                     else room.owner_account_id,
                     organization=organization,
                 )
-                found[room.id] = (item.id, session)
+                found[room.id] = (item.id, session, room.host_key)
         return found
 
     async def _all[T](self, path: str, read: Callable[[bytes], _Page[T]]) -> list[T]:
@@ -199,7 +201,8 @@ class OrgSessions:
         def prove(room: str, url: str) -> HubProof:
             return self._client.join_proof(given.room_pass, url, room)
 
-        client = SessionClient(JoinLink.parse(given.url), name="session", client=CLIENT, hub=prove)
+        link = replace(JoinLink.parse(given.url), key=shown[2])
+        client = SessionClient(link, name="session", client=CLIENT, hub=prove)
         return await converse(client, session, text, self._repo(), emit, cancel)
 
     async def _ask_through_inbox(
@@ -351,4 +354,6 @@ async def _answer(
                     pass
     except CommandRejected as rejected:
         raise NoAnswer(f"{session.label} refused the ask: {rejected.error.message}") from None
+    except ChannelError as error:
+        raise NoAnswer(f"{session.label} could not be asked safely: {error}") from None
     raise NoAnswer(f"the connection to {session.label} closed before it answered")

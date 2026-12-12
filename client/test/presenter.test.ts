@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { emptyState, Projection, contextMeter, label, ruleLine, status, type Participant } from "../src";
 
-const alia: Participant = { id: "p_alia1111", name: "Alia", role: "participant", connected: true };
-const twin: Participant = { id: "p_alia2222", name: "Alia", role: "viewer", connected: true };
+const alia: Participant = { id: "p_alia1111", name: "Alia", role: "participant", connected: true, sealed: false };
+const twin: Participant = { id: "p_alia2222", name: "Alia", role: "viewer", connected: true, sealed: false };
 
 test("a name shared by two participants gets an id suffix", () => {
   const state = { ...emptyState(), participants: { [alia.id]: alia } };
@@ -20,7 +20,7 @@ test("a rule is shown with its action padded", () => {
 test("the run status follows what the run is waiting for", () => {
   const projection = new Projection();
   expect(status(projection)).toBe("");
-  const provenance = { initiator_id: "p_host", initiator_role: "host", origin: "direct", read_only: false, mixed: false } as const;
+  const provenance = { initiator_id: "p_host", initiator_role: "host", origin: "direct", read_only: false, handoff: false, mixed: false } as const;
   projection.state = { ...projection.state, run: { id: "r", prompt_id: "pm", provenance } };
   expect(status(projection)).toBe("… waiting for the model");
   projection.reasoning = 40;

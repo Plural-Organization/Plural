@@ -26,6 +26,24 @@ READY_TIMEOUT_S = 60.0
 TAKEOVER_TIMEOUT_S = 15 * 60.0
 STOP_TIMEOUT_S = 8.0
 CONTROL_TIMEOUT_S = 90.0
+# Under this much memory the idle host's ~65 MB weighs more than the second it saves a new room:
+# an 8 GB Mac is already swapping. A margin over 8 GiB, since the OS reports a little less.
+WARM_HOST_MIN_MEMORY = 12 * 2**30
+
+
+def memory_bytes() -> int | None:
+    """This computer's memory, or None where the OS does not say."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        return None
+
+
+def warm_by_default() -> bool:
+    if "PLURAL_NO_WARM_HOST" in os.environ:
+        return False
+    memory = memory_bytes()
+    return memory is None or memory >= WARM_HOST_MIN_MEMORY
 
 
 class RoomError(Exception):
@@ -166,12 +184,9 @@ class Rooms:
         self._command = list(command) if command is not None else host_command()
         self._limit = limit
         # One idle `plural-host warm` process with the host's modules loaded, which the next room
-        # takes instead of starting a cold interpreter. Off for a command given by a test.
-        self._warm = (
-            warm
-            if warm is not None
-            else command is None and "PLURAL_NO_WARM_HOST" not in os.environ
-        )
+        # takes instead of starting a cold interpreter. Off for a command given by a test, and on
+        # a computer with little memory.
+        self._warm = warm if warm is not None else command is None and warm_by_default()
         self._idle: asyncio.subprocess.Process | None = None
         self._rooms: dict[str, Room] = {}
         self._starting = 0

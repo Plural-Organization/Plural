@@ -8,6 +8,7 @@ test("an invite link is split into url, room and invite", () => {
     invite: "abc",
     token: null,
     join: null,
+    key: null,
   });
 });
 
@@ -18,6 +19,7 @@ test("a room link keeps its join code", () => {
     invite: null,
     token: null,
     join: "CODE-1",
+    key: null,
   });
 });
 
@@ -28,7 +30,15 @@ test("a token link keeps the token", () => {
     invite: null,
     token: "t1",
     join: null,
+    key: null,
   });
+});
+
+test("a link carries its host's key, and a damaged one is refused rather than joined without it", () => {
+  const key = "k".repeat(43);
+  expect(parseLink(`wss://relay.example.com/r_9?invite=a&key=${key}`)).toMatchObject({ url: "wss://relay.example.com/r_9", invite: "a", key });
+  expect(() => parseLink("wss://relay.example.com/r_9?invite=a&key=short")).toThrow("damaged key");
+  expect(() => parseLink("wss://relay.example.com/r_9?invite=a&key=")).toThrow("damaged key");
 });
 
 test.each(["http://example.com/r_1", "not a link", "ws://host/"])("%s is refused", (raw) => {

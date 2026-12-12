@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("~/platform", () => ({ clientInfo: () => ({}) }));
+vi.mock("~/lib/analytics", () => ({ trackCommand: vi.fn() }));
+
+import { attachLive, keepPlaces, missionCards, setTargets, type Card, type LiveSource } from "~/state/mission";
+
+const card = (room: string, status: Card["status"], lastActivity: number): Card =>
+  ({ room, status, lastActivity, kind: "hosted", title: room, place: "", doing: null, people: [], approvals: [], waitingOnHost: 0, questions: [], joins: [], isHost: true, context: null, askedBy: null, lastPrompt: null }) satisfies Card;
+
+describe("keepPlaces", () => {
+  it("keeps working cards in place while their activity alternates, and still puts an approval first", () => {
+    const places = new Map<string, number>();
+    expect(keepPlaces([card("a", "running", 2), card("b", "running", 1)], places).map((item) => item.room)).toEqual(["a", "b"]);
+    expect(keepPlaces([card("a", "running", 2), card("b", "running", 3)], places).map((item) => item.room)).toEqual(["a", "b"]);
+    expect(keepPlaces([card("a", "running", 4), card("b", "approval", 3)], places).map((item) => item.room)).toEqual(["b", "a"]);
+  });
+
+  it("puts a card it has not seen after the others of its status", () => {
+    const places = new Map<string, number>();
+    keepPlaces([card("a", "idle", 1)], places);
+    expect(keepPlaces([card("a", "idle", 1), card("b", "idle", 9)], places).map((item) => item.room)).toEqual(["a", "b"]);
+  });
+});
+
+describe("mission store", () => {
+  afterEach(() => {
+    setTargets([]);
+    vi.useRealTimers();
+  });
+
+  it("works the cards out a few times a second however fast a session's events come", () => {
+    vi.useFakeTimers();
+    setTargets([{ room: "r", kind: "hosted", link: null, name: "me", title: "t", place: "", updatedAt: 0 }]);
+    let fire = () => undefined as void;
+    const source: LiveSource = {
+      subscribe: (listener) => {
+        fire = listener;
+        return () => undefined;
+      },
+      snapshot: () => ({ projection: null, feed: null, connection: "online" }) as unknown as ReturnType<LiveSource["snapshot"]>,
+      send: () => undefined,
+      request: async () => undefined,
+    };
+    attachLive("r", source);
+    vi.advanceTimersByTime(200);
+    let seen = 0;
+    let last = missionCards();
+    for (let step = 0; step < 100; step++) {
+      fire();
+      vi.advanceTimersByTime(10);
+      if (missionCards() !== last) {
+        seen += 1;
+        last = missionCards();
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    expect(seen).toBeLessThanOrEqual(7);
+  });
+});

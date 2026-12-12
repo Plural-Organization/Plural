@@ -12,8 +12,10 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import uvicorn
+from pydantic import BaseModel
 from starlette.testclient import TestClient
 from starlette.types import Receive, Scope, Send
 
@@ -137,6 +139,8 @@ def test_a_shared_room_is_shown_goes_offline_and_stays_removed(tmp_path: Path) -
             assert (shown["id"], shown["status"]) == (room, "idle")
             assert (shown["title"], shown["repo"]) == ("Fix login", "project")
             assert (shown["owner_account_id"], shown["host_machine"][:2]) == ("a_dev", "m_")
+            # Whoever joins from the hub expects the key this host puts in its own links.
+            assert parse_qs(urlsplit(str(ready["host_link"])).query)["key"] == [shown["host_key"]]
         assert hub.rooms()[0]["status"] == "offline"
 
         # Resumed without saying so again: it reports, keeps its title and creates nothing.
@@ -250,6 +254,25 @@ async def test_an_unreachable_hub_and_a_full_plan_are_waited_out(tmp_path: Path)
     assert await resumed.step() is not None
     assert not resumed.stopped
     assert hub.sent[-1] == "PATCH"
+
+
+async def test_a_hub_from_before_the_host_key_still_shows_the_room(tmp_path: Path) -> None:
+    class Older(Answers):
+        async def request(self, method: str, path: str, body: object) -> bytes:
+            assert isinstance(body, BaseModel)
+            refused = "host_key" in body.model_fields_set
+            self.error = HubRefused(422, "invalid_body", "not valid") if refused else None
+            return await super().request(method, path, body)
+
+    hub, state = Older(), SessionState()
+    settings = HostSettings(workspace=tmp_path, data_dir=tmp_path, channel="ch_one")
+    presence = await open_hub_presence(
+        settings, ROOM, Memory(), lambda: state, client=hub, host_key="A" * 43
+    )
+    assert presence is not None
+    assert await presence.step() is None
+    assert hub.sent == ["PUT", "PUT"], "asked again without the key, once"
+    assert not presence.stopped
 
 
 async def test_a_restricted_room_is_published_that_way_the_first_time(tmp_path: Path) -> None:

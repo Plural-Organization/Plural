@@ -93,17 +93,21 @@ const watchers = new Map<string, Watcher>();
 const touched = new Map<string, number>();
 const listeners = new Set<() => void>();
 let cards: Card[] = [];
-let scheduled = false;
+
+// A streaming agent sends many events a second, and every card change redraws the app around it.
+const FLUSH_MS = 150;
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+function flush(): void {
+  if (timer !== null) clearTimeout(timer);
+  timer = null;
+  cards = targets.map(cardOf);
+  listeners.forEach((listener) => listener());
+}
 
 function changed(): void {
-  if (scheduled) return;
-  scheduled = true;
-  // Many events arrive at once on a reconnect; cards are worked out once per frame.
-  queueMicrotask(() => {
-    scheduled = false;
-    cards = targets.map(cardOf);
-    listeners.forEach((listener) => listener());
-  });
+  // Cards are worked out at most every FLUSH_MS; a timer, not a frame, so the tray stays current while the window is hidden.
+  if (timer === null) timer = setTimeout(flush, FLUSH_MS);
 }
 
 /** The app says which sessions exist; watchers start and stop to match. */
@@ -323,12 +327,15 @@ export async function respond(room: string, approvalId: string, decision: Approv
   const send = sender(room);
   if (send === null) throw new Error("not connected");
   await send({ type: "approval.respond", approval_id: approvalId, decision });
+  // The answered approval leaves its card now, not a flush later, so it cannot be answered twice.
+  flush();
 }
 
 export async function decideJoin(room: string, requestId: string, decision: Extract<Command, { type: "join.decide" }>["decision"]): Promise<void> {
   const send = sender(room);
   if (send === null) throw new Error("not connected");
   await send({ type: "join.decide", request_id: requestId, decision });
+  flush();
 }
 
 /** How to connect to a session this app hosts or joined, or null when connecting would spend a single-use invite. */
@@ -359,6 +366,19 @@ export function useMission(): Card[] {
     },
     () => cards,
   );
+}
+
+const ORDER: Record<Status, number> = { approval: 0, question: 1, join: 2, running: 3, connecting: 4, idle: 5, offline: 6 };
+
+export function sortCards(cards: Card[]): Card[] {
+  return [...cards].sort((a, b) => ORDER[a.status] - ORDER[b.status] || b.lastActivity - a.lastActivity);
+}
+
+/** Sorted by status, each card keeping the place it had when first shown (`places` remembers them):
+ * a running agent touches its card on every event, and sorting by that made working cards swap places. */
+export function keepPlaces(cards: Card[], places: Map<string, number>): Card[] {
+  for (const card of sortCards(cards)) if (!places.has(card.room)) places.set(card.room, places.size);
+  return [...cards].sort((a, b) => ORDER[a.status] - ORDER[b.status] || places.get(a.room)! - places.get(b.room)!);
 }
 
 /** Whether the agent is at work and not held up: a knock waits beside a run, it does not stop it. */

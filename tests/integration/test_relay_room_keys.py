@@ -17,6 +17,7 @@ from websockets.exceptions import ConnectionClosed
 
 from plural.host.inbox import Inbox
 from plural.host.transport.relay_link import ROOM_TAKEN_REASON, RelayLink
+from plural.host.transport.sealing import HostSeal
 from plural.protocol.capability import SuccessionClaims
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.relay import RelayOpen
@@ -212,8 +213,7 @@ async def test_a_host_the_relay_does_not_take_says_why(room: str, reason: str) -
         seen: list[tuple[bool, str | None]] = []
         link = RelayLink(
             url=f"ws://{running.url}",
-            room=room,
-            signer=TokenSigner(Ed25519PrivateKey.generate()),
+            seal=HostSeal(room=room, signer=TokenSigner(Ed25519PrivateKey.generate())),
             on_status=lambda connected, reason, _retry: seen.append((connected, reason)),
         )
         serving = asyncio.create_task(link.serve(Inbox()))

@@ -1,6 +1,6 @@
 // Reading what was pasted, or carried by the page's address, to join a session without the engine.
 import { describe, expect, test } from "vitest";
-import { blockedByMixedContent, linkText, readLink, sharedOnLoad, unwrap, withoutShared } from "../src/lib/joinLink.ts";
+import { blockedByMixedContent, linkText, readLink, sharedOnLoad, unwrap, webLink, withoutShared } from "../src/lib/joinLink.ts";
 
 const INVITE = "ws://127.0.0.1:7777/r_1?invite=abc";
 const TEAM = "https://plural.example/?team=join-code&relay=wss%3A%2F%2Frelay.example";
@@ -53,12 +53,20 @@ test("a https page cannot open a plain ws link", () => {
 describe("sharedOnLoad", () => {
   test("sees a room carried by ?join=", () => {
     const href = `https://plural.example/?join=${encodeURIComponent(INVITE)}`;
-    expect(sharedOnLoad({ search: new URL(href).search })).toBe(INVITE);
+    expect(sharedOnLoad(new URL(href))).toBe(INVITE);
+  });
+
+  test("sees one carried by #join=, which the web server is never told", () => {
+    const href = new URL(webLink({ origin: "https://plural.example", pathname: "/app" }, INVITE));
+    expect(href.search).toBe("");
+    expect(sharedOnLoad(href)).toBe(INVITE);
+    expect(unwrap(href.toString())).toBe(INVITE);
+    expect(withoutShared(href)).toBe("/app");
   });
 
   test("offers nothing for a team invite or a plain page", () => {
-    expect(sharedOnLoad({ search: new URL(TEAM).search })).toBe("");
-    expect(sharedOnLoad({ search: "" })).toBe("");
+    expect(sharedOnLoad(new URL(TEAM))).toBe("");
+    expect(sharedOnLoad({ search: "", hash: "" })).toBe("");
   });
 });
 
@@ -70,4 +78,6 @@ test("the address loses the shared room and keeps the rest", () => {
 test("a pass joins again as the same person", () => {
   const link = readLink("wss://relay.example/r_1?token=t").link;
   expect(linkText(link)).toContain("token=t");
+  const key = "k".repeat(43);
+  expect(readLink(linkText({ ...link, key })).link.key).toBe(key);
 });

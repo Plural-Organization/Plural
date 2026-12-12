@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS } from "@plural/engine/settings";
 import { ALIA, FakeSession, HOST } from "./support/fake-session";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
-const CLEO = { id: "p_cleo", name: "Cleo", role: "viewer", connected: true } as const;
+const CLEO = { id: "p_cleo", name: "Cleo", role: "viewer", connected: true, sealed: false } as const;
 const NOW = "2026-10-29T12:00:00Z";
 
 const open: Setup[] = [];

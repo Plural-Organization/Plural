@@ -47,6 +47,8 @@ CLIENT = ClientInfo(kind="test", version="0")
 
 
 class MemoryConnection:
+    sealed = False
+
     def __init__(self, connection_id: str) -> None:
         self._id = connection_id
         self.sent: list[Envelope] = []

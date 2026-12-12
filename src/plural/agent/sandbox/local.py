@@ -1,7 +1,9 @@
 import asyncio
+import atexit
 import codecs
 import os
 import signal
+import weakref
 from collections import deque
 from collections.abc import Mapping
 from contextlib import suppress
@@ -13,6 +15,8 @@ from plural.agent.sandbox.base import IGNORED_DIRECTORIES, DirEntry, OutputSink,
 MAX_CAPTURE_BYTES: Final = 5_000_000
 # How long a command's process group has to wind down after SIGTERM before it is killed.
 TERMINATE_GRACE_S: Final = 1.0
+# What a background command may print between two reads before its oldest part is dropped.
+MAX_UNREAD_BYTES: Final = 1_000_000
 
 
 class _TailCapture:
@@ -41,7 +45,88 @@ class _TailCapture:
         return b"".join(self._chunks).decode(errors="replace")
 
 
+class LocalJob:
+    """A command left running: it leads its own process group, like one `run` waits for."""
+
+    def __init__(self, process: asyncio.subprocess.Process, on_output: OutputSink | None) -> None:
+        self.sink = on_output
+        self._process = process
+        self._captured = _TailCapture(MAX_CAPTURE_BYTES)
+        self._unread = _TailCapture(MAX_UNREAD_BYTES)
+        self._task = asyncio.create_task(_collect(process, self._captured, self._feed))
+        _alive.add(self)
+
+    def _feed(self, text: str) -> None:
+        self._unread.append(text.encode())
+        if self.sink is not None:
+            self.sink(text)
+
+    @property
+    def done(self) -> bool:
+        return self._task.done()
+
+    @property
+    def exit_code(self) -> int | None:
+        return self._process.returncode if self._task.done() else None
+
+    async def wait(self, timeout: float) -> bool:
+        try:
+            await asyncio.wait_for(asyncio.shield(self._task), timeout)
+        except TimeoutError:
+            return False
+        return True
+
+    def output(self) -> tuple[str, int]:
+        return self._captured.text(), self._captured.omitted
+
+    def take_unread(self) -> tuple[str, int]:
+        unread, self._unread = self._unread, _TailCapture(MAX_UNREAD_BYTES)
+        return unread.text(), unread.omitted
+
+    async def stop(self) -> None:
+        if not self._task.done():
+            await _stop_group(self._process)
+        with suppress(Exception):
+            await self._task
+
+    def kill_now(self) -> None:
+        if self._process.returncode is None:
+            with suppress(ProcessLookupError):
+                os.killpg(self._process.pid, signal.SIGKILL)
+
+
+# Background commands lead their own sessions and would outlive Plural: end them when it exits.
+_alive: "weakref.WeakSet[LocalJob]" = weakref.WeakSet()
+
+
+@atexit.register
+def _end_all() -> None:
+    for job in list(_alive):
+        job.kill_now()
+
+
 class LocalBackend:
+    async def start(
+        self,
+        command: str,
+        *,
+        cwd: Path,
+        env: Mapping[str, str],
+        on_output: OutputSink | None = None,
+    ) -> LocalJob:
+        process = await asyncio.create_subprocess_exec(
+            "bash",
+            "-lc",
+            command,
+            cwd=cwd,
+            env=dict(env),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+        return LocalJob(process, on_output)
+
     async def run(
         self,
         command: str,

@@ -5,7 +5,11 @@ export interface JoinLink {
   invite: string | null;
   token: string | null;
   join: string | null;
+  /** The key this room's host proves (ADR 0037). Null: the room is not known to offer the sealed channel. */
+  key: string | null;
 }
+
+const KEY = /^[A-Za-z0-9_-]{43}$/;
 
 export function parseLink(raw: string): JoinLink {
   let parsed: URL;
@@ -21,11 +25,17 @@ export function parseLink(raw: string): JoinLink {
   if (room === "") {
     throw new Error("link has no room");
   }
+  const key = parsed.searchParams.get("key");
+  // Never joined as if it had none: that would send the invite to whoever answers.
+  if (key !== null && !KEY.test(key)) {
+    throw new Error("link has a damaged key");
+  }
   return {
     url: `${parsed.protocol}//${parsed.host}${parsed.pathname}`,
     room,
     invite: parsed.searchParams.get("invite"),
     token: parsed.searchParams.get("token"),
     join: parsed.searchParams.get("join"),
+    key,
   };
 }

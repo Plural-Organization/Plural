@@ -10,6 +10,8 @@ export interface SavedRoom {
   token: string;
   name: string;
   savedAt: number;
+  /** The key this room's host proved, which is what the room is known by here (ADR 0037). */
+  key?: string | null;
 }
 
 function read<T>(key: string, fallback: T): T {
@@ -34,10 +36,18 @@ export function savedRooms(): SavedRoom[] {
   return Array.isArray(rooms) ? rooms.filter(isSavedRoom) : [];
 }
 
-export function rememberRoom(link: JoinLink, token: string, name: string): void {
+export function rememberRoom(link: Pick<JoinLink, "room" | "url" | "key">, token: string, name: string): void {
   const others = savedRooms().filter((room) => room.room !== link.room);
-  const next: SavedRoom = { room: link.room, url: link.url, token, name, savedAt: Date.now() };
+  const next: SavedRoom = { room: link.room, url: link.url, token, name, savedAt: Date.now(), key: link.key };
   write(ROOMS_KEY, [next, ...others].slice(0, ROOM_LIMIT));
+}
+
+/** The host gave this person a new link, so the room is known by the key in it from now on. */
+export function trustKey(room: string, key: string): void {
+  write(
+    ROOMS_KEY,
+    savedRooms().map((saved) => (saved.room === room ? { ...saved, key } : saved)),
+  );
 }
 
 export function forgetRoom(room: string): void {
@@ -65,5 +75,5 @@ export function rememberName(name: string): void {
 }
 
 export function linkOf(saved: SavedRoom): JoinLink {
-  return { url: saved.url, room: saved.room, invite: null, token: saved.token, join: null };
+  return { url: saved.url, room: saved.room, invite: null, token: saved.token, join: null, key: saved.key ?? null };
 }

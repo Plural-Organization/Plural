@@ -73,8 +73,11 @@ export interface Recording {
 }
 
 export async function record(): Promise<Recording> {
+  if (window.plural?.microphone && !(await window.plural.microphone())) throw new DOMException("microphone", "NotAllowedError");
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   const context = new AudioContext();
+  // Made after an await, it may start asleep, and then the waveform stays flat.
+  if (context.state === "suspended") await context.resume().catch(() => undefined);
   const analyser = context.createAnalyser();
   analyser.fftSize = 512;
   context.createMediaStreamSource(stream).connect(analyser);
@@ -111,6 +114,8 @@ export async function record(): Promise<Recording> {
           close();
           const blob = new Blob(chunks, { type: (recorder.mimeType || "audio/webm").split(";")[0] });
           if (blob.size > MAX_BYTES) return reject(new Error(t("That voice message is too long.")));
+          // Silence all through: the system gave no sound, so sending it would only send nothing.
+          if (blob.size === 0 || (levels.length > 0 && Math.max(...levels) < 2)) return reject(new Error(t("The microphone heard nothing. Check which one is chosen in System Settings, Sound.")));
           const duration = (performance.now() - began) / 1000;
           resolve({ key: key(), size: blob.size, preview: URL.createObjectURL(blob), file: { kind: "audio", name: "voice-message.webm", mime: blob.type, data: base64(await blob.arrayBuffer()), durationS: Math.round(duration * 10) / 10, waveform: squeeze(levels, WAVE_STEPS) } });
         };

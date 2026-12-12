@@ -69,7 +69,7 @@ export function TeamStart({ organization, name, organized, onAsk, onContext, onC
     {
       id: "invite",
       title: "Bring in your team",
-      note: "They join your sessions and prompt the same agent",
+      note: "They bring their own agents and join your sessions",
       done: organized.members.length > 1,
       act: () => onAsk({ kind: "invite", organization }),
     },

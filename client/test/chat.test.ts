@@ -22,12 +22,12 @@ import {
 function room(): SessionState {
   const state = emptyState();
   state.participants = {
-    p_me: { id: "p_me", name: "vlad", role: "host", connected: true },
-    p_alia: { id: "p_alia", name: "Alia", role: "participant", connected: true },
-    p_bek1: { id: "p_bek1", name: "Bek", role: "participant", connected: false },
-    p_bek2: { id: "p_bek2", name: "Bek", role: "participant", connected: true },
-    p_ann: { id: "p_ann", name: "Ann Lee", role: "participant", connected: true },
-    p_view: { id: "p_view", name: "Cleo", role: "viewer", connected: true },
+    p_me: { id: "p_me", name: "vlad", role: "host", connected: true, sealed: false },
+    p_alia: { id: "p_alia", name: "Alia", role: "participant", connected: true, sealed: false },
+    p_bek1: { id: "p_bek1", name: "Bek", role: "participant", connected: false, sealed: false },
+    p_bek2: { id: "p_bek2", name: "Bek", role: "participant", connected: true, sealed: false },
+    p_ann: { id: "p_ann", name: "Ann Lee", role: "participant", connected: true, sealed: false },
+    p_view: { id: "p_view", name: "Cleo", role: "viewer", connected: true, sealed: false },
   };
   return state;
 }

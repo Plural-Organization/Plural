@@ -5,8 +5,10 @@ import {
   emptyFeed,
   label,
   mentionsMe,
+  JoinRefused,
   Projection,
   SessionClient,
+  UnexpectedHost,
   withNotice,
   type Command,
   type ConnectionStatus,
@@ -18,6 +20,7 @@ import {
   type Tone,
 } from "@plural/client";
 import { alertMention, alertNotice } from "../lib/alert";
+import { notify } from "../state/preferences";
 import { clientInfo } from "../platform";
 import { forgetRoom, rememberRoom } from "../lib/saved";
 import { passFor } from "../state/hub";
@@ -57,6 +60,10 @@ export interface Invite {
 }
 
 export interface SessionView {
+  /** The host's key as this connection saw it proven; null when the connection is not sealed (ADR 0037). */
+  hostKey: string | null;
+  /** The key of a computer that answered in the host's place. The session stopped, and the person decides. */
+  stranger: string | null;
   projection: Projection;
   feed: Feed;
   connection: ConnectionStatus;
@@ -122,13 +129,15 @@ export interface Session extends SessionView {
 }
 
 export class SessionStore {
-  private view: SessionView = { projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
+  private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
   private readonly asked = new Set<string>();
   private replied = false;
   private joined = false;
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
   private token: string | null;
+  /** The key to know the host by: the link's, or the one a later host proved (ADR 0037). */
+  private key: string | null;
   private readonly previewRequests = new Map<string, { resolve: (url: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
   private clearPreviewRequests(): void {
@@ -145,6 +154,7 @@ export class SessionStore {
     private readonly onFatal: (reason: string) => void,
   ) {
     this.token = link.token;
+    this.key = link.key;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -155,7 +165,7 @@ export class SessionStore {
   readonly snapshot = (): SessionView => this.view;
 
   start(): () => void {
-    const link = { ...this.link, token: this.token, invite: this.token === null ? this.link.invite : null };
+    const link = { ...this.link, token: this.token, key: this.key, invite: this.token === null ? this.link.invite : null };
     const before = parked.get(this.link.room);
     parked.delete(this.link.room);
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
@@ -169,6 +179,8 @@ export class SessionStore {
       feed: before ? before.feed : emptyFeed(),
       connection: client.status,
       refusal: null,
+      hostKey: null,
+      stranger: null,
       invite: null,
       asks: [],
       ...(before ? { promptFiles: before.promptFiles, attachNotes: before.attachNotes } : {}),
@@ -191,7 +203,9 @@ export class SessionStore {
           }
           if (event.type === "session.welcome") {
             this.token = event.token;
-            rememberRoom(this.link, event.token, this.name);
+            this.key = client.hostKey ?? this.key;
+            this.update({ hostKey: client.hostKey });
+            rememberRoom({ ...this.link, key: this.key }, event.token, this.name);
             if (!this.joined && event.participant.role !== "host") {
               this.joined = true;
               track("room_joined", { role: event.participant.role, via: "link" });
@@ -203,7 +217,10 @@ export class SessionStore {
           }
           if (event.type === "chat.posted" && mentionsMe(event, client.projection.meId)) {
             const author = client.projection.state.participants[event.author_id];
-            alertMention(author ? label(client.projection.state, author) : "someone", event.to !== null);
+            const who = author ? label(client.projection.state, author) : "someone";
+            alertMention(who, event.to !== null);
+            // A system alert too, so a mention is seen with the window behind others; the sound is alertMention's.
+            notify(event.to !== null ? `${who} wrote to you` : `${who} mentioned you`, event.text.slice(0, 200), undefined, true);
           }
           if (event.type === "host.handover_offered" && event.participant_id === client.projection.meId) {
             // The host's seat is offered to this person: a notice they cannot miss, in the room and in the tab.
@@ -419,6 +436,11 @@ export class SessionStore {
 
   private fail(error: unknown): void {
     this.fatal = true;
+    if (error instanceof UnexpectedHost) {
+      // The room stays, with the key it is known by: forgetting it here would take the next key on trust.
+      this.update({ stranger: error.key });
+      return;
+    }
     if (error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
       forgetRoom(this.link.room);
     }
@@ -497,8 +519,16 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// The host words a refusal for any client, a terminal's line among them.
+function asSentence(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed === "") return "The host did not let you in.";
+  return `${trimmed[0]!.toUpperCase()}${trimmed.slice(1)}${/[.!?]$/.test(trimmed) ? "" : "."}`;
+}
+
 function describe(error: CommandRejected, viaTeam: boolean): string {
-  // Someone joining through a team holds no invite; the host says what is really wrong.
+  // Someone joining through a team holds no invite, and a knock is answered in the host's words: the host says what is really wrong.
+  if (error instanceof JoinRefused) return asSentence(error.error.message);
   if (viaTeam && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
     return error.error.message;
   }

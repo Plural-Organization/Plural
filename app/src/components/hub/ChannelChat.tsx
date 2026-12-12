@@ -1,6 +1,7 @@
 // A channel's chat, its topics and its people (ADR 0026). The channel's own chat fills the middle; an
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
+import { ListSkeleton } from "../ui/skeleton";
 import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type Topic } from "@plural/client";
@@ -21,6 +22,7 @@ import { ConfirmDelete } from "../ConfirmDelete";
 import { BackButton } from "../PhoneBack";
 import { handheld, usePhone, usePhoneBack } from "~/lib/device";
 import { ToEnd, useFollowEnd } from "../chat/FollowEnd";
+import { Mentioned } from "../chat/Mentioned";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "✅", "🙏", "😮", "😢", "🚀", "💯"];
@@ -86,21 +88,8 @@ function Grounds({ items }: { items: readonly Ground[] }) {
 function Body({ text, people, mentions }: { text: string; people: ChatPeople; mentions: readonly string[] }) {
   // @Plural is marked where the message reached it, whether or not it answers now; typed while it was off, it is text.
   const marked = mentions.includes(PLURAL_ACCOUNT) ? [PLURAL, ...people.members] : people.members;
-  const names = new Map(marked.map((member) => [member.name.toLowerCase(), member.account_id]));
-  const parts = text.split(/(@[^\s@,.!?:;]+)/g);
-  return (
-    <>
-      {parts.map((part, index) => {
-        const account = part.startsWith("@") ? names.get(part.slice(1).toLowerCase()) : undefined;
-        if (account === undefined) return <Fragment key={index}>{part}</Fragment>;
-        return (
-          <span key={index} className={cn("rounded px-0.5 font-medium", account === people.me ? "bg-warning/25 text-foreground" : "bg-primary/15 text-primary")}>
-            {part}
-          </span>
-        );
-      })}
-    </>
-  );
+  // A name of several words is marked whole, the same way as in rooms.
+  return <Mentioned text={text} names={marked.map((member) => ({ name: member.name, me: member.account_id === people.me }))} />;
 }
 
 function EmojiPicker({ onPick, children }: { onPick: (emoji: string) => void; children: React.ReactElement }) {
@@ -356,9 +345,7 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
       <div>
       <div ref={top} />
       {loaded === undefined || (loaded.loading && items.length === 0) ? (
-        <div className="flex justify-center py-8">
-          <Spinner />
-        </div>
+        <ListSkeleton rows={5} avatar className="px-3 pt-4" />
       ) : null}
       {loaded !== undefined && loaded.before === null && !loaded.loading ? intro : null}
       {loaded?.loading && items.length > 0 ? (

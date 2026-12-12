@@ -148,6 +148,8 @@ async def offered(room: Room) -> tuple[Watcher, Watcher, Watcher]:
     await owner.next(RunEnded)
     await owner.client.send(HostHandoverOffer(participant_id=person(alia)))
     await alia.next(HostHandoverOffered)
+    # Each one hears it on a connection of their own, not all at the same moment.
+    await cleo.next(HostHandoverOffered)
     return owner, alia, cleo
 
 

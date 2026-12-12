@@ -1,4 +1,5 @@
-import { preferences } from "~/state/preferences";
+import { notify, preferences } from "~/state/preferences";
+import { beep } from "~/lib/alert";
 import { t, useLang } from "~/i18n";
 import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -17,10 +18,10 @@ import { placeOf, useViewHistory, type Place } from "./lib/viewHistory";
 import { usePhone, usePhoneBack } from "./lib/device";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
-import { TitleActivity } from "./components/TitleActivity";
+import { TitleActivity, type BellTab } from "./components/TitleActivity";
 import { canShare, hub, useInbox, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
-import { unseenCount } from "./state/inbox";
 import { useInboxAlerts } from "./state/useInboxAlerts";
+import { RoomAccounts, roomAccounts } from "./components/chat/Timeline";
 import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
@@ -35,10 +36,11 @@ import { LogoMark } from "./components/LogoMark";
 import { SessionView } from "./components/SessionView";
 import { StartingView } from "./components/StartingView";
 import { channelCovers, SessionSlot } from "./components/SessionSlot";
+import { ListSkeleton } from "./components/ui/skeleton";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
 import { pendingPairing } from "./shell/computers";
-import { addJoined, connectLink, joined, leaveJoined, updateJoined, useJoined } from "./state/joined";
+import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
 import { parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
@@ -73,7 +75,7 @@ const Settings = lazy(() => import("./components/setup/Settings").then((module) 
 // Panels that open on demand. ContextPanel alone carries the whole page editor.
 const MissionControl = lazy(() => import("./components/MissionControl").then((module) => ({ default: module.MissionControl })));
 const HubDialogs = lazy(() => import("./components/HubDialogs").then((module) => ({ default: module.HubDialogs })));
-const InboxDialog = lazy(() => import("./components/hub/InboxDialog").then((module) => ({ default: module.InboxDialog })));
+const InboxPanel = lazy(() => import("./components/hub/InboxDialog").then((module) => ({ default: module.InboxPanel })));
 const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
 const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
@@ -189,6 +191,13 @@ export function App() {
   const clearShared = () => {
     if (shared !== "") window.history.replaceState(null, "", withoutShared(window.location));
   };
+  // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself.
+  useEffect(() => {
+    if (!browser) return;
+    const changed = () => sharedOnLoad(window.location) !== "" && window.location.reload();
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
   const isJoined = (room: string | null) => room !== null && joinedList.some((item) => item.room === room);
   const [mission, setMission] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
@@ -468,10 +477,39 @@ export function App() {
   useEffect(() => {
     if (inboxAt) inbox.refresh();
   }, [inboxAt]);
-  const [inboxOpen, setInboxOpen] = useState(false);
-  useInboxAlerts(inbox.data, () => setInboxOpen(true));
-  useRuleRunner(inbox.data, () => setInboxOpen(true));
-  const inboxEntry = inbox.data === null ? undefined : { waiting: unseenCount(inbox.data.items, Date.now()), onOpen: () => setInboxOpen(true) };
+  // The bell at the right of the title bar holds all that waits; an alert opens it on Work.
+  const [bellOpen, setBellOpen] = useState(false);
+  const [bellTab, setBellTab] = useState<BellTab>("work");
+  // The side panel: undefined is closed, null shows only the rules for senders.
+  const [inboxItem, setInboxItem] = useState<string | null | undefined>(undefined);
+  const openWork = () => {
+    setBellTab("work");
+    setBellOpen(true);
+  };
+  useInboxAlerts(inbox.data, openWork);
+  useRuleRunner(inbox.data, openWork);
+  // Mentions and direct messages are heard like the inbox: a sound, and a system alert that opens the chat.
+  const pingNames = useRef({ members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] });
+  pingNames.current = { members: organization.data?.members ?? [], channels: organization.data?.channels ?? [] };
+  useEffect(() => {
+    if (chat === null) return;
+    chat.onPing = ({ message, direct }) => {
+      if (preferences().notify === "off") return;
+      const { members, channels } = pingNames.current;
+      const who = members.find((member) => member.account_id === message.author_account_id)?.name ?? chat.snapshot().profiles[message.author_account_id]?.display_name ?? message.author_account_id;
+      const where = channels.find((channel) => channel.id === message.channel_id)?.name;
+      const title = direct ? who : where ? t("{name} mentioned you in #{channel}", { name: who, channel: where }) : t("{name} mentioned you", { name: who });
+      beep();
+      notify(title, message.body.slice(0, 200) || "…", () => {
+        setSettings(null);
+        setMission(false);
+        setChatAt({ channel: message.channel_id, topic: message.topic_id ?? null });
+      }, true);
+    };
+    return () => {
+      chat.onPing = null;
+    };
+  }, [chat]);
   const channelIds = organization.data?.channels.map((channel) => channel.id).join(",") ?? "";
   useEffect(() => {
     if (chat === null || channelIds === "") return;
@@ -862,7 +900,13 @@ export function App() {
         onSearch={() => setSearching(true)}
         // The keys of the computer the page is on, which need not be the one the engine runs on.
         searchKeys={/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
-        end={<TitleActivity cards={cards} onOpen={openCard} />}
+        end={
+          <TitleActivity
+            cards={cards}
+            onOpen={openCard}
+            bell={{ open: bellOpen, tab: bellTab, onOpenChange: setBellOpen, onTab: setBellTab, inbox: inbox.data, onInboxChanged: inbox.refresh, onItem: setInboxItem }}
+          />
+        }
       />
       <div className="flex min-h-0 flex-1">
         <div
@@ -913,7 +957,6 @@ export function App() {
                     onAsk={setAsking}
                     onJoinLink={() => setJoining(true)}
                     mission={missionToggle}
-                    inbox={inboxEntry}
                     chatAt={chatAt}
                     chat={chat}
                     conversations={chatConversations}
@@ -947,7 +990,6 @@ export function App() {
                   pending={starting !== null && starting.room === null ? starting.folder : null}
                   active={active}
                   mission={missionToggle}
-                  inbox={inboxEntry}
                   // Rooms opened from a channel are listed there, while the channels can be shown.
                   joined={joinedList.filter((item) => organizations.data === null || item.channel === undefined).map((item) => ({ room: item.room, host: item.host, title: joinedTitle(item), seenAt: item.seenAt }))}
                   onJoin={() => setJoining(true)}
@@ -1027,7 +1069,11 @@ export function App() {
               return (
                 <SessionSlot key={room} shown={shown} covered={channelOpen}>
                   <ErrorBoundary>
+                    <RoomAccounts value={roomAccounts(Object.values(organization.data?.rooms ?? {}).flat().find((shared) => shared.id === room)?.owner_account_id ?? null)}>
                     <SessionView
+                      // Trusting another key of the host starts the session again, with that key.
+                      key={guest.link.key}
+                      onTrustHost={(key) => trustHost(room, key)}
                       source={{ kind: "joined", room, link: connectLink(guest) }}
                       title={joinedTitle(guest)}
                       name={guest.name || me?.name || "guest"}
@@ -1045,6 +1091,7 @@ export function App() {
                       }}
                       active={shown}
                     />
+                    </RoomAccounts>
                   </ErrorBoundary>
                 </SessionSlot>
               );
@@ -1053,6 +1100,7 @@ export function App() {
             return (
               <SessionSlot key={room} shown={shown} covered={channelOpen}>
                 <ErrorBoundary>
+                  <RoomAccounts value={roomAccounts(view?.me.account_id ?? null)}>
                   <SessionView
                     source={{ kind: "hosted", hosted: entry }}
                     onReach={(now) => setHosted((current) => current.map((item) => (item.room === now.room ? now : item)))}
@@ -1082,13 +1130,20 @@ export function App() {
                     versions={versions}
                     active={shown}
                   />
+                  </RoomAccounts>
                 </ErrorBoundary>
               </SessionSlot>
             );
           })}
           {showingJoined || (!newOne && current !== null && mounted.includes(current.room)) ? null : starting !== null && (current === null || newOne) ? (
             <StartingView room={starting.room} folderName={folderName(starting.folder)} note={null} />
-          ) : phone ? null : (
+          ) : phone ? null : chatAt !== null && settings === null && !mission ? (
+            // A channel is chosen: while its chat is on its way the place stays the channel's, quietly
+            // loading. The start screen never shows through between two channels.
+            <div className="flex min-h-0 flex-1 flex-col bg-background">
+              <ListSkeleton rows={6} avatar className="px-3 pt-16" />
+            </div>
+          ) : (
             <Welcome
               agent={agent === null ? null : { id: agent.id, label: agent.label, ready: agent.readiness.state === "ready" }}
               account={setup.account}
@@ -1151,23 +1206,24 @@ export function App() {
           ) : null}
         </main>
       </div>
-      {inboxOpen && inbox.data !== null ? (
+      {inboxItem !== undefined && inbox.data !== null ? (
         <Suspense fallback={null}>
-          <InboxDialog
+          <InboxPanel
             inbox={inbox.data}
+            id={inboxItem}
             sessions={cards.filter((card) => card.isHost && card.status !== "offline" && card.status !== "connecting")}
             fresh={{
               folders: folders.slice(0, 8),
               start: startForInbox,
               pick: pickFolder,
               open: (room) => {
-                setInboxOpen(false);
+                setInboxItem(undefined);
                 setMission(false);
                 setActive(room);
               },
             }}
             onChanged={inbox.refresh}
-            onClose={() => setInboxOpen(false)}
+            onClose={() => setInboxItem(undefined)}
           />
         </Suspense>
       ) : null}
@@ -1420,35 +1476,35 @@ function Welcome({
       {wallpaper === "none" ? <div className="pixel-grid" /> : <Backdrop />}
       <div className="drag-region absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
       <div className="relative flex min-h-full">
-      <div className="relative m-auto grid w-full max-w-5xl grid-cols-1 items-center gap-8 px-7 py-8 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,17rem)] @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] @2xl:gap-10">
-        <section className="flex min-w-0 flex-col gap-5 dark:[text-shadow:0_1px_14px_rgb(0_0_0/55%)]">
-          <LogoMark className="size-10 text-foreground" />
-          <div className="space-y-3">
-            <h1 className="text-3xl font-bold leading-[1.05] text-foreground @4xl:text-4xl">
+      <div className="relative m-auto grid w-full max-w-5xl grid-cols-1 items-start gap-8 px-7 py-10 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] @4xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] @2xl:gap-10">
+        <section className="flex min-w-0 flex-col gap-6">
+          <LogoMark className="size-11 text-foreground" />
+          <div className="space-y-3.5">
+            <h1 className="text-4xl leading-[1.04] font-bold tracking-tight text-foreground @4xl:text-5xl">
               {t("What are we")}
               <br />
-              <span className="text-foreground/60">{t("building today?")}</span>
+              <span className="text-foreground/55">{t("building today?")}</span>
             </h1>
-            <p className="max-w-[44ch] text-sm leading-relaxed text-pretty text-foreground/80">
-              {engineMissing ? t("Join a session with the link a teammate sent. To host one, set Plural up on this computer.") : t("Open a project to host a session, or join one with the link a teammate sent. Everyone prompts the same agent.")}
+            <p className="max-w-[46ch] text-base leading-relaxed text-pretty text-foreground/80">
+              {engineMissing ? t("Join a session with the link a teammate sent. To host one, set Plural up on this computer.") : t("Open a project to start a session with your agent, or join a teammate's with the link they sent.")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {engineMissing ? (
               <>
-                <Button size="lg" className="no-drag h-10 rounded-xl px-5" onClick={onJoin}>
+                <Button size="lg" className="gel-button no-drag h-11 rounded-xl px-5 text-[15px]" onClick={onJoin}>
                   <LinkIcon /> {t("Join with a link")}
                 </Button>
-                <Button size="lg" variant="outline" className="no-drag h-10 rounded-xl px-4" onClick={onSetup}>
+                <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onSetup}>
                   {t("Set up Plural on this computer")}
                 </Button>
               </>
             ) : (
               <>
-                <Button size="lg" className="no-drag h-10 rounded-xl px-5" onClick={onOpenFolder}>
+                <Button size="lg" className="gel-button no-drag h-11 rounded-xl px-5 text-[15px]" onClick={onOpenFolder}>
                   <FolderPlusIcon /> {t("Open a project folder")}
                 </Button>
-                <Button size="lg" variant="outline" className="no-drag h-10 rounded-xl px-4" onClick={onJoin}>
+                <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onJoin}>
                   <LinkIcon /> {t("Join with a link")}
                 </Button>
               </>
@@ -1486,12 +1542,12 @@ function Welcome({
           />
         </section>
         {engineMissing && team === null ? null : (
-        <aside className="flex min-w-0 flex-col gap-2 self-center">
+        <aside className="flex min-w-0 flex-col gap-2 @3xl:pt-[4.25rem]">
           {team}
           {engineMissing ? null : (
           <>
           <p className={cn("px-1 text-xs font-medium text-foreground/70", team !== null && "mt-3")}>{t("This computer")}</p>
-          <div className="flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl bg-card/70 ring-1 ring-foreground/10 shadow-[inset_0_1px_1px_rgb(255_255_255/8%),0_20px_50px_-20px_rgb(0_0_0/60%)] backdrop-blur-xl">
+          <div className="aero-glass flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl">
             <StatusRow
               icon={agent ? <ProviderLogo id={agent.id} label={agent.label} size={28} /> : <BotIcon className="size-5" />}
               title={agent ? agent.label : "Pick an AI"}
@@ -1507,6 +1563,19 @@ function Welcome({
               onClick={() => onSettings("account")}
             />
           </div>
+          <p className="mt-3 px-1 text-xs font-medium text-foreground/70">{t("Keys")}</p>
+          <dl className="aero-glass flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl text-sm">
+            {KEYS.map(([label, keys]) => (
+              <div key={label} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <dt className="min-w-0 truncate text-foreground/85">{t(label)}</dt>
+                <dd className="flex shrink-0 gap-1">
+                  {keys.map((key) => (
+                    <kbd key={key} className="flex h-6 min-w-6 items-center justify-center rounded-md bg-foreground/8 px-1.5 font-sans text-xs text-foreground/75 ring-1 ring-foreground/10 ring-inset">{key}</kbd>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
           </>
           )}
         </aside>
@@ -1531,38 +1600,48 @@ interface ContinueItem {
  * Everything one can pick up again, newest first, in one list: Plural's own sessions, Claude Code's and
  * Codex's (a click brings one in with its history), and teammates' sessions this app was in.
  */
+/** The keys worth learning first, shown on the start screen. */
+const KEYS: readonly [label: string, keys: readonly string[]][] = [
+  ["New session", ["⌘", "N"]],
+  ["Join a session", ["⌘", "J"]],
+  ["Search", ["⌘", "K"]],
+  ["Mission control", ["⌘", "⇧", "M"]],
+];
+
 function ContinueList({ items }: { items: ContinueItem[] }) {
   const [all, setAll] = useState(false);
   if (items.length === 0) return null;
   const shown = items.slice(0, all ? 50 : 5);
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <p className="px-2 text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
-      {/* Opened, the list scrolls in the room five rows take: the page around it does not move. */}
-      <div className={cn("flex min-w-0 flex-col gap-0.5", all && "max-h-[14rem] overflow-y-auto overscroll-contain")}>
-      {shown.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          onClick={item.open}
-          className="no-drag group flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {item.icon}
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{item.title}</span>
-            <span className="block truncate text-2xs text-foreground/60">
-              {item.note} · {agoPhrase(item.at)}
+    // On glass, so the rows read on any wallpaper and the list has an edge of its own.
+    <div className="aero-glass flex min-w-0 flex-col overflow-hidden rounded-2xl">
+      <p className="px-3.5 pt-3 pb-1.5 text-xs font-medium text-foreground/70">{t("Continue where you left off")}</p>
+      {/* Opened, the list scrolls in a room of its own: the page around it does not move. */}
+      <div className={cn("flex min-w-0 flex-col px-1.5", all && "max-h-[19rem] overflow-y-auto overscroll-contain")}>
+        {shown.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={item.open}
+            className="no-drag group relative flex min-h-14 min-w-0 shrink-0 items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors duration-150 outline-none hover:bg-foreground/7 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {item.icon}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">{item.title}</span>
+              <span className="block truncate text-xs text-foreground/65">{item.note}</span>
             </span>
-          </span>
-          <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
-        </button>
-      ))}
+            <span className="shrink-0 text-xs text-foreground/55 tabular-nums transition-opacity duration-150 group-hover:opacity-0">{agoPhrase(item.at)}</span>
+            <ArrowRightIcon className="absolute end-4 size-4 shrink-0 text-foreground/70 opacity-0 transition duration-150 group-hover:translate-x-0.5 group-hover:opacity-100" />
+          </button>
+        ))}
       </div>
       {items.length > 5 ? (
-        <button type="button" onClick={() => setAll(!all)} className="no-drag self-start rounded-md px-2 py-1.5 text-xs text-foreground/70 transition hover:bg-foreground/8 hover:text-foreground">
+        <button type="button" onClick={() => setAll(!all)} className="no-drag mt-1 border-t border-foreground/8 px-3.5 py-2 text-left text-xs text-foreground/70 transition-colors duration-150 hover:bg-foreground/5 hover:text-foreground">
           {all ? t("Show fewer") : t("Show {count} more", { count: Math.min(items.length, 50) - 5 })}
         </button>
-      ) : null}
+      ) : (
+        <span className="h-1.5" />
+      )}
     </div>
   );
 }

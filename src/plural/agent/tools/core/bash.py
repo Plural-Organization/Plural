@@ -1,14 +1,19 @@
+import asyncio
 import os
+from dataclasses import dataclass
 from typing import Final
 
 from pydantic import Field
 
-from plural.agent.tools.base import ToolArgs, ToolCtx, ToolResult, ToolSpec, TypedTool
+from plural.agent.sandbox.base import Backgrounds, Job
+from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
 from plural.agent.tools.streaming import LineStream
 from plural.agent.tools.truncation import truncate_tail
 from plural.protocol.models import ToolRisk
 
 SAFE_ENV_KEYS: Final = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "USER", "SHELL", "TMPDIR")
+# How many commands may run on in the background at once; past that a slow command is stopped.
+MAX_BACKGROUND: Final = 8
 
 
 def sandbox_env() -> dict[str, str]:
@@ -18,7 +23,20 @@ def sandbox_env() -> dict[str, str]:
 class BashArgs(ToolArgs):
     command: str = Field(min_length=1, description="Shell command run in the workspace root.")
     timeout_s: float = Field(
-        default=120, gt=0, le=600, description="Timeout in seconds (default 120, at most 600)."
+        default=120,
+        gt=0,
+        le=600,
+        description=(
+            "Seconds to wait for it (default 120, at most 600). A command still running then "
+            "moves to the background instead of being stopped."
+        ),
+    )
+    run_in_background: bool = Field(
+        default=False,
+        description=(
+            "Start it in the background at once, for a server or a watcher: read it with "
+            "bash_output, stop it with bash_kill."
+        ),
     )
     # Shown in the room in place of the command; approvals and policies still match the command.
     description: str = Field(
@@ -31,21 +49,124 @@ class BashArgs(ToolArgs):
     )
 
 
+@dataclass(slots=True)
+class _Shell:
+    command: str
+    job: Job
+
+
+class Shells:
+    """The session's commands that run on in the background, by id: `bg_1`, `bg_2`..."""
+
+    def __init__(self) -> None:
+        self._shells: dict[str, _Shell] = {}
+        self._made = 0
+
+    def running(self) -> int:
+        return sum(1 for shell in self._shells.values() if not shell.job.done)
+
+    def add(self, command: str, job: Job) -> str | None:
+        if self.running() >= MAX_BACKGROUND:
+            return None
+        self._made += 1
+        key = f"bg_{self._made}"
+        self._shells[key] = _Shell(command, job)
+        return key
+
+    def get(self, key: str) -> _Shell:
+        found = self._shells.get(key)
+        if found is None:
+            known = ", ".join(self._shells) or "none"
+            raise ToolError(f"there is no background command {key}; there are: {known}")
+        return found
+
+    def forget(self, key: str) -> None:
+        self._shells.pop(key, None)
+
+    async def close(self) -> None:
+        """Stop every one, when the session ends."""
+        shells, self._shells = list(self._shells.values()), {}
+        for shell in shells:
+            await shell.job.stop()
+
+
+def _body(text: str, omitted: int, ctx: ToolCtx) -> str:
+    body = truncate_tail(text, full=None if omitted else ctx.outputs)
+    if omitted:
+        notice = f"[output truncated: {omitted} bytes omitted]"
+        body = f"{notice}\n{body}" if body else notice
+    return body
+
+
+def _timed_out(body: str, timeout_s: float) -> ToolResult:
+    notice = (
+        f"[command timed out after {timeout_s:g}s and was stopped; for long waits, "
+        "poll with a short command instead of --watch]"
+    )
+    return ToolResult(f"{body}\n{notice}" if body else notice, is_error=True)
+
+
 class BashTool(TypedTool[BashArgs]):
     spec = ToolSpec(
         name="bash",
         description=(
             "Run a shell command in the workspace. Long output keeps its last lines and is kept "
-            "whole for read."
+            "whole for read. One still running after timeout_s goes on in the background."
         ),
         risk=ToolRisk.EXEC,
         args_model=BashArgs,
     )
 
+    def __init__(self, shells: Shells | None = None) -> None:
+        self._shells = shells if shells is not None else Shells()
+
     def subject(self, args: BashArgs) -> str:
         return args.command
 
     async def run(self, args: BashArgs, ctx: ToolCtx) -> ToolResult:
+        backend = ctx.backend
+        if not isinstance(backend, Backgrounds):
+            if args.run_in_background:
+                raise ToolError("this workspace cannot run commands in the background")
+            return await self._run_whole(args, ctx)
+        if args.run_in_background and self._shells.running() >= MAX_BACKGROUND:
+            raise ToolError(
+                f"{MAX_BACKGROUND} commands already run in the background; stop one with bash_kill"
+            )
+        stream = LineStream(ctx.emit)
+        job = await backend.start(
+            args.command,
+            cwd=ctx.workspace.root,
+            env=sandbox_env(),
+            on_output=None if args.run_in_background else stream.feed,
+        )
+        try:
+            ended = not args.run_in_background and await job.wait(args.timeout_s)
+        except asyncio.CancelledError:
+            await asyncio.shield(job.stop())
+            raise
+        finally:
+            # From here on what it prints waits for bash_output instead of streaming to this call.
+            job.sink = None
+            stream.flush()
+        text, omitted = job.output()
+        if ended:
+            code = job.exit_code or 0
+            return ToolResult(f"{_body(text, omitted, ctx)}\n[exit {code}]", is_error=code != 0)
+        key = self._shells.add(args.command, job)
+        if key is None:
+            await job.stop()
+            return _timed_out(_body(*job.output(), ctx), args.timeout_s)
+        job.take_unread()
+        when = "started" if args.run_in_background else f"still running after {args.timeout_s:g}s"
+        notice = (
+            f"[{when}; it goes on in the background as {key}. Read what it prints next with "
+            "bash_output, stop it with bash_kill]"
+        )
+        body = _body(text, omitted, ctx) if text else ""
+        return ToolResult(f"{body}\n{notice}" if body else notice)
+
+    async def _run_whole(self, args: BashArgs, ctx: ToolCtx) -> ToolResult:
         stream = LineStream(ctx.emit)
         try:
             result = await ctx.backend.run(
@@ -57,14 +178,76 @@ class BashTool(TypedTool[BashArgs]):
             )
         finally:
             stream.flush()
-        body = truncate_tail(result.output, full=None if result.omitted_bytes else ctx.outputs)
-        if result.omitted_bytes:
-            notice = f"[output truncated: {result.omitted_bytes} bytes omitted]"
-            body = f"{notice}\n{body}" if body else notice
+        body = _body(result.output, result.omitted_bytes, ctx)
         if result.timed_out:
-            notice = (
-                f"[command timed out after {args.timeout_s:g}s and was stopped; for long waits, "
-                "poll with a short command instead of --watch]"
-            )
-            return ToolResult(f"{body}\n{notice}" if body else notice, is_error=True)
+            return _timed_out(body, args.timeout_s)
         return ToolResult(f"{body}\n[exit {result.exit_code}]", is_error=result.exit_code != 0)
+
+
+class BashOutputArgs(ToolArgs):
+    id: str = Field(min_length=1, max_length=20, description="The id bash gave it, like bg_1.")
+    wait_s: float = Field(
+        default=0,
+        ge=0,
+        le=600,
+        description="Seconds to wait for it to end before reading; 0 reads at once.",
+    )
+
+
+class BashOutputTool(TypedTool[BashOutputArgs]):
+    spec = ToolSpec(
+        name="bash_output",
+        description=(
+            "Read what a background command printed since it was last read, and whether it ended."
+        ),
+        risk=ToolRisk.READ,
+        args_model=BashOutputArgs,
+    )
+
+    def __init__(self, shells: Shells) -> None:
+        self._shells = shells
+
+    def subject(self, args: BashOutputArgs) -> str:
+        return args.id
+
+    async def run(self, args: BashOutputArgs, ctx: ToolCtx) -> ToolResult:
+        shell = self._shells.get(args.id)
+        if args.wait_s and not shell.job.done:
+            await shell.job.wait(args.wait_s)
+        text, omitted = shell.job.take_unread()
+        body = _body(text, omitted, ctx) if text or omitted else ""
+        if shell.job.done:
+            self._shells.forget(args.id)
+            code = shell.job.exit_code or 0
+            status, failed = f"[exit {code}]", code != 0
+        else:
+            status, failed = f"[{args.id} is still running]", False
+        return ToolResult(f"{body}\n{status}" if body else status, is_error=failed)
+
+
+class BashKillArgs(ToolArgs):
+    id: str = Field(min_length=1, max_length=20, description="The id bash gave it, like bg_1.")
+
+
+class BashKillTool(TypedTool[BashKillArgs]):
+    spec = ToolSpec(
+        name="bash_kill",
+        description="Stop a background command and everything it started.",
+        risk=ToolRisk.EXEC,
+        args_model=BashKillArgs,
+    )
+
+    def __init__(self, shells: Shells) -> None:
+        self._shells = shells
+
+    def subject(self, args: BashKillArgs) -> str:
+        return args.id
+
+    async def run(self, args: BashKillArgs, ctx: ToolCtx) -> ToolResult:
+        shell = self._shells.get(args.id)
+        await shell.job.stop()
+        self._shells.forget(args.id)
+        text, omitted = shell.job.take_unread()
+        notice = f"[{args.id} stopped]"
+        body = _body(text, omitted, ctx) if text or omitted else ""
+        return ToolResult(f"{body}\n{notice}" if body else notice)

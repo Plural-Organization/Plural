@@ -9,12 +9,23 @@ const KEY = /^[A-Za-z0-9_-]{43}$/;
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 
 /** The other side did not prove that it is a room's host, or what it sent cannot be read. */
-export class HostNotProven extends Error {}
+export class HostNotProven extends Error {
+  constructor(readonly detail: string) {
+    super("The host could not prove who it is, so nothing was sent to it. Try again, or ask the host for a new link.");
+  }
+}
+
+/** Web Crypto is missing here, or too old for the channel: an old browser, or a page not served over https. */
+export class ChannelUnsupported extends Error {
+  constructor() {
+    super("This browser cannot open an encrypted session. Use a recent Chrome, Edge, Safari or Firefox over https, or the Plural app.");
+  }
+}
 
 /** The other side does hold `key`, but it is not the key this room is known by. */
 export class UnexpectedHost extends Error {
   constructor(readonly key: string) {
-    super("another computer answered for this room");
+    super("Another computer answered for this room, so nothing was sent to it. If the host moved to a new computer, leave this session and join it again.");
   }
 }
 
@@ -57,7 +68,12 @@ export class Greeting {
   ) {}
 
   static async start(room: string, expectedKey: string, mine?: Ephemeral): Promise<Greeting> {
-    return new Greeting(room, expectedKey, mine ?? (await ephemeral()));
+    try {
+      await crypto.subtle.importKey("raw", fromBase64url(expectedKey), { name: "Ed25519" }, false, ["verify"]);
+      return new Greeting(room, expectedKey, mine ?? (await ephemeral()));
+    } catch {
+      throw new ChannelUnsupported();
+    }
   }
 
   get hello(): { type: "seal.hello"; v: 1; ephemeral: string } {

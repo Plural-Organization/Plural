@@ -3,7 +3,7 @@
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
 import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BotIcon, CableIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BotIcon, CableIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
@@ -25,12 +25,13 @@ import { Computers } from "./Computers";
 import { AvatarPicker } from "./AvatarPicker";
 import { AgentPicker } from "./AgentPicker";
 import { Skeleton } from "../ui/skeleton";
+import { ChatApps } from "./ChatApps";
 import { Connectors } from "./Connectors";
 import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
 
-export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "computers" | "account" | "privacy" | "about";
+export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "privacy" | "about";
 
 interface Entry {
   id: Section;
@@ -61,6 +62,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     title: "Connections",
     items: [
       { id: "connectors", label: "Connectors", icon: CableIcon, words: "mcp servers tools" },
+      { id: "messengers", label: "Chat apps", icon: SendIcon, words: "telegram discord bot messenger мессенджер телеграм notifications phone pair owner" },
       { id: "computers", label: "Computers", icon: MonitorIcon, words: "remote pair pairing phone device control another computer browser" },
     ],
   },
@@ -75,7 +77,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
 ];
 /** Remote control is a browser build with `VITE_REMOTE=true`; elsewhere the page does not exist. */
 const available = (item: Entry) => (item.id !== "computers" || shell().can.remote) && (shell().can.host || !NEEDS_ENGINE.has(item.id));
-const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "apps", "connectors"]);
+const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "apps", "connectors", "messengers"]);
 const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
@@ -210,6 +212,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
               {section === "apps" ? <AgentApps setup={setup} /> : null}
               {section === "usage" ? <Usage /> : null}
               {section === "connectors" ? <Connectors /> : null}
+              {section === "messengers" ? <ChatApps /> : null}
               {section === "appearance" ? (
                 <Page title="Appearance" note="Light or dark, an accent colour, and a wallpaper behind new sessions." action={<ResetButton onReset={() => setAppearance(DEFAULT_APPEARANCE)} />}>
                   <AppearanceSettings />

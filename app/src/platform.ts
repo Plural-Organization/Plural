@@ -199,6 +199,8 @@ export interface PluralDesktop {
   /** Counts that an agent was set up (opt-in usage data); the main process names the provider and the model's family. */
   agentConfigured(provider: string, model: string | null): void;
   whoami(): Promise<{ name: string; platform: string }>;
+  /** Whether the system lets Plural use the microphone, asking the first time; absent in a browser and older shells. */
+  microphone?(): Promise<boolean>;
   /** The person chooses in the app's dialog; the engine names the folder with an id, and the path is for showing. */
   pickFolder(): Promise<{ folder: string; name: string; path: string } | null>;
   mcpRegistry(query: string, cursor: string | null): Promise<{ servers: unknown[]; metadata?: { nextCursor?: string } }>;
@@ -242,6 +244,10 @@ export interface PluralDesktop {
   copy(text: string): Promise<void>;
   paste(): Promise<string>;
   reveal(folder: string): Promise<string>;
+  /** The code editors installed on this computer. */
+  editors(): Promise<{ id: string; name: string; icon?: string | null }[]>;
+  /** Opens a folder, or one file of it (at a line), in an installed editor; "" when it opened, else why not. */
+  openInEditor(id: string, folder: string, file: string | null, line: number | null): Promise<string>;
   /** A picture from the chat: saved where the person picks, answering the path or null; or opened in the system viewer. */
   saveImage(name: string, data: Uint8Array): Promise<string | null>;
   openImage(name: string, data: Uint8Array): Promise<string>;

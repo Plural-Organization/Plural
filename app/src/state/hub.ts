@@ -77,18 +77,35 @@ export function useOrganizations(who: string | null): Polled<OrganizationView[]>
 
 export interface Inbox {
   items: HubInboxItem[];
-  /** The members of each organization an item came from, to name its people. */
+  /** The members of each organization an item came from or went to, to name its people. */
   members: Record<string, OrgMember[]>;
+  /** What this account sent and is still open, to follow; null from a hub that cannot list it. */
+  sent: HubInboxItem[] | null;
+}
+
+// Accounts whose hub cannot list what was sent (404/405): not asked again while the app runs.
+const noSentList = new Set<string>();
+
+/** What this account sent and is still followed, or null. A failed call hides it for this poll only. */
+export async function sentList(found: { sentInbox(): Promise<HubInboxItem[] | null> }, who: string): Promise<HubInboxItem[] | null> {
+  if (noSentList.has(who)) return null;
+  try {
+    const sent = await found.sentInbox();
+    if (sent === null) noSentList.add(who);
+    return sent;
+  } catch {
+    return null;
+  }
 }
 
 /** What colleagues sent this account, in every organization. A hub without an inbox leaves `data` null. */
 export function useInbox(who: string | null): Polled<Inbox> {
   return usePolled("inbox", who, async () => {
     const found = hub();
-    const items = await found.inbox();
-    const organizations = [...new Set(items.map((item) => item.organization_id))];
+    const [items, sent] = await Promise.all([found.inbox(), sentList(found, who ?? "")]);
+    const organizations = [...new Set([...items, ...(sent ?? [])].map((item) => item.organization_id))];
     const members = await Promise.all(organizations.map((id) => found.members(id)));
-    return { items, members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
+    return { items, sent, members: Object.fromEntries(organizations.map((id, index) => [id, members[index]!])) };
     // Asked while the window is covered or minimised too: that is when an alert matters.
   }, true);
 }
@@ -166,7 +183,7 @@ export function wayIn(room: SharedRoom, me: string, hosted: readonly Hosted[], s
     try {
       const link = parseLink(room.url);
       // The address must be the room it is listed as.
-      if (link.room === room.id) return { kind: "join", link };
+      if (link.room === room.id) return { kind: "join", link: { ...link, key: room.host_key ?? null } };
     } catch {
       return { kind: "away" };
     }

@@ -5,8 +5,8 @@ import { DEFAULT_SETTINGS, type Settings } from "@plural/engine/settings";
 import { ALIA, FakeSession, HOST } from "./support/fake-session";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
-const BEK = { id: "p_bek", name: "Bek", role: "participant", connected: true } as const;
-const CLEO = { id: "p_cleo", name: "Cleo", role: "viewer", connected: true } as const;
+const BEK = { id: "p_bek", name: "Bek", role: "participant", connected: true, sealed: false } as const;
+const CLEO = { id: "p_cleo", name: "Cleo", role: "viewer", connected: true, sealed: false } as const;
 
 const open: Setup[] = [];
 afterEach(() => {

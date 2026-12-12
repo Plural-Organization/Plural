@@ -1,4 +1,4 @@
-import { label, participantName, type Participant, type Projection } from "@plural/client";
+import { label, participantName, roomSeal, type Participant, type Projection } from "@plural/client";
 import { useState, type ReactNode } from "react";
 import { colorFor, theme } from "@plural/engine/theme";
 import { briefAgent } from "../lib/agent";
@@ -42,6 +42,8 @@ interface SidebarProps {
   onInvite?: () => void;
   update?: UpdateState | null;
   projection: Projection;
+  /** What this client saw the host prove; null when its connection is not sealed (ADR 0037). */
+  hostKey: string | null;
   room: string;
   inbox: InboxItem[];
   running: boolean;
@@ -77,7 +79,7 @@ function ActionRow({ onInvite, onSettings, update }: { onInvite?: () => void; on
   );
 }
 
-export function Sidebar({ projection, room: _room, inbox, running, status, onSettings, onInvite, update }: SidebarProps) {
+export function Sidebar({ projection, hostKey, room: _room, inbox, running, status, onSettings, onInvite, update }: SidebarProps) {
   const state = projection.state;
   const elapsed = useElapsed(running);
   const rank = (participant: Participant): number =>
@@ -100,6 +102,11 @@ export function Sidebar({ projection, room: _room, inbox, running, status, onSet
               typing={projection.typing.has(participant.id) && participant.id !== projection.meId}
             />
           ))}
+          {roomSeal(state, hostKey).sealed ? (
+            <text selectable={false} fg={theme.dim}>the relay cannot read</text>
+          ) : (
+            <text selectable={false} fg={theme.warn}>the relay can read · /who</text>
+          )}
         </Section>
         <Section title="agent">
           <text selectable={false} fg={theme.text}>{truncate(briefAgent(projection.agentLabel || "agent"), SIDEBAR_WIDTH - 4)}</text>

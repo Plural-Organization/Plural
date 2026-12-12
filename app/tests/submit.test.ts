@@ -13,7 +13,7 @@ function room(role: "host" | "viewer") {
     ...projection.state,
     participants: {
       p_me: { id: "p_me", name: "Me", role, connected: true },
-      p_bob: { id: "p_bob", name: "Bob", role: "participant", connected: true },
+      p_bob: { id: "p_bob", name: "Bob", role: "participant", connected: true, sealed: false },
     },
   } as SessionState;
   const sent: Command[] = [];

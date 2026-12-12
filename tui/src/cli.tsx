@@ -363,7 +363,7 @@ async function runOne(options: SessionOptions, joinLink: string | null, name: st
   const client = new SessionClient(parsed, {
     name,
     client: { kind: "tui", version: pkg.version },
-    onWelcome: target.joined ? ({ room, token }) => rememberJoined({ room, url: parsed.url, token, name }) : undefined,
+    onWelcome: target.joined ? ({ room, token, key }) => rememberJoined({ room, url: parsed.url, token, name, key }) : undefined,
   });
   progress.step("opening the session…");
   const renderer = await createCliRenderer({ exitOnCtrlC: false, useMouse: true });

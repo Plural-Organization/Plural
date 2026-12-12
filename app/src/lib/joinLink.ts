@@ -1,5 +1,5 @@
 // Reading what someone pasted to join a session. People share Plural links three ways: the room's
-// own address (wss://…), the web app's address with the room in ?join=, or the command line
+// own address (wss://…), the web app's address with the room in #join=, or the command line
 // `plural join <link>`. All three come down to one JoinLink.
 import { parseLink, type JoinLink } from "@plural/client";
 
@@ -30,7 +30,7 @@ export function unwrap(raw: string): string {
   if (/^wss?:\/\//i.test(text)) return text.replace(/[\s│┃|]+/g, "");
   if (!/^https?:\/\//i.test(text)) return text;
   try {
-    return new URL(text).searchParams.get("join") ?? text;
+    return sharedOnLoad(new URL(text)) || text;
   } catch {
     return text;
   }
@@ -41,9 +41,14 @@ export function blockedByMixedContent(link: string, protocol: string): boolean {
   return protocol === "https:" && link.startsWith("ws://");
 }
 
-/** The link a page was opened with, to offer it in the join form: `?join=`. */
-export function sharedOnLoad(location: Pick<Location, "search">): string {
-  return new URLSearchParams(location.search).get("join") ?? "";
+/** The web app's address for a room. After `#`, a browser keeps it to itself: the web server never sees the pass. */
+export function webLink(page: Pick<Location, "origin" | "pathname">, link: string): string {
+  return `${page.origin}${page.pathname}#join=${encodeURIComponent(link)}`;
+}
+
+/** The link a page was opened with, to offer it in the join form: `#join=`, or `?join=` from before. */
+export function sharedOnLoad(location: Pick<Location, "search" | "hash">): string {
+  return new URLSearchParams(location.hash.slice(1)).get("join") ?? new URLSearchParams(location.search).get("join") ?? "";
 }
 
 /** The same page with nothing shared in its address, so a reload or a copied address does not carry the pass along. */
@@ -51,7 +56,8 @@ export function withoutShared(location: Pick<Location, "pathname" | "search" | "
   const query = new URLSearchParams(location.search);
   query.delete("join");
   const rest = query.toString();
-  return `${location.pathname}${rest === "" ? "" : `?${rest}`}${location.hash}`;
+  const hash = new URLSearchParams(location.hash.slice(1)).has("join") ? "" : location.hash;
+  return `${location.pathname}${rest === "" ? "" : `?${rest}`}${hash}`;
 }
 
 /** The host of a link as a person reads it, or the text itself when it is no link. */
@@ -113,5 +119,6 @@ export function linkText(link: JoinLink): string {
   if (link.token) url.searchParams.set("token", link.token);
   else if (link.invite) url.searchParams.set("invite", link.invite);
   if (!link.token && link.join) url.searchParams.set("join", link.join);
+  if (link.key) url.searchParams.set("key", link.key);
   return url.toString();
 }

@@ -76,7 +76,8 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         }
       },
@@ -102,7 +103,8 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -150,7 +152,8 @@
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         }
       },
@@ -176,13 +179,15 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -230,7 +235,8 @@
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         }
       },
@@ -256,19 +262,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -316,7 +325,8 @@
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         }
       },
@@ -342,25 +352,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -430,25 +444,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -517,25 +535,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -616,25 +638,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -705,25 +731,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -804,25 +834,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -893,25 +927,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -981,25 +1019,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1069,25 +1111,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1168,25 +1214,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1262,25 +1312,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1372,25 +1426,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1469,25 +1527,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1568,25 +1630,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1678,25 +1744,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1772,25 +1842,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1881,25 +1955,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -1983,25 +2061,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "viewer",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2079,25 +2161,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2174,25 +2260,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2272,25 +2362,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2371,25 +2465,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2469,25 +2567,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2571,25 +2673,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2672,25 +2778,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2769,25 +2879,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2867,25 +2981,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -2971,25 +3089,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {
@@ -3079,25 +3201,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -3183,25 +3309,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {
@@ -3290,25 +3420,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -3361,6 +3495,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           },
           "attachments": [],
@@ -3401,25 +3536,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -3483,6 +3622,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         }
@@ -3519,25 +3659,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -3569,6 +3713,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -3613,6 +3758,7 @@
             "initiator_role": "participant",
             "origin": "direct",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           },
           "attachments": [],
@@ -3653,25 +3799,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -3710,6 +3860,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -3766,6 +3917,7 @@
             "initiator_role": "participant",
             "origin": "direct",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           },
           "attachments": [],
@@ -3806,25 +3958,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -3869,6 +4025,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -3964,25 +4121,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -4021,6 +4182,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4116,25 +4278,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -4166,6 +4332,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4256,25 +4423,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -4306,6 +4477,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4401,25 +4573,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -4451,6 +4627,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4543,25 +4720,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -4593,6 +4774,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4685,25 +4867,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -4735,6 +4921,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4834,25 +5021,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -4884,6 +5075,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -4997,25 +5189,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -5047,6 +5243,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5150,6 +5347,7 @@
               "initiator_role": "participant",
               "origin": "proposal",
               "read_only": false,
+              "handoff": false,
               "mixed": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
@@ -5193,25 +5391,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -5230,6 +5432,7 @@
               "initiator_role": "participant",
               "origin": "proposal",
               "read_only": false,
+              "handoff": false,
               "mixed": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
@@ -5267,6 +5470,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5393,25 +5597,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -5443,6 +5651,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5571,25 +5780,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -5621,6 +5834,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5766,25 +5980,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -5839,6 +6057,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -5968,25 +6187,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -6018,6 +6241,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6163,25 +6387,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -6236,6 +6464,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6365,25 +6594,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -6444,6 +6677,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6574,25 +6808,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -6661,6 +6899,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6785,25 +7024,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -6872,6 +7115,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -6999,25 +7243,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -7078,6 +7326,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7208,25 +7457,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -7295,6 +7548,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7419,25 +7673,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -7506,6 +7764,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7630,25 +7889,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -7717,6 +7980,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -7848,25 +8112,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -7944,6 +8212,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -8071,25 +8340,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -8158,6 +8431,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -8289,25 +8563,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -8385,6 +8663,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -8516,25 +8795,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -8612,6 +8895,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -8758,25 +9042,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -8854,6 +9142,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9001,25 +9290,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -9104,6 +9397,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9246,25 +9540,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -9342,6 +9640,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9490,25 +9789,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -9594,6 +9897,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9739,25 +10043,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -9843,6 +10151,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -9976,6 +10285,7 @@
               "initiator_role": "participant",
               "origin": "proposal",
               "read_only": false,
+              "handoff": false,
               "mixed": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
@@ -10019,25 +10329,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -10056,6 +10370,7 @@
               "initiator_role": "participant",
               "origin": "proposal",
               "read_only": false,
+              "handoff": false,
               "mixed": false
             },
             "timeout_at": "2026-10-26T12:02:00Z",
@@ -10147,6 +10462,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -10303,25 +10619,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -10407,6 +10727,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -10535,6 +10856,7 @@
             "initiator_role": "participant",
             "origin": "direct",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           },
           "attachments": [],
@@ -10575,25 +10897,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -10686,6 +11012,7 @@
             "initiator_role": "participant",
             "origin": "proposal",
             "read_only": false,
+            "handoff": false,
             "mixed": false
           }
         },
@@ -10860,25 +11187,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -11135,25 +11466,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -11407,25 +11742,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -11691,25 +12030,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -11984,25 +12327,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -12281,25 +12628,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -12583,25 +12934,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -12901,25 +13256,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -13214,25 +13573,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -13522,25 +13885,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -13828,25 +14195,29 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_alia": {
             "id": "p_alia",
             "name": "Alia",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -14134,19 +14505,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -14448,19 +14822,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -14762,19 +15139,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -15062,19 +15442,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -15363,19 +15746,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -15663,19 +16049,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -15968,19 +16357,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -16272,19 +16664,22 @@
             "id": "p_host",
             "name": "vlad",
             "role": "host",
-            "connected": true
+            "connected": true,
+            "sealed": false
           },
           "p_bek1111": {
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_bek2222": {
             "id": "p_bek2222",
             "name": "Bek",
             "role": "participant",
-            "connected": true
+            "connected": true,
+            "sealed": false
           }
         },
         "proposals": {},
@@ -16573,19 +16968,22 @@
             "id": "p_bek1111",
             "name": "Bek",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_oldhost": {
             "id": "p_oldhost",
             "name": "Host",
             "role": "participant",
-            "connected": false
+            "connected": false,
+            "sealed": false
           },
           "p_host": {
             "id": "p_host",
             "name": "Bek",
             "role": "host",
-            "connected": false
+            "connected": false,
+            "sealed": false
           }
         },
         "proposals": {},

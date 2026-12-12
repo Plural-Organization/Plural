@@ -24,7 +24,7 @@ import {
   type ProposalView,
   type StartedRoom,
 } from "@plural/client";
-import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
@@ -48,6 +48,7 @@ import { readBudget } from "~/lib/pricing";
 import { DropZone } from "./chat/DropZone";
 import { SpendBanners } from "./chat/SpendBanners";
 import { UsagePopover } from "./chat/UsagePopover";
+import { NewHostDialog, SealBadge } from "./SealBadge";
 import { Composer } from "./chat/Composer";
 import { WatchingBanner } from "./chat/WatchingBanner";
 import { ModelPicker } from "./chat/ModelPicker";
@@ -80,6 +81,7 @@ import { Backdrop } from "./Backdrop";
 import { useStoredWidth } from "./ResizeHandle";
 import { useAppearance } from "~/state/appearance";
 import { Badge } from "./ui/badge";
+import { EditorFolder, OpenInEditor } from "./OpenInEditor";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 import { Tip } from "./ui/tip";
@@ -105,6 +107,8 @@ interface SessionViewProps {
   onHandedOver?: () => void;
   /** A joined session: leave it and forget it on this computer. */
   onLeave?: () => void;
+  /** A joined session: the person says that this key is the host's, after a computer with it answered. */
+  onTrustHost?: (key: string) => void;
   /** A joined session: the host's seat was offered here and this computer took it; the room is now hosted from it. */
   onTakenOver?: (room: StartedRoom) => void;
   /** A joined session in a browser without Plural on this computer: where to set it up when the host's seat is offered. */
@@ -123,6 +127,15 @@ interface SessionViewProps {
   active?: boolean;
 }
 
+/** Why a file a reply named did not open, in the person's language and naming the file. */
+function fileProblem(path: string, error: unknown): string {
+  const code = error instanceof DaemonError ? error.code : "";
+  if (code === "no_file") return t("There is no {path} in this folder: the agent named it but did not write it, or it was moved.", { path });
+  if (code === "binary") return t("{path} is not a text file, so it is not shown here.", { path });
+  if (code === "outside") return t("{path} is outside this session's folder, and only its own files open here.", { path });
+  return t("{path} could not be opened.", { path });
+}
+
 export function SessionView(props: SessionViewProps) {
   const { source } = props;
   const link = useMemo<JoinLink>(() => (source.kind === "hosted" ? parseLink(source.hosted.hostLink) : source.link), [source.kind === "hosted" ? source.hosted.hostLink : source.room]);
@@ -130,7 +143,7 @@ export function SessionView(props: SessionViewProps) {
   return <Connected key={source.kind === "hosted" ? source.hosted.hostLink : source.room} link={link} {...props} />;
 }
 
-function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
+function Connected({ link, source, title, name, onStop, onRestart, onDelete, onOpenSettings, onClosed, onReach, inChannel = false, onHandedOver, onLeave, onTrustHost, onTakenOver, onSetup, onHost, family = null, onOpenSession, onBranched, versions = [], active = true }: SessionViewProps & { link: JoinLink }) {
   const hosted = source.kind === "hosted" ? source.hosted : null;
   const room = hosted?.room ?? link.room;
   const closed = useRef(onClosed);
@@ -168,6 +181,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   );
   const session = { ...live, send: sendOpen };
   const appearance = useAppearance();
+  // The question about another host's key; closed, it waits in the session.
+  const [checking, setChecking] = useState(true);
   const [detailsWidth, setDetailsWidth] = useStoredWidth("plural.desktop.details.width", 320, 280, 560);
   const { projection, feed, connection, invite, send } = session;
   // The preview or the board, beside the chat.
@@ -186,6 +201,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
   const notifyRef = useRef(session.notify);
   notifyRef.current = session.notify;
+  // A reply names a file before the agent writes it: a click meanwhile finds nothing yet.
+  const runningRef = useRef(false);
+  runningRef.current = projection.state.run !== null;
   const openFile = useMemo(
     () =>
       hosted === null
@@ -203,7 +221,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               })
               .catch((error: unknown) => {
                 if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches });
-                else notifyRef.current("dim", error instanceof Error ? error.message : t("The file could not be opened"));
+                else if (error instanceof DaemonError && error.code === "no_file" && runningRef.current)
+                  notifyRef.current("dim", t("That file is not there yet. The agent may still be writing it."));
+                else notifyRef.current("dim", fileProblem(path, error));
               });
           },
     [hosted === null, room, openDoc],
@@ -368,6 +388,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const usageAnchor = useRef<HTMLDivElement>(null);
   const typing = useTyping(me != null && me.role !== "viewer", send);
   const [quote, setQuote] = useState<{ text: string; key: number } | null>(null);
+  const [reply, setReply] = useState<{ name: string; text: string; key: number } | null>(null);
   useShareSelection(projection.ready && active, connection, session.sendPresence);
   const selectionKey = JSON.stringify([...projection.selections]);
   const selectors: Selector[] = useMemo(
@@ -391,6 +412,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const canAttach = connection === "online" && me !== null && me?.role !== "viewer";
   const commands = useMemo(() => [...pluginHints(state.commands), ...skillHints(state.skills)], [state.commands, state.skills]);
   const people = useMemo(() => [AGENT_MENTION, ...mentionable(state, projection.meId)], [state.participants, projection.meId]);
+  // Every name a message can tag here, this person's own included, so tags show in colour in the timeline.
+  const mentionNames = useMemo(() => [...people.map((person) => ({ name: person.label, me: false })), ...(projection.me ? [{ name: label(state, projection.me), me: true }] : [])], [people, projection.me]);
   const activity = activityOf(projection, feed);
   const running = state.run !== null;
   const prefs = usePreferences();
@@ -564,6 +587,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       filesOf,
       fetch: session.fetchPicture,
       hidden: hiddenNotes,
+      names: mentionNames,
+      reply: me != null && me.role !== "viewer" ? (name, text) => setReply((current) => ({ name, text, key: (current?.key ?? 0) + 1 })) : null,
       openDoc,
       openPictures: (pictures, index) => setLightbox({ pictures, index }),
       versionsOf: versionStep,
@@ -585,7 +610,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           }
         : null,
     }),
-    [filesOf, hiddenNotes, versionStep, canEdit, editingId, editPending, running, state.run, connection],
+    [filesOf, hiddenNotes, versionStep, canEdit, editingId, editPending, running, state.run, connection, me?.role, mentionNames],
   );
   const meter = contextMeter(state);
   const others = Object.values(state.participants).filter((person) => person.id !== projection.meId);
@@ -742,6 +767,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           onStop={() => send({ type: "run.abort" })}
           onTyping={typing.activity}
           quote={quote}
+          reply={reply}
           banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
           footer={
             <>
@@ -796,6 +822,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 <span className="truncate">{folderName(hosted.folder)}</span>
               </Badge>
             </Tip>
+          ) : null}
+          {hosted !== null ? (
+            <OpenInEditor folder={hosted.folder} onProblem={(text) => session.notify("dim", text)} />
           ) : (
             <Badge variant="outline" className="hidden max-w-48 min-w-0 shrink gap-1.5 text-muted-foreground @xl/chat:inline-flex" title={t("You joined this session; it runs on the host's computer")}>
               <Avatar name={hostName ?? link.room} className="size-3" />
@@ -808,12 +837,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {connection === "offline" ? t("Offline") : t("Connecting…")}
             </Badge>
           ) : null}
+          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} /> : null}
         </div>
         <div className="no-drag flex shrink-0 items-center gap-0.5">
           {others.length > 0 ? (
             <button type="button" className="me-1.5 hidden -space-x-1.5 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none @2xl/chat:flex" title={others.map((person) => `${label(state, person)} (${person.role})`).join("\n")} aria-label={t("People")} onClick={() => showDetails("people")}>
               {others.slice(0, 4).map((person) => (
-                <Avatar key={person.id} name={label(state, person)} className={cn("ring-2 ring-background", !person.connected && "opacity-40")} />
+                <Avatar key={person.id} name={label(state, person)} participant={person.id} className={cn("ring-2 ring-background", !person.connected && "opacity-40")} />
               ))}
               {others.length > 4 ? <span className="flex size-5 items-center justify-center rounded-full bg-muted text-3xs text-muted-foreground ring-2 ring-background tabular-nums">+{others.length - 4}</span> : null}
             </button>
@@ -831,9 +861,6 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 <MenuGroup>
                   <MenuGroupLabel>{t("Share this session")}</MenuGroupLabel>
                   {hosted.relayLink === null ? <p className="max-w-60 px-2 pb-1.5 text-xs text-muted-foreground">{t("Only this computer reaches it now. Copying a link opens it to others.")}</p> : null}
-                  <MenuItem onClick={() => { send({ type: "invite.create", role: "participant", ttl_s: 3600, reusable: true }); }}>
-                    <LinkIcon /> {t("Copy an invite link (1 hour)")}
-                  </MenuItem>
                   <MenuItem onClick={() => { send({ type: "invite.create", role: "participant", ttl_s: 3600 }); }}>
                     <LinkIcon /> {t("Copy a one-use invite")}
                   </MenuItem>
@@ -1001,14 +1028,22 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         </div>
       </header>
 
-      {stuck ? (
+      {session.stranger !== null ? (
+        <div className="relative mx-auto mt-3 flex w-[calc(100%-2*var(--workspace-gutter))] max-w-(--chat-content-max-width) items-center gap-3 rounded-xl bg-card/90 p-3 text-sm ring-1 ring-warning/30 backdrop-blur-sm">
+          <LockOpenIcon className="size-4 shrink-0 text-warning" />
+          <p className="min-w-0 flex-1 font-medium">{t("Another computer answers for this session")}</p>
+          <Button size="sm" variant="outline" onClick={() => setChecking(true)}>
+            {t("Check the code…")}
+          </Button>
+        </div>
+      ) : stuck ? (
         <div className="relative mx-auto mt-3 flex w-[calc(100%-2*var(--workspace-gutter))] max-w-(--chat-content-max-width) items-start gap-3 rounded-xl bg-card/90 p-3 ring-1 ring-warning/30 backdrop-blur-sm">
           <WifiOffIcon className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="min-w-0 flex-1 text-sm">
             <p className="font-medium">{session.refusal !== null ? t("The host did not let you in") : hosted === null ? (hostName ? t("{name} is not answering", { name: hostName }) : t("The host is not answering")) : t("This session cannot be reached")}</p>
             <p className="text-xs text-muted-foreground">
               {session.refusal !== null
-                ? session.refusal
+                ? t(session.refusal)
                 : hosted === null
                 ? t("The session runs on their computer, so it is back when they are. Plural keeps trying.")
                 : t("The Plural relay keeps up to five open sessions per computer, and its host may have lost the connection. Starting it again usually fixes it; your history stays.")}
@@ -1058,9 +1093,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         onScroll={follow.onScroll}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
+        <EditorFolder value={hosted?.folder ?? null}>
         <OpenFile value={openFile}>
           <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} agent={state.agent || null} />
         </OpenFile>
+        </EditorFolder>
       </div>
       {empty || waiting || loadingState ? null : (
         <div className="relative h-0 shrink-0">
@@ -1102,6 +1139,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       {empty || waiting ? null : composerView}
       </DropZone>
       {canvas !== null ? (
+        <EditorFolder value={hosted?.folder ?? null}>
         <OpenFile value={openFile}>
         <CanvasPane
           tab={canvas}
@@ -1135,6 +1173,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           beside={details === null ? "0px" : `max(17.5rem, min(${detailsWidth}px, 45%))`}
         />
         </OpenFile>
+        </EditorFolder>
       ) : null}
       {details !== null ? (
         // Below the wide layout the panel floats over the chat; a click beside it puts it away.
@@ -1205,6 +1244,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           </DialogFooter>
         </DialogPopup>
       </Dialog>
+      {session.stranger !== null ? <NewHostDialog hostKey={session.stranger} open={active && checking} onClose={() => setChecking(false)} onTrust={onTrustHost ? () => onTrustHost(session.stranger!) : null} onLeave={onLeave ?? onStop} /> : null}
       <Dialog open={revoking} onOpenChange={setRevoking}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>

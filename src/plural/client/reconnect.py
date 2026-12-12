@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Final, Self
@@ -16,6 +17,7 @@ from plural.protocol.events import Event, JoinRefused, SessionSnapshot, SessionW
 
 INITIAL_DELAY_S: Final = 0.25
 MAX_DELAY_S: Final = 2.0
+HOST_KEY = re.compile(r"[A-Za-z0-9_-]{43}")
 FATAL: Final = frozenset({ErrorCode.UNAUTHORIZED, ErrorCode.FORBIDDEN, ErrorCode.VERSION_MISMATCH})
 
 
@@ -26,6 +28,8 @@ class JoinLink:
     invite: str | None = None
     token: str | None = None
     join: str | None = None
+    # The key this room's host proves (ADR 0037). None: it is not known to offer the channel.
+    key: str | None = None
 
     @classmethod
     def parse(cls, raw: str) -> Self:
@@ -36,12 +40,17 @@ class JoinLink:
         if not room:
             raise ValueError("link has no room")
         query = parse_qs(parts.query)
+        key = parse_qs(parts.query, keep_blank_values=True).get("key", [None])[0]
+        # Never joined as if it had none: that would send the invite to whoever answers.
+        if key is not None and not HOST_KEY.fullmatch(key):
+            raise ValueError("link has a damaged key")
         return cls(
             url=urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")),
             room=room,
             invite=query.get("invite", [None])[0],
             token=query.get("token", [None])[0],
             join=query.get("join", [None])[0],
+            key=key,
         )
 
 
@@ -60,7 +69,14 @@ class SessionClient:
         self._name = name
         self._client = client
         self._token = link.token
+        # The link's, until another host proves that the room was handed to it.
+        self._key = link.key
         self._wire: Wire | None = None
+
+    @property
+    def host_key(self) -> str | None:
+        """The key this client knows the room's host by; after a handover, the new host's."""
+        return self._key
 
     async def send(self, command: Command) -> None:
         if self._wire is None:
@@ -71,7 +87,9 @@ class SessionClient:
         delay = INITIAL_DELAY_S
         while True:
             try:
-                async with await Wire.open(self._link.url, room=self._link.room) as wire:
+                opening = Wire.open(self._link.url, room=self._link.room, key=self._key)
+                async with await opening as wire:
+                    self._key = wire.host_key or self._key
                     await wire.request(self._hello(), token=None)
                     self._wire = wire
                     delay = INITIAL_DELAY_S

@@ -626,6 +626,19 @@ export function createHub(transport: HubTransport) {
       return all(transport, state === undefined ? "/v1/inbox" : `/v1/inbox?state=${part(state)}`);
     },
 
+    /**
+     * What the caller sent, to follow: the state as the addressee left it, a snooze reading as seen.
+     * Null from a hub that cannot list it yet, so the app leaves the section out.
+     */
+    async sentInbox(): Promise<InboxItem[] | null> {
+      try {
+        return await all<InboxItem>(transport, "/v1/inbox/sent");
+      } catch (error) {
+        if (error instanceof HubError && (error.status === 404 || error.status === 405)) return null;
+        throw error;
+      }
+    },
+
     /** Sends to a colleague. The sender is whoever signed the request, never a field here. */
     sendToInbox(item: NewInboxItem, idempotencyKey: string): Promise<InboxItem> {
       return answer(transport, {
