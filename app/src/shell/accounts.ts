@@ -70,10 +70,6 @@ export function signInUrl(base: string, returnTo: string): string {
   return `${base}/auth/google/start?return=${encodeURIComponent(returnTo)}`;
 }
 
-export function activeMachines(account: AccountInfo): Machine[] {
-  return account.machines.filter((machine) => !machine.revoked);
-}
-
 export function accountsClient(base: string, fetcher: typeof fetch = (...args) => fetch(...args)) {
   async function call(path: string, init: RequestInit = {}): Promise<Response> {
     let response: Response;

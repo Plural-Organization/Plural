@@ -60,10 +60,6 @@ export function normalizePreview(preview: PreviewView | null | undefined): Previ
 }
 
 /** A site loads from its own address for everyone; the host's own server from this computer. */
-export function isExternalPreview(preview: PreviewView): preview is PreviewView & { url: string } {
-  return preview.url !== null;
-}
-
 /** The address as the host's window opens it, or a site's address for anyone. */
 export function hostAddress(preview: PreviewView): string {
   return preview.url ?? `http://localhost:${preview.port}${preview.path}`;

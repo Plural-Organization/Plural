@@ -30,7 +30,7 @@ export const EVENTS = {
   app_opened: { version, entry: oneOf("desktop", "direct", "room_link", "team_invite", "device_link"), "utm_source?": tag, "utm_medium?": tag, "utm_campaign?": tag },
   onboarding_step_completed: { step: oneOf(...ONBOARDING_STEPS) },
   agent_configured: { provider: key, model_family: key },
-  session_started: { share: oneOf("local", "relay", "tunnel"), resumed: yesNo },
+  session_started: { share: oneOf("local", "relay"), resumed: yesNo },
   prompt_sent: { role: ROLE, people: count },
   agent_replied: {},
   invite_created: { role: ROLE },

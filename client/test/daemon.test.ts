@@ -21,7 +21,7 @@ describe("what each call sends", () => {
     ["pick a folder", (d) => d.pickFolder(), { method: "POST", path: "/v1/folders/pick" }],
     ["register a folder", (d) => d.registerFolder("/Users/a/app"), { method: "POST", path: "/v1/folders", body: { path: "/Users/a/app" } }],
     ["start a room", (d) => d.startRoom("f_1", "  Spike  "), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: "Spike" } }],
-    ["start with an agent and a relay", (d) => d.startRoom("f_1", "", { agent, relay: "  wss://r.example  " }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, agent, relay: "wss://r.example" } }],
+    ["start with an agent", (d) => d.startRoom("f_1", "", { agent }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, agent } }],
     ["start a room that stays on this computer", (d) => d.startRoom("f_1", "", { local: true }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, local: true } }],
     ["take a room over", (d) => d.takeOverRoom("f_1", "wss://r/x?token=t"), { method: "POST", path: "/v1/rooms/takeover", body: { folder: "f_1", link: "wss://r/x?token=t" } }],
     ["stop a room", (d) => d.stopRoom("r_1"), { method: "DELETE", path: "/v1/rooms/r_1" }],
@@ -65,13 +65,11 @@ describe("what comes back", () => {
       "/v1/rooms": { rooms: [{ room: "r_1" }] },
       "/v1/sessions": { sessions: [{ room: "r_2" }] },
       "/v1/bridges": { providers: [{ id: "telegram" }] },
-      "/v1/settings": { relay: null },
     };
     const { daemon } = recording((request) => ({ status: 200, body: answers[request.path] }));
     expect(await daemon.rooms()).toEqual([{ room: "r_1" }]);
     expect(await daemon.sessions()).toEqual([{ room: "r_2" }]);
     expect(await daemon.bridges()).toEqual([{ id: "telegram" }]);
-    expect(await daemon.settings()).toEqual({ relay: "" });
   });
 
   it("says the folder is none when the dialog was closed", async () => {
@@ -232,6 +230,6 @@ describe("sharing a room in a channel", () => {
   });
 
   it("tells the person what to do", () => {
-    expect(daemonMessage(new DaemonError(426, "host_too_old", "x"))).toContain("plural update");
+    expect(daemonMessage(new DaemonError(426, "host_too_old", "x"))).toContain("plural stop");
   });
 });

@@ -53,7 +53,7 @@ export function addJoined(link: JoinLink, name: string, channel?: string, title?
   const now = Date.now();
   const before = current.find((item) => item.room === link.room);
   // Rejoining with the same pass keeps the link that works; a fresh invite, or a new address
-  // (a tunnel's changes when its host starts again), replaces it.
+  // (a room opened to the relay, or one whose host moved), replaces it.
   const keep = before !== undefined && before.link.url === link.url && !link.invite && !link.token && !link.join;
   // The hub's word for the key is taken only where none is known; a link from the host itself replaces it.
   if (!keep && link.key !== null && (link.invite || link.token || link.join)) trustKey(link.room, link.key);
@@ -90,7 +90,7 @@ export function connectLink(entry: Joined): JoinLink {
   const saved = savedRooms().find((item) => item.room === entry.room);
   // The key this computer saw proven comes first: after a handover it is newer than the link's.
   const key = saved?.key ?? entry.link.key;
-  // A pass saved at another address belongs to a tunnel that has since closed.
+  // A pass saved at another address belongs to a link the room no longer has.
   return saved && saved.url === entry.link.url ? { ...linkOf(saved), key } : { ...entry.link, key };
 }
 

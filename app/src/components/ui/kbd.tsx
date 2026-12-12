@@ -26,14 +26,4 @@ function Kbd({
   );
 }
 
-function KbdGroup({ className, ...props }: React.ComponentProps<"kbd">) {
-  return (
-    <kbd
-      className={cn("inline-flex items-center gap-1", className)}
-      data-slot="kbd-group"
-      {...props}
-    />
-  );
-}
-
-export { Kbd, KbdGroup };
+export { Kbd };

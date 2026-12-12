@@ -71,7 +71,6 @@ export type {
 
 export type Event = EventsSchema["event"];
 export type EventType = Event["type"];
-export type EventOf<T extends EventType> = Extract<Event, { type: T }>;
 
 type WithType<T> = T extends { type?: infer U } ? Omit<T, "type"> & { type: NonNullable<U> } : never;
 export type Command = WithType<CommandsSchema["command"]>;
