@@ -49,6 +49,8 @@ import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
 import { Intro, introSeen } from "./components/Intro";
+import { adoptTour, markTour, TOUR, tourSeen } from "./lib/tour";
+import { DEMO_ACCOUNT, DEMO_ORGANIZATIONS } from "./lib/demo";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
@@ -79,6 +81,9 @@ const InboxPanel = lazy(() => import("./components/hub/InboxDialog").then((modul
 const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
 const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
+const Tour = lazy(() => import("./components/Tour").then((module) => ({ default: module.Tour })));
+// Dev only: `?tour` opens the workspace and its tour without an engine, to look at the tour in a browser.
+const tourPreview = import.meta.env.DEV && new URLSearchParams(location.search).has("tour");
 
 function DeferredScreen() {
   return (
@@ -132,7 +137,8 @@ export function App() {
     const gone = setTimeout(() => setProblem(null), 10_000);
     return () => clearTimeout(gone);
   }, [problem]);
-  const setup = useSetup();
+  const realSetup = useSetup();
+  const setup = useMemo(() => (tourPreview ? { ...realSetup, account: DEMO_ACCOUNT } : realSetup), [realSetup]);
   const [sidebarWidth, setSidebarWidth] = useStoredWidth("plural.desktop.sidebar", 256, 220, 420);
   const [sidebarHidden, setSidebarHidden] = useState(() => {
     try {
@@ -181,7 +187,12 @@ export function App() {
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
   const [guest, setGuest] = useState(() => browser && (shared !== "" || joined().length > 0 || savedRooms().length > 0));
-  const [touring, setTouring] = useState(() => !onboarded());
+  const [touring, setTouring] = useState(() => !tourPreview && !onboarded());
+  // The walk through the workspace follows the first setup. Someone set up before it existed is not shown it.
+  const [walking, setWalking] = useState(() => {
+    adoptTour(onboarded());
+    return tourPreview;
+  });
   const [intro, setIntro] = useState(() => !introSeen());
   const endIntro = useCallback(() => setIntro(false), []);
   // A pairing link in the address (kept by `takePairing`) lands on the page that finishes it.
@@ -451,7 +462,8 @@ export function App() {
   // Organizations (ADR 0021). The rail shows once the hub has answered: signed out, or a Plural
   // without organizations, leaves the app as it was.
   const who = shell().can.hub && setup.account?.linked ? (setup.account.email ?? "signed in") : null;
-  const organizations = useOrganizations(who);
+  const polledOrganizations = useOrganizations(tourPreview ? null : who);
+  const organizations = tourPreview ? DEMO_ORGANIZATIONS : polledOrganizations;
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const organization = useOrganization(view?.organization.id ?? null);
@@ -813,7 +825,7 @@ export function App() {
   // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
   // A guest joins rooms without it, and gets back here when they ask to host.
   const engineMissing = browser && notReady(setup.engine);
-  const needsEngine = hosts && !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
+  const needsEngine = !tourPreview && hosts && !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
   // A phone has no engine to set up: it signs in, or joins by a link.
   if (!hosts && !guest && shell().can.hub) {
     if (setup.loading) return <DeferredScreen />;
@@ -843,6 +855,7 @@ export function App() {
             markOnboarded(true);
             setTouring(false);
             firstRunDone();
+            if (!tourSeen()) setWalking(true);
           }}
           onOpenFolder={() => void openFolder()}
           onJoin={
@@ -874,6 +887,17 @@ export function App() {
     <PhoneBack.Provider value={phone ? back : null}>
     <OrgProfiles value={shownProfiles}>
     {intro ? <Intro onDone={endIntro} /> : null}
+    {walking && hosts && !guest && !phone && !touring ? (
+      <Suspense fallback={null}>
+        <Tour
+          steps={TOUR}
+          onClose={(how) => {
+            markTour(how);
+            setWalking(false);
+          }}
+        />
+      </Suspense>
+    ) : null}
     <div className="relative flex h-full flex-col bg-sidebar">
       {/* The sidebar holds dozens of stops; the keyboard gets past it in one. */}
       <a
@@ -1012,7 +1036,7 @@ export function App() {
                   nickname={view.me.name}
                   onPresence={(presence) => void chat?.setPresence(presence).catch((error: unknown) => setProblem(reason(error)))}
                   onEditProfile={() => setEditingProfile(true)}
-                  onSettings={() => setSettings("general")}
+                  onSettings={(section) => setSettings(section ?? "general")}
                 />
               </div>
             ) : (
@@ -1051,6 +1075,11 @@ export function App() {
                 onOpenRoom={(link) => {
                   addJoined(link, me?.name || savedName());
                   openJoined(link.room);
+                }}
+                onShowTour={() => {
+                  setSettings(null);
+                  setMission(false);
+                  setWalking(true);
                 }}
                 onRunSetup={() => {
                   markOnboarded(false);

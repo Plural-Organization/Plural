@@ -1,5 +1,6 @@
 // First run: the engine, the account, the AI, the chat apps, then a project. Each step says what
-// it is for and can be done later from Settings, except the engine, without which nothing runs.
+// it is for and can be done later from Settings, except the engine, without which nothing runs. Once the engine
+// works the whole setup can be skipped; the walk through the workspace (Tour) follows it either way.
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CopyIcon, FolderPlusIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
 import { TagGroup, Tag, Label, type Key } from "@heroui/react";
 import { useState } from "react";
@@ -16,6 +17,7 @@ import { Spinner } from "../ui/spinner";
 import { AccountCard } from "./AccountCard";
 import { AgentPicker } from "./AgentPicker";
 import { CopyBox } from "./CopyBox";
+import { FeatureGrid } from "../Features";
 
 type Step = "welcome" | "engine" | "account" | "ai" | "done";
 const STEPS: { id: Step; label: string }[] = [
@@ -46,7 +48,7 @@ export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: S
   return (
     <div className="onboarding-stage relative flex h-full flex-col overflow-hidden">
       <div className="pixel-grid" />
-      <div className="drag-region flex h-(--workspace-topbar-height) shrink-0 items-center justify-center">
+      <div className="drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center justify-center">
         <ol className="no-drag flex items-center gap-1.5">
           {STEPS.map((item, position) => (
             <li key={item.id} className="flex items-center gap-1.5">
@@ -65,10 +67,15 @@ export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: S
             </li>
           ))}
         </ol>
+        {engineReady && step !== "done" ? (
+          <Button size="xs" variant="ghost-muted" className="no-drag absolute end-4" onClick={onFinish}>
+            {t("Skip setup")} <ArrowRightIcon />
+          </Button>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn("onboarding-body mx-auto flex min-h-full w-full flex-col justify-center px-6 py-8", step === "ai" ? "max-w-4xl" : "max-w-xl")}>
+        <div className={cn("onboarding-body mx-auto flex min-h-full w-full flex-col justify-center px-6 py-8", step === "ai" ? "max-w-4xl" : step === "welcome" ? "max-w-3xl" : "max-w-xl")}>
           {step === "welcome" ? (
             <div className="flex flex-col items-center gap-6 text-center">
               <LogoMark className="size-20 text-foreground drop-shadow-[0_8px_24px_rgb(0_0_0/45%)]" />
@@ -76,6 +83,7 @@ export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: S
                 <h1 className="text-4xl font-semibold tracking-tight text-balance">{t("A workspace for your team and its agents.")}</h1>
                 <p className="mx-auto max-w-md text-base text-muted-foreground text-pretty">{t("Everyone keeps their own agent on their own computer, with their own login. Plural gives the agents the team's context, hands tasks from one to another, and opens live sessions in channels, where every risky step waits for a yes.")}</p>
               </div>
+              <FeatureGrid className="w-full" />
               <div className="flex gap-2">
                 {SHOWCASE.map((id) => (
                   <ProviderLogo key={id} id={id} size={36} />

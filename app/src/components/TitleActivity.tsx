@@ -44,7 +44,7 @@ export function TitleActivity({ cards, onOpen, bell }: { cards: Card[]; onOpen: 
   const running = active.filter(({ card }) => isWorking(card)).length;
   const connected = active.reduce((sum, { guests }) => sum + guests.length, 0);
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1" data-tour="activity">
       {active.length > 0 ? (
         <Menu>
           <MenuTrigger render={<Button size="xs" variant="ghost-muted" />}>

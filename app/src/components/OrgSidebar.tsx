@@ -8,6 +8,7 @@ import type { Organized, Polled, WayIn } from "~/state/hub";
 import type { HubAsk } from "./HubDialogs";
 import { ThreadRow, type Thread } from "./AppSidebar";
 import { ResizeHandle } from "./ResizeHandle";
+import { SettingsButton } from "./SettingsButton";
 import { SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
 import { Button } from "./ui/button";
 import { PersonAvatar, PRESENCE_DOT, PRESENCE_LABEL } from "./hub/people";
@@ -25,7 +26,7 @@ import { shell } from "~/platform";
 
 /** Who this person is here, how they show, and the way to their profile and the settings. */
 /** You in the organization: your status and the way to your profile and the settings, at the foot of the left column. */
-export function UserPanel({ me, nickname, onPresence, onEditProfile, onSettings }: { me: Profile | null; nickname: string; onPresence: (presence: ChosenPresence) => void; onEditProfile: () => void; onSettings?: () => void }) {
+export function UserPanel({ me, nickname, onPresence, onEditProfile, onSettings }: { me: Profile | null; nickname: string; onPresence: (presence: ChosenPresence) => void; onEditProfile: () => void; onSettings?: (section?: "about") => void }) {
   const presence = me?.presence ?? "offline";
   const status = me?.custom_status;
   return (
@@ -53,9 +54,7 @@ export function UserPanel({ me, nickname, onPresence, onEditProfile, onSettings 
         </MenuPopup>
       </Menu>
       {onSettings ? (
-        <Button size="icon-sm" variant="ghost" title={t("Settings")} aria-label={t("Settings")} onClick={onSettings}>
-          <Settings2Icon />
-        </Button>
+        <SettingsButton onOpen={(section) => onSettings(section === "about" ? "about" : undefined)} />
       ) : null}
     </div>
   );
@@ -193,6 +192,7 @@ export function OrgSidebar({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <div data-tour="sidebar">
         {error !== null ? (
           <p role="alert" className="mx-1 mb-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">
             {reason(error)}
@@ -274,6 +274,7 @@ export function OrgSidebar({
         {doorProblem !== null ? <p role="alert" className="mx-1 mt-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{doorProblem}</p> : null}
         {door?.kind === "ask" ? <AskIn room={door.room} ownerName={owner(door.room.owner_account_id)} onClose={() => { setDoor(null); organization.refresh(); }} /> : null}
         {door?.kind === "people" ? <RoomPeople room={door.room} members={data?.members ?? []} entries={entries} me={view.me.account_id} onChanged={organization.refresh} onClose={() => setDoor(null)} /> : null}
+        </div>
       </div>
     </aside>
   );

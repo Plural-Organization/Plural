@@ -1,12 +1,11 @@
 // Who is signed in, and the way to the settings: a card at the foot of the whole left column.
-import { Settings2Icon } from "lucide-react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import type { Account } from "~/platform";
 import { MyAvatar } from "./MyAvatar";
-import { Button } from "./ui/button";
+import { SettingsButton } from "./SettingsButton";
 
-export function SidebarFooter({ account, name, onSettings }: { account: Account | null; name: string; onSettings: (section?: "account") => void }) {
+export function SidebarFooter({ account, name, onSettings }: { account: Account | null; name: string; onSettings: (section?: "account" | "about") => void }) {
   return (
     // Over both columns, as wide as them and never wider for a long address. `no-drag`: the rail
     // beneath moves the window, and would take the clicks.
@@ -22,9 +21,7 @@ export function SidebarFooter({ account, name, onSettings }: { account: Account 
             <span className="block truncate text-2xs leading-tight text-sidebar-muted-foreground">{account?.linked ? t("Plural account") : t("Sign in")}</span>
           </span>
         </button>
-        <Button size="icon-sm" variant="ghost" title="Settings" onClick={() => onSettings()}>
-          <Settings2Icon />
-        </Button>
+        <SettingsButton onOpen={(section) => onSettings(section === "about" ? "about" : undefined)} />
       </div>
     </div>
   );

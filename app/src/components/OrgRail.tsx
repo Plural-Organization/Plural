@@ -43,6 +43,8 @@ function Tile({ label, selected, onClick, className, children }: { label: string
 export function OrgRail({ organizations, selected, onSelect, onAdd }: { organizations: OrganizationView[]; selected: string | null; onSelect: (id: string | null) => void; onAdd: () => void }) {
   return (
     <nav aria-label={t("Organizations")} className="drag-region flex min-h-0 w-[4.5rem] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-[4.375rem] [scrollbar-width:none]">
+      {/* The tour lights the tiles, not the empty rail under them. */}
+      <div data-tour="orgs" className="flex w-full shrink-0 flex-col items-center gap-2">
       <Tile label={t("My sessions")} selected={selected === null} onClick={() => onSelect(null)}>
         <LogoMark className="size-5" />
       </Tile>
@@ -55,6 +57,7 @@ export function OrgRail({ organizations, selected, onSelect, onAdd }: { organiza
       <Tile label={t("Create or join an organization")} selected={false} onClick={onAdd}>
         <PlusIcon className="size-5" />
       </Tile>
+      </div>
     </nav>
   );
 }

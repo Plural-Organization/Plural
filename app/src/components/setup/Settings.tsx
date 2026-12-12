@@ -3,7 +3,7 @@
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
 import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BotIcon, CableIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BotIcon, CableIcon, CompassIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
@@ -30,6 +30,7 @@ import { Connectors } from "./Connectors";
 import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
+import { noteUpdate, useUpdate } from "~/state/update";
 
 export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "privacy" | "about";
 
@@ -81,7 +82,8 @@ const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "apps", "connectors", 
 const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
-export function Settings({ setup, initial = "general", onClose, onRunSetup, onOpenRoom }: { setup: Setup; initial?: Section; onClose: () => void; onRunSetup: () => void; onOpenRoom: (link: JoinLink) => void }) {
+export function Settings({ setup, initial = "general", onClose, onRunSetup, onShowTour, onOpenRoom }: { setup: Setup; initial?: Section; onClose: () => void; onRunSetup: () => void; onShowTour?: () => void; onOpenRoom: (link: JoinLink) => void }) {
+  const update = useUpdate();
   const [section, setSection] = useState<Section>(() => (ALL.some((item) => item.id === initial && available(item)) ? initial : "general"));
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -170,6 +172,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
                     >
                       <item.icon className="size-4 shrink-0" strokeWidth={1.75} />
                       <span className="hidden min-w-0 py-1.5 text-start leading-tight @3xl:inline phone:inline phone:whitespace-nowrap">{t(item.label)}</span>
+                      {item.id === "about" && update !== null ? <span role="status" aria-label={t("Update available")} className="update-dot size-2 shrink-0 rounded-full bg-primary @3xl:ms-auto" /> : null}
                     </button>
                   ))}
                 </div>
@@ -219,7 +222,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onOp
                 </Page>
               ) : null}
               {section === "privacy" ? <Privacy /> : null}
-              {section === "about" ? <About setup={setup} onRunSetup={onRunSetup} /> : null}
+              {section === "about" ? <About setup={setup} onRunSetup={onRunSetup} onShowTour={onShowTour} /> : null}
             </div>
           </div>
         </div>
@@ -656,7 +659,9 @@ function Updates() {
     setBusy("checking");
     setFailed(null);
     try {
-      setState(await shell().updateCheck());
+      const next = await shell().updateCheck();
+      setState(next);
+      noteUpdate(next);
     } finally {
       setBusy(null);
     }
@@ -693,7 +698,7 @@ function Updates() {
   );
 }
 
-function About({ setup, onRunSetup }: { setup: Setup; onRunSetup: () => void }) {
+function About({ setup, onRunSetup, onShowTour }: { setup: Setup; onRunSetup: () => void; onShowTour?: () => void }) {
   const version = /plural\/([\w.-]+)/.exec(navigator.userAgent)?.[1] ?? null;
   const engine = setup.engine;
   return (
@@ -721,6 +726,13 @@ function About({ setup, onRunSetup }: { setup: Setup; onRunSetup: () => void }) 
             <RotateCcwIcon /> {t("Run setup")}
           </Button>
         </Row>
+        {onShowTour ? (
+          <Row title="Tour" note="A short walk through the workspace: what is where and what it is for.">
+            <Button size="sm" variant="outline" onClick={onShowTour}>
+              <CompassIcon /> {t("Show the tour")}
+            </Button>
+          </Row>
+        ) : null}
       </Section> : null}
       <Updates />
       <Section title="Credits">

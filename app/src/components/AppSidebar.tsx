@@ -98,6 +98,7 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onN
           <button
             type="button"
             onClick={() => (projects[0] ? onNewSession(projects[0].folder) : onOpenFolder())}
+            data-tour="new"
             className={NAV_ROW}
           >
             <SquarePenIcon className="size-5" />
@@ -109,6 +110,7 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onN
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <div data-tour="sidebar">
         {joined.length > 0 ? (
           <>
             <p className="px-(--sidebar-row-content-inset) pt-2 pb-1 text-xs font-medium text-sidebar-muted-foreground">{t("Joined")}</p>
@@ -227,6 +229,7 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onN
             </div>
           );
         })}
+        </div>
       </div>
 
 
