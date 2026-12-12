@@ -374,9 +374,11 @@ class McpHub:
                 self._launch(server)
 
     async def close(self) -> None:
+        naps = [server.nap for server in self._servers.values() if server.nap is not None]
+        for nap in naps:
+            nap.cancel()
+        await asyncio.gather(*naps, return_exceptions=True)
         for server in self._servers.values():
-            if server.nap is not None:
-                server.nap.cancel()
             server.stop.set()
         tasks = [server.task for server in self._servers.values() if server.task is not None]
         if tasks:

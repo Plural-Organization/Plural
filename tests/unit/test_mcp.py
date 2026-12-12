@@ -324,13 +324,13 @@ async def test_an_idle_builtin_server_stops_and_its_next_call_starts_it(tmp_path
 
 
 async def test_a_server_in_the_middle_of_a_call_is_not_stopped(tmp_path: Path) -> None:
-    hub = napping_hub(tmp_path, ServerSpec(command=sys.executable, args=[SLOW]), idle=0.2)
+    hub = napping_hub(tmp_path, ServerSpec(command=sys.executable, args=[SLOW]), idle=0.5)
     hub.start()
     server = hub._servers[BROWSER_SERVER]  # pyright: ignore[reportPrivateUsage]
     try:
         assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
         # Longer than the server may idle, so a nap comes due while the call runs.
-        result = await hub.call(BROWSER_SERVER, "wait", {"seconds": 1.0})
+        result = await hub.call(BROWSER_SERVER, "wait", {"seconds": 1.5})
         assert result.content == "waited"
         assert not server.parked
         # And the idle time counts from when the call ended.

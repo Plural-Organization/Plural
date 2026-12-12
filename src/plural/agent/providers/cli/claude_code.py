@@ -361,7 +361,9 @@ class ClaudeCodeProvider(CliProvider):
             closing = [self._sessions.pop(key) for key in idle]
             if closing:
                 log.info("claude_code.idle_closed", processes=len(closing), after_s=limit)
-                await asyncio.gather(*(session.close() for session in closing))
+                await asyncio.gather(
+                    *(session.close() for session in closing), return_exceptions=True
+                )
 
     async def _pick(self, request: LlmRequest) -> tuple[_Session, bytes]:
         key = _key(request)
