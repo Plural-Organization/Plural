@@ -178,7 +178,26 @@ Plural is run by us: our relay, accounts and hub. ADR 0021 already dropped self-
 | `docs/adr/0021-plural-v2.md:4,153`, `0022:4` | Link `docs/plans/plural-v2.md`. If it is deleted, say the plan was internal. |
 | README | Check for a link to self-hosting or the deleted plans. |
 
-**Not in this item:** the relay URL setting (`PLURAL_RELAY_URL`, F2 → Session → relay) stays. Tests and development point it at a local relay. Removing it is a product change of its own.
+**Only our relay (decided 2026-12-12).** A room goes through `wss://relay.plrl.host` or stays on this computer (`--local`). Nobody picks another relay. Remove every way a person can set one:
+
+| Where | What goes |
+|---|---|
+| `src/plural/daemon/app.py:308–318` `_relay`, `:326–328` `settings` | A page can name a relay, and that one becomes the computer's relay. Drop the `relay` field from the start/resume request bodies and the settings answer. |
+| `src/plural/agent_setup/store.py:138–151` `relay()` / `set_relay()` and the `relayUrl` / `share` keys in the setup file | The saved relay. Ignore the keys on read; old files keep loading. |
+| `src/plural/daemon/app.py:615–616`, `src/plural/cli/remote.py:116`, `src/plural/host/control.py:211` | `store.relay() or DEFAULT_RELAY_URL` becomes `DEFAULT_RELAY_URL`. |
+| `src/plural/cli/main.py:116` `--relay` (help "Relay URL") | Not a user option any more. |
+| `engine/src/settings.ts:27,44,90` `relayUrl`, `engine/src/share.ts:13,67–72`, `engine/src/options.ts:39` | The TUI and engine setting. Goes with the TUI removal if that lands first. |
+| `tui/src/settingsModel.ts:300–306`, `tui/src/components/SettingsDialog.tsx:232,284` | The relay field in F2. Same. |
+| `docs/configuration.md:95` and any other "your own relay" text | Docs. |
+
+**What stays:**
+- the relay server itself (`src/plural/relay`, `deploy/relay.Dockerfile`, its `PLURAL_RELAY_*` server settings): it is our relay;
+- `--local` rooms, which never leave the computer;
+- one internal way for tests to point a host at a local relay. Today 9 test files use `relay_url=` or `PLURAL_RELAY_URL`. Keep `HostSettings.relay_url` as a field that code and tests set, but don't read it from the environment or offer it on the CLI. The daemon passes the address to its host over the internal `--relay` argument (`rooms.py:305`): hide that argument from `--help`, or move it into the warm host's JSON line.
+
+**Decide in the same PR:** `--public-url` (`cli/main.py:128`) and `--tunnel cloudflared|ngrok` (`docs/usage.md:28`) let a host hand out links that skip our relay. By "only our relay" they go too; confirm before deleting.
+
+**Compatibility:** a setup file or a 0.4.9 app that names another relay is ignored, not rejected: the room starts on ours. Say so in the release notes.
 
 **Order with the rename below:** land 1.7 before the `plural-host` → `plural` rename. Its row for self-hosting files then shrinks to `deploy/host.Dockerfile`, `host-entrypoint.sh`, `relay.Dockerfile` and `scripts/plural-sandbox`, and the warning about existing self-hosted setups breaking no longer applies.
 
