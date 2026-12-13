@@ -1304,6 +1304,10 @@ body {
 body:has(.usage-notice) .onboarding-body {
   padding-bottom: 15.5rem;
 }
+/* The setup's Back and Continue bar stays clear too: the notice sits above it. */
+body:has(.onboarding-footer) .usage-notice {
+  bottom: 4.5rem;
+}
 
 /* Long timelines: rows scrolled out of view are not laid out or painted until they come near. The
    remembered height (`auto`) keeps the scrollbar steady after a row has been seen once. */
