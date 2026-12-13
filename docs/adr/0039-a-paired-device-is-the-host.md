@@ -50,13 +50,13 @@ What is missing is the path in between: a paired device that opens a room from t
   - The signature must cover this connection's handshake.
   - The connection must be sealed. A device proof on a plain connection is refused, not ignored.
 - **The device proof alone decides host rights.** The hub's pass may come with it, as it does today. If it does, it must name the account the device was paired under, or the join is refused. That catches a device in the wrong person's browser profile. The hub is not asked about this person, and a hub that is down does not keep the host out of their own room.
-- **The token a device gets is bound to its key.** `session.welcome` carries a host token with a `device` claim. The host accepts that token only together with a fresh device proof by the same key. Stolen alone, it is worth nothing, and revocation needs no wait for it to expire. This also closes the gap ADR 0020 left open for host links given to devices: a token worked for up to a day after its device was revoked.
+- **The token a device gets is bound to its key.** `session.welcome` carries a host token with a `device` claim. The host accepts that token only together with a fresh device proof by the same key. Stolen alone, it is worth nothing, and revocation needs no wait for it to expire. Host links that remote control hands a device (ADR 0020) are still plain host tokens. Revoking the device therefore still stops the sessions it opened that way, as before. Binding those links to the device too is left for later.
 
 ### Revocation
 
 - **"Devices with host rights"** on the computer, in the desktop settings and in `plural remote devices`, lists each device: its name, when it was paired, when it was last seen and when it expires. Revoke is one button.
 - **Revoking drops the device at once, everywhere.**
-  - The daemon removes it from the store and closes its remote-control connections, as today.
+  - The daemon removes it from the store and closes its remote-control connections, as today. It also stops the sessions the device was given a host link to through remote control (ADR 0020), since those links are not bound to the device.
   - Every host with a device connected looks at the list's file once a second and reads it again when it changed, and every 30 seconds anyway for devices that lapse. A revoked or lapsed device's connections close, and its token is refused from then on.
   - The file is the one source: the daemon, `plural remote` and a host started in a terminal all see the same change, with no message on the control channel to miss.
 
