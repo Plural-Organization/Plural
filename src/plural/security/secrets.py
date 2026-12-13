@@ -122,7 +122,7 @@ def is_denied_path(path: PurePath, *, write: bool = False) -> bool:
 
 def is_credential_store(path: Path) -> bool:
     """An absolute path that is, or is inside, a credential store of the home folder."""
-    home = Path.home()
+    home = Path.home().resolve()
     if not path.is_relative_to(home):
         return False
     inside = path.relative_to(home).as_posix().casefold()
