@@ -187,7 +187,8 @@ function createWindow(): BrowserWindow {
       setTimeout(() => void window.webContents.capturePage().then((image) => writeFileSync(capture, image.toPNG())), Number(process.env["PLURAL_GUI_CAPTURE_MS"] ?? 4000));
     });
   }
-  // Links the agent writes open in the browser, never inside the app.
+  // Links the agent writes open in the browser, never inside the app. Only the app's own page can ask: every frame
+  // in it is sandboxed without `allow-popups`, since the details here do not say which frame asked.
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };

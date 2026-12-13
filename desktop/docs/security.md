@@ -48,8 +48,8 @@ The preview shows a page from the host's dev server, or a site on the internet t
 - A site on the internet loads from its own address in every viewer's frame. Neither the relay nor the host fetches it, so it cannot be used to reach the relay's or the host's network. Its origin always shows in the address bar, before any title, with "Everyone sees this site"; an address the agent opened says "Opened by the agent". The host approves a site the agent wants to open, since it puts a page in front of everyone.
 - The address field checks the address before it is sent (http/https only, at most 2048 characters, no user name or password), and the host checks it again.
 - The main process refuses any frame navigation that is not `http(s)` or `about:blank`.
-- The frame is sandboxed with `allow-scripts allow-forms allow-same-origin allow-popups` only: no downloads, no `alert`/`confirm`/`prompt` dialogs, no top-level navigation of the app.
-- It gets no permissions (below). Popups and links from it open in the system browser.
+- The frame is sandboxed with `allow-scripts allow-forms allow-same-origin` only: no popups, no downloads, no `alert`/`confirm`/`prompt` dialogs, no top-level navigation of the app. Electron cannot tell which frame asked for a new window, so only the app's own page may open one; its links open in the system browser.
+- It gets no permissions (below).
 
 ## Microphone and other permissions
 
