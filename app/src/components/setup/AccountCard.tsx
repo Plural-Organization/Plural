@@ -91,7 +91,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
         <Spinner size="lg" tone="muted" />
         <div>
           <p className="text-sm font-medium">Finish in your browser</p>
-          <p className="text-xs text-muted-foreground">Sign in with Google, then check that the page shows this code.</p>
+          <p className="text-xs text-muted-foreground">Sign in with Google, then type this code on the page.</p>
         </div>
         {waiting.code ? <code className="rounded-xl border bg-code px-4 py-2 font-mono text-2xl font-semibold tracking-[0.25em]">{waiting.code}</code> : null}
         <div className="flex gap-2">
@@ -164,7 +164,7 @@ export function AccountSection({ account, onChanged, loading = false }: { accoun
           <Spinner size="lg" tone="muted" />
           <div className="space-y-1">
             <p className="text-sm font-medium">{t("Finish in your browser")}</p>
-            <p className="max-w-[36ch] text-xs leading-relaxed text-pretty text-muted-foreground">{t("Sign in with Google, then check that the page shows this code.")}</p>
+            <p className="max-w-[36ch] text-xs leading-relaxed text-pretty text-muted-foreground">{t("Sign in with Google, then type this code on the page.")}</p>
           </div>
           {waiting.code ? <code className="rounded-xl border bg-code px-4 py-2 font-mono text-2xl font-semibold tracking-widest">{waiting.code}</code> : null}
           <div className="flex flex-wrap justify-center gap-2">

@@ -165,7 +165,7 @@ export function AskingCode({ code, busy, problem, onDecide, initial = "" }: { co
   return (
     <>
       <label className="mt-4 block text-sm text-muted-foreground" htmlFor="device-code">
-        {t("Type the code your terminal shows")}
+        {t("Type the code Plural showed you when you started signing in")}
       </label>
       <input
         id="device-code"
