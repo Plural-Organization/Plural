@@ -153,7 +153,7 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
       </div>
 
       {step !== "welcome" && step !== "done" ? (
-        <div className="flex shrink-0 items-center justify-between border-t px-6 py-3">
+        <div className="onboarding-footer flex shrink-0 items-center justify-between border-t px-6 py-3">
           <Button size="sm" variant="ghost-muted" onClick={() => go(-1)}>
             <ArrowLeftIcon /> Back
           </Button>
