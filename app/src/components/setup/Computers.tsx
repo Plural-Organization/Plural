@@ -1,7 +1,7 @@
 // Controlling computers from a browser (ADR 0020): set remote access up on the computer this page runs on, pair this
 // browser with another computer, and work on a paired one. Everything that widens access is confirmed in a dialog of the
 // computer itself, so this page says to look for one while it waits.
-import { connectComputer, pairingFragment, parseLink, parsePairing, RemoteError, DaemonError, daemonMessage, type Computer, type JoinLink, type PairedComputer, type Pairing, type RemoteStatus, type SavedSession, type StartedRoom } from "@plural/client";
+import { connectComputer, ForeignRelay, pairingFragment, parseLink, parsePairing, RemoteError, DaemonError, daemonMessage, type Computer, type JoinLink, type PairedComputer, type Pairing, type RemoteStatus, type SavedSession, type StartedRoom } from "@plural/client";
 import { MonitorIcon, ShareIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { t } from "~/i18n";
@@ -17,6 +17,7 @@ import { Outcome, Page, Pick, Row, Section } from "./SettingsKit";
 const POLL_MS = 3000;
 
 export function remoteMessage(error: unknown): string {
+  if (error instanceof ForeignRelay) return t("This link points to another relay: {host}. Only Plural's relay is used, so nothing was sent there.", { host: error.host });
   if (error instanceof RemoteError && error.code === "not_paired") return t("This computer no longer knows this device. Pair them again.");
   return error instanceof Error ? error.message : t("Something went wrong. Try again.");
 }
@@ -150,13 +151,19 @@ function PairedComputers({ onOpen }: { onOpen: (link: JoinLink) => void }) {
     const fragment = pendingPairing();
     if (fragment === null) return;
     void deviceFingerprint().then(setFingerprint, () => undefined);
-    void parsePairing(fragment).then((found) => {
-      if (found === null) {
+    void parsePairing(fragment).then(
+      (found) => {
+        if (found === null) {
+          forgetPairing();
+          setProblem(t("That pairing link is damaged. Make a new one on the computer."));
+        }
+        setPairing(found);
+      },
+      (error: unknown) => {
         forgetPairing();
-        setProblem(t("That pairing link is damaged. Make a new one on the computer."));
-      }
-      setPairing(found);
-    });
+        setProblem(remoteMessage(error));
+      },
+    );
   }, []);
 
   const drop = () => {

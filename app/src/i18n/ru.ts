@@ -1022,6 +1022,7 @@ export const ru: Record<string, string> = {
   "Start a session": "Начать сессию",
   "Start in {name}": "Начать в {name}",
   "That pairing link is damaged. Make a new one on the computer.": "Ссылка для связи повреждена. Создайте новую на компьютере.",
+  "This link points to another relay: {host}. Only Plural's relay is used, so nothing was sent there.": "Эта ссылка ведёт на другой relay: {host}. Используется только relay Plural, поэтому туда ничего не отправлено.",
   "The computer's own comes first.": "Агент самого компьютера идёт первым.",
   "This computer no longer knows this device. Pair them again.": "Этот компьютер больше не знает это устройство. Свяжите их заново.",
   "This device is called": "Это устройство называется",
