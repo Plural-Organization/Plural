@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
 import re
+import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -206,9 +208,24 @@ def read_approvals(path: Path) -> set[str]:
 
 def write_approvals(path: Path, keys: Iterable[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    temp.write_text(json.dumps({"approved": sorted(keys)}, indent=2) + "\n", encoding="utf-8")
-    temp.replace(path)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    with os.fdopen(handle, "w", encoding="utf-8") as temp:
+        temp.write(json.dumps({"approved": sorted(keys)}, indent=2) + "\n")
+    Path(name).replace(path)
+
+
+def update_approvals(path: Path, key: str, *, approved: bool) -> set[str]:
+    """Adds or drops one approval in what is on disk now: other hosts write the same file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(f"{path.name}.lock"), "wb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        keys = read_approvals(path)
+        if approved:
+            keys.add(key)
+        else:
+            keys.discard(key)
+        write_approvals(path, keys)
+        return keys
 
 
 def importable(home: Path, workspace: Path) -> dict[str, ServerSpec]:
@@ -277,6 +294,7 @@ class _Server:
             status=self.status,
             tools=len(self.tools),
             error=self.error,
+            launch=self.spec.where()[:500],
         )
 
 
@@ -363,7 +381,21 @@ class McpHub:
                     yield McpTool(self, server.name, info)
 
     def _key(self, spec: ServerSpec) -> str:
-        return f"{self._workspace}#{spec.digest()}"
+        """Names a workspace server's configuration, and the workspace script it runs if any:
+        a changed script needs the host's approval again."""
+        scripts = hashlib.sha256()
+        for part in (spec.command, *spec.args[:1]):
+            script = self._script(part)
+            if script is not None:
+                scripts.update(script.read_bytes())
+        return f"{self._workspace}#{spec.digest()}#{scripts.hexdigest()[:24]}"
+
+    def _script(self, part: str | None) -> Path | None:
+        if not part or Path(part).is_absolute():
+            return None
+        root = self._workspace.resolve()
+        path = (root / part).resolve()
+        return path if path.is_relative_to(root) and path.is_file() else None
 
     def _allowed(self, server: _Server) -> bool:
         return server.scope is not SkillScope.PROJECT or self._key(server.spec) in self._approved
@@ -372,12 +404,14 @@ class McpHub:
         if server.scope is not SkillScope.PROJECT:
             return
         key = self._key(server.spec)
-        if approved:
+        if self._approvals is not None:
+            self._approved = await asyncio.to_thread(
+                update_approvals, self._approvals, key, approved=approved
+            )
+        elif approved:
             self._approved.add(key)
         else:
             self._approved.discard(key)
-        if self._approvals is not None:
-            await asyncio.to_thread(write_approvals, self._approvals, self._approved)
 
     def start(self) -> None:
         if self._approvals is not None:
@@ -488,10 +522,14 @@ class McpHub:
         path = self.global_file if server.scope is SkillScope.GLOBAL else self.project_file
         servers = await asyncio.to_thread(read_config, path)
         if name in servers:
+            # What is approved and started is the file as it is now, not as it was at start.
+            server.spec = servers[name]
             # Rewritten only for a real change: enabling a workspace server is usually an approval.
             if servers[name].disabled == enabled:
                 servers[name] = servers[name].model_copy(update={"disabled": not enabled})
                 await asyncio.to_thread(write_config, path, servers)
+        elif server.scope is SkillScope.PROJECT:
+            raise McpError(f"{name} is no longer in {PROJECT_FILE}")
         elif name in self._builtin:
             off = await asyncio.to_thread(disabled_builtins, self.global_file) - {name}
             await asyncio.to_thread(
