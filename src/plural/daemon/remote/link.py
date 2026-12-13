@@ -55,7 +55,6 @@ class RemoteLink:
         poll_s: float = POLL_S,
     ) -> None:
         self._store = store
-        self._operations = operations
         self._commands = RemoteCommands(operations, store)
         self._confirm = confirm
         self._signer = signer
@@ -65,8 +64,6 @@ class RemoteLink:
         self._poll_s = poll_s
         self.connected = False
         self._open: dict[str, tuple[Connection, asyncio.Task[None]]] = {}
-        # The rooms each device was given a host link to.
-        self._rooms: dict[str, set[str]] = {}
 
     async def serve(self) -> None:
         enforcing = asyncio.create_task(self._enforce())
@@ -191,7 +188,6 @@ class RemoteLink:
             send=lambda text: tell(RelayFrame(conn=conn, data=text).model_dump_json()),
             name=self._owner(),
             computer=computer_name(),
-            on_room=lambda device, room: self._rooms.setdefault(device, set()).add(room),
         )
         task = asyncio.create_task(connection.serve())
 
@@ -214,14 +210,10 @@ class RemoteLink:
                 log.error("remote.store_damaged", error=str(error))
 
     async def drop_revoked(self) -> None:
-        """Closes a revoked device's connections and stops the rooms it was given the host of:
-        a host link it holds would otherwise work until it expires."""
+        """Closes a revoked device's connections. Its rooms keep running: the hosts shut the
+        device out themselves, since its tokens there are bound to its key (ADR 0039)."""
         state = self._store.load()
         for connection, task in list(self._open.values()):
             if connection.device is not None and state.device(connection.device) is None:
                 # Its end tells the relay, which hangs up on the device.
                 task.cancel()
-        for device in [key for key in self._rooms if state.device(key) is None]:
-            for room in self._rooms.pop(device):
-                if not await self._operations.rooms.stop(room):
-                    log.warning("remote.restart_to_end_access", room=room)

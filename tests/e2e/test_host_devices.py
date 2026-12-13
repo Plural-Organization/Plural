@@ -12,6 +12,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from plural.client.reconnect import JoinLink
+from plural.daemon.remote.commands import _for_device  # pyright: ignore[reportPrivateUsage]
 from plural.daemon.remote.store import RemoteStore
 from plural.host.actor import DEVICE_RECHECK_S
 from plural.protocol.codec import encode_command
@@ -92,6 +93,20 @@ async def test_a_paired_device_is_the_host(tmp_path: Path, paired: RemoteStore) 
             await phone.send(ChatSend(text="from the phone"), welcome["token"])
             assert (await phone.until("chat.posted")).actor == HOST_PARTICIPANT_ID
         assert paired.load().device(phone_key()).last_seen is not None  # type: ignore[union-attr]
+
+
+async def test_a_device_needs_no_more_than_the_rooms_address(
+    tmp_path: Path, paired: RemoteStore
+) -> None:
+    # What remote control hands a device: the room and the host's key, no token and no invite.
+    async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
+        await open_for_guests(session.host)
+        shown = _for_device({"host_link": session.host.host_link})["host_link"]
+        assert isinstance(shown, str)
+        assert JoinLink.parse(shown).token is None
+        async with sealed(shown) as phone:
+            welcome = await hello(phone, proof(phone))
+            assert welcome["participant"]["id"] == HOST_PARTICIPANT_ID
 
 
 async def test_a_proof_for_one_connection_is_refused_on_another(

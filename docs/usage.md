@@ -207,7 +207,7 @@ plural remote revoke <name or key>
 plural remote off
 ```
 
-A paired device is the host of every room it opens, permission modes included, so pair only devices that are yours. Revoking one stops the rooms it opened through the daemon; restart a room you started with `plural host` if that device opened it.
+A paired device is the host of every room on this computer, permission modes included, though never danger mode, so pair only devices that are yours. Revoking one shuts it out of every room within a second; the rooms keep running.
 
 One session has one host on a computer: `plural host --room` on a session that already runs says so instead of starting a second one.
 
