@@ -384,3 +384,20 @@ def test_a_saved_claude_oauth_choice_leaves_no_agent_chosen(tmp_path: Path) -> N
         json.dumps({"agent": {"preset": "anthropic_oauth", "model": "claude-haiku-4-5"}})
     )
     assert AgentStore(tmp_path).current() == Choice(preset="demo")
+
+
+def test_a_kept_key_goes_only_to_the_address_it_was_used_with(tmp_path: Path) -> None:
+    setup = AgentSetup(tmp_path, environ={})
+    setup.set_key("azure", SECRET)
+    first = Choice(preset="azure", model="gpt", base_url="https://mine.openai.azure.com/v1")
+    setup.use(first)
+    elsewhere = first.model_copy(update={"base_url": "https://elsewhere.example/v1"})
+    with pytest.raises(AgentSetupError, match="typed again"):
+        setup.config(elsewhere)
+    assert setup.config(first).api_key is not None
+    # Typed again, the key goes to the new address, and from then on only there.
+    assert setup.config(elsewhere, SECRET).base_url == "https://elsewhere.example/v1"
+    setup.set_key("azure", SECRET)
+    setup.use(elsewhere)
+    with pytest.raises(AgentSetupError, match="typed again"):
+        setup.config(first)
