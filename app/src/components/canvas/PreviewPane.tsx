@@ -238,7 +238,7 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
           <RotateCwIcon />
         </Button>
         {origin !== null && room.canPick ? <PickButton share={share} /> : null}
-        <Button size="icon-xs" variant="ghost-muted" title={t("Open in browser")} aria-label={t("Open in browser")} disabled={opens === null || opens === "about:blank"} onClick={() => opens && opens !== "about:blank" && window.open(opens, "_blank")}>
+        <Button size="icon-xs" variant="ghost-muted" title={t("Open in browser")} aria-label={t("Open in browser")} disabled={opens === null || opens === "about:blank"} onClick={() => opens && opens !== "about:blank" && window.open(opens, "_blank", "noopener,noreferrer")}>
           <ExternalLinkIcon />
         </Button>
       </div>
