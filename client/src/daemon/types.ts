@@ -40,6 +40,26 @@ export interface PickedFolder {
   path?: string;
 }
 
+/** A repository as `gh repo list --json` names it. */
+export interface GitHubRepo {
+  nameWithOwner: string;
+  description: string | null;
+  isPrivate: boolean;
+  updatedAt: string;
+}
+
+/** The person's repositories; empty when the `gh` CLI is missing (`gh: false`) or not signed in. */
+export interface GitHubRepos {
+  gh: boolean;
+  signed_in: boolean;
+  repos: GitHubRepo[];
+}
+
+/** A clone opened like a picked folder; `cloned` is false when it was already on this computer. */
+export interface ClonedFolder extends PickedFolder {
+  cloned: boolean;
+}
+
 // A saved session this computer keeps after its host stopped, which the person can pick up again.
 /** A session of another coding agent on this computer, to continue in Plural. */
 export interface ForeignSession {

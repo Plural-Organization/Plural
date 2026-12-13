@@ -1752,4 +1752,16 @@ export const zh: Record<string, string> = {
   "Update available": "有可用更新",
   "Settings · Plural {version} is available": "设置 · Plural {version} 可用",
   "Open in": "打开方式",
+  // Cloning from GitHub
+  "Clone from GitHub": "从 GitHub 克隆",
+  "Pick one of your repositories, or paste its link or owner/name. Plural clones it into the Plural folder in your home and opens it.": "选择你的一个仓库，或粘贴其链接或 owner/name。Plural 会把它克隆到你主目录下的 Plural 文件夹并打开。",
+  "Search, or paste owner/name or a link": "搜索，或粘贴 owner/name 或链接",
+  "Looking for your repositories…": "正在查找你的仓库…",
+  "Plural on this computer is too old to clone a repository. Update it first.": "此电脑上的 Plural 版本过旧，无法克隆仓库。请先更新。",
+  "To list your repositories, sign in to GitHub on this computer: run gh auth login.": "要列出你的仓库，请在此电脑上登录 GitHub：运行 gh auth login。",
+  "To list your repositories, install the GitHub CLI (gh) on this computer and run gh auth login.": "要列出你的仓库，请在此电脑上安装 GitHub CLI (gh) 并运行 gh auth login。",
+  "None of your repositories match. Clone takes what you typed.": "没有匹配的仓库。“克隆”会使用你输入的内容。",
+  "Private repository": "私有仓库",
+  "Clone": "克隆",
+  "Cloning…": "正在克隆…",
 };

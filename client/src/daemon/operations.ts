@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
 
 /** The first host that takes a `channel`: an older daemon ignores the field and starts an ordinary private room. */
 export const SHARING_HOST = "0.4.0";
@@ -79,6 +79,12 @@ export function createDaemon(transport: DaemonTransport) {
 
     /** A folder the app chose in its own dialog, by its path, for an id (the app's socket only). */
     registerFolder: (path: string) => call<PickedFolder>("POST", "/v1/folders", { path }),
+
+    /** The person's GitHub repositories, through the `gh` CLI on this computer; null from an older daemon. */
+    githubRepos: () => orNull<GitHubRepos>("GET", "/v1/github/repos"),
+
+    /** Clones a GitHub repository (`owner/name` or its link) into the projects folder, and names it like a picked one. */
+    cloneRepo: (repo: string) => call<ClonedFolder>("POST", "/v1/github/clone", { repo }),
 
     /** The rooms hosts on this computer serve right now; null from an older daemon. */
     rooms: () => orNull<{ rooms: StartedRoom[] }>("GET", "/v1/rooms").then((found) => found?.rooms ?? null),

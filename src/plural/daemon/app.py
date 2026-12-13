@@ -23,6 +23,7 @@ from plural.daemon import hub as hub_routes
 from plural.daemon.channel import is_local
 from plural.daemon.confirm import Confirm, SystemConfirm
 from plural.daemon.folders import FolderPickerUnavailable, Folders
+from plural.daemon.github import GitHub
 from plural.daemon.guard import LoopbackGuard
 from plural.daemon.operations import Operations, Problem
 from plural.daemon.remote.link import POLL_S, RemoteLink
@@ -116,6 +117,10 @@ class RegisterFolder(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
 
 
+class Clone(BaseModel):
+    repo: str = Field(min_length=1, max_length=300)
+
+
 class SetAgent(BaseModel):
     agent: Choice
 
@@ -163,6 +168,7 @@ class Daemon:
         operations: Operations,
         terminal: Terminal,
         bridges: BridgeService,
+        github: GitHub,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -173,6 +179,7 @@ class Daemon:
         self._accounts = accounts
         self._key = key
         self._folders = folders
+        self._github = github
         self._clock = clock
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
@@ -250,6 +257,20 @@ class Daemon:
             return JSONResponse({"folder": None})
         folder_id, path = picked
         return JSONResponse({"folder": folder_id, "name": path.name})
+
+    async def github_repos(self, request: Request) -> Response:
+        self.authorize(request)
+        return JSONResponse(await self._github.repos())
+
+    async def clone_repo(self, request: Request) -> Response:
+        """Clones a GitHub repository into the projects folder and names it like a picked one."""
+        self.authorize(request)
+        body = await _body(request, Clone)
+        path, cloned = await self._github.clone(body.repo)
+        folder_id, resolved = self._folders.remember(path)
+        # As with a picked folder, a page learns its name only; the apps here learn the path.
+        local = {"path": str(resolved)} if is_local(request.scope) else {}
+        return JSONResponse({"folder": folder_id, "name": resolved.name, "cloned": cloned, **local})
 
     async def register_folder(self, request: Request) -> Response:
         """A folder the app chose itself, in its own dialog, named by its path: it gets an id like
@@ -558,6 +579,7 @@ def create_app(
     port: int = DEFAULT_PORT,
     origins: tuple[str, ...] = DEFAULT_ORIGINS,
     folders: Folders | None = None,
+    github: GitHub | None = None,
     rooms: Rooms | None = None,
     agent: AgentSetup | None = None,
     terminal: Terminal | None = None,
@@ -584,6 +606,7 @@ def create_app(
         operations,
         terminal or SystemTerminal(),
         bridges,
+        github or GitHub(),
         clock=clock,
     )
     remote_store = RemoteStore(state, clock=clock)
@@ -638,6 +661,8 @@ def create_app(
             Route("/v1/account", _guarded(daemon.account)),
             Route("/v1/folders/pick", _guarded(daemon.pick_folder), methods=["POST"]),
             Route("/v1/folders", _guarded(daemon.register_folder), methods=["POST"]),
+            Route("/v1/github/repos", _guarded(daemon.github_repos)),
+            Route("/v1/github/clone", _guarded(daemon.clone_repo), methods=["POST"]),
             Route("/v1/sessions", _guarded(daemon.list_sessions)),
             Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),

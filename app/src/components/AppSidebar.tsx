@@ -12,6 +12,7 @@ import { cn } from "~/lib/utils";
 import { shell, ago, folderName } from "~/platform";
 import { LogoMark } from "./LogoMark";
 import { NAV_LABEL, NAV_ROW, SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
+import { GithubMark } from "./CloneDialog";
 import { Button } from "./ui/button";
 import { ResizeHandle } from "./ResizeHandle";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
@@ -45,6 +46,7 @@ interface AppSidebarProps {
   width: number;
   onWidth: (width: number) => void;
   onOpenFolder: () => void;
+  onClone: () => void;
   onNewSession: (folder: string) => void;
   onOpen: (folder: string, room: string) => void;
   onStop: (room: string) => void;
@@ -63,7 +65,7 @@ interface AppSidebarProps {
 }
 
 
-export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, inbox, loading = false, pending = null }: AppSidebarProps) {
+export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onClone, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, inbox, loading = false, pending = null }: AppSidebarProps) {
   const prefs = usePreferences();
   const SHOWN = prefs.perProject;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -86,9 +88,14 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onN
         <span className="text-sm font-semibold tracking-tight">Plural</span>
         <div className="no-drag ms-auto flex items-center">
           {shell().can.host ? (
-            <Button size="icon-sm" variant="ghost" title="Open a project folder" onClick={onOpenFolder}>
-              <FolderPlusIcon />
-            </Button>
+            <>
+              <Button size="icon-sm" variant="ghost" title={t("Clone from GitHub")} onClick={onClone}>
+                <GithubMark />
+              </Button>
+              <Button size="icon-sm" variant="ghost" title={t("Open a project folder")} onClick={onOpenFolder}>
+                <FolderPlusIcon />
+              </Button>
+            </>
           ) : null}
         </div>
       </div>
@@ -151,6 +158,12 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onN
           <button type="button" onClick={onOpenFolder} className="mx-1 mt-1 flex w-[calc(100%-0.5rem)] flex-col items-start gap-1 rounded-xl border border-dashed p-3 text-left text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover">
             <FolderPlusIcon className="size-4" />
             {t("Open a project folder to start a session there.")}
+          </button>
+        ) : null}
+        {shell().can.host && projects.length === 0 ? (
+          <button type="button" onClick={onClone} className="mx-1 mt-1 flex w-[calc(100%-0.5rem)] items-center gap-2 rounded-xl border border-dashed p-3 text-left text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover">
+            <GithubMark className="size-4" />
+            {t("Clone from GitHub")}
           </button>
         ) : null}
         {projects.map((project) => {

@@ -26,6 +26,13 @@ async def test_the_person_at_the_computer_needs_no_ticket(tmp_path: Path) -> Non
         assert await daemon.local("GET", "/v1/account") == (200, {"email": "alia@example.com"})
 
 
+async def test_a_clone_asked_on_the_socket_names_its_path(tmp_path: Path) -> None:
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, body = await daemon.local("POST", "/v1/github/clone", {"repo": "octo/app"})
+        assert status == 200, body
+        assert body["path"] == str((tmp_path / "Plural" / "app").resolve())
+
+
 async def test_the_web_port_does_not_become_the_socket_by_asking(tmp_path: Path) -> None:
     claims: list[dict[str, str]] = [{}, {"X-Plural-Channel": "local"}, {"plural.channel": "local"}]
     async with running_daemon(tmp_path, local_socket=True) as daemon:
