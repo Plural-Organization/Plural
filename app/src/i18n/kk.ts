@@ -1713,6 +1713,7 @@ export const kk: Record<string, string> = {
   "{path} is outside this session's folder, and only its own files open here.": "{path} осы сессияның қалтасынан тыс, мұнда тек оның өз файлдары ашылады.",
   "{path} could not be opened.": "{path} ашылмады.",
   "Open in {editor}": "{editor} ішінде ашу",
+  "The folder did not open: {problem}": "Қалта ашылмады: {problem}",
   "{editor} did not open: {problem}": "{editor} ашылмады: {problem}",
   "Open in another editor": "Басқа редакторда ашу",
   "Live sessions": "Тікелей сессиялар",

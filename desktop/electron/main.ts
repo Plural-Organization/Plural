@@ -294,13 +294,20 @@ async function sessionFolder(room: string): Promise<string> {
   if (!started.has(room)) throw new Error("this app does not host that session");
   return roomFolder(room);
 }
-// The folder a room hosted on this computer works in, a terminal's room too.
-async function roomFolder(room: string): Promise<string> {
+// The folder a room hosted on this computer works in, a terminal's room too; with `saved`, also a stopped room's
+// that this computer keeps (the daemon says where it worked only on the app's own socket).
+async function roomFolder(room: string, saved = false): Promise<string> {
   const reply = await sendStarting({ method: "GET", path: "/v1/rooms" });
   const rooms = (reply.body as { rooms?: { room?: unknown; project?: { path?: unknown } }[] } | undefined)?.rooms ?? [];
   const path = rooms.find((item) => item.room === room)?.project?.path;
-  if (typeof path !== "string") throw new Error("the engine does not know where that session works");
-  return path;
+  if (typeof path === "string") return path;
+  if (saved) {
+    const kept = await sendStarting({ method: "GET", path: "/v1/sessions" });
+    const sessions = (kept.body as { sessions?: { room?: unknown; workspace?: unknown }[] } | undefined)?.sessions ?? [];
+    const workspace = sessions.find((item) => item.room === room)?.workspace;
+    if (typeof workspace === "string") return workspace;
+  }
+  throw new Error("the engine does not know where that session works");
 }
 // One of the folder's repositories, named by its path in it; "" is the folder itself.
 async function repository(room: string, repo: string): Promise<string> {
@@ -347,7 +354,7 @@ ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0,
 ipcMain.handle("plural:reveal", async (_event, room: unknown) => {
   let folder: string;
   try {
-    folder = await roomFolder(String(room));
+    folder = await roomFolder(String(room), true);
     if (!isAbsolute(folder) || !statSync(folder).isDirectory()) return "not a folder";
   } catch {
     return "not a folder";
@@ -379,7 +386,7 @@ async function editorIcon(path: string): Promise<string | null> {
 }
 ipcMain.handle("plural:editors", async () => Promise.all(installedEditors().map(async ({ id, name, path }) => ({ id, name, icon: await editorIcon(path) }))));
 ipcMain.handle("plural:open-in-editor", async (_event, id: unknown, room: unknown, file: unknown, line: unknown) => {
-  const folder = await roomFolder(String(room)).catch(() => null);
+  const folder = await roomFolder(String(room), true).catch(() => null);
   return folder === null ? "not a folder" : openInEditor(id, folder, file, line);
 });
 // A picture from the chat, as the page has it: checked to be a picture by its bytes, kept to the

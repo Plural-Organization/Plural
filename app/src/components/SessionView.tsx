@@ -199,6 +199,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   // Files a reply names, opened from this computer's copy of the session's folder: only its host has one.
   const [files, setFiles] = useState<CanvasDoc[]>([]);
   const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
+  // Shows the room's folder in Finder, and says so when it cannot.
+  const reveal = (room: string) =>
+    void shell()
+      .reveal(room)
+      .then((problem) => {
+        if (problem !== "") session.notify("dim", t("The folder did not open: {problem}", { problem }));
+      });
   const notifyRef = useRef(session.notify);
   notifyRef.current = session.notify;
   // A reply names a file before the agent writes it: a click meanwhile finds nothing yet.
@@ -817,7 +824,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
           {hosted !== null ? (
             <Tip label={t("Show in Finder")}>
-              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => void shell().reveal(hosted.room)} />}>
+              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => reveal(hosted.room)} />}>
                 <FolderIcon className="size-3" />
                 <span className="truncate">{folderName(hosted.folder)}</span>
               </Badge>
@@ -912,7 +919,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {narrow ? (
               <>
                 {hosted !== null && shell().can.reveal ? (
-                  <MenuItem onClick={() => void shell().reveal(hosted.room)}>
+                  <MenuItem onClick={() => reveal(hosted.room)}>
                     <FolderIcon /> <span className="min-w-0 flex-1 truncate">{folderName(hosted.folder)}</span>
                     <span className="text-2xs text-muted-foreground">{t("Show in Finder")}</span>
                   </MenuItem>
@@ -975,7 +982,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 </>
               ) : null}
               {hosted !== null && !narrow ? (
-                <MenuItem onClick={() => void shell().reveal(hosted.room)}>
+                <MenuItem onClick={() => reveal(hosted.room)}>
                   <FolderIcon /> {t("Show the folder")}
                 </MenuItem>
               ) : null}
