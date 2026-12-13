@@ -12,6 +12,7 @@ import type { Setup } from "~/state/setup";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { CopyBox } from "./CopyBox";
+import { QrCode } from "./QrCode";
 import { Outcome, Page, Pick, Row, Section } from "./SettingsKit";
 
 const POLL_MS = 3000;
@@ -117,8 +118,15 @@ function ThisComputer({ email, ready }: { email: string | null; ready: boolean }
       ) : null}
       <Row
         title="Devices with host rights"
-        note={pairing === null && !status.enabled ? "Turn on control from another device above to pair a new one. Revoking works either way." : pairing === null ? "A paired phone or browser is you in this computer's sessions and can control it. Its name is what the device says it is. Danger mode stays on this computer." : "Open this link on the other device, signed in to the same account, then answer the dialog here. It works once, for five minutes. Send it only to yourself."}
-        footer={pairing === null ? undefined : <CopyBox text={`${pairingPage()}${pairingFragment(pairing)}`} label="Copy the pairing link" />}
+        note={pairing === null && !status.enabled ? "Turn on control from another device above to pair a new one. Revoking works either way." : pairing === null ? "A paired phone or browser is you in this computer's sessions and can control it. Its name is what the device says it is. Danger mode stays on this computer." : "Scan the code with the other device, or open the link there, signed in to the same account. Then answer the dialog here. It works once, for five minutes. Send it only to yourself."}
+        footer={
+          pairing === null ? undefined : (
+            <div className="flex flex-col items-start gap-2">
+              <QrCode text={`${pairingPage()}${pairingFragment(pairing)}`} label="Scan with the other device's camera" />
+              <CopyBox text={`${pairingPage()}${pairingFragment(pairing)}`} label="Copy the pairing link" />
+            </div>
+          )
+        }
       >
         {pairing === null && status.enabled ? (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.openPairing().then(setPairing))}>
