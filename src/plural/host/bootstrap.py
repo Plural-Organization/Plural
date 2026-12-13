@@ -39,6 +39,7 @@ from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.errors import Conflict
 from plural.core.policy.engine import Policy
+from plural.daemon.confirm import SystemConfirm
 from plural.host.account import AccountError, AccountStore
 from plural.host.actor import SessionActor
 from plural.host.agent_run import AgentRun
@@ -692,6 +693,7 @@ async def _assemble(
         agents=agents,
         plugins=plugins,
         data_dir=settings.state_dir,
+        confirm=SystemConfirm(),
         typing_ttl_s=settings.typing_ttl_s,
         disconnect_grace_s=settings.disconnect_grace_s,
         agent_label=settings.agent_label(),
@@ -811,6 +813,7 @@ async def _hub_admission(
         banned=await _meta_names(store, "hub_banned"),
         # Who the host let write, by channel, for all of this computer's rooms in it.
         writers=settings.state_dir / "hub_writers.json",
+        owner=held.account if held is not None else None,
     )
 
 

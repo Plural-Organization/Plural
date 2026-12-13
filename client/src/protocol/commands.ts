@@ -200,6 +200,7 @@ export interface ClientInfo {
  */
 export interface DeviceProof {
   key: string;
+  name?: string | null;
   signature: string;
 }
 /**

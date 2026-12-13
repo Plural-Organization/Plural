@@ -119,6 +119,21 @@ class HubAnswered:
 
 
 @dataclass(frozen=True, slots=True)
+class DevicePairAnswered:
+    """The person at the computer answered whether a new device of theirs gets host rights."""
+
+    connection: Connection
+    envelope_id: str
+    since: int | None
+    key: str
+    name: str
+    account: str
+    allowed: bool
+    # Why nobody could be asked: no dialog here, or another question already open.
+    unavailable: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class HubQuestion:
     """Plural asks this room's agent for someone in the team's chat (ADR 0033)."""
 
@@ -287,6 +302,7 @@ InboxMessage = (
     | ChatAccepted
     | HubSweep
     | HubAnswered
+    | DevicePairAnswered
     | HubQuestion
     | HubQuestionGone
     | SkillsReply

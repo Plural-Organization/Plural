@@ -8,6 +8,7 @@ from collections.abc import Callable, Coroutine, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from pathlib import Path, PurePath
 
 import structlog
@@ -49,6 +50,7 @@ from plural.core.ports import Clock, EventStore, IdGenerator
 from plural.core.provenance import direct, from_inbox, from_proposal, merge
 from plural.core.roles import authorize
 from plural.core.state import reduce
+from plural.daemon.confirm import Confirm, ConfirmUnavailable
 from plural.daemon.remote.store import RemoteState, RemoteStore, RemoteStoreError
 from plural.host import history
 from plural.host.agent_run import AgentRun
@@ -78,6 +80,7 @@ from plural.host.inbox import (
     ChatAccepted,
     DelegationNeeded,
     DelegationResult,
+    DevicePairAnswered,
     Disconnected,
     DisconnectExpired,
     HandoverLapsed,
@@ -455,6 +458,7 @@ class SessionActor:
         plugins: PluginHost | None = None,
         # Where sessions are kept, for forking this one; None on a host that cannot fork.
         data_dir: Path | None = None,
+        confirm: Confirm | None = None,
         typing_ttl_s: float = 6.0,
         disconnect_grace_s: float = 5.0,
         agent_label: str = "",
@@ -549,6 +553,9 @@ class SessionActor:
         # The connections of devices with host rights (ADR 0039), each with its key.
         self._devices: dict[str, tuple[Connection, str]] = {}
         self._watching_devices = False
+        # Connections of the host's new devices, waiting for a yes at the computer.
+        self._pairing: set[str] = set()
+        self._confirm = confirm
         self._jobs: set[asyncio.Task[None]] = set()
         self._typing_ttl_s = typing_ttl_s
         self._disconnect_grace_s = disconnect_grace_s
@@ -833,6 +840,8 @@ class SessionActor:
                 self._ask_hub()
             case HubAnswered(asked=asked, answer=answer):
                 await self._hub_answered(asked, answer)
+            case DevicePairAnswered():
+                await self._device_paired(message)
             case ChatAccepted(command=command):
                 with suppress(Conflict):
                     await self._import_briefing(self._host, command)
@@ -1375,8 +1384,7 @@ class SessionActor:
             raise Conflict(HANDING_OVER)
         if hello.device is not None:
             # Before the hub: a device's own key decides, and a hub that is down keeps nobody out.
-            await self._device_hello(connection, hello)
-            return False
+            return await self._device_hello(connection, hello, envelope_id)
         if hello.hub is not None:
             if self._hub is None:
                 raise Forbidden("this session is not shared on the hub")
@@ -1401,8 +1409,11 @@ class SessionActor:
         await self._welcome(connection, admission, since=since)
         return False
 
-    async def _device_hello(self, connection: Connection, hello: SessionHello) -> None:
-        """A device with host rights on this computer joins as the host (ADR 0039)."""
+    async def _device_hello(
+        self, connection: Connection, hello: SessionHello, envelope_id: str
+    ) -> bool:
+        """A device with host rights on this computer joins as the host (ADR 0039). True when the
+        hello is answered later: a new device of the host's waits for a yes at the computer."""
         assert hello.device is not None
         transcript = connection.transcript
         if transcript is None:
@@ -1410,19 +1421,85 @@ class SessionActor:
         key = hello.device.key
         if not device_proof.proves(key, transcript, hello.device.signature):
             raise Unauthorized("the device did not prove its key")
-        device = (await self._device_list()).device(key)
-        if device is None or not device.valid(self._clock.now()):
-            raise Unauthorized(NOT_PAIRED)
-        # A pass that names someone else: the device is in another person's browser.
-        if (
-            hello.hub is not None
-            and self._hub is not None
-            and device.account is not None
-            and self._hub.admit(hello.hub).account != device.account
-        ):
-            raise Unauthorized("this device was paired under another account")
-        admission = self._gateway.admit_device(key, self._state)
+        # Checked once: a pass is spent when it is checked.
+        member = self._hub.admit(hello.hub) if hello.hub is not None and self._hub else None
         since = hello.since if hello.handovers == self._state.handovers else None
+        device = (await self._device_list()).device(key)
+        if device is not None and device.valid(self._clock.now()):
+            # A pass that names someone else: the device is in another person's browser.
+            if member is not None and device.account not in (None, member.account):
+                raise Unauthorized("this device was paired under another account")
+            await self._admit_device(connection, key, since)
+            return False
+        if member is None:
+            raise Unauthorized(NOT_PAIRED)
+        if member.account != self._hub_owner():
+            # Anyone else's key says nothing here: they come in as the hub lets them.
+            self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
+            return True
+        if connection.id in self._pairing:
+            raise Conflict("this device is already waiting for the computer")
+        name = " ".join("".join(c for c in hello.device.name or "" if c.isprintable()).split())
+        self._pairing.add(connection.id)
+        self._publisher.deliver(connection, JoinPending(device=True))
+        self._background(
+            self._ask_to_pair(connection, envelope_id, since, key, name or "device", member.account)
+        )
+        return True
+
+    def _hub_owner(self) -> str | None:
+        return self._hub.owner if self._hub is not None else None
+
+    async def _ask_to_pair(
+        self,
+        connection: Connection,
+        envelope_id: str,
+        since: int | None,
+        key: str,
+        name: str,
+        account: str,
+    ) -> None:
+        answer = partial(DevicePairAnswered, connection, envelope_id, since, key, name, account)
+        if self._confirm is None or self._data_dir is None:
+            self._inbox.put(answer(False, "this host cannot ask: pair from the computer"))
+            return
+        try:
+            allowed = await self._confirm.ask(
+                f'New device: "{name}" ({key[:8]}). Give it host rights on this computer? It '
+                "will be you in every session here and can control Plural, but cannot turn on "
+                "danger mode. The name is what the device says it is."
+            )
+        except ConfirmUnavailable as error:
+            self._inbox.put(answer(False, str(error)))
+            return
+        if allowed:
+            try:
+                await asyncio.to_thread(
+                    RemoteStore(self._data_dir).add_device, key, name, account=account
+                )
+            except RemoteStoreError as error:
+                self._inbox.put(answer(False, str(error)))
+                return
+        self._inbox.put(answer(allowed))
+
+    async def _device_paired(self, answer: DevicePairAnswered) -> None:
+        connection = answer.connection
+        if connection.id not in self._pairing:
+            return
+        self._pairing.discard(connection.id)
+        try:
+            if not answer.allowed:
+                raise Unauthorized(
+                    answer.unavailable or "the computer did not give this device host rights"
+                )
+            await self._admit_device(connection, answer.key, answer.since)
+        except DomainError as error:
+            self._publisher.ack(connection, answer.envelope_id, error.info())
+        else:
+            self._publisher.ack(connection, answer.envelope_id)
+
+    async def _admit_device(self, connection: Connection, key: str, since: int | None) -> None:
+        admission = self._gateway.admit_device(key, self._state)
         await self._welcome(connection, admission, since=since)
         self._devices[connection.id] = (connection, key)
         if self._data_dir is not None:
@@ -2638,6 +2715,7 @@ class SessionActor:
     async def _on_disconnect(self, connection: Connection) -> None:
         self._arrivals.pop(connection.id, None)
         self._devices.pop(connection.id, None)
+        self._pairing.discard(connection.id)
         knock = self._knocking.pop(connection.id, None)
         if knock is not None:
             knock.timer.cancel()

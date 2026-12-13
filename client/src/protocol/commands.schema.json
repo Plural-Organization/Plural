@@ -834,6 +834,18 @@
           "pattern": "^[A-Za-z0-9_-]{43}$",
           "type": "string"
         },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "signature": {
           "maxLength": 128,
           "minLength": 1,

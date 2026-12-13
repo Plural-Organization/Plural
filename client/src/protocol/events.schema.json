@@ -2356,6 +2356,10 @@
     },
     "JoinPending": {
       "properties": {
+        "device": {
+          "default": false,
+          "type": "boolean"
+        },
         "type": {
           "const": "session.pending",
           "default": "session.pending",
@@ -2368,7 +2372,8 @@
       },
       "required": [
         "type",
-        "waiting"
+        "waiting",
+        "device"
       ],
       "type": "object"
     },

@@ -61,6 +61,8 @@ class DeviceProof(Model):
 
     key: Key32
     signature: str = Field(min_length=1, max_length=128)
+    # What the device says it is, for the question on the computer when it is new there.
+    name: str | None = Field(default=None, max_length=60)
 
 
 class SessionHello(Model):
