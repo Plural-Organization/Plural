@@ -2505,6 +2505,10 @@
           ],
           "default": null
         },
+        "launch": {
+          "default": "",
+          "type": "string"
+        },
         "name": {
           "type": "string"
         },
@@ -2528,7 +2532,8 @@
         "scope",
         "status",
         "tools",
-        "error"
+        "error",
+        "launch"
       ],
       "type": "object"
     },
@@ -4764,6 +4769,10 @@
         "name": {
           "type": "string"
         },
+        "protected": {
+          "default": false,
+          "type": "boolean"
+        },
         "risk": {
           "$ref": "#/$defs/ToolRisk"
         },
@@ -4777,7 +4786,8 @@
         "name",
         "risk",
         "subject",
-        "args"
+        "args",
+        "protected"
       ],
       "type": "object"
     },
