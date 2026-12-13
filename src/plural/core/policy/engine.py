@@ -85,6 +85,9 @@ def effective_mode(policy: Policy, provenance: Provenance) -> PermissionMode:
 TEAM_CONTENT: frozenset[str] = frozenset(
     {"context_search", "context_read", "context_propose", "channel_read"}
 )
+# A server on the host's computer answers a guest through the preview as if the host asked it,
+# so a run a guest started asks the host before it shares one.
+HOST_REACH: frozenset[str] = TEAM_CONTENT | {"preview"}
 
 
 def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance) -> Decision:
@@ -109,7 +112,7 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         )
     if action is PolicyAction.ALLOW:
         if (
-            (invocation.risk in policy.guest_taint or invocation.name in TEAM_CONTENT)
+            (invocation.risk in policy.guest_taint or invocation.name in HOST_REACH)
             and is_guest_originated(provenance)
             # Danger mode lets a guest's turn go unasked, never a colleague's inbox item (ADR 0026).
             and (mode is not PermissionMode.DANGER or provenance.origin is Origin.INBOX)

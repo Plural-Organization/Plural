@@ -184,15 +184,8 @@ def _forward(
         lowered = name.lower()
         if lowered in _DROPPED_REQUEST or lowered.startswith(("x-forwarded-", "cf-", "x-real-")):
             continue
-        # The app sees itself asked from its own address, which dev servers check before acting.
-        if lowered == "origin":
-            value = f"http://{local}"
-        elif lowered == "referer":
-            referer = urlsplit(value)
-            if not referer.path.startswith(prefix):
-                continue
-            query = f"?{referer.query}" if referer.query else ""
-            value = f"http://{local}{referer.path[len(prefix) :] or '/'}{query}"
+        # Origin and Referer pass as the browser sent them: a dev server that checks them sees a
+        # request from the relay, not from itself, and may refuse what changes things.
         sent[lowered] = value
     sent["host"] = local
     sent["accept-encoding"] = "identity"

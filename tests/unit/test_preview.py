@@ -2,6 +2,8 @@ import asyncio
 
 import pytest
 
+from plural.core.policy.engine import Policy, ToolInvocation, evaluate
+from plural.core.provenance import direct, from_proposal
 from plural.host.preview import (
     BRIDGE_LOADER,
     MAX_CONCURRENT,
@@ -10,6 +12,7 @@ from plural.host.preview import (
     PreviewProxy,
     resource_path,
 )
+from plural.protocol.models import PermissionMode, PolicyAction, Role, ToolRisk
 from plural.protocol.preview import (
     LocalTarget,
     PreviewAddressError,
@@ -85,7 +88,7 @@ def _proxy(port: int, online: bool = True) -> tuple[PreviewProxy, str]:
     return proxy, "/" + proxy.grant("p_1")
 
 
-async def test_preview_passes_requests_as_from_the_app_and_keeps_answers_under_the_link() -> None:
+async def test_preview_passes_requests_as_sent_and_keeps_answers_under_the_link() -> None:
     requests: list[bytes] = []
     page = b"<html><head><title>x</title></head><body>hi</body></html>"
     headers = b"Content-Type: text/html\r\nLocation: /next\r\n"
@@ -108,10 +111,9 @@ async def test_preview_passes_requests_as_from_the_app_and_keeps_answers_under_t
     sent = requests[0].decode().lower()
     assert sent.startswith("post /form?a=1 http/1.1\r\n")
     assert "host: localhost:" in sent
-    assert "origin: http://localhost:" in sent
-    assert "referer: http://localhost:" in sent
-    assert sent.count("/home") == 1
-    assert "relay.example" not in sent
+    # A dev server sees where the request came from, not itself.
+    assert "origin: https://relay.example\r\n" in sent
+    assert f"referer: https://relay.example{link}home\r\n".lower() in sent
     assert "x-forwarded-for" not in sent
     assert "cookie: sid=1" in sent
 
@@ -256,3 +258,25 @@ def test_a_preview_address_is_the_hosts_server_or_a_site(raw: str, target: Previ
 def test_a_preview_address_is_refused(raw: str) -> None:
     with pytest.raises(PreviewAddressError):
         preview_target(raw)
+
+
+GUEST = from_proposal("p_alia", Role.PARTICIPANT)
+
+
+def _preview_action(
+    _name: str, risk: ToolRisk, subject: str, *, guest: bool = False
+) -> PolicyAction:
+    provenance = GUEST if guest else direct("p_host", Role.HOST)
+    return evaluate(
+        Policy(), ToolInvocation(name="preview", risk=risk, subject=subject), provenance
+    ).action
+
+
+def test_a_guest_run_asks_before_it_shares_a_local_server() -> None:
+    assert _preview_action("preview", ToolRisk.READ, "localhost:3000/") is PolicyAction.ALLOW
+    assert (
+        _preview_action("preview", ToolRisk.READ, "localhost:3000/", guest=True) is PolicyAction.ASK
+    )
+    accept = Policy(mode=PermissionMode.ACCEPT_EDITS)
+    invocation = ToolInvocation(name="preview", risk=ToolRisk.READ, subject="localhost:3000/")
+    assert evaluate(accept, invocation, GUEST).action is PolicyAction.ASK
