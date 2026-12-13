@@ -81,7 +81,7 @@ import { Backdrop } from "./Backdrop";
 import { useStoredWidth } from "./ResizeHandle";
 import { useAppearance } from "~/state/appearance";
 import { Badge } from "./ui/badge";
-import { EditorFolder, OpenInEditor } from "./OpenInEditor";
+import { EditorRoom, OpenInEditor } from "./OpenInEditor";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 import { Tip } from "./ui/tip";
@@ -817,14 +817,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
           {hosted !== null ? (
             <Tip label={t("Show in Finder")}>
-              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => void shell().reveal(hosted.folder)} />}>
+              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => void shell().reveal(hosted.room)} />}>
                 <FolderIcon className="size-3" />
                 <span className="truncate">{folderName(hosted.folder)}</span>
               </Badge>
             </Tip>
           ) : null}
           {hosted !== null ? (
-            <OpenInEditor folder={hosted.folder} onProblem={(text) => session.notify("dim", text)} />
+            <OpenInEditor room={hosted.room} onProblem={(text) => session.notify("dim", text)} />
           ) : (
             <Badge variant="outline" className="hidden max-w-48 min-w-0 shrink gap-1.5 text-muted-foreground @xl/chat:inline-flex" title={t("You joined this session; it runs on the host's computer")}>
               <Avatar name={hostName ?? link.room} className="size-3" />
@@ -912,7 +912,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {narrow ? (
               <>
                 {hosted !== null && shell().can.reveal ? (
-                  <MenuItem onClick={() => void shell().reveal(hosted.folder)}>
+                  <MenuItem onClick={() => void shell().reveal(hosted.room)}>
                     <FolderIcon /> <span className="min-w-0 flex-1 truncate">{folderName(hosted.folder)}</span>
                     <span className="text-2xs text-muted-foreground">{t("Show in Finder")}</span>
                   </MenuItem>
@@ -975,7 +975,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 </>
               ) : null}
               {hosted !== null && !narrow ? (
-                <MenuItem onClick={() => void shell().reveal(hosted.folder)}>
+                <MenuItem onClick={() => void shell().reveal(hosted.room)}>
                   <FolderIcon /> {t("Show the folder")}
                 </MenuItem>
               ) : null}
@@ -1093,11 +1093,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         onScroll={follow.onScroll}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
-        <EditorFolder value={hosted?.folder ?? null}>
+        <EditorRoom value={hosted?.room ?? null}>
         <OpenFile value={openFile}>
           <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} agent={state.agent || null} />
         </OpenFile>
-        </EditorFolder>
+        </EditorRoom>
       </div>
       {empty || waiting || loadingState ? null : (
         <div className="relative h-0 shrink-0">
@@ -1139,7 +1139,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       {empty || waiting ? null : composerView}
       </DropZone>
       {canvas !== null ? (
-        <EditorFolder value={hosted?.folder ?? null}>
+        <EditorRoom value={hosted?.room ?? null}>
         <OpenFile value={openFile}>
         <CanvasPane
           tab={canvas}
@@ -1173,7 +1173,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           beside={details === null ? "0px" : `max(17.5rem, min(${detailsWidth}px, 45%))`}
         />
         </OpenFile>
-        </EditorFolder>
+        </EditorRoom>
       ) : null}
       {details !== null ? (
         // Below the wide layout the panel floats over the chat; a click beside it puts it away.

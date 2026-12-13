@@ -33,7 +33,7 @@ The `BrowserWindow` runs with `contextIsolation: true`, `sandbox: true` and `nod
 
 - **Navigation.** The window never navigates away from the app. Links open in the system browser, and only `http(s)` ones. New windows are always denied.
 - **Opening links.** `plural:open-url` opens only `https://` addresses on `t.me`, `plrl.host`, `docs.plrl.host`, `github.com` and `skills.sh`.
-- **Revealing folders.** `plural:reveal` shows an existing absolute folder in Finder without opening anything in it.
+- **Revealing folders.** `plural:reveal` and `plural:open-in-editor` take a room, not a path: the daemon says which folder that room works in, and only that folder (or a file inside it) is shown in Finder, without opening anything in it, or opened in an editor.
 - **Deleting a session** accepts only a room id of the exact form `r_` plus 26 characters.
 - **The clipboard** is read only when the join dialog opens, to offer a link you just copied, and at most 4096 characters.
 - **Content Security Policy.** The built page allows scripts from the app itself only (`script-src 'self'`, no inline script), frames from `http:` and `https:` only, no plugins (`object-src 'none'`), and no `<base>` (`base-uri 'none'`). A `javascript:` address therefore cannot run with access to `window.plural`.

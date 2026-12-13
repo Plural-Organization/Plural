@@ -292,6 +292,10 @@ ipcMain.handle("plural:mcp-registry", async (_event, query: string, cursor: stri
 // where a room works.
 async function sessionFolder(room: string): Promise<string> {
   if (!started.has(room)) throw new Error("this app does not host that session");
+  return roomFolder(room);
+}
+// The folder a room hosted on this computer works in, a terminal's room too.
+async function roomFolder(room: string): Promise<string> {
   const reply = await sendStarting({ method: "GET", path: "/v1/rooms" });
   const rooms = (reply.body as { rooms?: { room?: unknown; project?: { path?: unknown } }[] } | undefined)?.rooms ?? [];
   const path = rooms.find((item) => item.room === room)?.project?.path;
@@ -338,18 +342,20 @@ ipcMain.handle("plural:git-drop-stash", async (_event, room: string, repo: strin
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));
-// Shows a folder in Finder without opening anything in it (an app bundle, a script).
-ipcMain.handle("plural:reveal", (_event, folder: unknown) => {
-  if (typeof folder !== "string" || folder === "" || !isAbsolute(folder)) return "not a folder";
+// Shows a room's folder in Finder without opening anything in it (an app bundle, a script). The page names the
+// room; the daemon says which folder that is, so no other folder can be named.
+ipcMain.handle("plural:reveal", async (_event, room: unknown) => {
+  let folder: string;
   try {
-    if (!statSync(folder).isDirectory()) return "not a folder";
+    folder = await roomFolder(String(room));
+    if (!isAbsolute(folder) || !statSync(folder).isDirectory()) return "not a folder";
   } catch {
     return "not a folder";
   }
   shell.showItemInFolder(folder);
   return "";
 });
-// The code editors on this computer, and a session's folder or file opened in one of them.
+// The code editors on this computer, and a room's folder or a file of it opened in one of them.
 // Each with its own icon, read from the app installed here: nothing of theirs ships with Plural.
 const editorIcons = new Map<string, string | null>();
 async function editorIcon(path: string): Promise<string | null> {
@@ -372,7 +378,10 @@ async function editorIcon(path: string): Promise<string | null> {
   return icon;
 }
 ipcMain.handle("plural:editors", async () => Promise.all(installedEditors().map(async ({ id, name, path }) => ({ id, name, icon: await editorIcon(path) }))));
-ipcMain.handle("plural:open-in-editor", (_event, id: unknown, folder: unknown, file: unknown, line: unknown) => openInEditor(id, folder, file, line));
+ipcMain.handle("plural:open-in-editor", async (_event, id: unknown, room: unknown, file: unknown, line: unknown) => {
+  const folder = await roomFolder(String(room)).catch(() => null);
+  return folder === null ? "not a folder" : openInEditor(id, folder, file, line);
+});
 // A picture from the chat, as the page has it: checked to be a picture by its bytes, kept to the
 // host's size limit, and named after its file without any folder in the name.
 const IMAGE_BYTES = 25_000_000;
