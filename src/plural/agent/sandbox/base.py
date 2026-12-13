@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Protocol, Self, runtime_checkable
 
-from plural.security.secrets import is_denied_path
+from plural.security.secrets import is_credential_store, is_denied_path
 
 IGNORED_DIRECTORIES: Final = frozenset(
     {".git", ".hg", ".venv", "node_modules", "__pycache__", ".mypy_cache", ".ruff_cache", ".plural"}
@@ -138,7 +138,7 @@ class Workspace:
             if write and not grant.write:
                 raise PathOutsideWorkspace(f"{raw} is open for reading only")
             base = grant.root
-        if is_denied_path(candidate.relative_to(base)):
+        if _denied(candidate, base, write=write):
             raise PathDenied(f"{raw} is protected")
         return candidate
 
@@ -152,9 +152,14 @@ class Workspace:
         # A walk lists links by their own name; judge the file they open, like `resolve` does.
         path = path.resolve()
         if path.is_relative_to(self.root):
-            return is_denied_path(path.relative_to(self.root))
+            return _denied(path, self.root)
         grant = self._grant_for(path)
-        return grant is None or is_denied_path(path.relative_to(grant.root))
+        return grant is None or _denied(path, grant.root)
 
     def _grant_for(self, path: Path) -> Grant | None:
         return next((grant for grant in self.grants if path.is_relative_to(grant.root)), None)
+
+
+def _denied(path: Path, base: Path, *, write: bool = False) -> bool:
+    # A credential store is judged by where it is: a folder opened above it does not open it.
+    return is_denied_path(path.relative_to(base), write=write) or is_credential_store(path)

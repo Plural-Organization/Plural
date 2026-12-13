@@ -21,7 +21,7 @@ from plural.protocol.models import (
     ToolCallView,
     Usage,
 )
-from plural.security.secrets import is_denied_path
+from plural.security.secrets import is_credential_store, is_denied_path
 
 FINAL: Final = "Do not retry this or an equivalent action; ask the user how to proceed instead"
 
@@ -75,7 +75,7 @@ class HostPolicyGate:
     ) -> FolderResult:
         """Put a folder outside the workspace to the host. It is asked every time, whoever asks:
         nothing is remembered, and a protected folder is never offered."""
-        if is_denied_path(folder):
+        if is_denied_path(folder, write=write) or is_credential_store(folder):
             return FolderResult(False, False, f"{folder} is protected. {FINAL}")
         approval = ApprovalView(
             id=self._ids.new("ap_"),

@@ -21,7 +21,7 @@ from plural.agent.tools.registry import ToolRegistry, UnknownTool
 from plural.agent.tracing import OUTPUT_CHARS, Span, args_input, clip
 from plural.core.provenance import is_guest_originated
 from plural.protocol.models import Provenance, SpanKind, SpanStatus, ToolCallView, ToolRisk
-from plural.security.secrets import is_denied_path
+from plural.security.secrets import is_credential_store, is_denied_path
 
 log = structlog.get_logger(__name__)
 
@@ -268,17 +268,18 @@ class ToolRunner:
     ) -> Workspace | GateResult:
         """The workspace this call runs in: the usual one, or one with the folder it asked for
         opened. A call for a folder outside the workspace is the host's to allow before the call
-        itself is put to the usual approval. The host's own runs open their folders without a
-        question, a run with a guest's prompt in it asks; a protected folder is never opened."""
+        itself is put to the usual approval. The host's own runs open folders to read without a
+        question; a write outside, and any call of a run with a guest's prompt in it, asks, in
+        every mode; a protected folder is never opened."""
         reach = prepared.reach
         if reach is None:
             return workspace
         folder = workspace.outside(reach.path)
         if folder is None:
             return workspace
-        if is_denied_path(folder):
+        if is_denied_path(folder, write=reach.write) or is_credential_store(folder):
             return GateResult(allowed=False, reason=f"{folder} is protected")
-        if not is_guest_originated(provenance):
+        if not reach.write and not is_guest_originated(provenance):
             return workspace.granting(folder, write=reach.write)
         answer = await self._gate.ask_folder(
             view, folder=folder, write=reach.write, provenance=provenance

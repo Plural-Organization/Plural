@@ -2,7 +2,8 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from fnmatch import fnmatchcase
-from pathlib import PurePath
+from itertools import pairwise
+from pathlib import Path, PurePath
 from typing import Final, cast
 
 from pydantic import BaseModel
@@ -55,14 +56,77 @@ MIN_SECRET_LENGTH: Final = 8
 SAFE_ENV_SUFFIXES: Final = frozenset({"example", "sample", "template", "dist", "defaults"})
 
 
-def is_denied_path(path: PurePath) -> bool:
-    if DENIED_DIRECTORIES.intersection(path.parts):
+# What the agent may read but never change: git runs what `.git` says (hooks, `core.fsmonitor`),
+# and editors, CI and MCP clients run what these files say.
+WRITE_DENIED_DIRECTORIES: Final = frozenset({".git", ".vscode"})
+WRITE_DENIED_NAMES: Final = frozenset({".mcp.json", ".envrc"})
+# Credential stores under the home folder, never read or written even inside a folder the host
+# opened: tokens, keys, shell histories, keychains and browser profiles.
+CREDENTIAL_STORES: Final = tuple(
+    store.casefold()
+    for store in (
+        ".ssh",
+        ".aws",
+        ".gnupg",
+        ".kube",
+        ".azure",
+        ".docker/config.json",
+        ".config/gh",
+        ".config/gcloud",
+        ".config/git/credentials",
+        ".git-credentials",
+        ".netrc",
+        ".password-store",
+        ".local/share/keyrings",
+        ".bash_history",
+        ".zsh_history",
+        ".zhistory",
+        ".python_history",
+        ".node_repl_history",
+        ".psql_history",
+        ".mysql_history",
+        ".local/share/fish/fish_history",
+        "Library/Keychains",
+        "Library/Cookies",
+        "Library/Safari",
+        "Library/Application Support/Google/Chrome",
+        "Library/Application Support/Firefox",
+        "Library/Application Support/BraveSoftware",
+        "Library/Application Support/Microsoft Edge",
+        "Library/Application Support/Arc",
+        ".mozilla",
+        ".config/google-chrome",
+        ".config/chromium",
+        ".config/BraveSoftware",
+    )
+)
+
+
+def is_denied_path(path: PurePath, *, write: bool = False) -> bool:
+    # Matched without case: macOS opens `.ENV` and `.git/CONFIG` as `.env` and `.git/config`.
+    parts = tuple(part.casefold() for part in path.parts)
+    if DENIED_DIRECTORIES.intersection(parts):
         return True
-    name = path.name.lower()
+    name = parts[-1] if parts else ""
+    if write and (
+        WRITE_DENIED_DIRECTORIES.intersection(parts)
+        or name in WRITE_DENIED_NAMES
+        or (".github", "workflows") in pairwise(parts)
+    ):
+        return True
     if name.startswith(".env.") and name.rsplit(".", 1)[-1] in SAFE_ENV_SUFFIXES:
         return False
-    posix = path.as_posix()
-    return any(fnmatchcase(posix, p) or fnmatchcase(path.name, p) for p in DENIED_PATH_PATTERNS)
+    posix = path.as_posix().casefold()
+    return any(fnmatchcase(posix, p) or fnmatchcase(name, p) for p in DENIED_PATH_PATTERNS)
+
+
+def is_credential_store(path: Path) -> bool:
+    """An absolute path that is, or is inside, a credential store of the home folder."""
+    home = Path.home()
+    if not path.is_relative_to(home):
+        return False
+    inside = path.relative_to(home).as_posix().casefold()
+    return any(inside == store or inside.startswith(f"{store}/") for store in CREDENTIAL_STORES)
 
 
 class Redactor:
