@@ -145,11 +145,10 @@ class Computers:
         computer = Computer(claims.account, Outbox(socket, self._limits.host_queue))
         self._computers[machine] = computer
         if previous is not None:
-            await self._leave(previous, CLOSE_ROOM_TAKEN)
+            self._leave(previous, CLOSE_ROOM_TAKEN)
         log.info("relay.computer_online", machine=machine)
         # Said only now, so a computer knows it was let in.
         computer.outbox.push(ComputerReady().model_dump_json())
-        pump = asyncio.create_task(computer.outbox.pump())
         try:
             while True:
                 message = RELAY_MESSAGES.validate_json(await socket.receive_text())
@@ -157,19 +156,19 @@ class Computers:
                     case RelayFrame(conn=connection, data=data):
                         device = computer.devices.get(connection)
                         if device is not None and not device.push(data):
-                            await self._drop(computer, connection, CLOSE_SLOW)
+                            self._drop(computer, connection, CLOSE_SLOW)
                     case RelayClosed(conn=connection):
-                        await self._drop(computer, connection, 1000)
+                        self._drop(computer, connection, 1000, flush=True)
                     case _:
                         pass
         except (WebSocketDisconnect, ValidationError, RuntimeError):
             pass
         finally:
-            pump.cancel()
+            computer.outbox.stop()
             if self._computers.get(machine) is computer:
                 del self._computers[machine]
                 for connection in list(computer.devices):
-                    await self._drop(computer, connection, CLOSE_NO_HOST)
+                    self._drop(computer, connection, CLOSE_NO_HOST)
 
     async def _serve_device(self, socket: WebSocket, machine: str) -> None:
         verifier = None if self._entitlements is None else self._entitlements.verifier
@@ -205,7 +204,6 @@ class Computers:
         outbox = computer.devices[connection] = Outbox(socket, self._limits.guest_queue)
         outbox.push(ComputerReady().model_dump_json())
         bucket = TokenBucket(self._limits.messages_per_second, self._limits.burst)
-        pump = asyncio.create_task(outbox.pump())
         try:
             while True:
                 text = await socket.receive_text()
@@ -219,22 +217,27 @@ class Computers:
                 if len(frame.encode()) > MAX_RELAY_FRAME_BYTES:
                     await socket.close(CLOSE_TOO_LARGE)
                     return
+                # A device the computer or the relay closed says nothing more.
+                if computer.devices.get(connection) is not outbox:
+                    continue
                 if not computer.outbox.push(frame):
                     await socket.close(CLOSE_NO_HOST)
                     return
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
-            pump.cancel()
+            outbox.stop()
             if computer.devices.pop(connection, None) is not None:
                 computer.outbox.push(RelayClosed(conn=connection).model_dump_json())
 
-    async def _drop(self, computer: Computer, connection: str, code: int) -> None:
+    def _drop(
+        self, computer: Computer, connection: str, code: int, *, flush: bool = False
+    ) -> None:
         outbox = computer.devices.pop(connection, None)
         if outbox is not None:
-            await outbox.close(code)
+            outbox.close(code, flush=flush)
 
-    async def _leave(self, computer: Computer, code: int) -> None:
+    def _leave(self, computer: Computer, code: int) -> None:
         for connection in list(computer.devices):
-            await self._drop(computer, connection, CLOSE_NO_HOST)
-        await computer.outbox.close(code)
+            self._drop(computer, connection, CLOSE_NO_HOST)
+        computer.outbox.close(code)
