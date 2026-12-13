@@ -23,9 +23,9 @@ import { BackButton } from "../PhoneBack";
 import { handheld, usePhone, usePhoneBack } from "~/lib/device";
 import { ToEnd, useFollowEnd } from "../chat/FollowEnd";
 import { Mentioned } from "../chat/Mentioned";
+import { EmojiPicker, QUICK } from "./EmojiPicker";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
 
-const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🔥", "✅", "🙏", "😮", "😢", "🚀", "💯"];
 // Messages of one author closer than this read as one group.
 const GROUP_MS = 7 * 60_000;
 
@@ -90,34 +90,6 @@ function Body({ text, people, mentions }: { text: string; people: ChatPeople; me
   const marked = mentions.includes(PLURAL_ACCOUNT) ? [PLURAL, ...people.members] : people.members;
   // A name of several words is marked whole, the same way as in rooms.
   return <Mentioned text={text} names={marked.map((member) => ({ name: member.name, me: member.account_id === people.me }))} />;
-}
-
-function EmojiPicker({ onPick, children }: { onPick: (emoji: string) => void; children: React.ReactElement }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger render={children} />
-      <Popover.Portal>
-        <Popover.Positioner side="top" align="end" sideOffset={6} className="z-[130]">
-          <Popover.Popup className="dropdown-glass grid grid-cols-6 gap-0.5 rounded-xl p-1.5 shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none">
-            {QUICK.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                className="flex size-8 items-center justify-center rounded-lg text-lg outline-none hover:bg-accent focus-visible:bg-accent"
-                onClick={() => {
-                  setOpen(false);
-                  onPick(emoji);
-                }}
-              >
-                {emoji}
-              </button>
-            ))}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
-  );
 }
 
 interface Actions {
