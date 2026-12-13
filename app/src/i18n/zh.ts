@@ -1054,6 +1054,7 @@ export const zh: Record<string, string> = {
   "Start a session": "开始会话",
   "Start in {name}": "在 {name} 中开始",
   "That pairing link is damaged. Make a new one on the computer.": "该配对链接已损坏。请在电脑上重新生成。",
+  "This file is not a picture, so it was not opened. Save it instead.": "此文件不是图片，因此未打开。请改为保存它。",
   "This link points to another relay: {host}. Only Plural's relay is used, so nothing was sent there.": "此链接指向另一个中继：{host}。只使用 Plural 的中继，因此没有向它发送任何内容。",
   "The computer's own comes first.": "电脑自己的智能体排在最前。",
   "This computer no longer knows this device. Pair them again.": "这台电脑已不再认识此设备。请重新配对。",

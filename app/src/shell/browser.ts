@@ -6,6 +6,7 @@ import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
 import { handheld } from "~/lib/device";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
+import { imageType } from "~/lib/picture";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
 import { BrowserAnalytics } from "./browserAnalytics";
 
@@ -69,8 +70,8 @@ function readLoginError(): void {
 const refused = (): Promise<never> => Promise.reject(new Error(NOT_HERE));
 const nothing = () => () => undefined;
 
-function download(name: string, data: Uint8Array, open: boolean): string {
-  const url = URL.createObjectURL(new Blob([new Uint8Array(data)]));
+function download(name: string, data: Uint8Array, open: boolean, type = ""): string {
+  const url = URL.createObjectURL(new Blob([new Uint8Array(data)], { type }));
   const link = document.createElement("a");
   link.href = url;
   if (open) link.target = "_blank";
@@ -131,7 +132,12 @@ const bridge: PluralDesktop = {
   editors: async () => [],
   openInEditor: async () => NOT_HERE,
   saveImage: async (name, data) => download(name, data, false),
-  openImage: async (name, data) => download(name, data, true),
+  async openImage(name, data) {
+    const type = imageType(data);
+    if (type === null) return t("This file is not a picture, so it was not opened. Save it instead.");
+    download(name, data, true, type);
+    return "";
+  },
   onMenu: nothing,
   setTray: () => undefined,
   async openUrl(url) {

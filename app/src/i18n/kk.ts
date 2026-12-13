@@ -1054,6 +1054,7 @@ export const kk: Record<string, string> = {
   "Start a session": "Сессияны бастау",
   "Start in {name}": "{name} ішінде бастау",
   "That pairing link is damaged. Make a new one on the computer.": "Жұптау сілтемесі бүлінген. Компьютерде жаңасын жасаңыз.",
+  "This file is not a picture, so it was not opened. Save it instead.": "Бұл файл сурет емес, сондықтан ашылмады. Оның орнына сақтаңыз.",
   "This link points to another relay: {host}. Only Plural's relay is used, so nothing was sent there.": "Бұл сілтеме басқа relay-ге апарады: {host}. Тек Plural relay-і қолданылады, сондықтан оған ештеңе жіберілмеді.",
   "The computer's own comes first.": "Компьютердің өз агенті бірінші тұрады.",
   "This computer no longer knows this device. Pair them again.": "Бұл компьютер енді бұл құрылғыны танымайды. Қайта жұптаңыз.",
