@@ -88,7 +88,7 @@ def _proxy(port: int, online: bool = True) -> tuple[PreviewProxy, str]:
     return proxy, "/" + proxy.grant("p_1")
 
 
-async def test_preview_passes_requests_as_sent_and_keeps_answers_under_the_link() -> None:
+async def test_preview_passes_requests_as_from_the_app_and_keeps_answers_under_the_link() -> None:
     requests: list[bytes] = []
     page = b"<html><head><title>x</title></head><body>hi</body></html>"
     headers = b"Content-Type: text/html\r\nLocation: /next\r\n"
@@ -111,9 +111,10 @@ async def test_preview_passes_requests_as_sent_and_keeps_answers_under_the_link(
     sent = requests[0].decode().lower()
     assert sent.startswith("post /form?a=1 http/1.1\r\n")
     assert "host: localhost:" in sent
-    # A dev server sees where the request came from, not itself.
-    assert "origin: https://relay.example\r\n" in sent
-    assert f"referer: https://relay.example{link}home\r\n".lower() in sent
+    assert "origin: http://localhost:" in sent
+    assert "referer: http://localhost:" in sent
+    assert sent.count("/home") == 1
+    assert "relay.example" not in sent
     assert "x-forwarded-for" not in sent
     assert "cookie: sid=1" in sent
 
