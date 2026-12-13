@@ -24,6 +24,7 @@ from plural.protocol.relay import RelayOpen
 from plural.relay.app import create_app
 from plural.relay.entitlements import EntitlementWatch
 from plural.relay.limits import RelayLimits
+from plural.relay.room_keys import PRUNE_EVERY_S, RoomKeys
 from plural.relay.rooms import CLOSE_HANDED_OVER, CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
 from plural.security.entitlement import EntitlementVerifier
 from plural.security.succession import STATEMENT_TTL, sign_succession
@@ -233,3 +234,45 @@ async def test_a_file_that_cannot_be_opened_leaves_the_relay_running(tmp_path: P
     blocked.write_text("")
     async with relay(blocked / "rooms.db") as running:
         assert await alive(await running.host("r_a", TokenSigner(Ed25519PrivateKey.generate())))
+
+
+async def test_one_account_holds_a_bounded_number_of_rooms(tmp_path: Path) -> None:
+    clock = Clock()
+    keys = await RoomKeys.open(tmp_path / "rooms.db", clock=clock, max_per_account=3)
+    try:
+        for number in range(5):
+            await keys.hold(f"r_{number}", "k", "a_one")
+            clock.advance(1)
+        await keys.hold("r_other", "k", "a_two")
+        assert [keys.get(f"r_{number}") is None for number in range(5)] == [
+            True,
+            True,
+            False,
+            False,
+            False,
+        ]
+        assert keys.get("r_other") is not None
+    finally:
+        await keys.close()
+    again = await RoomKeys.open(tmp_path / "rooms.db", clock=clock)
+    try:
+        assert again.get("r_0") is None
+        assert again.get("r_4") is not None
+    finally:
+        await again.close()
+
+
+async def test_rooms_nobody_came_back_to_are_pruned_while_the_relay_runs(tmp_path: Path) -> None:
+    clock = Clock()
+    keys = await RoomKeys.open(tmp_path / "rooms.db", clock=clock, kept_s=100)
+    try:
+        await keys.hold("r_old", "k", "a_one")
+        clock.advance(PRUNE_EVERY_S + 1)
+        await keys.hold("r_new", "k", "a_two")
+        assert "r_old" not in keys._held  # pyright: ignore[reportPrivateUsage]
+        db = keys._db  # pyright: ignore[reportPrivateUsage]
+        assert db is not None
+        async with db.execute("SELECT room FROM rooms") as cursor:
+            assert [row[0] for row in await cursor.fetchall()] == ["r_new"]
+    finally:
+        await keys.close()

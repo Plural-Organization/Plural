@@ -20,6 +20,10 @@ log = structlog.get_logger(__name__)
 # A room whose host has not been seen for this long is forgotten: room ids are random, so nobody
 # can name a room they were never told about, and the table does not grow without end.
 KEPT_S = 30 * 24 * 3600.0
+# One account keeps at most this many rooms; past it, its least recently seen room is forgotten.
+MAX_PER_ACCOUNT = 200
+# How often rooms past KEPT_S are dropped while the relay runs, not only when it starts.
+PRUNE_EVERY_S = 3600.0
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rooms (
@@ -48,15 +52,23 @@ class RoomKeys:
         *,
         clock: Callable[[], float] = time.time,
         kept_s: float = KEPT_S,
+        max_per_account: int = MAX_PER_ACCOUNT,
     ) -> None:
         self._db = db
         self._held = held or {}
         self._clock = clock
         self._kept_s = kept_s
+        self._max_per_account = max_per_account
+        self._pruned_at = clock()
 
     @classmethod
     async def open(
-        cls, path: Path, *, clock: Callable[[], float] = time.time, kept_s: float = KEPT_S
+        cls,
+        path: Path,
+        *,
+        clock: Callable[[], float] = time.time,
+        kept_s: float = KEPT_S,
+        max_per_account: int = MAX_PER_ACCOUNT,
     ) -> Self:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
@@ -73,7 +85,7 @@ class RoomKeys:
             raise
         held = {room: Holder(key, account, seen_at) for room, key, account, seen_at in rows}
         log.info("relay.room_keys_loaded", rooms=len(held))
-        return cls(db, held, clock=clock, kept_s=kept_s)
+        return cls(db, held, clock=clock, kept_s=kept_s, max_per_account=max_per_account)
 
     def get(self, room: str) -> Holder | None:
         holder = self._held.get(room)
@@ -84,10 +96,19 @@ class RoomKeys:
 
     async def hold(self, room: str, key: str, account: str) -> None:
         """Remembers who holds the room now; called when its host comes and when it leaves."""
-        holder = self._held[room] = Holder(key, account, self._clock())
+        now = self._clock()
+        stale = [] if now - self._pruned_at < PRUNE_EVERY_S else self._expired(now)
+        for gone in stale:
+            del self._held[gone]
+        overflow = self._overflow(room, account)
+        for gone in overflow:
+            del self._held[gone]
+        stale += overflow
+        holder = self._held[room] = Holder(key, account, now)
         if self._db is None:
             return
         try:
+            await self._db.executemany("DELETE FROM rooms WHERE room = ?", [(r,) for r in stale])
             await self._db.execute(
                 "INSERT INTO rooms (room, key, account, seen_at) VALUES (?, ?, ?, ?) "
                 "ON CONFLICT (room) DO UPDATE SET key = excluded.key, "
@@ -98,6 +119,21 @@ class RoomKeys:
         except aiosqlite.Error:
             # Kept in memory still: the room stays its host's until the relay restarts.
             log.exception("relay.room_keys_write_failed", room=room)
+
+    def _expired(self, now: float) -> list[str]:
+        self._pruned_at = now
+        return [room for room, held in self._held.items() if now - held.seen_at > self._kept_s]
+
+    def _overflow(self, room: str, account: str) -> list[str]:
+        """The account's least recently seen rooms past its limit, counting `room` as held."""
+        # shortcut: scans every holder per hold; index by account if the table reaches millions.
+        others = sorted(
+            (held.seen_at, other)
+            for other, held in self._held.items()
+            if held.account == account and other != room
+        )
+        excess = len(others) + 1 - self._max_per_account
+        return [other for _, other in others[: max(0, excess)]]
 
     async def forget(self, room: str) -> None:
         """The room went to a host without an account: nobody holds it past the relay's memory."""
