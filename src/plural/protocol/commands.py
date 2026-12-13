@@ -32,6 +32,7 @@ from plural.protocol.preview import (
     PreviewTarget,
     preview_target,
 )
+from plural.protocol.remote import Key32
 
 MAX_PROMPT_CHARS = 32_000
 MAX_CHAT_CHARS = 2_000
@@ -55,6 +56,15 @@ class HubProof(Model):
     proof: str = Field(min_length=1, max_length=200)
 
 
+class DeviceProof(Model):
+    """A device with host rights on the host's computer, proven on this connection (ADR 0039)."""
+
+    key: Key32
+    signature: str = Field(min_length=1, max_length=128)
+    # What the device says it is, for the question on the computer when it is new there.
+    name: str | None = Field(default=None, max_length=60)
+
+
 class SessionHello(Model):
     type: Literal["session.hello"] = "session.hello"
     client: ClientInfo
@@ -62,6 +72,7 @@ class SessionHello(Model):
     invite: str | None = None
     join: str | None = None
     hub: HubProof | None = None
+    device: DeviceProof | None = None
     token: str | None = None
     since: int | None = Field(default=None, ge=0)
     # How many times the client saw the host's seat change hands: `since` counts in that host's log.

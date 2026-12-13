@@ -2,8 +2,8 @@
 // is listed here or it is refused: a new daemon route does not open itself to the page.
 //
 // Left out on purpose: `POST /v1/folders` names a folder by its path, which only the main process may
-// do (after its own dialog), the daemon's own folder dialog (the app has a native one), and remote
-// access (the app does not offer it yet).
+// do (after its own dialog), and the daemon's own folder dialog (the app has a native one). The remote
+// routes are here: turning remote access on, sharing a folder and pairing each ask at the computer.
 
 export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -36,6 +36,14 @@ const history = (path: string): Route => ({ ...route("GET", path), query: /^\?be
 export const ROUTES: readonly Route[] = [
   route("GET", "/v1/status", 5 * SECONDS),
   route("GET", "/v1/account"),
+  // Remote control and the devices with host rights on this computer (ADR 0020, 0039). Turning it on and sharing a
+  // folder wait for the person to answer the computer's own dialog.
+  route("GET", "/v1/remote"),
+  route("PUT", "/v1/remote", 3 * MINUTES),
+  route("POST", "/v1/remote/projects", 3 * MINUTES),
+  route("DELETE", "/v1/remote/projects/{id}"),
+  route("POST", "/v1/remote/pair"),
+  route("DELETE", "/v1/remote/devices/{id}"),
   // The hub, as this computer's account (the daemon's own list is in `daemon/hub.py`).
   paged("/v1/hub/orgs"),
   route("POST", "/v1/hub/orgs"),

@@ -27,7 +27,7 @@ from plural.daemon.guard import LoopbackGuard
 from plural.daemon.operations import Operations, Problem
 from plural.daemon.remote.link import POLL_S, RemoteLink
 from plural.daemon.remote.routes import RemoteRoutes
-from plural.daemon.remote.store import RemoteStore
+from plural.daemon.remote.store import RemoteStore, RemoteStoreError
 from plural.daemon.rooms import Rooms
 from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
@@ -205,9 +205,8 @@ class Daemon:
             raise Problem(409, "not_linked", "run `plural login` on this computer")
         account, email = linked
         if claims.account != account:
-            raise Problem(
-                403, "wrong_account", "this computer belongs to another account", linked_email=email
-            )
+            # Whose it is, never to a page: anyone at this computer may make one ask.
+            raise Problem(403, "wrong_account", "this computer belongs to another account")
         if not self._tickets.fresh(claims.nonce, now):
             raise Problem(401, "ticket_used", "that ticket was already used")
         return email
@@ -307,7 +306,7 @@ class Daemon:
         self.authorize(request)
         body = await _body(request, SetAgent)
         room = str(request.path_params["room"])
-        label = await self._operations.set_agent(room, body.agent)
+        label = await self._operations.set_agent(room, body.agent, as_default=True)
         return JSONResponse({"agent": label})
 
     async def set_room_relay(self, request: Request) -> Response:
@@ -464,6 +463,7 @@ class Daemon:
         room, started = await self._operations.resume(
             str(request.path_params["room"]),
             name=name,
+            here=is_local(request.scope),
             channel=asked.channel,
             relay_on_request=asked.relay_on_request,
         )
@@ -587,9 +587,12 @@ def create_app(
         clock=clock,
     )
     remote_store = RemoteStore(state, clock=clock)
+    with suppress(RemoteStoreError):
+        remote_store.date_devices()
 
     def relay() -> str:
-        return DEFAULT_RELAY_URL
+        # The relay rooms are told to use (PLURAL_RELAY_URL) is the one remote control uses too.
+        return HostSettings().relay_url or DEFAULT_RELAY_URL
 
     def owner() -> str:
         linked = linked_account(accounts)

@@ -26,6 +26,7 @@ import {
 } from "@plural/client";
 import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { atStart } from "~/lib/startOfRoom";
@@ -1073,7 +1074,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           )}
         </div>
       ) : null}
-      {waiting ? <Knocking host={hostName} room={link.room} onLeave={onLeave} /> : null}
+      {waiting ? <Knocking host={hostName} room={link.room} pairing={projection.pairing} onLeave={onLeave} /> : null}
       {hosted === null && onTakenOver !== undefined && !isHost && projection.ready && state.handover !== null && state.handover.participant_id === projection.meId ? (
         <TakeOverDialog offer={state.handover} state={state} address={session.address} send={send} onTakenOver={onTakenOver} {...(onSetup === undefined ? {} : { onSetup })} />
       ) : null}
@@ -1292,7 +1293,20 @@ function EmptyState({ folder, agent, note, guest = false }: { folder: string; ag
 }
 
 /** A guest at the door: the host decides who comes in through the room link. */
-function Knocking({ host, room, onLeave }: { host: string | null; room: string; onLeave?: () => void }) {
+// The code the computer's dialog shows for this device: a yes there is for this one only.
+function DeviceCode() {
+  const [code, setCode] = useState<string | null>(null);
+  useEffect(() => {
+    void deviceFingerprint().then(setCode, () => undefined);
+  }, []);
+  return (
+    <p className="mx-auto max-w-sm text-sm text-muted-foreground">
+      {t("The dialog should show {code}. Deny any other code.", { code: code ?? "…" })}
+    </p>
+  );
+}
+
+function Knocking({ host, room, pairing, onLeave }: { host: string | null; room: string; pairing: boolean; onLeave?: () => void }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-5 px-6 pb-10 text-center">
       <div className="knock-door relative flex items-end gap-1">
@@ -1303,10 +1317,11 @@ function Knocking({ host, room, onLeave }: { host: string | null; room: string; 
         </span>
       </div>
       <div className="space-y-1.5">
-        <h2 className="text-2xl font-bold text-foreground">{t("Knocking")}</h2>
+        <h2 className="text-2xl font-bold text-foreground">{pairing ? t("Confirm on your computer") : t("Knocking")}</h2>
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-          {host ? t("{host} lets people in from this room link. This opens as soon as they say yes.", { host }) : t("The host lets people in from this room link. This opens as soon as they say yes.")}
+          {pairing ? t("This is your session. Say yes in the dialog on the computer that runs it, and this device will be you there from now on.") : host ? t("{host} lets people in from this room link. This opens as soon as they say yes.", { host }) : t("The host lets people in from this room link. This opens as soon as they say yes.")}
         </p>
+        {pairing ? <DeviceCode /> : null}
       </div>
       {onLeave ? (
         <Button size="sm" variant="ghost-muted" onClick={onLeave}>

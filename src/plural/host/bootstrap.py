@@ -39,6 +39,7 @@ from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.errors import Conflict
 from plural.core.policy.engine import Policy
+from plural.daemon.confirm import SystemConfirm
 from plural.host.account import AccountError, AccountStore
 from plural.host.actor import SessionActor
 from plural.host.agent_run import AgentRun
@@ -101,7 +102,7 @@ from plural.security.private import private_dir
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION, RELAY
+from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -330,6 +331,7 @@ async def remember_session(
 ) -> None:
     await store.set_meta("workspace", str(workspace))
     await store.set_meta("host_name", settings.host_name)
+    await store.set_meta(KEPT_HERE, "0" if settings.relay_url else "1")
     if await store.meta("created_at") is None:
         await store.set_meta("created_at", now.isoformat())
     if settings.title:
@@ -692,6 +694,7 @@ async def _assemble(
         agents=agents,
         plugins=plugins,
         data_dir=settings.state_dir,
+        confirm=SystemConfirm(),
         typing_ttl_s=settings.typing_ttl_s,
         disconnect_grace_s=settings.disconnect_grace_s,
         agent_label=settings.agent_label(),
@@ -811,6 +814,7 @@ async def _hub_admission(
         banned=await _meta_names(store, "hub_banned"),
         # Who the host let write, by channel, for all of this computer's rooms in it.
         writers=settings.state_dir / "hub_writers.json",
+        owner=held.account if held is not None else None,
     )
 
 

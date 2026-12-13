@@ -36,6 +36,8 @@ export class UnexpectedHost extends Error {
 export interface Met {
   channel: Channel;
   hostKey: string;
+  /** What a device signs to prove it has host rights on the host's computer (ADR 0039). */
+  transcript: Uint8Array;
 }
 
 interface Ephemeral {
@@ -91,7 +93,7 @@ export class Greeting {
     if (!(await follows(this.expectedKey, welcome.host_key, this.room, welcome.successions))) throw new UnexpectedHost(welcome.host_key);
     try {
       const channel = await Channel.agree(this.mine.privateKey, welcome.ephemeral, bytes(transcript), { prefix: PREFIX, sends: "to-host", receives: "to-guest" });
-      return { channel, hostKey: welcome.host_key };
+      return { channel, hostKey: welcome.host_key, transcript: bytes(transcript) };
     } catch {
       throw new HostNotProven("the host sent a key that cannot be used");
     }

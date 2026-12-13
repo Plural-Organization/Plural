@@ -3,12 +3,13 @@
 import { SessionClient, type Command, type Event, type JoinLink } from "@plural/client";
 import { DraftWatch } from "./inboxDraft";
 import { clientInfo } from "~/platform";
+import { hostDevice } from "~/shell/computers";
 
 export type InboxStart = Extract<Command, { type: "inbox.start" }>;
 
 /** Connects, waits until the room is ready, and runs `use`; always closes the connection. */
 async function inRoom<T>(link: JoinLink, name: string, use: (client: SessionClient, events: AsyncIterator<Event>) => Promise<T>): Promise<T> {
-  const client = new SessionClient(link, { name, client: clientInfo() });
+  const client = new SessionClient(link, { name, client: clientInfo(), device: hostDevice });
   const events = client.events()[Symbol.asyncIterator]();
   try {
     while (!client.projection.ready) {

@@ -19,6 +19,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
 from plural.agent_setup import AgentSetup
+from plural.agent_setup.store import AgentStore
 from plural.daemon.operations import Operations
 from plural.daemon.remote.link import RemoteLink
 from plural.daemon.remote.store import Decision, RemoteStore
@@ -34,7 +35,7 @@ from plural.security.identity import verify_signature
 from plural.security.tokens import TokenSigner, b64encode
 from plural.storage.running import announce
 from tests.e2e.support import free_port
-from tests.integration.test_daemon import FAKE_HOST
+from tests.integration.test_daemon import FAKE_HOST, keep_session
 
 ACCOUNT = "a_owner"
 ACCOUNTS_KEY = Ed25519PrivateKey.generate()
@@ -243,7 +244,8 @@ async def test_a_paired_device_starts_a_room_in_a_shared_project(computer: Compu
         "rooms.start", project=project.id, agent={"preset": "anthropic", "model": "m"}
     )
     assert started["error"] is None
-    assert started["result"]["host_link"].endswith("?token=t")
+    # The host's token stays here: the device proves its own key in the room (ADR 0039).
+    assert "token" not in started["result"]["host_link"]
     assert "local_link" not in started["result"]
     assert computer.started()[0][:4] == ["host", "--json", "--workspace", str(computer.project)]
     rooms = await device.ask("rooms.list")
@@ -347,6 +349,19 @@ async def test_a_project_that_became_a_link_elsewhere_is_not_used(computer: Comp
     assert refused["error"]["code"] == "unknown_project"
 
 
+async def test_a_device_changes_a_room_s_agent_not_the_computer_s(computer: Computer) -> None:
+    project = computer.store.allow(computer.project)
+    device = await paired(computer)
+    before = AgentStore(computer.tmp / "data").current()
+    started = await device.ask("rooms.start", project=project.id, agent={"preset": "anthropic"})
+    room = started["result"]["room"]
+    changed = await device.ask(
+        "rooms.set_agent", room=room, agent={"preset": "anthropic", "model": "other"}
+    )
+    assert changed["error"] is None
+    assert AgentStore(computer.tmp / "data").current() == before
+
+
 async def test_a_session_outside_the_projects_is_not_there(computer: Computer) -> None:
     computer.store.allow(computer.project)
     device = await paired(computer)
@@ -377,6 +392,16 @@ async def test_a_room_kept_to_the_computer_is_not_offered(computer: Computer) ->
     assert computer.started() == []
 
 
+async def test_a_saved_session_kept_to_the_computer_is_not_offered(computer: Computer) -> None:
+    computer.store.allow(computer.project)
+    device = await paired(computer)
+    await keep_session(computer.tmp / "data", "r_local1", workspace=computer.project, local=True)
+    assert (await device.ask("sessions.list"))["result"] == {"sessions": []}
+    refused = await device.ask("rooms.resume", room="r_local1")
+    assert refused["error"]["code"] == "local_only"
+    assert computer.started() == []
+
+
 async def test_a_device_opens_a_room_that_is_off_the_relay(computer: Computer) -> None:
     computer.store.allow(computer.project)
     device = await paired(computer)
@@ -385,7 +410,7 @@ async def test_a_device_opens_a_room_that_is_off_the_relay(computer: Computer) -
     # Nothing to connect to yet, so it is not among the rooms the device can enter.
     assert (await device.ask("rooms.list"))["result"] == {"rooms": []}
     opened = await device.ask("rooms.resume", room=room.room)
-    assert opened["result"]["host_link"] == "wss://relay.example/r_x?token=t"
+    assert opened["result"]["host_link"] == "wss://relay.example/r_x"
     assert "local_link" not in opened["result"]
     listed = (await device.ask("rooms.list"))["result"]["rooms"]
     assert [item["room"] for item in listed] == [room.room]
@@ -397,16 +422,25 @@ async def test_a_device_opens_a_room_that_is_off_the_relay(computer: Computer) -
     assert refused["error"]["code"] == "local_only"
 
 
-async def test_a_revoked_device_is_cut_off_and_its_rooms_stop(computer: Computer) -> None:
+async def test_a_revoked_device_is_cut_off_and_its_rooms_keep_running(
+    computer: Computer,
+) -> None:
     project = computer.store.allow(computer.project)
     device = await paired(computer)
     await device.ask("rooms.start", project=project.id, agent={"preset": "anthropic"})
     assert len(computer.rooms.listing()) == 1
     computer.store.revoke(device.public)
     await closes(device.ws)
-    async with asyncio.timeout(10):
-        while computer.rooms.listing():
-            await asyncio.sleep(0.02)
+    assert (await device.connect(computer))["code"] == "not_paired"
+    # The room never gave it the host's token: the host shuts the device out on its own.
+    assert len(computer.rooms.listing()) == 1
+
+
+async def test_a_lapsed_device_is_cut_off_and_must_pair_again(computer: Computer) -> None:
+    device = await paired(computer)
+    later = datetime.now(UTC) + timedelta(days=31)
+    computer.store._clock = lambda: later  # pyright: ignore[reportPrivateUsage]
+    await closes(device.ws)
     assert (await device.connect(computer))["code"] == "not_paired"
 
 

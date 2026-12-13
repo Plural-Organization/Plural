@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { follows, fromBase64url, Greeting, HostNotProven, UnexpectedHost } from "../src";
+import { base64url, follows, fromBase64url, Greeting, HostNotProven, joinMessage, proveDevice, UnexpectedHost, verify } from "../src";
 import vectors from "./fixtures/room-vectors.json";
 
 // The DER around a raw 32-byte private key, as Web Crypto imports it.
@@ -66,4 +66,17 @@ describe("a host that is not the room's", () => {
 
 test.each(vectors.trust)("which host a client follows: $name", async (item) => {
   expect(await follows(item.expected, item.key, vectors.room, item.successions)).toBe(item.follows);
+});
+
+describe("a paired device's proof (ADR 0039)", () => {
+  // The DER around a raw 32-byte Ed25519 private key, as Web Crypto imports it.
+  const ed25519 = (raw: string) => new Uint8Array([...Buffer.from("302e020100300506032b657004220420", "hex"), ...fromBase64url(raw)]);
+
+  test("signs this connection's handshake as the host checks it", async () => {
+    const met = await (await greeting()).finish(vectors.welcome);
+    expect(base64url(met.transcript)).toBe(vectors.device.transcript);
+    const privateKey = await crypto.subtle.importKey("pkcs8", ed25519(vectors.device.private), { name: "Ed25519" }, false, ["sign"]);
+    expect(await proveDevice({ key: vectors.device.key, privateKey }, met.transcript)).toEqual({ key: vectors.device.key, signature: vectors.device.signature });
+    expect(await verify(vectors.device.key, joinMessage(met.transcript), vectors.device.signature)).toBe(true);
+  });
 });

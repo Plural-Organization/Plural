@@ -14,6 +14,8 @@ export class Projection {
   basePolicy: PolicyRuleView[] = [];
   agent = "";
   waiting = false;
+  /** What it waits for is a yes on the host's own computer, to pair this device there (ADR 0039). */
+  pairing = false;
   meId: string | null = null;
   ready = false;
 

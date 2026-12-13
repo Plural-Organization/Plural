@@ -3,6 +3,7 @@ import { decodeEvent, decodeRecord, ProtocolError } from "./decode";
 import type { JoinLink } from "./link";
 import { Projection } from "./projection";
 import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof } from "./protocol";
+import { type DeviceKey, proveDevice } from "./device-proof";
 import { CommandRejected, ConnectionClosed, HostSilent, JoinRefused, Wire } from "./wire";
 
 const INITIAL_DELAY_MS = 250;
@@ -18,6 +19,8 @@ export interface SessionOptions {
   onWelcome?: (welcome: { room: string; token: string; key: string | null }) => void;
   /** Joins a shared room as a member of its organization (ADR 0025): asked only while there is no token, each time with a fresh pass. */
   hub?: (room: string, url: string) => Promise<HubProof>;
+  /** This device's key when the computer with `hostKey` gave it host rights (ADR 0039), or null. */
+  device?: (hostKey: string) => Promise<DeviceKey | null>;
   /** What an earlier connection to this room knew: the client continues from its last event instead of replaying the history. */
   projection?: Projection;
 }
@@ -44,6 +47,8 @@ export class SessionClient implements Session {
   private closed = false;
   private current: ConnectionStatus = "connecting";
   private refused: string | null = null;
+  // The computer no longer gives this device host rights: it comes in as anyone else would.
+  private deviceRefused = false;
   private readonly listeners = new Set<(status: ConnectionStatus) => void>();
 
   constructor(
@@ -107,9 +112,18 @@ export class SessionClient implements Session {
             this.key = wire.hostKey;
             this.proven = true;
           }
+          const hello = await this.hello(wire);
           try {
-            await wire.request(await this.hello(), null);
+            await wire.request(hello, null);
           } catch (error) {
+            if (error instanceof CommandRejected && error.error.code === "unauthorized" && hello.type === "session.hello" && hello.device) {
+              // Its token was bound to the device, so it goes too.
+              this.deviceRefused = true;
+              this.token = null;
+              // A link with nothing else to come in with (one from remote control): the host's words are the answer.
+              if (!this.link.invite && !this.link.join && !this.options.hub) throw new JoinRefused(error.error.message);
+              throw new ConnectionClosed(error.error.message);
+            }
             // Set before the status changes, so a status listener reads it.
             if (error instanceof CommandRejected) this.refused = error.error.message;
             throw error;
@@ -147,8 +161,11 @@ export class SessionClient implements Session {
     }
   }
 
-  private async hello(): Promise<Command> {
+  private async hello(wire: Pick<Wire, "transcript" | "hostKey">): Promise<Command> {
     const hub = this.token === null && this.options.hub ? await this.options.hub(this.link.room, this.link.url) : null;
+    // Only on a sealed connection, whose handshake it signs; each time, since its token needs it.
+    const known = !this.deviceRefused && wire.transcript !== null && wire.hostKey !== null && this.options.device ? await this.options.device(wire.hostKey) : null;
+    const device = known !== null && wire.transcript !== null ? await proveDevice(known, wire.transcript) : null;
     return {
       type: "session.hello",
       client: this.options.client,
@@ -157,6 +174,7 @@ export class SessionClient implements Session {
       join: this.token === null ? this.link.join : null,
       // Sent only when there is one: a host from before ADR 0025 refuses a field it does not know.
       ...(hub === null ? {} : { hub }),
+      ...(device === null ? {} : { device }),
       token: this.token,
       since: this.projection.ready ? this.projection.state.last_seq : null,
       handovers: this.projection.state.handovers,
@@ -181,11 +199,13 @@ export class SessionClient implements Session {
     switch (event.type) {
       case "session.pending":
         this.projection.waiting = true;
+        this.projection.pairing = event.device === true;
         break;
       case "session.refused":
         throw new JoinRefused(event.reason);
       case "session.welcome":
         this.projection.waiting = false;
+        this.projection.pairing = false;
         this.token = event.token;
         this.options.onWelcome?.({ room: event.room, token: event.token, key: this.key });
         this.projection.meId = event.participant.id;

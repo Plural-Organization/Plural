@@ -82,8 +82,6 @@ describe("what a page may ask of the daemon", () => {
   test("what only the main process may do, and what the app does not offer, is not listed", () => {
     expect(routeOf("POST", "/v1/folders")).toBeNull();
     expect(routeOf("POST", "/v1/folders/pick")).toBeNull();
-    expect(routeOf("GET", "/v1/remote")).toBeNull();
-    expect(routeOf("POST", "/v1/remote/pair")).toBeNull();
     expect(routeOf("GET", "/v1/unknown")).toBeNull();
     expect(routeOf("GET", "/")).toBeNull();
   });
@@ -241,7 +239,7 @@ describe("the shared client and the list agree", () => {
     () => hub.context({ channel: "ch_1" }, "proposed"),
     () => hub.addContext({ channel: "ch_1" }, { title: "Rule", body: "Review" }, "idempotency-9"),
   ];
-  const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders") || request.path.startsWith("/v1/remote");
+  const left_out = (request: DaemonRequest): boolean => request.path.startsWith("/v1/folders");
 
   test("each call is listed or left out on purpose", async () => {
     for (const call of [...calls, ...hubCalls, ...otherRoutes]) await call();

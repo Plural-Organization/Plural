@@ -76,8 +76,9 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     ],
   },
 ];
-/** Remote control is a browser build with `VITE_REMOTE=true`; elsewhere the page does not exist. */
-const available = (item: Entry) => (item.id !== "computers" || shell().can.remote) && (shell().can.host || !NEEDS_ENGINE.has(item.id));
+/** Remote control: the desktop app sets this computer up, a browser build with `VITE_REMOTE=true` also controls others. */
+const remote = () => shell().can.remote || shell().kind === "desktop";
+const available = (item: Entry) => (item.id !== "computers" || remote()) && (shell().can.host || !NEEDS_ENGINE.has(item.id));
 const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "apps", "connectors", "messengers"]);
 const ALL = GROUPS.flatMap((group) => group.items);
 
@@ -210,7 +211,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onSh
                   <AvatarPicker seed={setup.account?.email ?? "you"} />
                 </Page>
               ) : null}
-              {section === "computers" && shell().can.remote ? <Computers setup={setup} onOpen={onOpenRoom} /> : null}
+              {section === "computers" && remote() ? <Computers setup={setup} onOpen={onOpenRoom} /> : null}
               {section === "ai" ? <AiProvider setup={setup} /> : null}
               {section === "apps" ? <AgentApps setup={setup} /> : null}
               {section === "usage" ? <Usage /> : null}

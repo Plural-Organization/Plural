@@ -139,5 +139,11 @@
       ],
       "follows": false
     }
-  ]
+  ],
+  "device": {
+    "private": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk",
+    "key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg",
+    "transcript": "cGx1cmFsLXJvb206MQpyXzAxTTlWRUNUMFI1CmdUbDNEcWg5RjE5V28xUm13MHgtek11TmlwRzA3amVpWGZZUFc0X0pzNVEKZWFZeDd0NGItY21QRWdNczNxM1E1NkI1T1lfSGhyaU15RWJzaWEtRnBSbwpaMTNWZE8xM2lURUxQUzUyZ2ZONUMwWnNkenNWSWY3UE5sZDVXRGNlcFM4",
+    "signature": "UOMglK3kCciU09g7YCQk6AXEEQ9X95906OCwQyYY4B_zAmrMEqP7zz9GxtX5XYnQsFRN1OH_h_72Pw3dJaPJAA"
+  }
 }

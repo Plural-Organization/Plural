@@ -116,7 +116,7 @@ def pair(
         machine=machine_id(key),
         key=key,
         secret=offer.secret,
-        relay=DEFAULT_RELAY_URL,
+        relay=HostSettings().relay_url or DEFAULT_RELAY_URL,
         name=computer_name(),
     )
     console.print("Open this on the other device, within five minutes. Send it only to yourself:")
@@ -131,7 +131,8 @@ def pair(
                 break
             time.sleep(POLL_S)
         allowed = typer.confirm(
-            f'Let "{pending.name}" ({pending.key[:8]}) control Plural on this computer?'
+            f'Give "{pending.name}" ({pending.key[:8]}) host rights on this computer? '
+            "It will be you in every session here and can control Plural."
         )
         store.decide(Decision(key=pending.key, allow=allowed))
     except KeyboardInterrupt:
