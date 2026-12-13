@@ -308,6 +308,8 @@ async def test_the_terminal_can_answer_a_pairing(computer: Computer) -> None:
     "op",
     [
         "folders.pick",
+        "github.clone",
+        "github.repos",
         "agent.save_key",
         "agent.forget_key",
         "agent.test",

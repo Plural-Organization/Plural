@@ -1766,4 +1766,16 @@ export const kk: Record<string, string> = {
   "Update available": "Жаңарту бар",
   "Settings · Plural {version} is available": "Баптаулар · Plural {version} қолжетімді",
   "Open in": "Мұнда ашу",
+  // Cloning from GitHub
+  "Clone from GitHub": "GitHub-тан клондау",
+  "Pick one of your repositories, or paste its link or owner/name. Plural clones it into the Plural folder in your home and opens it.": "Өз репозиторийлеріңіздің бірін таңдаңыз немесе оның сілтемесін не owner/name қойыңыз. Plural оны үй қалтаңыздағы Plural қалтасына клондап, ашады.",
+  "Search, or paste owner/name or a link": "Іздеу немесе owner/name не сілтеме қойыңыз",
+  "Looking for your repositories…": "Репозиторийлеріңізді іздеп жатырмыз…",
+  "Plural on this computer is too old to clone a repository. Update it first.": "Бұл компьютердегі Plural репозиторийді клондау үшін тым ескі. Алдымен оны жаңартыңыз.",
+  "To list your repositories, sign in to GitHub on this computer: run gh auth login.": "Репозиторийлеріңізді көру үшін осы компьютерде GitHub-қа кіріңіз: gh auth login іске қосыңыз.",
+  "To list your repositories, install the GitHub CLI (gh) on this computer and run gh auth login.": "Репозиторийлеріңізді көру үшін осы компьютерге GitHub CLI (gh) орнатып, gh auth login іске қосыңыз.",
+  "None of your repositories match. Clone takes what you typed.": "Репозиторийлеріңіздің ешқайсысы сәйкес келмейді. «Клондау» сіз енгізгенді алады.",
+  "Private repository": "Жеке репозиторий",
+  "Clone": "Клондау",
+  "Cloning…": "Клондау…",
 };

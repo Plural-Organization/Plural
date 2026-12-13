@@ -22,6 +22,7 @@ from plural.agent_setup import AgentSetup
 from plural.bridge.service import BridgeService
 from plural.daemon.app import create_app
 from plural.daemon.folders import FolderPickerUnavailable, Folders
+from plural.daemon.github import GitHub
 from plural.daemon.rooms import Rooms
 from plural.daemon.serve import DaemonServer
 from plural.daemon.terminal import TerminalUnavailable
@@ -120,6 +121,22 @@ class Terminal:
         self.ran.append(command)
 
 
+class Git:
+    """git on this computer, as far as a clone goes: it makes the folder and nothing else."""
+
+    def __init__(self) -> None:
+        self.cloned: list[str] = []
+
+    async def __call__(
+        self, argv: list[str], env: dict[str, str], timeout: float
+    ) -> tuple[int, str, str]:
+        if "clone" in argv:
+            self.cloned.append(argv[-2])
+            await asyncio.to_thread(Path(argv[-1]).mkdir, parents=True)
+            return 0, "", ""
+        return 1, "", ""
+
+
 @dataclass(slots=True)
 class Daemon:
     url: str
@@ -131,6 +148,7 @@ class Daemon:
     terminal: Terminal
     received: Path
     confirm: Confirm
+    git: Git
     socket: Path | None = None
 
     def host_arguments(self) -> list[list[str]]:
@@ -265,12 +283,14 @@ async def running_daemon(
     )
     port = free_port()
     confirm = Confirm()
+    git = Git()
     app = create_app(
         store,
         key,
         port=port,
         origins=(WEB + "/",),
         folders=Folders(picker),
+        github=GitHub(tmp_path / "Plural", run=git, which=lambda name: name),
         rooms=Rooms([sys.executable, str(script)], limit=limit),
         agent=agent,
         terminal=terminal,
@@ -299,6 +319,7 @@ async def running_daemon(
             terminal,
             tmp_path / "received.jsonl",
             confirm,
+            git,
             socket_file,
         )
     finally:
@@ -609,11 +630,37 @@ async def test_a_takeover_needs_a_folder_the_person_picked(tmp_path: Path) -> No
         assert daemon.host_arguments() == []
 
 
-@pytest.mark.parametrize("path", ["/v1/folders/pick", "/v1/rooms", "/v1/rooms/takeover"])
+@pytest.mark.parametrize(
+    "path", ["/v1/folders/pick", "/v1/rooms", "/v1/rooms/takeover", "/v1/github/clone"]
+)
 async def test_every_action_needs_a_ticket(tmp_path: Path, path: str) -> None:
     async with running_daemon(tmp_path) as daemon:
-        status, body, _ = await daemon.call("POST", path, body={"folder": "x"})
+        status, body, _ = await daemon.call("POST", path, body={"folder": "x", "repo": "octo/app"})
         assert (status, body["error"]["code"]) == (401, "no_ticket")
+        status, body, _ = await daemon.call("GET", "/v1/github/repos")
+        assert (status, body["error"]["code"]) == (401, "no_ticket")
+        assert daemon.git.cloned == []
+
+
+async def test_a_clone_is_named_like_a_picked_folder_and_its_path_kept_from_the_page(
+    tmp_path: Path,
+) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        status, body, _ = await daemon.call(
+            "POST", "/v1/github/clone", ticket=daemon.ticket(nonce="c"), body={"repo": "octo/app"}
+        )
+        assert status == 200, body
+        assert (body["name"], body["cloned"], "path" in body) == ("app", True, False)
+        assert daemon.git.cloned == ["https://github.com/octo/app.git"]
+        status, room, _ = await daemon.call(
+            "POST", "/v1/rooms", ticket=daemon.ticket(nonce="r"), body={"folder": body["folder"]}
+        )
+        assert status == 201, room
+        status, body, _ = await daemon.call(
+            "POST", "/v1/github/clone", ticket=daemon.ticket(nonce="b"), body={"repo": "../x"}
+        )
+        assert (status, body["error"]["code"]) == (400, "bad_repo")
+        assert daemon.git.cloned == ["https://github.com/octo/app.git"]
 
 
 # --- the agent ---------------------------------------------------------------------------------

@@ -1766,4 +1766,16 @@ export const ru: Record<string, string> = {
   "Update available": "Доступно обновление",
   "Settings · Plural {version} is available": "Настройки · доступен Plural {version}",
   "Open in": "Открыть в",
+  // Cloning from GitHub
+  "Clone from GitHub": "Клонировать с GitHub",
+  "Pick one of your repositories, or paste its link or owner/name. Plural clones it into the Plural folder in your home and opens it.": "Выберите один из своих репозиториев или вставьте его ссылку или owner/name. Plural клонирует его в папку Plural в домашней папке и откроет.",
+  "Search, or paste owner/name or a link": "Поиск, или вставьте owner/name или ссылку",
+  "Looking for your repositories…": "Ищем ваши репозитории…",
+  "Plural on this computer is too old to clone a repository. Update it first.": "Plural на этом компьютере слишком старый, чтобы клонировать репозиторий. Сначала обновите его.",
+  "To list your repositories, sign in to GitHub on this computer: run gh auth login.": "Чтобы увидеть свои репозитории, войдите в GitHub на этом компьютере: выполните gh auth login.",
+  "To list your repositories, install the GitHub CLI (gh) on this computer and run gh auth login.": "Чтобы увидеть свои репозитории, установите GitHub CLI (gh) на этом компьютере и выполните gh auth login.",
+  "None of your repositories match. Clone takes what you typed.": "Ни один из ваших репозиториев не подходит. «Клонировать» возьмёт то, что вы ввели.",
+  "Private repository": "Приватный репозиторий",
+  "Clone": "Клонировать",
+  "Cloning…": "Клонирование…",
 };

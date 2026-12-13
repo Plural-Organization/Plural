@@ -137,6 +137,9 @@ export const ROUTES: readonly Route[] = [
   route("PATCH", "/v1/hub/context/{id}"),
   route("DELETE", "/v1/hub/context/{id}"),
   route("GET", "/v1/hub/context/{id}/history"),
+  route("GET", "/v1/github/repos", 2 * MINUTES),
+  // git clone waits on the network (the daemon allows it ten minutes).
+  route("POST", "/v1/github/clone", 11 * MINUTES),
   route("GET", "/v1/rooms"),
   route("POST", "/v1/rooms", 3 * MINUTES),
   // It waits for the old host's agent to be idle (the daemon allows it fifteen minutes).

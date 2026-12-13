@@ -39,6 +39,7 @@ import { channelCovers, SessionSlot } from "./components/SessionSlot";
 import { ListSkeleton } from "./components/ui/skeleton";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
+import { CloneDialog, GithubMark } from "./components/CloneDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
@@ -408,14 +409,16 @@ export function App() {
     return { room: entry.room, link: parseLink(entry.hostLink), title: folderName(entry.folder) };
   };
 
-  const pickFolder = async (): Promise<string | null> => {
-    const picked = await shell().pickFolder();
-    if (picked === null) return null;
-    // The engine named the folder with an id; the path is for showing and remembering.
+  // A folder the engine named with an id, picked or cloned; the path is for showing and remembering.
+  const takePicked = (picked: { folder: string; path: string }): string => {
     rememberFolderId(picked.path, picked.folder);
     rememberFolder(picked.path);
     setFolders(savedFolders());
     return picked.path;
+  };
+  const pickFolder = async (): Promise<string | null> => {
+    const picked = await shell().pickFolder();
+    return picked === null ? null : takePicked(picked);
   };
 
   // A private session started with no organization on screen is listed only among one's own.
@@ -432,7 +435,9 @@ export function App() {
   const folderAsked = useRef(0);
   const openFolder = async () => {
     const folder = await pickFolder();
-    if (folder === null) return;
+    if (folder !== null) await openPicked(folder);
+  };
+  const openPicked = async (folder: string) => {
     const path = canonicalFolder(folder);
     const own = sessions
       .filter((entry) => entry.workspace !== null && entry.prompts > 0 && canonicalFolder(entry.project?.path ?? entry.workspace) === path)
@@ -611,6 +616,11 @@ export function App() {
   const chooseFolder = () => {
     if (engineMissing) setGuest(false);
     else void openFolder();
+  };
+  const [cloning, setCloning] = useState(false);
+  const chooseClone = () => {
+    if (engineMissing) setGuest(false);
+    else setCloning(true);
   };
 
   const open = async (folder: string, room: string): Promise<void> => {
@@ -1020,6 +1030,7 @@ export function App() {
                   onOpenJoined={openJoined}
                   onLeave={leave}
                   onOpenFolder={chooseFolder}
+                  onClone={chooseClone}
                   onNewSession={(folder) => void start(folder, null)}
                   onOpen={open}
                   onStop={(room) => void stop(room)}
@@ -1061,6 +1072,7 @@ export function App() {
               onClose={() => setMission(false)}
               onOpen={openCard}
               onOpenFolder={chooseFolder}
+              onClone={chooseClone}
               onJoin={() => setJoining(true)}
               onQuickPrompt={() => setQuick(true)}
             />
@@ -1191,6 +1203,7 @@ export function App() {
                 openJoined(saved.room);
               }}
               onOpenFolder={chooseFolder}
+              onClone={chooseClone}
               onSetup={() => setGuest(false)}
               onJoin={() => setJoining(true)}
               onOpen={open}
@@ -1386,11 +1399,13 @@ export function App() {
           { label: t("Mission control"), run: () => (setSettings(null), setMission(true)) },
           { label: t("Quick prompt"), run: () => setQuick(true) },
           { label: t("Join with a link"), run: () => setJoining(true) },
-          ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }] : []),
+          ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }, { label: t("Clone from GitHub"), run: chooseClone }] : []),
           { label: t("Settings"), run: () => setSettings("general") },
           ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
         ]}
       />
+      {/* The engine names a page's clone by its name only, as it does a folder picked in its dialog. */}
+      <CloneDialog open={cloning} onClose={() => setCloning(false)} onCloned={(cloned) => void openPicked(takePicked({ folder: cloned.folder, path: cloned.path ?? cloned.name }))} />
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog
         open={joining}
@@ -1474,6 +1489,7 @@ function Welcome({
   rooms,
   onReopen,
   onOpenFolder,
+  onClone,
   onSetup,
   onJoin,
   onOpen,
@@ -1492,6 +1508,7 @@ function Welcome({
   rooms: SavedRoom[];
   onReopen: (room: SavedRoom) => void;
   onOpenFolder: () => void;
+  onClone: () => void;
   onSetup: () => void;
   onJoin: () => void;
   onOpen: (folder: string, room: string) => void;
@@ -1532,6 +1549,9 @@ function Welcome({
               <>
                 <Button size="lg" className="gel-button no-drag h-11 rounded-xl px-5 text-[15px]" onClick={onOpenFolder}>
                   <FolderPlusIcon /> {t("Open a project folder")}
+                </Button>
+                <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onClone}>
+                  <GithubMark /> {t("Clone from GitHub")}
                 </Button>
                 <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onJoin}>
                   <LinkIcon /> {t("Join with a link")}

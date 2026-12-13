@@ -71,7 +71,7 @@ describe("what a page may ask of the daemon", () => {
   test("the hub routes here are the ones the daemon forwards", () => {
     const daemon = readFileSync(new URL("../../src/plural/daemon/hub.py", import.meta.url), "utf8");
     const forwarded = [...daemon.matchAll(/^ {4}\("([A-Z]+)", "([^"]+)"\),$/gm)].map(([, method, path]) => `${method} /v1/hub/${path!.replaceAll("{id}", "x_1")}`);
-    const listed = ROUTES.filter((route) => route.pattern.source.includes("hub"));
+    const listed = ROUTES.filter((route) => route.pattern.source.startsWith(String.raw`^\/v1\/hub\/`));
     expect(forwarded.length).toBe(listed.length);
     for (const asked of forwarded) {
       const [method, path] = asked.split(" ");
@@ -94,9 +94,10 @@ describe("what a page may ask of the daemon", () => {
 
   test("a long wait is allowed only where a program is waited for", () => {
     const slow = ROUTES.filter((route) => route.timeoutMs > 3 * 60_000).map((route) => `${route.method} ${route.pattern.source}`);
-    expect(slow.length).toBe(2);
+    expect(slow.length).toBe(3);
     expect(routeOf("POST", "/v1/rooms/takeover")?.timeoutMs).toBeGreaterThan(15 * 60_000);
     expect(routeOf("POST", "/v1/agent/install")?.timeoutMs).toBe(15 * 60_000);
+    expect(routeOf("POST", "/v1/github/clone")?.timeoutMs).toBeGreaterThan(10 * 60_000);
   });
 });
 
@@ -119,6 +120,8 @@ describe("the shared client and the list agree", () => {
     () => daemon.account(),
     () => daemon.pickFolder(),
     () => daemon.registerFolder("/x"),
+    () => daemon.githubRepos(),
+    () => daemon.cloneRepo("octo/app"),
     () => daemon.rooms(),
     () => daemon.startRoom("f", ""),
     () => daemon.takeOverRoom("f", "l"),

@@ -19,6 +19,8 @@ function recording(answer: (request: DaemonRequest) => DaemonReply = () => ({ st
 describe("what each call sends", () => {
   const calls: [string, (d: ReturnType<typeof createDaemon>) => Promise<unknown>, DaemonRequest][] = [
     ["pick a folder", (d) => d.pickFolder(), { method: "POST", path: "/v1/folders/pick" }],
+    ["list GitHub repositories", (d) => d.githubRepos(), { method: "GET", path: "/v1/github/repos" }],
+    ["clone a repository", (d) => d.cloneRepo("octo/app"), { method: "POST", path: "/v1/github/clone", body: { repo: "octo/app" } }],
     ["register a folder", (d) => d.registerFolder("/Users/a/app"), { method: "POST", path: "/v1/folders", body: { path: "/Users/a/app" } }],
     ["start a room", (d) => d.startRoom("f_1", "  Spike  "), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: "Spike" } }],
     ["start with an agent", (d) => d.startRoom("f_1", "", { agent }), { method: "POST", path: "/v1/rooms", body: { folder: "f_1", title: null, agent } }],
