@@ -19,6 +19,7 @@ from plural.agent.providers.catalog import preset as find_preset
 
 CREDENTIALS: Final = "credentials.json"
 SETTINGS: Final = "tui.json"
+# The agent when nobody picked one and no agent app is installed here.
 DEFAULT_PRESET: Final = "demo"
 MAX_KEY_CHARS: Final = 4096
 _PRESET_ID: Final = re.compile(r"^[a-z0-9_]{1,64}$")
@@ -145,11 +146,12 @@ class AgentStore:
         data["keys"] = {name: value for name, value in self.keys().items() if name != preset}
         _write(self._credentials, data)
 
-    def current(self) -> Choice:
+    def chosen(self) -> Choice | None:
+        """The agent this computer was set to, or None when nobody picked one yet."""
         found = _choice(_read(self._settings).get("agent"))
         # A provider Plural no longer has (Claude OAuth, gone in 0.4.10) leaves no agent chosen.
         if found is None or find_preset(found.preset) is None:
-            return Choice(preset=DEFAULT_PRESET)
+            return None
         return found
 
     def saved(self, preset: str) -> Choice | None:

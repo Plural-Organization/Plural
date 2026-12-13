@@ -1,7 +1,7 @@
 // Editing how one shows (ADR 0026), full screen: the settings down the left, the card as others will
 // see it in the middle over its own banner. One tab for the profile every organization sees, one for
 // what this organization sees on top of it: a nickname, pronouns, a picture and an about of its own.
-import { InfoIcon, XIcon } from "lucide-react";
+import { InfoIcon, SmilePlusIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DialogSheet } from "~/components/ui/dialog";
 import type { CustomStatus, OrgMember, OrgProfileChange, Profile, ProfileChange } from "@plural/client";
@@ -12,6 +12,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
+import { EmojiPicker, STATUS_EMOJI } from "./EmojiPicker";
 import { asShown, PersonAvatar, ProfileCard } from "./people";
 import { BANNERS, crop, PictureTile, Section } from "./studioParts";
 
@@ -173,7 +174,11 @@ export function ProfileStudio({ me, member, organization, onSave, onClose }: {
                 </Section>
                 <Section title={t("Custom status")}>
                   <div className="flex gap-2">
-                    <Input className="w-14 text-center" maxLength={8} value={status?.emoji ?? ""} placeholder="🙂" aria-label={t("Status emoji")} onChange={(event) => setStatus({ emoji: event.target.value })} />
+                    <EmojiPicker emojis={STATUS_EMOJI} columns={8} side="bottom" onPick={(emoji) => setStatus({ emoji })}>
+                      <Button type="button" variant="outline" className="w-14 shrink-0 text-lg" aria-label={t("Status emoji")}>
+                        {status?.emoji ?? <SmilePlusIcon className="text-muted-foreground" />}
+                      </Button>
+                    </EmojiPicker>
                     <Input className="flex-1" maxLength={128} value={status?.text ?? ""} placeholder={t("What are you up to?")} onChange={(event) => setStatus({ text: event.target.value })} />
                     {status ? (
                       <Button type="button" size="icon" variant="ghost" aria-label={t("Clear status")} onClick={() => set({ custom_status: null })}>

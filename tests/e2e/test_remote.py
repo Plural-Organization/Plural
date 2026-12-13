@@ -354,14 +354,14 @@ async def test_a_project_that_became_a_link_elsewhere_is_not_used(computer: Comp
 async def test_a_device_changes_a_room_s_agent_not_the_computer_s(computer: Computer) -> None:
     project = computer.store.allow(computer.project)
     device = await paired(computer)
-    before = AgentStore(computer.tmp / "data").current()
+    before = AgentStore(computer.tmp / "data").chosen()
     started = await device.ask("rooms.start", project=project.id, agent={"preset": "anthropic"})
     room = started["result"]["room"]
     changed = await device.ask(
         "rooms.set_agent", room=room, agent={"preset": "anthropic", "model": "other"}
     )
     assert changed["error"] is None
-    assert AgentStore(computer.tmp / "data").current() == before
+    assert AgentStore(computer.tmp / "data").chosen() == before
 
 
 async def test_a_session_outside_the_projects_is_not_there(computer: Computer) -> None:

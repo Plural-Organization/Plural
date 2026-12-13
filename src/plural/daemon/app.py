@@ -293,7 +293,7 @@ class Daemon:
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
-        choice = body.agent or self._agent.store.current()
+        choice = body.agent or self._agent.current()
         room = await self._operations.start(
             folder,
             body.title,

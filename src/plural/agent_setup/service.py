@@ -15,7 +15,13 @@ from plural.agent.providers.base import ProviderError
 from plural.agent.providers.catalog import PRESETS, Preset, preset
 from plural.agent.providers.cli import CLI_PROVIDERS
 from plural.agent_setup import probes
-from plural.agent_setup.store import ANY_ADDRESS, AgentSetupError, AgentStore, Choice
+from plural.agent_setup.store import (
+    ANY_ADDRESS,
+    DEFAULT_PRESET,
+    AgentSetupError,
+    AgentStore,
+    Choice,
+)
 from plural.host import extras, tools
 from plural.host.config import HostSettings
 from plural.host.control import AgentConfig, probe, provider_for
@@ -204,6 +210,18 @@ class AgentSetup:
         self._store = AgentStore(directory)
         self._environ = os.environ if environ is None else environ
 
+    def current(self) -> Choice:
+        """The agent sessions run on: the one picked, else the first agent app installed here (in
+        the catalog's order, Claude Code first), else the demo agent."""
+        chosen = self._store.chosen()
+        if chosen is not None:
+            return chosen
+        path = self._environ.get("PATH", "")
+        for adapter, cli in CLI_PROVIDERS.items():
+            if shutil.which(cli.binary, path=path) is not None:
+                return self._store.saved(adapter) or Choice(preset=adapter)
+        return Choice(preset=DEFAULT_PRESET)
+
     @property
     def store(self) -> AgentStore:
         return self._store
@@ -252,7 +270,7 @@ class AgentSetup:
                 )
                 for entry in PRESETS
             ),
-            current=self._store.current(),
+            current=self.current(),
             local=tuple(
                 LocalView(name=s.name, preset=s.preset, base_url=s.base_url, models=s.models)
                 for s in local
