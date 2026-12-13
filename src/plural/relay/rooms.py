@@ -255,11 +255,18 @@ class Rooms:
             self._gate.release(peer, host=False)
 
     async def _serve_host(self, socket: WebSocket, room_id: str, peer: str) -> None:
-        try:
-            opening = RelayOpen.model_validate_json(await socket.receive_text())
-        except (ValidationError, WebSocketDisconnect):
-            await socket.close(CLOSE_BAD_OPEN)
+        if not self._gate.begin_opening(peer):
+            await socket.close(CLOSE_RATE_LIMITED)
             return
+        try:
+            raw = await asyncio.wait_for(socket.receive_text(), self._limits.opening_timeout_s)
+            opening = RelayOpen.model_validate_json(raw)
+        except (ValidationError, WebSocketDisconnect, TimeoutError):
+            with suppress(RuntimeError):
+                await socket.close(CLOSE_BAD_OPEN)
+            return
+        finally:
+            self._gate.end_opening(peer)
         verifier = TokenVerifier.from_b64(opening.public_key)
         if opening.room != room_id or not verifier.verify_proof(room_id.encode(), opening.proof):
             await socket.close(CLOSE_BAD_PROOF)
@@ -509,12 +516,15 @@ class Rooms:
             return PlainTextResponse("the preview is busy, retry shortly", 503)
         body = bytearray()
         try:
-            async for chunk in request.stream():
-                body += chunk
-                if len(body) > limits.max_preview_body_bytes:
-                    return PlainTextResponse("the request is too large for a preview", 413)
+            async with asyncio.timeout(limits.preview_timeout_s):
+                async for chunk in request.stream():
+                    body += chunk
+                    if len(body) > limits.max_preview_body_bytes:
+                        return PlainTextResponse("the request is too large for a preview", 413)
         except ClientDisconnect:
             return PlainTextResponse("", 499)
+        except TimeoutError:
+            return PlainTextResponse("the request's body did not come in time", 408)
         request_id = secrets.token_hex(8)
         target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         forwarded = RelayHttpRequest(

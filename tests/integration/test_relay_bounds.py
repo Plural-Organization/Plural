@@ -13,7 +13,13 @@ from websockets.exceptions import ConnectionClosed
 from plural.host.transport.relay_link import MAX_RELAY_MESSAGE_BYTES
 from plural.protocol.relay import RelayClosed, RelayFrame, RelayOpen
 from plural.relay.limits import RelayLimits
-from plural.relay.rooms import CLOSE_NO_HOST, CLOSE_RATE_LIMITED, CLOSE_SLOW, CLOSE_TOO_LARGE
+from plural.relay.rooms import (
+    CLOSE_BAD_OPEN,
+    CLOSE_NO_HOST,
+    CLOSE_RATE_LIMITED,
+    CLOSE_SLOW,
+    CLOSE_TOO_LARGE,
+)
 from plural.security.tokens import TokenSigner
 
 
@@ -131,3 +137,45 @@ async def test_a_host_that_sends_too_fast_is_closed() -> None:
             with suppress(ConnectionClosed):
                 await host.send(RelayClosed(conn="g_nobody").model_dump_json())
         assert await closed_with(host) == CLOSE_RATE_LIMITED
+
+
+async def test_a_host_that_never_opens_is_closed() -> None:
+    async with running_relay(RelayLimits(opening_timeout_s=0.3)) as relay:
+        silent = await connect(f"ws://{relay.url}/host/r_silent")
+        try:
+            assert await closed_with(silent, timeout=3) == CLOSE_BAD_OPEN
+        finally:
+            await silent.close()
+
+
+async def test_one_address_cannot_hold_many_openings_at_once() -> None:
+    limits = RelayLimits(max_openings_per_peer=3, connect_burst=100)
+    async with running_relay(limits) as relay:
+        waiting = [await connect(f"ws://{relay.url}/host/r_{number}") for number in range(3)]
+        refused = await connect(f"ws://{relay.url}/host/r_more")
+        try:
+            assert await closed_with(refused, timeout=1) == CLOSE_RATE_LIMITED
+            assert all([await alive(socket) for socket in waiting])
+        finally:
+            await refused.close()
+            for socket in waiting:
+                await socket.close()
+
+
+async def test_a_preview_request_whose_body_never_comes_is_answered() -> None:
+    async with running_relay(RelayLimits(preview_timeout_s=0.3)) as relay:
+        await relay.host("r_p")
+        await settle(relay, 1)
+        address, port = relay.url.split(":")
+        reader, writer = await asyncio.open_connection(address, int(port))
+        writer.write(
+            f"POST /p/r_p/{'a' * 32}/ HTTP/1.1\r\nHost: {relay.url}\r\n"
+            "Content-Length: 100\r\n\r\n".encode()
+        )
+        await writer.drain()
+        try:
+            async with asyncio.timeout(3):
+                status = await reader.readline()
+        finally:
+            writer.close()
+        assert b" 408 " in status

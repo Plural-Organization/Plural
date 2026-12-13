@@ -32,6 +32,10 @@ class RelayLimits:
     max_preview_requests: int = 64
     max_preview_body_bytes: int = 1_000_000
     preview_timeout_s: float = 30.0
+    # How long a host or computer has to say who it is, and how many may be saying it at once
+    # from one address.
+    opening_timeout_s: float = 10.0
+    max_openings_per_peer: int = 20
 
 
 def peer_of(forwarded: str | None, client: str | None, proxy_hops: int) -> str:
@@ -71,9 +75,10 @@ class _Peer:
     bucket: TokenBucket
     hosts: int = 0
     guests: int = 0
+    openings: int = 0
 
     def idle(self) -> bool:
-        return self.hosts == 0 and self.guests == 0 and self.bucket.full()
+        return self.hosts == 0 and self.guests == 0 and self.openings == 0 and self.bucket.full()
 
 
 class PeerGate:
@@ -112,6 +117,19 @@ class PeerGate:
             )
             entry = self._peers[peer] = _Peer(bucket)
         return entry
+
+    def begin_opening(self, peer: str) -> bool:
+        """Counts a host that has connected but not yet said who it is, within the limit."""
+        entry = self._entry(peer)
+        if entry.openings >= self._limits.max_openings_per_peer:
+            return False
+        entry.openings += 1
+        return True
+
+    def end_opening(self, peer: str) -> None:
+        entry = self._peers.get(peer)
+        if entry is not None:
+            entry.openings = max(0, entry.openings - 1)
 
     def release(self, peer: str, *, host: bool) -> None:
         entry = self._peers.get(peer)
