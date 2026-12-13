@@ -14,7 +14,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 import structlog
-from pydantic import ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from plural.protocol.relay import MAX_RELAY_FRAME_BYTES, RELAY_MESSAGES, RelayClosed, RelayFrame
@@ -39,6 +38,7 @@ from plural.relay.rooms import (
     CLOSE_SLOW,
     CLOSE_TOO_LARGE,
     Outbox,
+    receive_text,
 )
 from plural.security.entitlement import InvalidEntitlement
 from plural.security.identity import verify_signature
@@ -115,12 +115,12 @@ class Computers:
         nonce = secrets.token_urlsafe(24)
         try:
             await socket.send_text(ComputerChallenge(nonce=nonce).model_dump_json())
-            raw = await asyncio.wait_for(socket.receive_text(), self._limits.opening_timeout_s)
+            raw = await asyncio.wait_for(receive_text(socket), self._limits.opening_timeout_s)
             opening = ComputerOpen.model_validate_json(raw)
             proven = machine_id(opening.key) == machine and verify_signature(
                 opening.key, computer_challenge_message(machine, nonce), opening.signature
             )
-        except (ValidationError, ValueError, TimeoutError, WebSocketDisconnect):
+        except (ValueError, TimeoutError, WebSocketDisconnect):
             with suppress(RuntimeError):
                 await socket.close(CLOSE_BAD_OPEN)
             return
@@ -154,7 +154,7 @@ class Computers:
         computer.outbox.push(ComputerReady().model_dump_json())
         try:
             while True:
-                text = await socket.receive_text()
+                text = await receive_text(socket)
                 if not bucket.take():
                     await socket.close(CLOSE_RATE_LIMITED)
                     return
@@ -168,8 +168,12 @@ class Computers:
                         self._drop(computer, connection, 1000, flush=True)
                     case _:
                         pass
-        except (WebSocketDisconnect, ValidationError, RuntimeError):
+        except (WebSocketDisconnect, RuntimeError):
             pass
+        except ValueError:
+            # Not the protocol: a binary frame, or JSON that is not a relay message.
+            with suppress(RuntimeError):
+                await socket.close(CLOSE_BAD_OPEN)
         finally:
             computer.outbox.stop()
             if self._computers.get(machine) is computer:
@@ -183,7 +187,7 @@ class Computers:
             await socket.close(CLOSE_ACCOUNT_UNAVAILABLE)
             return
         try:
-            raw = await asyncio.wait_for(socket.receive_text(), self._limits.opening_timeout_s)
+            raw = await asyncio.wait_for(receive_text(socket), self._limits.opening_timeout_s)
             opening = ComputerConnect.model_validate_json(raw)
             now = datetime.now(UTC)
             claims = verifier.ticket(opening.ticket, now=now, audience="remote")
@@ -192,7 +196,7 @@ class Computers:
                 self._entitlements.suspect()
             await socket.close(CLOSE_BAD_PROOF)
             return
-        except (ValidationError, TimeoutError, WebSocketDisconnect):
+        except (ValueError, TimeoutError, WebSocketDisconnect):
             with suppress(RuntimeError):
                 await socket.close(CLOSE_BAD_OPEN)
             return
@@ -215,7 +219,7 @@ class Computers:
         bucket = TokenBucket(self._limits.messages_per_second, self._limits.burst)
         try:
             while True:
-                text = await socket.receive_text()
+                text = await receive_text(socket)
                 if len(text.encode()) > self._limits.max_message_bytes:
                     await socket.close(CLOSE_TOO_LARGE)
                     return
@@ -234,6 +238,10 @@ class Computers:
                     return
         except (WebSocketDisconnect, RuntimeError):
             pass
+        except ValueError:
+            # Not the protocol: a binary frame, or JSON that is not a relay message.
+            with suppress(RuntimeError):
+                await socket.close(CLOSE_BAD_OPEN)
         finally:
             outbox.stop()
             if computer.devices.pop(connection, None) is not None:

@@ -40,6 +40,16 @@ async def test_a_guest_message_that_would_wrap_too_large_closes_the_guest_not_th
         assert await alive(host)
 
 
+async def close_code_after_messages(socket: ClientConnection) -> int | None:
+    """Reads past any messages until the relay closes the socket, and gives its close code."""
+    while True:
+        try:
+            async with asyncio.timeout(5):
+                await socket.recv()
+        except ConnectionClosed as closed:
+            return closed.rcvd.code if closed.rcvd else None
+
+
 def stall(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
     """The relay's sends to the socket at `path` never finish, like a client that stopped reading
     once the buffers between them filled."""
@@ -179,3 +189,26 @@ async def test_a_preview_request_whose_body_never_comes_is_answered() -> None:
         finally:
             writer.close()
         assert b" 408 " in status
+
+
+async def test_a_host_with_a_key_that_is_not_a_key_is_told_so() -> None:
+    async with running_relay(RelayLimits()) as relay:
+        host = await connect(f"ws://{relay.url}/host/r_b")
+        await host.send(RelayOpen(room="r_b", public_key="AAAA", proof="AAAA").model_dump_json())
+        assert await closed_with(host) == CLOSE_BAD_OPEN
+
+
+async def test_binary_frames_are_refused() -> None:
+    async with running_relay(RelayLimits()) as relay:
+        opening = await connect(f"ws://{relay.url}/host/r_x")
+        await opening.send(b"\x00")
+        assert await closed_with(opening) == CLOSE_BAD_OPEN
+
+        host = await relay.host("r_y")
+        await settle(relay, 1)
+        guest = await relay.guest("r_y")
+        await guest.send(b"\x00")
+        assert await closed_with(guest) == CLOSE_BAD_OPEN
+        await host.send(b"\x00")
+        # It hears that the guest left first.
+        assert await close_code_after_messages(host) == CLOSE_BAD_OPEN

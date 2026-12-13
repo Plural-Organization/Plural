@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from typing import Final
 
 import structlog
-from pydantic import ValidationError
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -161,6 +160,17 @@ class Outbox:
             await self._socket.close(code)
 
 
+async def receive_text(socket: WebSocket) -> str:
+    """The next text message; a binary one raises ValueError, as the protocol has none."""
+    message = await socket.receive()
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(message.get("code", 1000), message.get("reason"))
+    text = message.get("text")
+    if text is None:
+        raise ValueError("a binary frame")
+    return text
+
+
 @dataclass(slots=True)
 class Room:
     public_key: str
@@ -259,15 +269,15 @@ class Rooms:
             await socket.close(CLOSE_RATE_LIMITED)
             return
         try:
-            raw = await asyncio.wait_for(socket.receive_text(), self._limits.opening_timeout_s)
+            raw = await asyncio.wait_for(receive_text(socket), self._limits.opening_timeout_s)
             opening = RelayOpen.model_validate_json(raw)
-        except (ValidationError, WebSocketDisconnect, TimeoutError):
+            verifier = TokenVerifier.from_b64(opening.public_key)
+        except (ValueError, WebSocketDisconnect, TimeoutError):
             with suppress(RuntimeError):
                 await socket.close(CLOSE_BAD_OPEN)
             return
         finally:
             self._gate.end_opening(peer)
-        verifier = TokenVerifier.from_b64(opening.public_key)
         if opening.room != room_id or not verifier.verify_proof(room_id.encode(), opening.proof):
             await socket.close(CLOSE_BAD_PROOF)
             return
@@ -364,7 +374,7 @@ class Rooms:
         )
         try:
             while True:
-                text = await socket.receive_text()
+                text = await receive_text(socket)
                 if not bucket.take():
                     await socket.close(CLOSE_RATE_LIMITED)
                     return
@@ -388,8 +398,12 @@ class Rooms:
                                 room.requests.pop(request_id, None)
                     case RelayOpen() | RelayHttpRequest():
                         pass
-        except (WebSocketDisconnect, ValidationError):
+        except WebSocketDisconnect:
             pass
+        except ValueError:
+            # Not the protocol: a binary frame, or JSON that is not a relay message.
+            with suppress(RuntimeError):
+                await socket.close(CLOSE_BAD_OPEN)
         finally:
             outbox.stop()
             self.journal.record("host_left", room=room_id, host=room.public_key, peer=peer)
@@ -466,7 +480,7 @@ class Rooms:
         self.journal.record("guest_joined", **seen)
         try:
             while True:
-                text = await socket.receive_text()
+                text = await receive_text(socket)
                 if len(text.encode()) > self._limits.max_message_bytes:
                     await socket.close(CLOSE_TOO_LARGE)
                     return
@@ -486,6 +500,10 @@ class Rooms:
                     return
         except WebSocketDisconnect:
             pass
+        except ValueError:
+            # Not the protocol: a binary frame, or JSON that is not a relay message.
+            with suppress(RuntimeError):
+                await socket.close(CLOSE_BAD_OPEN)
         finally:
             outbox.stop()
             self.journal.record("guest_left", **seen)
