@@ -43,6 +43,8 @@ CLOSE_HANDED_OVER = 4411
 CLOSE_TOO_LARGE = 4413
 CLOSE_RATE_LIMITED = 4429
 CLOSE_SLOW = 4408
+# How many rooms the relay keeps in all, hosted or waiting for their hosts, per hosted room allowed.
+KEPT_ROOMS_PER_HOSTED = 4
 # Said with CLOSE_RATE_LIMITED to a host or computer that sent more than the relay carries.
 TOO_MUCH_REASON = "this computer sent more than the relay carries at once: it will reconnect"
 # A relay run with --require-account: the host sent no certificate, or one that does not hold.
@@ -216,6 +218,8 @@ class Rooms:
         self._proxy_hops = proxy_hops
         self._gate = PeerGate(limits, clock)
         self._rooms: dict[str, Room] = {}
+        # Rooms with a host now; max_rooms bounds these, and KEPT_ROOMS_PER_HOSTED times it all.
+        self._hosted = 0
         self._preview_peers = Throttle(
             limits.preview_requests_per_second, limits.preview_burst, clock
         )
@@ -239,6 +243,21 @@ class Rooms:
                 and now - room.vacated_at >= self._limits.room_ttl_s
             ):
                 del self._rooms[room_id]
+
+    def _make_way(self) -> bool:
+        """Room for one more room in all: past the bound, the room left longest ago that no
+        signed-in host holds is forgotten. False when every kept room is hosted or held."""
+        if len(self._rooms) < KEPT_ROOMS_PER_HOSTED * self._limits.max_rooms:
+            return True
+        idle = [
+            (room.vacated_at or 0.0, room_id)
+            for room_id, room in self._rooms.items()
+            if room.host is None and not room.guests and self.room_keys.get(room_id) is None
+        ]
+        if not idle:
+            return False
+        del self._rooms[min(idle)[1]]
+        return True
 
     def _peer(self, socket: WebSocket) -> str:
         return peer_of(
@@ -328,8 +347,7 @@ class Rooms:
         if room is None:
             # Only hosted rooms count: one whose host left is kept for it until the TTL, but
             # its opener's address or account no longer counts it, so neither should the relay.
-            hosted = sum(1 for kept in self._rooms.values() if kept.host is not None)
-            if hosted >= self._limits.max_rooms:
+            if self._hosted >= self._limits.max_rooms or not self._make_way():
                 await socket.close(CLOSE_RATE_LIMITED)
                 return
             # A room its signed-in host left is still that host's, past the TTL and a restart.
@@ -369,6 +387,8 @@ class Rooms:
             for connection_id in list(room.guests):
                 self._drop(room, connection_id, CLOSE_NO_HOST)
         limits = self._limits
+        if room.host is None:
+            self._hosted += 1
         outbox = room.host = Outbox(socket, limits.host_queue, limits.host_queue_bytes)
         bucket = TokenBucket(limits.host_bytes_per_second, limits.host_burst_bytes)
         self.journal.record(
@@ -414,6 +434,7 @@ class Rooms:
                     # Counted from when it left, so a room open for weeks is not forgotten at once.
                     await self.room_keys.hold(room_id, room.public_key, room.account)
                 room.host = None
+                self._hosted -= 1
                 room.vacated_at = self._clock()
                 for waiting in room.requests.values():
                     _abandon(waiting)

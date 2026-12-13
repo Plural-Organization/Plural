@@ -284,3 +284,18 @@ def test_addresses_of_one_ipv6_network_count_as_one() -> None:
     assert peer_of(None, "::ffff:203.0.113.4", 0) == "203.0.113.4"
     assert peer_of(None, "203.0.113.4", 0) == "203.0.113.4"
     assert peer_of(None, "not-an-address", 0) == "not-an-address"
+
+
+async def test_the_oldest_room_nobody_holds_makes_way_when_the_relay_keeps_too_many() -> None:
+    # The relay keeps four times max_rooms in all, hosted or waiting for their hosts.
+    limits = RelayLimits(max_rooms=1, max_rooms_per_peer=10, connect_burst=100)
+    async with running_relay(limits) as relay:
+        for number in range(5):
+            host = await relay.host(f"r_{number}")
+            assert await alive(host)
+            await host.close()
+            await asyncio.sleep(0.1)
+        assert (await relay.metrics())["rooms"] == 4
+        # r_0 was forgotten, so another key may open it; r_1 is still kept for its host.
+        assert await alive(await relay.host("r_0"))
+        assert await closed_with(await relay.host("r_2")) == CLOSE_ROOM_TAKEN
