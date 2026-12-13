@@ -43,8 +43,10 @@ class SystemConfirm:
                 question,
             ]  # fmt: skip
         elif shutil.which("zenity"):
+            # zenity reads escapes in its text ("\\n" a new line): a name from afar shows as typed.
+            text = question.replace("\\", "\\\\")
             command = [
-                "zenity", "--question", f"--title={TITLE}", f"--text={question}", "--no-markup",
+                "zenity", "--question", f"--title={TITLE}", f"--text={text}", "--no-markup",
                 "--default-cancel", f"--timeout={ANSWER_TIMEOUT_S}",
             ]  # fmt: skip
         else:

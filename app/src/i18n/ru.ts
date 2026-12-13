@@ -1010,6 +1010,7 @@ export const ru: Record<string, string> = {
   "Pair this device with {name}": "Связать это устройство с {name}",
   "Devices with host rights": "Устройства с правами хоста",
   "This is your session. Say yes in the dialog on the computer that runs it, and this device will be you there from now on.": "Это ваша сессия. Нажмите «Да» в диалоге на компьютере, где она запущена, и это устройство станет вами на нём.",
+  "The dialog should show {code}. Deny any other code.": "Диалог должен показать {code}. Если код другой, откажите.",
   "Confirm on your computer": "Подтвердите на компьютере",
   "Scan with the other device's camera": "Отсканируйте камерой другого устройства",
   "Scan the code with the other device, or open the link there, signed in to the same account. Then answer the dialog here. It works once, for five minutes. Send it only to yourself.": "Отсканируйте код другим устройством или откройте там ссылку, войдя в тот же аккаунт. Потом ответьте в диалоге здесь. Работает один раз, пять минут. Отправляйте только себе.",

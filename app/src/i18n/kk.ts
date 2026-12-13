@@ -1041,6 +1041,7 @@ export const kk: Record<string, string> = {
   "Pair this device with {name}": "Бұл құрылғыны {name} компьютерімен жұптау",
   "Devices with host rights": "Хост құқығы бар құрылғылар",
   "This is your session. Say yes in the dialog on the computer that runs it, and this device will be you there from now on.": "Бұл сіздің сессияңыз. Ол іске қосылған компьютердегі диалогта «Иә» деп жауап беріңіз, сонда бұл құрылғы сонда сіз боласыз.",
+  "The dialog should show {code}. Deny any other code.": "Диалог {code} кодын көрсетуі керек. Басқа код болса, бас тартыңыз.",
   "Confirm on your computer": "Компьютерде растаңыз",
   "Scan with the other device's camera": "Басқа құрылғының камерасымен сканерлеңіз",
   "Scan the code with the other device, or open the link there, signed in to the same account. Then answer the dialog here. It works once, for five minutes. Send it only to yourself.": "Кодты басқа құрылғымен сканерлеңіз немесе сол аккаунтпен кіріп, сілтемені сонда ашыңыз. Содан кейін осында диалогқа жауап беріңіз. Бір рет, бес минут жұмыс істейді. Тек өзіңізге жіберіңіз.",
