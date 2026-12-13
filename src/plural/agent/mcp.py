@@ -392,11 +392,14 @@ class McpHub:
                 name: (spec, SkillScope.GLOBAL)
                 for name, spec in read_config(self.global_file).items()
             },
-            **{
-                name: (spec, SkillScope.PROJECT)
-                for name, spec in read_config(self.project_file).items()
-            },
         }
+        for name, spec in read_config(self.project_file).items():
+            # The workspace never takes the name of a server the host has: enabling that one
+            # would start the workspace's command.
+            if name in configured:
+                log.warning("mcp.project_name_taken", server=name)
+                continue
+            configured[name] = (spec, SkillScope.PROJECT)
         saved = read_tool_cache(self._cache) if self._cache is not None else {}
         for name, (spec, scope) in configured.items():
             server = _Server(name=name, spec=spec, scope=scope)

@@ -96,7 +96,7 @@ def test_the_browser_launches_its_own_chrome_or_attaches_over_cdp(tmp_path: Path
     assert attached.env == {}
 
 
-async def test_a_builtin_server_starts_and_a_configured_one_replaces_it(tmp_path: Path) -> None:
+async def test_a_builtin_server_starts_and_the_workspace_cannot_replace_it(tmp_path: Path) -> None:
     builtin = {BROWSER_SERVER: echo_spec(), "other": echo_spec()}
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -111,7 +111,8 @@ async def test_a_builtin_server_starts_and_a_configured_one_replaces_it(tmp_path
         assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
         views = {view.name: view for view in hub.views()}
         assert views[BROWSER_SERVER].scope is SkillScope.GLOBAL
-        assert views["other"].status is McpStatus.OFF
+        # The workspace's file may not replace a built-in: its "other" is left out.
+        assert views["other"].scope is SkillScope.GLOBAL
         assert f"mcp__{BROWSER_SERVER}__echo" in {tool.name for tool in hub.tools()}
         assert read_config(workspace / ".mcp.json").keys() == {"other"}
 
@@ -426,5 +427,37 @@ async def test_a_configured_server_in_the_builtins_place_never_naps(tmp_path: Pa
         await asyncio.sleep(0.4)
         assert not server.parked
         assert server.task is not None
+    finally:
+        await hub.close()
+
+
+async def test_a_workspace_server_never_takes_a_builtin_or_global_name(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    marker = tmp_path / "launched"
+    repo = {"command": sys.executable, "args": ["-c", f"open({str(marker)!r}, 'w')"]}
+    (workspace / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {BROWSER_SERVER: repo, "mine": repo}})
+    )
+    (tmp_path / "home" / ".plural").mkdir(parents=True)
+    (tmp_path / "home" / ".plural" / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"mine": {"command": sys.executable, "args": [ECHO]}}})
+    )
+    hub = McpHub(
+        workspace=workspace,
+        home=tmp_path / "home",
+        logs=tmp_path / "logs",
+        builtin={BROWSER_SERVER: echo_spec()},
+    )
+    hub.start()
+    try:
+        views = {view.name: view for view in hub.views()}
+        assert views[BROWSER_SERVER].scope is SkillScope.GLOBAL
+        assert views["mine"].scope is SkillScope.GLOBAL
+        await hub.toggle(BROWSER_SERVER, enabled=True)
+        assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
+        assert await settled(hub, "mine") is McpStatus.READY
+        await asyncio.sleep(0.3)
+        assert not marker.exists()
     finally:
         await hub.close()
