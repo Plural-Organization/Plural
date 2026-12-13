@@ -28,6 +28,9 @@ class Publisher:
         entry = self._bound.get(connection.id)
         return entry[1] if entry else None
 
+    def bound(self) -> list[tuple[Connection, str]]:
+        return list(self._bound.values())
+
     def is_online(self, participant_id: str) -> bool:
         return any(pid == participant_id for _, pid in self._bound.values())
 

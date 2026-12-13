@@ -465,9 +465,26 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
         local_link=plural_host.local_link,
         workspace=settings.workspace,
     )
-    plural_host.moved = lambda: readdress(
-        announced, host_link=plural_host.host_link, guest_link=plural_host.room_link.link
-    )
+
+    def moved() -> None:
+        readdress(
+            announced,
+            host_link=plural_host.host_link,
+            guest_link=plural_host.room_link.link,
+            local_link=plural_host.local_link,
+        )
+        if machine:
+            # The daemon that started this host keeps the links too (`daemon/rooms.py`).
+            _write_reply(
+                {
+                    "type": "links",
+                    "host_link": plural_host.host_link,
+                    "guest_link": plural_host.room_link.link,
+                    "local_link": plural_host.local_link,
+                }
+            )
+
+    plural_host.moved = moved
     try:
         if machine:
             await _serve_until_stdin_closes(plural_host, settings)

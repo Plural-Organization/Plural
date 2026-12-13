@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkForUpdate, downloadUpdate, isNewer, SWAP } from "../electron/update.ts";
+import { checkForUpdate, downloadUpdate, isNewer, keptHostCommand, SWAP, swapEnvironment } from "../electron/update.ts";
 
 const BASE = "https://github.com/Plural-Organization/Plural/releases/download/v0.5.0/";
 const release = (assets: { name: string; browser_download_url: string }[], tag = "v0.5.0") => new Response(JSON.stringify({ tag_name: tag, assets }), { status: 200 });
@@ -87,4 +87,21 @@ test("a swap that cannot move the new app keeps the old one", () => {
   assert.equal(existsSync(`${app}.old`), false);
   assert.equal(existsSync(staging), false);
   assert.equal(opened, app);
+});
+
+test("an engine path the app before left inside its bundle is dropped when it is gone", () => {
+  const gone = "/Applications/Plural.app/Contents/Resources/plural-host/plural-host";
+  const here = "/Applications/Plural.app/Contents/Resources/plural/plural";
+  const exists = (path: string) => path === here || path === "/opt/plural/bin/plural";
+  assert.equal(keptHostCommand(gone, exists), undefined);
+  assert.equal(keptHostCommand(here, exists), here);
+  // The person's own choice stays, even one that is not there.
+  assert.equal(keptHostCommand("/opt/plural/bin/plural --verbose", exists), "/opt/plural/bin/plural --verbose");
+  assert.equal(keptHostCommand("/missing/plural", exists), "/missing/plural");
+  assert.equal(keptHostCommand(undefined, exists), undefined);
+});
+
+test("the updated app does not start with the engine command the old one set for itself", () => {
+  const environment = swapEnvironment({ PLURAL_HOST_CMD: "/Applications/Plural.app/Contents/Resources/plural/plural", PATH: "/usr/bin", HOME: "/Users/me" });
+  assert.deepEqual(environment, { PATH: "/usr/bin", HOME: "/Users/me" });
 });

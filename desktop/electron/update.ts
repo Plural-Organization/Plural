@@ -66,6 +66,21 @@ export async function downloadUpdate(info: UpdateInfo, file: string, onProgress:
   if (hash.digest("hex") !== wanted) throw new Error("The update does not match its checksum, so it was not installed.");
 }
 
+/** What the app may keep of the engine command it was started with. An app sets `PLURAL_HOST_CMD` to the engine in its
+ * own bundle, and an update it starts inherits it: an engine inside an app bundle that is not there any more (a release
+ * moved it) is a stale one of the app before, not the person's choice, so the app's own is used instead. */
+export function keptHostCommand(configured: string | undefined, exists: (path: string) => boolean): string | undefined {
+  if (!configured) return undefined;
+  const path = configured.split(/\s+/)[0] ?? "";
+  return path.includes(".app/Contents/Resources/") && !exists(path) ? undefined : configured;
+}
+
+/** The environment the updated app starts in: the engine command this one set for itself is left behind. */
+export function swapEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { PLURAL_HOST_CMD: _own, ...rest } = environment;
+  return rest;
+}
+
 /** The shell that replaces the app once it has quit: arguments are pid, app, new app, staging folder. A failed swap puts the old app back. */
 export const SWAP = `
 while kill -0 "$1" 2>/dev/null; do sleep 0.3; done

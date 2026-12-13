@@ -23,9 +23,15 @@ def test_a_file_left_by_a_dead_host_is_cleaned_up(tmp_path: Path) -> None:
 
 def test_new_links_are_written_only_over_the_hosts_own_file(tmp_path: Path) -> None:
     path = announce(tmp_path, room="r_c", host_link="ws://h/r_c", workspace=Path("/w"))
-    readdress(path, host_link="wss://r/r_c", guest_link="wss://r/r_c?join=j")
+    readdress(
+        path, host_link="wss://r/r_c", guest_link="wss://r/r_c?join=j", local_link="ws://l/r_c"
+    )
     (entry,) = running_rooms(tmp_path)
-    assert (entry.host_link, entry.guest_link) == ("wss://r/r_c", "wss://r/r_c?join=j")
+    assert (entry.host_link, entry.guest_link, entry.local_link) == (
+        "wss://r/r_c",
+        "wss://r/r_c?join=j",
+        "ws://l/r_c",
+    )
 
     # Another host took the room over since.
     path.write_text(path.read_text().replace(f'"pid":{os.getpid()}', f'"pid":{os.getppid()}'))

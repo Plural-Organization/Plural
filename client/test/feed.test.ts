@@ -35,3 +35,13 @@ test("a file attached is a line the screen can tell from the conversation", () =
   expect(feed.items).toHaveLength(1);
   expect(feed.items[0]).toMatchObject({ kind: "notice", tone: "dim", code: ATTACHED_NOTICE });
 });
+
+test("a welcome again, when the host renews the token, does not repeat the demo note", () => {
+  const welcome = { type: "session.welcome", room: "r_1", token: "t", participant: { id: "p_host" }, base_policy: [], agent: "demo" } as unknown as Event;
+  let feed = absorb(emptyFeed(), welcome, new Projection());
+  feed = absorb(feed, { type: "chat.posted" } as unknown as Event, new Projection());
+  const before = feed.items.length;
+  feed = absorb(feed, welcome, new Projection());
+  expect(feed.items).toHaveLength(before);
+  expect(feed.items.filter((item) => item.kind === "notice" && item.text.startsWith("demo agent"))).toHaveLength(1);
+});

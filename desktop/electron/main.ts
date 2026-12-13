@@ -13,7 +13,7 @@ import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { checkForUpdate, downloadUpdate, SWAP, type UpdateInfo } from "./update";
+import { checkForUpdate, downloadUpdate, keptHostCommand, SWAP, swapEnvironment, type UpdateInfo } from "./update";
 import * as git from "./git";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
@@ -29,7 +29,9 @@ const extra = [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/loca
 process.env["PATH"] = [...(process.env["PATH"] ?? "").split(":").filter(Boolean), ...extra.filter((dir) => !(process.env["PATH"] ?? "").includes(dir))].join(":");
 // While developing in the Plural repository (this app is its desktop/ folder, or PLURAL_REPO
 // names another checkout), the app uses that checkout's engine, which has the newest protocol;
-// installed, it uses plural from PATH.
+// installed, it uses plural from PATH. An engine path left by the app this one updated from
+// may be gone, so it is dropped before anything reads it.
+if (keptHostCommand(process.env["PLURAL_HOST_CMD"], existsSync) === undefined) delete process.env["PLURAL_HOST_CMD"];
 const repoHost = join(process.env["PLURAL_REPO"] ?? join(__dirname, "..", ".."), ".venv", "bin", "plural");
 if (!process.env["PLURAL_HOST_CMD"] && existsSync(repoHost)) process.env["PLURAL_HOST_CMD"] = repoHost;
 // The installed app carries its own engine (the frozen plural of the same release), so a download is all a person needs.
@@ -70,7 +72,7 @@ async function installUpdate(): Promise<{ ok: false; message: string }> {
     await promisify(execFile)("/usr/bin/ditto", ["-x", "-k", zip, staging]);
     const next = join(staging, "Plural.app");
     if (!existsSync(join(next, "Contents", "MacOS"))) throw new Error("The update does not contain the app.");
-    spawn("/bin/sh", ["-c", SWAP, "sh", String(process.pid), bundle, next, staging], { detached: true, stdio: "ignore" }).unref();
+    spawn("/bin/sh", ["-c", SWAP, "sh", String(process.pid), bundle, next, staging], { detached: true, stdio: "ignore", env: swapEnvironment(process.env) }).unref();
     app.quit();
     return { ok: false, message: "" };
   } catch (error) {

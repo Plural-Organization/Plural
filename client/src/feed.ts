@@ -67,6 +67,7 @@ const REPEAT = / ×(\d+)$/;
 
 /** The `code` of the line that says someone attached a file. It is not a conversation yet: a room with only these is still a start. */
 export const ATTACHED_NOTICE = "attachment";
+const DEMO_NOTICE = "demo";
 
 // The same notice again straight after itself (a dozen requests that all timed out) is one line with a count.
 export function withNotice(feed: Feed, tone: Tone, text: string, action?: "done" | "agent", code?: string): Feed {
@@ -110,10 +111,14 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
 
   switch (event.type) {
     case "session.welcome":
-      return event.agent.startsWith("demo")
-        ? note(
+      // A host welcomes a connection again each time it renews its token: the note is said once.
+      return event.agent.startsWith("demo") && !feed.items.some((item) => item.kind === "notice" && item.code === DEMO_NOTICE)
+        ? withNotice(
+            feed,
             "warn",
             "demo agent: it follows a fixed script, so any text just lists the folder and `$ cmd` runs a command.\nFor a real model set ANTHROPIC_API_KEY, or PLURAL_PROVIDER=openai with PLURAL_MODEL and PLURAL_BASE_URL.",
+            undefined,
+            DEMO_NOTICE,
           )
         : feed;
     case "session.snapshot":
