@@ -203,10 +203,11 @@ export function App() {
   const clearShared = () => {
     if (shared !== "") window.history.replaceState(null, "", withoutShared(window.location));
   };
-  // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself.
+  // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself:
+  // a room link or a pairing link is read the way a fresh load reads it.
   useEffect(() => {
     if (!browser) return;
-    const changed = () => sharedOnLoad(window.location) !== "" && window.location.reload();
+    const changed = () => (sharedOnLoad(window.location) !== "" || window.location.hash.startsWith("#pair=")) && window.location.reload();
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
