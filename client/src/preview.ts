@@ -59,6 +59,17 @@ export function normalizePreview(preview: PreviewView | null | undefined): Previ
   return { ...preview, path: preview.path ?? "/", url: preview.url ?? null, by_agent: preview.by_agent ?? false };
 }
 
+/** A site on the internet, which each viewer's browser loads itself. A host names its own server by port,
+ * so a `url` on loopback (or one that does not parse) is never loaded as a site on a guest's computer. */
+export function externalPreview(preview: PreviewView): boolean {
+  if (preview.url === null) return false;
+  try {
+    return !isLoopbackHost(new URL(preview.url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** A site loads from its own address for everyone; the host's own server from this computer. */
 /** The address as the host's window opens it, or a site's address for anyone. */
 export function hostAddress(preview: PreviewView): string {

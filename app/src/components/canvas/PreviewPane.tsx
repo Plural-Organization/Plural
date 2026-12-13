@@ -2,7 +2,7 @@
 // computer for the host in the desktop app, and through the address the host hands out for a guest or a
 // browser; a site on the internet loads from its own address for everyone. It reloads when the agent
 // changes files. Only the handed-out address carries the bridge, so pointers and picking work there.
-import { hostAddress, kindOf, parsePreviewInput, PREVIEW_URL_CHARS, previewInput, previewLabel, safeFrameAddress, type Command, type FeedItem, type PreviewInput, type SessionState } from "@plural/client";
+import { externalPreview, hostAddress, kindOf, parsePreviewInput, PREVIEW_URL_CHARS, previewInput, previewLabel, safeFrameAddress, type Command, type FeedItem, type PreviewInput, type SessionState } from "@plural/client";
 
 type PreviewView = NonNullable<SessionState["preview"]>;
 import { BotIcon, ExternalLinkIcon, GlobeIcon, MonitorIcon, RotateCwIcon, ServerIcon, SmartphoneIcon, TabletIcon, XIcon } from "lucide-react";
@@ -47,7 +47,7 @@ export function PreviewPane({ preview, isHost, items, send, openPreview, room }:
 
 function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omit<PreviewPaneProps, "preview"> & { preview: PreviewView; onChange: () => void }) {
   // A site is the same address for everyone and is never fetched by the host or the relay.
-  const external = preview.url !== null;
+  const external = externalPreview(preview);
   // shortcut: only a relay serves the handed-out address, so a browser host of a `--local` room gets no
   // preview (nor did the old web); load localhost there if anyone hosts that way.
   const direct = external || (isHost && shell().kind === "desktop");
