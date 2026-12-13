@@ -205,9 +205,8 @@ class Daemon:
             raise Problem(409, "not_linked", "run `plural login` on this computer")
         account, email = linked
         if claims.account != account:
-            raise Problem(
-                403, "wrong_account", "this computer belongs to another account", linked_email=email
-            )
+            # Whose it is, never to a page: anyone at this computer may make one ask.
+            raise Problem(403, "wrong_account", "this computer belongs to another account")
         if not self._tickets.fresh(claims.nonce, now):
             raise Problem(401, "ticket_used", "that ticket was already used")
         return email
@@ -307,7 +306,7 @@ class Daemon:
         self.authorize(request)
         body = await _body(request, SetAgent)
         room = str(request.path_params["room"])
-        label = await self._operations.set_agent(room, body.agent)
+        label = await self._operations.set_agent(room, body.agent, as_default=True)
         return JSONResponse({"agent": label})
 
     async def set_room_relay(self, request: Request) -> Response:
@@ -464,6 +463,7 @@ class Daemon:
         room, started = await self._operations.resume(
             str(request.path_params["room"]),
             name=name,
+            here=is_local(request.scope),
             channel=asked.channel,
             relay_on_request=asked.relay_on_request,
         )

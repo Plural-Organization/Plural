@@ -372,11 +372,9 @@ async def test_only_a_fresh_ticket_for_this_computers_account_gets_in(tmp_path: 
             "forged",
         )
         status, body, _ = await daemon.call("GET", "/v1/account", ticket=daemon.ticket("a_other"))
-        assert (status, body["error"]["code"], body["error"]["linked_email"]) == (
-            403,
-            "wrong_account",
-            "alia@example.com",
-        )
+        assert (status, body["error"]["code"]) == (403, "wrong_account")
+        # Whose computer it is stays with the person at it.
+        assert "alia@example.com" not in json.dumps(body)
 
 
 async def test_a_ticket_for_the_relay_does_not_open_the_daemon(tmp_path: Path) -> None:
@@ -951,13 +949,21 @@ async def test_a_new_room_takes_an_audience_in_a_channel_or_an_organization_of_i
 
 
 async def keep_session(
-    state: Path, room: str, *, workspace: Path | None, team: str | None = None, title: str = "Fix"
+    state: Path,
+    room: str,
+    *,
+    workspace: Path | None,
+    team: str | None = None,
+    title: str = "Fix",
+    local: bool = False,
 ) -> None:
     """A session this computer already keeps, as a host that has stopped leaves it."""
     store = await SqliteEventStore.open(session_path(state, room))
     try:
         await store.set_meta("title", title)
         await store.set_meta("team", team or "")
+        if local:
+            await store.set_meta("kept_here", "1")
         if workspace is not None:
             await store.set_meta("workspace", str(workspace))
         await store.append(
@@ -1199,6 +1205,8 @@ async def test_remote_access_is_off_and_only_a_yes_at_the_computer_widens_it(
         assert (await call("PUT", "/v1/remote", {"enabled": True}))[0] == 204
         status, shared = await call("POST", "/v1/remote/projects", {"folder": folder})
         assert (status, shared["name"]) == (201, "project")
+        # A page learns the folder's name, never where it is.
+        assert "path" not in (await call("GET", "/v1/remote"))[1]["projects"][0]
         status, pairing = await call("POST", "/v1/remote/pair")
         assert status == 201
         assert {"machine", "key", "secret", "relay", "name", "expires_at"} <= set(pairing)

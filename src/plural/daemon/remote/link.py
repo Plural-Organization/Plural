@@ -212,8 +212,8 @@ class RemoteLink:
     async def drop_revoked(self) -> None:
         """Closes a revoked device's connections. Its rooms keep running: the hosts shut the
         device out themselves, since its tokens there are bound to its key (ADR 0039)."""
-        state = self._store.load()
+        state, now = self._store.load(), self._store.now()
         for connection, task in list(self._open.values()):
-            if connection.device is not None and state.device(connection.device) is None:
+            if connection.device is not None and not state.paired(connection.device, now):
                 # Its end tells the relay, which hangs up on the device.
                 task.cancel()

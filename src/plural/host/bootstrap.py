@@ -102,7 +102,7 @@ from plural.security.private import private_dir
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION, RELAY
+from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -331,6 +331,7 @@ async def remember_session(
 ) -> None:
     await store.set_meta("workspace", str(workspace))
     await store.set_meta("host_name", settings.host_name)
+    await store.set_meta(KEPT_HERE, "0" if settings.relay_url else "1")
     if await store.meta("created_at") is None:
         await store.set_meta("created_at", now.isoformat())
     if settings.title:

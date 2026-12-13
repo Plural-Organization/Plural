@@ -66,6 +66,11 @@ class RemoteState(BaseModel):
     def device(self, key: str) -> Device | None:
         return next((item for item in self.devices if item.key == key), None)
 
+    def paired(self, key: str, now: datetime) -> bool:
+        """Whether the device may control this computer: in the list, and not lapsed."""
+        device = self.device(key)
+        return device is not None and device.valid(now)
+
     def project(self, project_id: str) -> Project | None:
         return next((item for item in self.projects if item.id == project_id), None)
 
@@ -164,6 +169,9 @@ class RemoteStore:
             return state.model_copy(update={"devices": devices})
 
         self._change(date)
+
+    def now(self) -> datetime:
+        return self._clock()
 
     def seen(self, key: str) -> None:
         now = self._clock()

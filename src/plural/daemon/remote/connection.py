@@ -123,7 +123,7 @@ class Connection:
         state = self._store.load()
         if not state.enabled:
             self._refuse("off", "remote access is off on this computer")
-        if state.device(device) is None:
+        if not state.paired(device, self._store.now()):
             if pair is None:
                 self._refuse("not_paired", "this device is not paired with the computer")
             await self._pair(device, transcript, pair)
@@ -146,7 +146,8 @@ class Connection:
                 allowed = await self._confirm.ask(
                     f'Give the device "{name}" ({fingerprint}) host rights on this computer? '
                     "It will be you in every session here and can control Plural, but cannot "
-                    "turn on danger mode. The name is what the device says it is."
+                    "turn on danger mode. The name is what the device says it is: allow it only "
+                    f"if your device shows {fingerprint}."
                 )
             except ConfirmUnavailable as error:
                 self._refuse("no_confirm", str(error))
@@ -178,7 +179,11 @@ class Connection:
         request = RemoteRequest.model_validate_json(self._channel.open(message.data))
         # Read again for every request, so a revoke or "off" holds at once.
         state = self._store.load()
-        if not state.enabled or self.device is None or state.device(self.device) is None:
+        if (
+            not state.enabled
+            or self.device is None
+            or not state.paired(self.device, self._store.now())
+        ):
             self._refuse("revoked", "this device may no longer control the computer")
         if len(self._running) >= MAX_RUNNING_REQUESTS:
             self._answer(request.id, error=RemoteError(code="busy", message="wait a moment"))

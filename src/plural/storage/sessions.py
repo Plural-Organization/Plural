@@ -20,6 +20,8 @@ HUB_CHANNEL: Final = "hub_channel"
 ORGANIZATION: Final = "organization"
 # Whether the session was last on the relay, "on" or "off", so it comes back the way it was.
 RELAY: Final = "relay"
+# "1" when the session was started to stay on this computer: it never goes on the relay again.
+KEPT_HERE: Final = "kept_here"
 
 
 class SessionInfo(BaseModel):
@@ -42,6 +44,8 @@ class SessionInfo(BaseModel):
     # Open to people on other computers when it last ran.
     open: bool = False
     organization: str | None = None
+    # Started to stay on this computer (`--local`).
+    local: bool = False
     # What the session takes on disk: its database and the write-ahead log beside it.
     bytes: int = 0
 
@@ -122,6 +126,7 @@ def read_session(path: Path) -> SessionInfo | None:
             if RELAY in meta
             else isinstance(people, int) and people > 1 and "forked_from" not in meta,
             organization=meta.get(ORGANIZATION) or None,
+            local=meta.get(KEPT_HERE) == "1",
             bytes=_disk_size(path),
         )
     except (sqlite3.Error, ValueError):

@@ -131,7 +131,13 @@ class RemoteCommands:
 
     async def _sessions(self, _: Nothing, state: RemoteState, __: str) -> Result:
         found = await self._operations.sessions(only=state.allows)
-        return {"sessions": [item for item in found if not self._kept_here(str(item["room"]))]}
+        return {
+            "sessions": [
+                item
+                for item in found
+                if not item["local"] and not self._kept_here(str(item["room"]))
+            ]
+        }
 
     async def _rooms(self, _: Nothing, state: RemoteState, __: str) -> Result:
         return {
@@ -162,7 +168,7 @@ class RemoteCommands:
         if running is not None and not running.local and not _reachable(running.public()):
             # Off the relay because nobody else needed it: the person is elsewhere now and does.
             return _for_device(await self._operations.set_relay(asked.room, on=True))
-        room, _ = await self._operations.resume(asked.room, name=name)
+        room, _ = await self._operations.resume(asked.room, name=name, here=False)
         if not _reachable(room):
             raise Problem(409, "local_only", "this session is kept to the computer itself")
         return _for_device(room)
@@ -174,7 +180,9 @@ class RemoteCommands:
 
     async def _set_agent(self, asked: SetAgent, state: RemoteState, _: str) -> Result:
         await self._require_shared(state, asked.room)
-        label = await self._operations.set_agent(asked.room, self._choice(asked.agent))
+        label = await self._operations.set_agent(
+            asked.room, self._choice(asked.agent), as_default=False
+        )
         return {"agent": label}
 
     def _kept_here(self, room: str) -> bool:

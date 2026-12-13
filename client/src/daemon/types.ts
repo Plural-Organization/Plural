@@ -101,7 +101,8 @@ export interface RemoteStatus {
   connected: boolean;
   computer: string;
   devices: { key: string; name: string; added_at: string; expires_at: string | null; last_seen: string | null }[];
-  projects: { id: string; name: string; path: string }[];
+  // The whole path only for the apps on the computer itself.
+  projects: { id: string; name: string; path?: string }[];
 }
 
 // The agent a computer runs, as the daemon reports it (`GET /v1/agent`). A client keeps no list of providers.

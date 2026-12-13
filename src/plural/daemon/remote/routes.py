@@ -10,6 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from plural.daemon.channel import is_local
 from plural.daemon.confirm import Confirm, ConfirmUnavailable
 from plural.daemon.folders import Folders
 from plural.daemon.operations import Problem
@@ -61,6 +62,7 @@ class RemoteRoutes:
 
     async def status(self, request: Request) -> Response:
         self._authorize(request)
+        local = is_local(request.scope)
         try:
             state = self._store.load()
         except RemoteStoreError as error:
@@ -80,8 +82,11 @@ class RemoteRoutes:
                     }
                     for d in state.devices
                 ],
-                # The whole path: this answer stays on the computer that has the folder.
-                "projects": [{"id": p.id, "name": p.name, "path": p.path} for p in state.projects],
+                # The whole path only for the apps on this computer; a page gets the name.
+                "projects": [
+                    {"id": p.id, "name": p.name, **({"path": p.path} if local else {})}
+                    for p in state.projects
+                ],
             }
         )
 
