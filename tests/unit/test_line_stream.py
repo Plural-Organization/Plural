@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 
 import pytest
@@ -146,3 +147,22 @@ def test_a_slow_or_broken_login_shell_leaves_the_hosts_path(tmp_path: Path) -> N
     slow.chmod(0o755)
     assert bash.login_path(str(slow), timeout=0.2) is None
     assert bash.login_path(str(tmp_path / "missing")) is None
+
+
+async def test_a_slow_profile_holds_up_the_first_command_not_the_hosts_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile_done = threading.Event()
+
+    def slow_login_path() -> str:
+        profile_done.wait(5)
+        return "/login/bin"
+
+    monkeypatch.setattr(bash, "login_path", slow_login_path)
+    monkeypatch.setattr(bash, "_login_path", None)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    bash.read_login_path()
+    assert bash.sandbox_env()["PATH"] == "/usr/bin:/bin"
+    profile_done.set()
+    await bash.settle_login_path()
+    assert bash.sandbox_env()["PATH"] == "/login/bin"

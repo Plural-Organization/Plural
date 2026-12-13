@@ -21,6 +21,8 @@ LOGIN_PATH_TIMEOUT_S: Final = 5.0
 # The PATH the person's login shell sets up (nvm, cargo, pyenv), read once when the host starts:
 # commands run without profile files, so they would not get it otherwise.
 _login_path: str | None = None
+# The read in progress: a slow profile holds up the first command, not the host's start.
+_reading_login_path: asyncio.Future[str | None] | None = None
 
 
 def login_path(shell: str | None = None, *, timeout: float = LOGIN_PATH_TIMEOUT_S) -> str | None:
@@ -44,8 +46,23 @@ def login_path(shell: str | None = None, *, timeout: float = LOGIN_PATH_TIMEOUT_
 
 
 def use_login_path(path: str | None) -> None:
-    global _login_path
+    global _login_path, _reading_login_path
     _login_path = path
+    _reading_login_path = None
+
+
+def read_login_path() -> None:
+    """Starts reading the login shell's PATH; the first command waits for it."""
+    global _reading_login_path
+    _reading_login_path = asyncio.ensure_future(asyncio.to_thread(login_path))
+
+
+async def settle_login_path() -> None:
+    reading = _reading_login_path
+    # A read started by a host on another loop (an earlier test's) cannot be awaited here.
+    if reading is not None and reading.get_loop() is asyncio.get_running_loop():
+        # Shielded: a command stopped while it waits leaves the read for the next one.
+        use_login_path(await asyncio.shield(reading))
 
 
 def sandbox_env() -> dict[str, str]:
@@ -159,6 +176,7 @@ class BashTool(TypedTool[BashArgs]):
         return args.command
 
     async def run(self, args: BashArgs, ctx: ToolCtx) -> ToolResult:
+        await settle_login_path()
         backend = ctx.backend
         if not isinstance(backend, Backgrounds):
             if args.run_in_background:
