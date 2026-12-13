@@ -2,6 +2,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from fnmatch import fnmatchcase
+from functools import cache
 from itertools import pairwise
 from pathlib import Path, PurePath
 from typing import Final, cast
@@ -56,10 +57,22 @@ MIN_SECRET_LENGTH: Final = 8
 SAFE_ENV_SUFFIXES: Final = frozenset({"example", "sample", "template", "dist", "defaults"})
 
 
-# What the agent may read but never change: git runs what `.git` says (hooks, `core.fsmonitor`),
-# and editors, CI and MCP clients run what these files say.
-WRITE_DENIED_DIRECTORIES: Final = frozenset({".git", ".vscode"})
-WRITE_DENIED_NAMES: Final = frozenset({".mcp.json", ".envrc"})
+# What the file tools change only with the host's say: git runs what `.git` says (hooks,
+# `core.fsmonitor`), and editors, git hooks, CI, agents and MCP clients run what these say. The
+# list cannot be complete: a build script or a test runs too.
+WRITE_DENIED_DIRECTORIES: Final = frozenset(
+    {
+        ".git",
+        ".vscode",
+        ".husky",
+        ".githooks",
+        ".claude",
+        ".cursor",
+        ".devcontainer",
+        ".circleci",
+    }
+)
+WRITE_DENIED_NAMES: Final = frozenset({".mcp.json", ".envrc", ".gitlab-ci.yml"})
 # Credential stores under the home folder, never read or written even inside a folder the host
 # opened: tokens, keys, shell histories, keychains and browser profiles.
 CREDENTIAL_STORES: Final = tuple(
@@ -73,6 +86,10 @@ CREDENTIAL_STORES: Final = tuple(
         ".docker/config.json",
         ".config/gh",
         ".config/gcloud",
+        ".config/op",
+        ".cargo/credentials",
+        ".cargo/credentials.toml",
+        ".terraform.d/credentials.tfrc.json",
         ".config/git/credentials",
         ".git-credentials",
         ".netrc",
@@ -102,27 +119,32 @@ CREDENTIAL_STORES: Final = tuple(
 )
 
 
-def is_denied_path(path: PurePath, *, write: bool = False) -> bool:
+def is_denied_path(path: PurePath) -> bool:
     # Matched without case: macOS opens `.ENV` and `.git/CONFIG` as `.env` and `.git/config`.
     parts = tuple(part.casefold() for part in path.parts)
     if DENIED_DIRECTORIES.intersection(parts):
         return True
     name = parts[-1] if parts else ""
-    if write and (
-        WRITE_DENIED_DIRECTORIES.intersection(parts)
-        or name in WRITE_DENIED_NAMES
-        or (".github", "workflows") in pairwise(parts)
-    ):
-        return True
     if name.startswith(".env.") and name.rsplit(".", 1)[-1] in SAFE_ENV_SUFFIXES:
         return False
     posix = path.as_posix().casefold()
     return any(fnmatchcase(posix, p) or fnmatchcase(name, p) for p in DENIED_PATH_PATTERNS)
 
 
+def is_write_protected(path: PurePath) -> bool:
+    """A file that makes another program run things when it changes: the file tools change it
+    only after the host approves that change, never for a guest's run."""
+    parts = tuple(part.casefold() for part in path.parts)
+    return bool(
+        WRITE_DENIED_DIRECTORIES.intersection(parts)
+        or (parts and parts[-1] in WRITE_DENIED_NAMES)
+        or (".github", "workflows") in pairwise(parts)
+    )
+
+
 def is_credential_store(path: Path) -> bool:
     """An absolute path that is, or is inside, a credential store of the home folder."""
-    home = Path.home().resolve()
+    home = _resolved(Path.home())
     if not path.is_relative_to(home):
         return False
     inside = path.relative_to(home).as_posix().casefold()
@@ -212,3 +234,8 @@ class RedactedStreams:
 
     def clear(self) -> None:
         self._held.clear()
+
+
+@cache
+def _resolved(home: Path) -> Path:
+    return home.resolve()

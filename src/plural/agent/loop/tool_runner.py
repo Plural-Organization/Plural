@@ -150,16 +150,23 @@ class ToolRunner:
             reached = await interruptible(
                 self._reach(prepared, view, provenance, workspace), cancel
             )
+            # A file that makes other programs run things is the host's to approve, every time.
+            protected = (
+                reached.write_protected(prepared.reach.path)
+                if isinstance(reached, Workspace) and prepared.reach and prepared.reach.write
+                else None
+            )
+            asking = view if protected is None else view.model_copy(update={"protected": True})
             verdict = (
                 reached
                 if isinstance(reached, GateResult)
                 else await interruptible(
-                    self._gate.check(view, subject=prepared.subject, provenance=provenance),
+                    self._gate.check(asking, subject=prepared.subject, provenance=provenance),
                     cancel,
                 )
             )
             if not isinstance(reached, GateResult):
-                workspace = reached
+                workspace = reached if protected is None else reached.unlocking(protected)
             allowed = verdict.allowed
             if span is not None and verdict.asked:
                 # The wait for the host's answer, apart from the tool's own work.
@@ -277,7 +284,7 @@ class ToolRunner:
         folder = workspace.outside(reach.path)
         if folder is None:
             return workspace
-        if is_denied_path(folder, write=reach.write) or is_credential_store(folder):
+        if is_denied_path(folder) or is_credential_store(folder):
             return GateResult(allowed=False, reason=f"{folder} is protected")
         if not reach.write and not is_guest_originated(provenance):
             return workspace.granting(folder, write=reach.write)

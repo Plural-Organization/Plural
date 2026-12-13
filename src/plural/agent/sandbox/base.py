@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final, Protocol, Self, runtime_checkable
 
-from plural.security.secrets import is_credential_store, is_denied_path
+from plural.security.secrets import is_credential_store, is_denied_path, is_write_protected
 
 IGNORED_DIRECTORIES: Final = frozenset(
     {".git", ".hg", ".venv", "node_modules", "__pycache__", ".mypy_cache", ".ruff_cache", ".plural"}
@@ -112,6 +112,8 @@ class Grant:
 class Workspace:
     root: Path
     grants: tuple[Grant, ...] = ()
+    # Write-protected files the host approved a change to, for one call.
+    unlocked: tuple[Path, ...] = ()
 
     @classmethod
     def at(cls, path: Path) -> Self:
@@ -119,6 +121,17 @@ class Workspace:
 
     def granting(self, folder: Path, *, write: bool) -> Self:
         return replace(self, grants=(*self.grants, Grant(folder, write)))
+
+    def unlocking(self, path: Path) -> Self:
+        return replace(self, unlocked=(*self.unlocked, path))
+
+    def write_protected(self, raw: str) -> Path | None:
+        """The file a write to `raw` would change, when only the host may approve that change."""
+        candidate = (self.root / raw).resolve()
+        base = self.root if candidate.is_relative_to(self.root) else self._grant_root(candidate)
+        if base is None:
+            return None
+        return candidate if is_write_protected(candidate.relative_to(base)) else None
 
     def outside(self, raw: str) -> Path | None:
         """The folder a path needs opened, or None when it is inside the workspace or a grant."""
@@ -138,8 +151,14 @@ class Workspace:
             if write and not grant.write:
                 raise PathOutsideWorkspace(f"{raw} is open for reading only")
             base = grant.root
-        if _denied(candidate, base, write=write):
+        if _denied(candidate, base):
             raise PathDenied(f"{raw} is protected")
+        if (
+            write
+            and candidate not in self.unlocked
+            and is_write_protected(candidate.relative_to(base))
+        ):
+            raise PathDenied(f"{raw} makes other programs run things: the host approves changes")
         return candidate
 
     def relative(self, path: Path) -> str:
@@ -156,10 +175,14 @@ class Workspace:
         grant = self._grant_for(path)
         return grant is None or _denied(path, grant.root)
 
+    def _grant_root(self, path: Path) -> Path | None:
+        grant = self._grant_for(path)
+        return None if grant is None else grant.root
+
     def _grant_for(self, path: Path) -> Grant | None:
         return next((grant for grant in self.grants if path.is_relative_to(grant.root)), None)
 
 
-def _denied(path: Path, base: Path, *, write: bool = False) -> bool:
+def _denied(path: Path, base: Path) -> bool:
     # A credential store is judged by where it is: a folder opened above it does not open it.
-    return is_denied_path(path.relative_to(base), write=write) or is_credential_store(path)
+    return is_denied_path(path.relative_to(base)) or is_credential_store(path)

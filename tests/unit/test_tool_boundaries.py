@@ -10,8 +10,9 @@ from tests.loop_support import StubGate, collect, make_loop, turn
 from plural.agent.loop.events import AgentEvent, ToolEnd
 from plural.agent.sandbox.base import PathDenied, Workspace
 from plural.core.policy.engine import Policy, ToolInvocation, evaluate
+from plural.core.policy.rules import RuleSet
 from plural.core.provenance import direct, from_proposal
-from plural.protocol.models import PolicyAction, Role, ToolRisk
+from plural.protocol.models import PermissionMode, PolicyAction, Role, ToolRisk
 from plural.security.secrets import is_denied_path
 from plural.storage.workspace_files import NotShown, read_in
 
@@ -52,9 +53,16 @@ def test_the_read_rule_for_env_files_ignores_case() -> None:
         ".vscode/tasks.json",
         ".github/workflows/ci.yml",
         ".GitHub/Workflows/ci.yml",
+        ".husky/pre-commit",
+        ".githooks/pre-push",
+        ".claude/settings.json",
+        ".cursor/mcp.json",
+        ".devcontainer/devcontainer.json",
+        ".gitlab-ci.yml",
+        ".circleci/config.yml",
     ],
 )
-def test_files_that_run_things_are_never_written(tmp_path: Path, path: str) -> None:
+def test_files_that_run_things_are_not_written_unapproved(tmp_path: Path, path: str) -> None:
     workspace = Workspace.at(tmp_path)
     with pytest.raises(PathDenied):
         workspace.resolve(path, write=True)
@@ -90,6 +98,8 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (home / ".config" / "gh").mkdir(parents=True)
     (home / ".config" / "gh" / "hosts.yml").write_text("oauth_token: gho_x\n")
     (home / ".zsh_history").write_text("export TOKEN=x\n")
+    (home / ".cargo").mkdir()
+    (home / ".cargo" / "credentials.toml").write_text("token = 'x'\n")
     (home / "notes.txt").write_text("notes\n")
     monkeypatch.setenv("HOME", str(home))
     return home
@@ -102,7 +112,11 @@ def test_a_folder_opened_above_a_credential_store_does_not_open_it(
     root.mkdir()
     opened = Workspace.at(root).granting(home, write=False)
     assert opened.resolve(str(home / "notes.txt")).name == "notes.txt"
-    for secret in (home / ".config" / "gh" / "hosts.yml", home / ".zsh_history"):
+    for secret in (
+        home / ".config" / "gh" / "hosts.yml",
+        home / ".zsh_history",
+        home / ".cargo" / "credentials.toml",
+    ):
         with pytest.raises(PathDenied):
             opened.resolve(str(secret))
         assert opened.is_denied(secret)
@@ -151,3 +165,42 @@ def test_the_app_is_not_shown_a_protected_file(tmp_path: Path, asked: str) -> No
         read_in(tmp_path, asked)
     assert refused.value.code in {"protected", "no_file"}
     assert "SECRET" not in str(refused.value)
+
+
+@pytest.mark.parametrize("mode", [PermissionMode.AUTO, PermissionMode.DANGER])
+def test_a_protected_file_asks_the_host_in_every_mode(mode: PermissionMode) -> None:
+    invocation = ToolInvocation(
+        name="write", risk=ToolRisk.WRITE, subject=".github/workflows/ci.yml", protected=True
+    )
+    assert evaluate(Policy(mode=mode), invocation, HOST).action is PolicyAction.ASK
+    assert evaluate(Policy(mode=mode), invocation, GUEST).action is PolicyAction.DENY
+    trusted = Policy(mode=mode, trusted=frozenset({"p_alia"}))
+    assert evaluate(trusted, invocation, GUEST).action is PolicyAction.DENY
+    block = RuleSet.from_mapping({"write": {".github/*": "deny"}})
+    blocked = Policy(mode=mode).with_session(block)
+    assert evaluate(blocked, invocation, HOST).action is PolicyAction.DENY
+
+
+async def test_the_host_approves_a_change_to_a_protected_file(tmp_path: Path) -> None:
+    target = tmp_path / ".github" / "workflows" / "ci.yml"
+    gate = StubGate()
+    provider = FakeProvider(
+        [use_tool("write", path=".github/workflows/ci.yml", content="on: push\n"), reply("ok")]
+    )
+    await collect(make_loop(tmp_path, provider, gate), turn("add ci"))
+    assert [call.protected for call in gate.calls] == [True]
+    assert target.read_text() == "on: push\n"
+
+    refused = StubGate(allowed=False)
+    provider = FakeProvider(
+        [use_tool("write", path=".github/workflows/ci.yml", content="x"), reply("ok")]
+    )
+    await collect(make_loop(tmp_path, provider, refused), turn("change ci"))
+    assert target.read_text() == "on: push\n"
+
+
+async def test_an_ordinary_write_is_not_marked_protected(tmp_path: Path) -> None:
+    gate = StubGate()
+    provider = FakeProvider([use_tool("write", path="src/a.py", content="x"), reply("ok")])
+    await collect(make_loop(tmp_path, provider, gate), turn("write"))
+    assert [call.protected for call in gate.calls] == [False]
