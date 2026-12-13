@@ -1,7 +1,7 @@
 // First run: the engine, the account, the AI, the chat apps, then a project. Each step says what
 // it is for and can be done later from Settings, except the engine, without which nothing runs. Once the engine
 // works the whole setup can be skipped; the walk through the workspace (Tour) follows it either way.
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CopyIcon, FolderPlusIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CopyIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
 import { TagGroup, Tag, Label, type Key } from "@heroui/react";
 import { useState } from "react";
 import { t } from "~/i18n";
@@ -30,7 +30,7 @@ const STEPS: { id: Step; label: string }[] = [
 
 const SHOWCASE = ["claude_code", "codex_cli", "gemini_cli", "copilot_cli", "cursor_cli", "openrouter", "ollama", "deepseek"];
 
-export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: Setup; onFinish: () => void; onOpenFolder: () => void; onJoin?: () => void }) {
+export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish: () => void; onJoin?: () => void }) {
   const [step, setStep] = useState<Step>("welcome");
   const index = STEPS.findIndex((item) => item.id === step);
   const go = (offset: number) => {
@@ -140,22 +140,12 @@ export function Onboarding({ setup, onFinish, onOpenFolder, onJoin }: { setup: S
                 <CheckIcon className="size-7" />
               </span>
               <div className="space-y-2">
-                <h2 className="text-3xl font-semibold tracking-tight">You are set</h2>
-                <p className="text-sm text-muted-foreground">{aiReady ? "Open a project folder and start the first session." : "Pick an AI in Settings before the first prompt, or start with the demo agent."}</p>
+                <h2 className="text-3xl font-semibold tracking-tight">{t("You are set")}</h2>
+                <p className="text-sm text-muted-foreground">{aiReady ? t("Open a project or join a session from the workspace.") : t("Pick an AI in Settings before the first prompt, or start with the demo agent.")}</p>
               </div>
-              <Button
-                size="lg"
-                className="h-11 rounded-xl px-6"
-                onClick={() => {
-                  finish();
-                  onOpenFolder();
-                }}
-              >
-                <FolderPlusIcon /> Open a project folder
+              <Button size="lg" className="h-11 rounded-xl px-6" onClick={finish}>
+                {t("Go to Plural")} <ArrowRightIcon />
               </Button>
-              <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={finish}>
-                Later
-              </button>
               <HeardFromQuestion />
             </div>
           ) : null}

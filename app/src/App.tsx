@@ -857,7 +857,6 @@ export function App() {
             firstRunDone();
             if (!tourSeen()) setWalking(true);
           }}
-          onOpenFolder={() => void openFolder()}
           onJoin={
             browser
               ? () => {
