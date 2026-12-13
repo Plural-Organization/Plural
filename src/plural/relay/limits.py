@@ -10,8 +10,14 @@ class RelayLimits:
     max_rooms: int = 1000
     guest_queue: int = 512
     host_queue: int = 4096
+    # What the relay holds for one socket that is slow to read, before it gives up on it.
+    guest_queue_bytes: int = 8 * 1024 * 1024
+    host_queue_bytes: int = 32 * 1024 * 1024
     messages_per_second: float = 20.0
     burst: int = 40
+    # A host answers every guest of its room and every preview request.
+    host_messages_per_second: float = 500.0
+    host_burst: int = 2000
     room_ttl_s: float = 900.0
     # Hosts without an account are counted by address; signed-in hosts by account, so a team
     # behind one office address is not held to five rooms.

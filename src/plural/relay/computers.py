@@ -142,7 +142,11 @@ class Computers:
         if previous is None and len(self._computers) >= self._limits.max_rooms:
             await socket.close(CLOSE_RATE_LIMITED)
             return
-        computer = Computer(claims.account, Outbox(socket, self._limits.host_queue))
+        limits = self._limits
+        computer = Computer(
+            claims.account, Outbox(socket, limits.host_queue, limits.host_queue_bytes)
+        )
+        bucket = TokenBucket(limits.host_messages_per_second, limits.host_burst)
         self._computers[machine] = computer
         if previous is not None:
             self._leave(previous, CLOSE_ROOM_TAKEN)
@@ -151,7 +155,11 @@ class Computers:
         computer.outbox.push(ComputerReady().model_dump_json())
         try:
             while True:
-                message = RELAY_MESSAGES.validate_json(await socket.receive_text())
+                text = await socket.receive_text()
+                if not bucket.take():
+                    await socket.close(CLOSE_RATE_LIMITED)
+                    return
+                message = RELAY_MESSAGES.validate_json(text)
                 match message:
                     case RelayFrame(conn=connection, data=data):
                         device = computer.devices.get(connection)
@@ -201,7 +209,9 @@ class Computers:
             await socket.close(CLOSE_RATE_LIMITED)
             return
         connection = f"d_{secrets.token_hex(8)}"
-        outbox = computer.devices[connection] = Outbox(socket, self._limits.guest_queue)
+        outbox = computer.devices[connection] = Outbox(
+            socket, self._limits.guest_queue, self._limits.guest_queue_bytes
+        )
         outbox.push(ComputerReady().model_dump_json())
         bucket = TokenBucket(self._limits.messages_per_second, self._limits.burst)
         try:
@@ -230,9 +240,7 @@ class Computers:
             if computer.devices.pop(connection, None) is not None:
                 computer.outbox.push(RelayClosed(conn=connection).model_dump_json())
 
-    def _drop(
-        self, computer: Computer, connection: str, code: int, *, flush: bool = False
-    ) -> None:
+    def _drop(self, computer: Computer, connection: str, code: int, *, flush: bool = False) -> None:
         outbox = computer.devices.pop(connection, None)
         if outbox is not None:
             outbox.close(code, flush=flush)

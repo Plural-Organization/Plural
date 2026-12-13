@@ -105,19 +105,23 @@ class Outbox:
     waits on that socket's client, and a client that stopped reading is closed without first
     being sent what it has not read."""
 
-    def __init__(self, socket: WebSocket, size: int) -> None:
+    def __init__(self, socket: WebSocket, size: int, budget: int) -> None:
         self._socket = socket
         self._queue: asyncio.Queue[str | int] = asyncio.Queue(maxsize=size)
+        # Counted in characters: frames are JSON around sealed base64, so about one byte each.
+        self._budget = budget
+        self._held = 0
         self._closed = False
         self._task = asyncio.create_task(self._pump())
 
     def push(self, text: str) -> bool:
-        if self._closed:
+        if self._closed or self._held + len(text) > self._budget:
             return False
         try:
             self._queue.put_nowait(text)
         except asyncio.QueueFull:
             return False
+        self._held += len(text)
         return True
 
     def close(self, code: int, *, flush: bool = False) -> None:
@@ -136,6 +140,7 @@ class Outbox:
         self._task.cancel()
         while not self._queue.empty():
             self._queue.get_nowait()
+        self._held = 0
         self._task = asyncio.create_task(self._close(code))
 
     def stop(self) -> None:
@@ -148,6 +153,7 @@ class Outbox:
                 if isinstance(item, int):
                     await self._socket.close(item)
                     return
+                self._held -= len(item)
                 await self._socket.send_text(item)
 
     async def _close(self, code: int) -> None:
@@ -340,13 +346,19 @@ class Rooms:
             # The new socket's host does not know these guests, so they reconnect and say hello.
             for connection_id in list(room.guests):
                 self._drop(room, connection_id, CLOSE_NO_HOST)
-        outbox = room.host = Outbox(socket, self._limits.host_queue)
+        limits = self._limits
+        outbox = room.host = Outbox(socket, limits.host_queue, limits.host_queue_bytes)
+        bucket = TokenBucket(limits.host_messages_per_second, limits.host_burst, self._clock)
         self.journal.record(
             "host_connected", room=room_id, host=room.public_key, peer=peer, account=account
         )
         try:
             while True:
-                message = RELAY_MESSAGES.validate_json(await socket.receive_text())
+                text = await socket.receive_text()
+                if not bucket.take():
+                    await socket.close(CLOSE_RATE_LIMITED)
+                    return
+                message = RELAY_MESSAGES.validate_json(text)
                 match message:
                     case RelayFrame(conn=connection_id, data=data):
                         guest = room.guests.get(connection_id)
@@ -436,7 +448,9 @@ class Rooms:
             await socket.close(CLOSE_RATE_LIMITED)
             return
         connection_id = f"g_{secrets.token_hex(8)}"
-        outbox = room.guests[connection_id] = Outbox(socket, self._limits.guest_queue)
+        outbox = room.guests[connection_id] = Outbox(
+            socket, self._limits.guest_queue, self._limits.guest_queue_bytes
+        )
         bucket = TokenBucket(self._limits.messages_per_second, self._limits.burst)
         seen = {"room": room_id, "host": room.public_key, "peer": peer, "conn": connection_id}
         self.journal.record("guest_joined", **seen)
