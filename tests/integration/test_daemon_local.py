@@ -389,6 +389,9 @@ async def test_a_file_named_from_a_folder_below_opens_or_says_which_ones_it_coul
         status, several = await daemon.local("GET", "/v1/sessions/r_kept1/file?path=go.mod")
         assert (status, several["error"]["code"]) == (409, "several_files")
         assert sorted(several["error"]["matches"]) == ["cart-api/go.mod", "group-api/go.mod"]
+        (project / ".env").write_text("SECRET=1\n")
+        status, refused = await daemon.local("GET", "/v1/sessions/r_kept1/file?path=.env")
+        assert (status, refused["error"]["code"]) == (403, "protected")
 
 
 async def test_the_app_starts_a_room_off_the_relay_until_it_is_opened(tmp_path: Path) -> None:
