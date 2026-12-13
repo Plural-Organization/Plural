@@ -15,7 +15,7 @@ from typing import Any, Final, cast
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
-from plural.agent.providers.catalog import preset
+from plural.agent.providers.catalog import preset as find_preset
 
 CREDENTIALS: Final = "credentials.json"
 SETTINGS: Final = "tui.json"
@@ -88,6 +88,10 @@ def check_preset(preset: str) -> str:
     return preset
 
 
+# What a key just typed is bound to: whichever address is chosen with it next.
+ANY_ADDRESS = "*"
+
+
 class AgentStore:
     def __init__(self, directory: Path) -> None:
         self._credentials = directory / CREDENTIALS
@@ -113,6 +117,27 @@ class AgentStore:
             raise AgentSetupError("that does not look like an API key")
         data = _read(self._credentials)
         data["keys"] = {**self.keys(), preset: key}
+        entry = find_preset(preset)
+        if entry is not None and entry.editable_url:
+            # A new key goes to the next address chosen with it, and from then on only there.
+            data["addresses"] = {**self.addresses(), preset: ANY_ADDRESS}
+        _write(self._credentials, data)
+
+    def addresses(self) -> dict[str, str]:
+        """The address each provider's key was last used with: the only one it goes to."""
+        stored: object = _read(self._credentials).get("addresses")
+        if not isinstance(stored, dict):
+            return {}
+        return {
+            name: value
+            for name, value in cast(dict[object, object], stored).items()
+            if isinstance(name, str) and isinstance(value, str)
+        }
+
+    def bind_address(self, preset: str, address: str) -> None:
+        check_preset(preset)
+        data = _read(self._credentials)
+        data["addresses"] = {**self.addresses(), preset: address}
         _write(self._credentials, data)
 
     def clear_key(self, preset: str) -> None:
@@ -125,7 +150,7 @@ class AgentStore:
         """The agent this computer was set to, or None when nobody picked one yet."""
         found = _choice(_read(self._settings).get("agent"))
         # A provider Plural no longer has (Claude OAuth, gone in 0.4.10) leaves no agent chosen.
-        if found is None or preset(found.preset) is None:
+        if found is None or find_preset(found.preset) is None:
             return None
         return found
 

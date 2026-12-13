@@ -409,3 +409,20 @@ def test_with_nothing_picked_the_agent_is_the_first_agent_app_installed(tmp_path
     assert setup.current().preset == "claude_code"
     setup.store.choose(Choice(preset="codex_cli", model="gpt-6.1-sol"))
     assert setup.current() == Choice(preset="codex_cli", model="gpt-6.1-sol")
+
+
+def test_a_kept_key_goes_only_to_the_address_it_was_used_with(tmp_path: Path) -> None:
+    setup = AgentSetup(tmp_path, environ={})
+    setup.set_key("azure", SECRET)
+    first = Choice(preset="azure", model="gpt", base_url="https://mine.openai.azure.com/v1")
+    setup.use(first)
+    elsewhere = first.model_copy(update={"base_url": "https://elsewhere.example/v1"})
+    with pytest.raises(AgentSetupError, match="typed again"):
+        setup.config(elsewhere)
+    assert setup.config(first).api_key is not None
+    # Typed again, the key goes to the new address, and from then on only there.
+    assert setup.config(elsewhere, SECRET).base_url == "https://elsewhere.example/v1"
+    setup.set_key("azure", SECRET)
+    setup.use(elsewhere)
+    with pytest.raises(AgentSetupError, match="typed again"):
+        setup.config(first)

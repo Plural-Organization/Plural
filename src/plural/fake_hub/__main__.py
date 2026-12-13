@@ -59,13 +59,13 @@ def main() -> None:
     )
     options = parser.parse_args()
     url = f"http://127.0.0.1:{options.port}"
+    app = create_app(relays=tuple(options.relay), private_connectors=options.private_connectors)
     for account, data in options.link:
         try:
-            link_computer(data, url, account)
+            link_computer(data, url, account, key=app.state.hub.key)
         except ValueError as error:
             parser.error(str(error))
         print(f"{data} is signed in as {account}")
-    app = create_app(relays=tuple(options.relay), private_connectors=options.private_connectors)
     page = options.link[0][0] if options.link else "a_dev"
     origins = tuple(origin for origin, _ in options.origin)
     accounts = {origin: account for origin, account in options.origin if account}

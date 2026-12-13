@@ -6,6 +6,8 @@ import { Greeting } from "./room-channel";
 
 export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+// A new device of the host's waits for the person to answer the computer's dialog, which gives up after two minutes.
+const PAIRING_TIMEOUT_MS = 150_000;
 // Sealed and in base64 a message is a third longer, and the relay takes MAX_MESSAGE_BYTES.
 const MAX_PLAIN_BYTES = 3_100_000;
 
@@ -44,6 +46,8 @@ function openSocket(url: string): WebSocket {
 interface Pending {
   resolve: (envelope: Envelope) => void;
   reject: (error: Error) => void;
+  /** Gives up on the answer after `ms`, from now. */
+  wait: (ms: number) => void;
 }
 
 export class Wire {
@@ -71,6 +75,11 @@ export class Wire {
   /** The key to know the room's host by from now on; null on a connection that is not sealed. */
   get hostKey(): string | null {
     return this.seal?.hostKey ?? null;
+  }
+
+  /** The handshake that sealed this connection, which a device signs (ADR 0039); null when it is not sealed. */
+  get transcript(): Uint8Array | null {
+    return this.seal?.transcript ?? null;
   }
 
   private static connect(url: string, room: string): Promise<Wire> {
@@ -123,15 +132,20 @@ export class Wire {
       error: null,
       payload: payloadOf(command),
     };
-    const reply = new Promise<Envelope>((resolve, reject) => {
-      this.pending.set(envelope.id, { resolve, reject });
-    });
     // No answer in time means the link is dead: after a change of network a socket can stay open
     // without ever closing. Closing it ends the session's loop, which connects again.
-    const timer = setTimeout(() => {
-      this.settle(envelope.id, new ConnectionClosed("request timed out"));
-      this.close();
-    }, REQUEST_TIMEOUT_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        this.settle(envelope.id, new ConnectionClosed("request timed out"));
+        this.close();
+      }, ms);
+    };
+    const reply = new Promise<Envelope>((resolve, reject) => {
+      this.pending.set(envelope.id, { resolve, reject, wait });
+    });
+    wait(REQUEST_TIMEOUT_MS);
     try {
       const text = JSON.stringify(envelope);
       const [ack] = await Promise.all([reply, this.seal === null ? this.socket.send(text) : this.seal.send(text)]);
@@ -192,6 +206,8 @@ export class Wire {
       this.pending.get(envelope.re)?.resolve(envelope);
       return;
     }
+    // The host asks its computer whether this device may be the host: the hello is answered once the person did.
+    if (envelope.type === "session.pending" && envelope.payload.device === true) this.pending.forEach((request) => request.wait(PAIRING_TIMEOUT_MS));
     this.push(envelope);
   }
 
@@ -220,6 +236,7 @@ export class Wire {
 /** The sealed side of one connection (ADR 0037). Messages are counted, so both directions go one at a time, in order. */
 class Seal {
   hostKey: string | null = null;
+  transcript: Uint8Array | null = null;
   private channel: Channel | null = null;
   private sending: Promise<unknown> = Promise.resolve();
   private opening: Promise<unknown>;
@@ -244,6 +261,7 @@ class Seal {
     const met = await greeting.finish(parsed(await this.welcome));
     this.channel = met.channel;
     this.hostKey = met.hostKey;
+    this.transcript = met.transcript;
     this.ready();
   }
 

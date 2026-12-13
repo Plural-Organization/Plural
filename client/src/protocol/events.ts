@@ -733,6 +733,7 @@ export interface BriefingImportView {
  * via the `definition` "JoinPending".
  */
 export interface JoinPending {
+  device: boolean;
   type: "session.pending";
   waiting: number;
 }

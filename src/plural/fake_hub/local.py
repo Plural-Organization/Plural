@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from starlette.applications import Starlette
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
@@ -24,9 +25,12 @@ from plural.security.tokens import b64encode
 ACCOUNT_HEADER = b"x-plural-fake-account"
 
 
-def link_computer(data: Path, hub_url: str, account: str = "a_dev") -> None:
+def link_computer(
+    data: Path, hub_url: str, account: str = "a_dev", key: Ed25519PrivateKey | None = None
+) -> None:
     """Signs the computer whose data is in `data` in to the hub at `hub_url`. A computer signed
-    in anywhere else is left as it is."""
+    in anywhere else is left as it is. With the hub's `key` the certificate is signed, so a relay
+    that checks certificates against the hub (remote control) takes it."""
     store = AccountStore(data)
     held = store.load()
     if held is not None and held.accounts != hub_url:
@@ -38,7 +42,9 @@ def link_computer(data: Path, hub_url: str, account: str = "a_dev") -> None:
         iat=now,
         exp=now + timedelta(days=30),
     )
-    certificate = f"{b64encode(claims.model_dump_json().encode())}.{b64encode(b'unchecked')}"
+    body = claims.model_dump_json().encode()
+    signature = b"unchecked" if key is None else key.sign(body)
+    certificate = f"{b64encode(body)}.{b64encode(signature)}"
     store.save(
         Entitlement(
             accounts=hub_url,

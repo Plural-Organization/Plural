@@ -1,5 +1,6 @@
 """The sealed channel to a room's host (ADR 0037), and what a relay in the middle cannot do."""
 
+import base64
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,7 @@ from pydantic import ValidationError
 
 from plural.protocol.capability import SuccessionClaims
 from plural.protocol.sealed import FROM_GUEST, SealHello, SealWelcome
+from plural.security import device_proof
 from plural.security.channel import Channel, ChannelError, Ephemeral, Transcript
 from plural.security.room_channel import Greeting, RoomTranscript, UnexpectedHost, answer, follows
 from plural.security.succession import sign_succession
@@ -162,3 +164,12 @@ def test_a_hello_that_is_not_one_is_refused() -> None:
 def test_which_host_a_client_follows(case: dict[str, Any]) -> None:
     found = follows(case["expected"], case["key"], VECTORS["room"], case["successions"])
     assert found is case["follows"]
+
+
+def test_a_device_proof_matches_the_shared_vector() -> None:
+    device = VECTORS["device"]
+    transcript = base64.urlsafe_b64decode(device["transcript"] + "==")
+    assert device_proof.proves(device["key"], transcript, device["signature"])
+    assert not device_proof.proves(device["key"], transcript + b"x", device["signature"])
+    # A room's own handshake signature never passes for a device's.
+    assert not device_proof.proves(VECTORS["host_key"], transcript, VECTORS["welcome"]["signature"])

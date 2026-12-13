@@ -147,6 +147,7 @@ def test_the_chat_in_the_state_is_capped() -> None:
 
 class Wire:
     sealed = False
+    transcript: bytes | None = None
 
     def __init__(self, connection_id: str) -> None:
         self.id = connection_id

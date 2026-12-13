@@ -1,7 +1,7 @@
 // The computers this browser controls (ADR 0020): its own key, the computers it was paired with, and a pairing
 // link on its way through sign-in. Browser only: a device is a page that holds a key the computer paired.
 // The storage names are the first web client's, so a computer paired there stays paired.
-import { base64url, type PairedComputer } from "@plural/client";
+import { base64url, type DeviceKey, type PairedComputer } from "@plural/client";
 import { signingKey } from "./keystore";
 
 const LIST = "plural.computers";
@@ -74,6 +74,18 @@ export function forgetComputer(machine: string): PairedComputer[] {
 /** This browser's key for controlling computers, made once. The private half cannot be exported. */
 export function deviceKey(): Promise<CryptoKeyPair> {
   return signingKey(KEY, "This browser is too old to control a computer. Use a recent Chrome, Edge, Safari or Firefox over https.");
+}
+
+/** This browser's key, when the computer known by `hostKey` paired it: there it has host rights (ADR 0039). */
+export async function hostDevice(hostKey: string): Promise<DeviceKey | null> {
+  return pairedComputers().some((computer) => computer.key === hostKey) ? offeredDevice() : null;
+}
+
+/** This browser's key and name, offered to any host: a host whose computer does not know it asks there whether to
+ * pair it, if this is its own account, and ignores it otherwise. */
+export async function offeredDevice(): Promise<DeviceKey> {
+  const { publicKey, privateKey } = await deviceKey();
+  return { key: base64url(new Uint8Array(await crypto.subtle.exportKey("raw", publicKey))), privateKey, name: deviceName(navigator.userAgent) };
 }
 
 /** What the computer's pairing dialog shows for this browser: the start of its public key. */

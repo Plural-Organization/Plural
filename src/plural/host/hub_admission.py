@@ -78,6 +78,7 @@ class HubAdmission:
         urls: Iterable[str],
         banned: Iterable[str] = (),
         writers: Path | None = None,
+        owner: str | None = None,
         sweep_s: float = SWEEP_S,
         grace_s: float = 300.0,
         spacing_s: float = 1.0,
@@ -91,6 +92,8 @@ class HubAdmission:
         self._urls = frozenset(normalize_url(url) for url in urls)
         self._banned = set(banned)
         self._writers = writers
+        # The account this computer is signed in to: its holder may pair a new device (ADR 0039).
+        self.owner = owner
         self.sweep_s = sweep_s
         self._grace = timedelta(seconds=grace_s)
         # Reconnecting over and over must not spend the requests the hub allows this computer.

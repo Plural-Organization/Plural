@@ -159,6 +159,7 @@ class Operations:
                     "running": info.room in running,
                     "shared": info.shared,
                     "organization": info.organization,
+                    "local": info.local,
                     **(
                         {
                             "workspace": info.workspace,
@@ -230,12 +231,14 @@ class Operations:
         room: str,
         *,
         name: str,
+        here: bool,
         channel: str | None = None,
         relay_on_request: bool = False,
     ) -> tuple[dict[str, object], bool]:
         """Continue a saved session: the same history, in the folder it worked in. The flag says
         whether a host had to be started: one that already serves it is handed back instead.
-        `channel` shares it there; a host already running cannot be told, so it is refused."""
+        `channel` shares it there; a host already running cannot be told, so it is refused.
+        A session kept to this computer comes back the same way, and only for an app `here`."""
         if ROOM_ID.fullmatch(room) is None:
             raise Problem(400, "bad_session", "that is not a session id")
         for item in await self.running():
@@ -246,6 +249,8 @@ class Operations:
         info = await asyncio.to_thread(read_session, session_path(self._state, room))
         if info is None:
             raise Problem(404, "no_session", "this computer has no such session")
+        if info.local and (not here or channel is not None):
+            raise Problem(403, "local_only", "this session is kept to the computer itself")
         folder = await asyncio.to_thread(_existing_folder, info.workspace)
         if folder is None:
             raise Problem(409, "folder_missing", "the folder of this session is gone")
@@ -260,6 +265,7 @@ class Operations:
                 name=name,
                 agent=config,
                 relay_on_request=relay_on_request,
+                local=info.local,
                 resume=room,
                 channel=channel,
             )
@@ -277,7 +283,9 @@ class Operations:
             raise Problem(409, error.code, str(error)) from error
         return started.public(), True
 
-    async def set_agent(self, room: str, choice: Choice) -> str:
+    async def set_agent(self, room: str, choice: Choice, *, as_default: bool) -> str:
+        """The room's agent; `as_default` makes it this computer's too, which only the apps on
+        and at it decide: a paired device changes a room, never the computer's settings."""
         config = self.agent_config(choice)
         try:
             label = await self.rooms.set_agent(room, config)
@@ -287,7 +295,8 @@ class Operations:
             raise Problem(404, "no_room", "no such room")
         # The room comes back with it when continued; a new session starts with it too.
         self._remember_room_agent(room, choice)
-        self.agent.use(choice)
+        if as_default:
+            self.agent.use(choice)
         return label
 
     async def set_relay(self, room: str, *, on: bool) -> dict[str, object]:
@@ -367,7 +376,8 @@ class Operations:
                 raise Problem(409, "folder_missing", "the folder of this session is gone")
             room = UlidGenerator().new("r_")
             await write_session(self._state, item, room, host_name=name, now=datetime.now(UTC))
-        return await self.resume(room, name=name, relay_on_request=relay_on_request)
+        # Imports are asked for only by an app on this computer.
+        return await self.resume(room, name=name, here=True, relay_on_request=relay_on_request)
 
     async def delete_session(self, room: str) -> None:
         """Removes a saved session from this computer, ending it first when this daemon hosts it.

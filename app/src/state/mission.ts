@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { trackCommand } from "~/lib/analytics";
 import { clientInfo } from "~/platform";
+import { hostDevice } from "~/shell/computers";
 import {
   displayName,
   kindOf,
@@ -159,7 +160,7 @@ const RETRY_MAX_MS = 5 * 60_000;
 function ensureWatcher(target: Target): void {
   if (live.has(target.room) || watchers.has(target.room) || target.link === null) return;
   const link = target.link;
-  const connect = () => new SessionClient(link, { name: target.name, client: clientInfo() });
+  const connect = () => new SessionClient(link, { name: target.name, client: clientInfo(), device: hostDevice });
   const watcher: Watcher = { client: connect(), tool: null, status: "connecting", stop: () => undefined };
   let alive = true;
   let off: () => void = () => undefined;

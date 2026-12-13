@@ -1,6 +1,7 @@
 // The session's details beside the chat, as T3 Code's thread details panel sits beside a thread:
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
+import { shell } from "~/platform";
 import { canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
@@ -203,7 +204,8 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
                         <ShieldCheckIcon /> {approver ? t("Stop approving for me") : t("Let them approve for me")}
                       </MenuItem>
                     ) : null}
-                    {canBeTrusted(person) || trusted ? (
+                    {/* Trusting is danger mode for one person: turned on only at the computer (ADR 0039). */}
+                    {(canBeTrusted(person) && shell().kind === "desktop") || trusted ? (
                       <MenuItem
                         variant={trusted ? undefined : "destructive"}
                         onClick={() => {

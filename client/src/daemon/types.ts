@@ -100,8 +100,9 @@ export interface RemoteStatus {
   /** Whether the computer is on the relay right now. */
   connected: boolean;
   computer: string;
-  devices: { key: string; name: string; added_at: string }[];
-  projects: { id: string; name: string; path: string }[];
+  devices: { key: string; name: string; added_at: string; expires_at: string | null; last_seen: string | null }[];
+  // The whole path only for the apps on the computer itself.
+  projects: { id: string; name: string; path?: string }[];
 }
 
 // The agent a computer runs, as the daemon reports it (`GET /v1/agent`). A client keeps no list of providers.

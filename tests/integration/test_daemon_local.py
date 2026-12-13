@@ -411,3 +411,18 @@ async def test_the_app_starts_a_room_off_the_relay_until_it_is_opened(tmp_path: 
         asked = ["--relay-on-request" in arguments for arguments in daemon.host_arguments()]
         assert asked == [True, True, False]
         assert not any("--local" in arguments for arguments in daemon.host_arguments())
+
+
+async def test_a_session_kept_to_this_computer_comes_back_only_here(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    await keep_session(tmp_path / "state", "r_local1", workspace=project, local=True)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, body, _ = await daemon.call(
+            "POST", "/v1/sessions/r_local1/resume", ticket=daemon.ticket()
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+        assert daemon.host_arguments() == []
+        status, _ = await daemon.local("POST", "/v1/sessions/r_local1/resume")
+        assert status == 201
+        assert "--local" in daemon.host_arguments()[-1]

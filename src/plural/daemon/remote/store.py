@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 FOLDER: Final = "remote"
 OFFER_TTL: Final = timedelta(minutes=5)
+# A browser's key sits in a page our server sends, so its pairing lapses (ADR 0039).
+WEB_DEVICE_TTL: Final = timedelta(days=30)
 MAX_DEVICES: Final = 10
 MAX_PROJECTS: Final = 50
 
@@ -24,11 +26,23 @@ class RemoteStoreError(Exception):
 
 
 class Device(BaseModel):
+    """A device with host rights on this computer: remote control and its rooms (ADR 0039)."""
+
     model_config = ConfigDict(frozen=True)
 
     key: str
     name: str
     added_at: datetime
+    # `web`: a browser's key, which lapses. `computer`: another computer's own host key.
+    kind: Literal["web", "computer"] = "web"
+    # The account it was paired under, when the pairing knew it. A hub pass must name the same one.
+    account: str | None = None
+    # None only for a device paired before 0.4.10, until the daemon gives it its 30 days.
+    expires_at: datetime | None = None
+    last_seen: datetime | None = None
+
+    def valid(self, now: datetime) -> bool:
+        return self.expires_at is None or self.expires_at > now
 
 
 class Project(BaseModel):
@@ -51,6 +65,11 @@ class RemoteState(BaseModel):
 
     def device(self, key: str) -> Device | None:
         return next((item for item in self.devices if item.key == key), None)
+
+    def paired(self, key: str, now: datetime) -> bool:
+        """Whether the device may control this computer: in the list, and not lapsed."""
+        device = self.device(key)
+        return device is not None and device.valid(now)
 
     def project(self, project_id: str) -> Project | None:
         return next((item for item in self.projects if item.id == project_id), None)
@@ -108,8 +127,23 @@ class RemoteStore:
     def set_enabled(self, enabled: bool) -> None:
         self._change(lambda state: state.model_copy(update={"enabled": enabled}))
 
-    def add_device(self, key: str, name: str) -> None:
-        device = Device(key=key, name=name, added_at=self._clock())
+    def add_device(
+        self,
+        key: str,
+        name: str,
+        *,
+        kind: Literal["web", "computer"] = "web",
+        account: str | None = None,
+    ) -> None:
+        now = self._clock()
+        device = Device(
+            key=key,
+            name=name,
+            added_at=now,
+            kind=kind,
+            account=account,
+            expires_at=now + WEB_DEVICE_TTL if kind == "web" else None,
+        )
 
         def add(state: RemoteState) -> RemoteState:
             others = tuple(item for item in state.devices if item.key != key)
@@ -118,6 +152,45 @@ class RemoteStore:
             return state.model_copy(update={"devices": (*others, device)})
 
         self._change(add)
+
+    def date_devices(self) -> None:
+        """Devices paired before 0.4.10 were browsers: they get 30 days from now."""
+        until = self._clock() + WEB_DEVICE_TTL
+
+        def date(state: RemoteState) -> RemoteState:
+            if all(item.kind != "web" or item.expires_at for item in state.devices):
+                return state
+            devices = tuple(
+                item.model_copy(update={"expires_at": until})
+                if item.kind == "web" and item.expires_at is None
+                else item
+                for item in state.devices
+            )
+            return state.model_copy(update={"devices": devices})
+
+        self._change(date)
+
+    def now(self) -> datetime:
+        return self._clock()
+
+    def seen(self, key: str) -> None:
+        now = self._clock()
+
+        def touch(state: RemoteState) -> RemoteState:
+            devices = tuple(
+                item.model_copy(update={"last_seen": now}) if item.key == key else item
+                for item in state.devices
+            )
+            return state.model_copy(update={"devices": devices})
+
+        self._change(touch)
+
+    def changed_at(self) -> int | None:
+        """When the list last changed, to notice a revocation without reading it."""
+        try:
+            return (self._folder / "state.json").stat().st_mtime_ns
+        except OSError:
+            return None
 
     def revoke(self, which: str) -> Device | None:
         """Removes the device with this key or name."""
