@@ -3,6 +3,10 @@ import type { JoinLink } from "@plural/client";
 const ROOMS_KEY = "plural.rooms";
 const NAME_KEY = "plural.name";
 const ROOM_LIMIT = 8;
+// The keys rooms are known by, apart from the passes: a room whose pass made way for newer ones is still
+// known by its key, so a link without one cannot have it taken on trust.
+const KEYS_KEY = "plural.hostKeys";
+const KEY_LIMIT = 500;
 
 export interface SavedRoom {
   room: string;
@@ -36,7 +40,21 @@ export function savedRooms(): SavedRoom[] {
   return Array.isArray(rooms) ? rooms.filter(isSavedRoom) : [];
 }
 
+/** The key this room's host proved here, or a link from the host gave, if any. */
+export function knownKey(room: string): string | null {
+  const keys = read<unknown>(KEYS_KEY, {});
+  const key = typeof keys === "object" && keys !== null ? (keys as Record<string, unknown>)[room] : undefined;
+  return typeof key === "string" ? key : (savedRooms().find((saved) => saved.room === room)?.key ?? null);
+}
+
+function keepKey(room: string, key: string): void {
+  const keys = read<unknown>(KEYS_KEY, {});
+  const others = Object.entries(typeof keys === "object" && keys !== null ? (keys as Record<string, unknown>) : {}).filter(([name, value]) => name !== room && typeof value === "string");
+  write(KEYS_KEY, Object.fromEntries([...others.slice(-(KEY_LIMIT - 1)), [room, key]]));
+}
+
 export function rememberRoom(link: Pick<JoinLink, "room" | "url" | "key">, token: string, name: string): void {
+  if (link.key) keepKey(link.room, link.key);
   const others = savedRooms().filter((room) => room.room !== link.room);
   const next: SavedRoom = { room: link.room, url: link.url, token, name, savedAt: Date.now(), key: link.key };
   write(ROOMS_KEY, [next, ...others].slice(0, ROOM_LIMIT));
@@ -44,12 +62,14 @@ export function rememberRoom(link: Pick<JoinLink, "room" | "url" | "key">, token
 
 /** The host gave this person a new link, so the room is known by the key in it from now on. */
 export function trustKey(room: string, key: string): void {
+  keepKey(room, key);
   write(
     ROOMS_KEY,
     savedRooms().map((saved) => (saved.room === room ? { ...saved, key } : saved)),
   );
 }
 
+/** Drops the pass; the key the room is known by stays. */
 export function forgetRoom(room: string): void {
   write(
     ROOMS_KEY,
