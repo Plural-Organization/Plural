@@ -1723,6 +1723,7 @@ export const ru: Record<string, string> = {
   "{path} is outside this session's folder, and only its own files open here.": "{path} лежит вне папки этой сессии, а здесь открываются только её файлы.",
   "{path} could not be opened.": "Не удалось открыть {path}.",
   "Open in {editor}": "Открыть в {editor}",
+  "The folder did not open: {problem}": "Папка не открылась: {problem}",
   "{editor} did not open: {problem}": "{editor} не открылся: {problem}",
   "Open in another editor": "Открыть в другом редакторе",
   "Live sessions": "Живые сессии",

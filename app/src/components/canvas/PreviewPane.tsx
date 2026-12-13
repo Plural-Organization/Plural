@@ -293,7 +293,7 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
               ref={frame}
               title={t("Preview of {title}", { title: preview.title })}
               src={safeFrame(address)}
-              sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+              sandbox="allow-scripts allow-forms allow-same-origin"
               onLoad={loaded}
               className="origin-top-left border-0 [:root[data-resizing]_&]:pointer-events-none"
               style={{ width: frameWidth, height: frameHeight, transform: scale === 1 ? undefined : `scale(${scale})` }}

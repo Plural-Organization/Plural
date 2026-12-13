@@ -8,6 +8,7 @@ import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from 
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
+import { isSignInUrl } from "./links";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
@@ -187,7 +188,8 @@ function createWindow(): BrowserWindow {
       setTimeout(() => void window.webContents.capturePage().then((image) => writeFileSync(capture, image.toPNG())), Number(process.env["PLURAL_GUI_CAPTURE_MS"] ?? 4000));
     });
   }
-  // Links the agent writes open in the browser, never inside the app.
+  // Links the agent writes open in the browser, never inside the app. Only the app's own page can ask: every frame
+  // in it is sandboxed without `allow-popups`, since the details here do not say which frame asked.
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
@@ -290,11 +292,22 @@ ipcMain.handle("plural:mcp-registry", async (_event, query: string, cursor: stri
 // where a room works.
 async function sessionFolder(room: string): Promise<string> {
   if (!started.has(room)) throw new Error("this app does not host that session");
+  return roomFolder(room);
+}
+// The folder a room hosted on this computer works in, a terminal's room too; with `saved`, also a stopped room's
+// that this computer keeps (the daemon says where it worked only on the app's own socket).
+async function roomFolder(room: string, saved = false): Promise<string> {
   const reply = await sendStarting({ method: "GET", path: "/v1/rooms" });
   const rooms = (reply.body as { rooms?: { room?: unknown; project?: { path?: unknown } }[] } | undefined)?.rooms ?? [];
   const path = rooms.find((item) => item.room === room)?.project?.path;
-  if (typeof path !== "string") throw new Error("the engine does not know where that session works");
-  return path;
+  if (typeof path === "string") return path;
+  if (saved) {
+    const kept = await sendStarting({ method: "GET", path: "/v1/sessions" });
+    const sessions = (kept.body as { sessions?: { room?: unknown; workspace?: unknown }[] } | undefined)?.sessions ?? [];
+    const workspace = sessions.find((item) => item.room === room)?.workspace;
+    if (typeof workspace === "string") return workspace;
+  }
+  throw new Error("the engine does not know where that session works");
 }
 // One of the folder's repositories, named by its path in it; "" is the folder itself.
 async function repository(room: string, repo: string): Promise<string> {
@@ -336,18 +349,20 @@ ipcMain.handle("plural:git-drop-stash", async (_event, room: string, repo: strin
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));
-// Shows a folder in Finder without opening anything in it (an app bundle, a script).
-ipcMain.handle("plural:reveal", (_event, folder: unknown) => {
-  if (typeof folder !== "string" || folder === "" || !isAbsolute(folder)) return "not a folder";
+// Shows a room's folder in Finder without opening anything in it (an app bundle, a script). The page names the
+// room; the daemon says which folder that is, so no other folder can be named.
+ipcMain.handle("plural:reveal", async (_event, room: unknown) => {
+  let folder: string;
   try {
-    if (!statSync(folder).isDirectory()) return "not a folder";
+    folder = await roomFolder(String(room), true);
+    if (!isAbsolute(folder) || !statSync(folder).isDirectory()) return "not a folder";
   } catch {
     return "not a folder";
   }
   shell.showItemInFolder(folder);
   return "";
 });
-// The code editors on this computer, and a session's folder or file opened in one of them.
+// The code editors on this computer, and a room's folder or a file of it opened in one of them.
 // Each with its own icon, read from the app installed here: nothing of theirs ships with Plural.
 const editorIcons = new Map<string, string | null>();
 async function editorIcon(path: string): Promise<string | null> {
@@ -370,7 +385,10 @@ async function editorIcon(path: string): Promise<string | null> {
   return icon;
 }
 ipcMain.handle("plural:editors", async () => Promise.all(installedEditors().map(async ({ id, name, path }) => ({ id, name, icon: await editorIcon(path) }))));
-ipcMain.handle("plural:open-in-editor", (_event, id: unknown, folder: unknown, file: unknown, line: unknown) => openInEditor(id, folder, file, line));
+ipcMain.handle("plural:open-in-editor", async (_event, id: unknown, room: unknown, file: unknown, line: unknown) => {
+  const folder = await roomFolder(String(room), true).catch(() => null);
+  return folder === null ? "not a folder" : openInEditor(id, folder, file, line);
+});
 // A picture from the chat, as the page has it: checked to be a picture by its bytes, kept to the
 // host's size limit, and named after its file without any folder in the name.
 const IMAGE_BYTES = 25_000_000;
@@ -403,7 +421,9 @@ ipcMain.handle("plural:image-open", async (_event, name: unknown, data: unknown)
 });
 ipcMain.handle("plural:open-url", (_event, url: string) => (/^https:\/\/(t\.me|plrl\.host|github\.com|skills\.sh|docs\.plrl\.host)\//.test(url) ? shell.openExternal(url) : undefined));
 const login = new Login();
-const INSTALL = "curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/install.sh | sh";
+// The installer as it was released with this version of the app, not whatever `main` holds today, installing the
+// engine of the same version.
+const INSTALL = `curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/v${app.getVersion()}/install.sh | PLURAL_VERSION=${app.getVersion()} sh`;
 ipcMain.handle("plural:engine", async () => {
   const found = await engine();
   // A check that failed says nothing about the account.
@@ -420,7 +440,7 @@ ipcMain.handle("plural:install-engine", () => {
 });
 ipcMain.handle("plural:login", () => {
   login.start((event) => {
-    if (event.url) void shell.openExternal(event.url);
+    if (isSignInUrl(event.url)) void shell.openExternal(event.url!);
     main?.webContents.send("plural:login-event", event);
   });
 });

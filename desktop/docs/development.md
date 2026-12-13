@@ -85,6 +85,7 @@ electron-builder writes `Plural-Code-arm64.dmg` and `Plural-Code-x64.dmg`, with 
 - App id `host.plrl.desktop`, product name Plural, icon and DMG background from `build/`.
 - `mac.artifactName` is `Plural-Code-${arch}.${ext}`. Download links elsewhere point at `releases/latest/download/Plural-Code-<arch>.dmg`, so keep these names.
 - `mac.identity: "-"`: the app is signed ad hoc. It is not signed with a Developer ID and not notarized yet, and `hardenedRuntime` is off. People who download it have to approve it the first time (right-click, Open, or System Settings, Privacy and Security).
+- `electronFuses` turns off what would let another program run code as the app: `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and `--inspect`. The app loads only from `app.asar`, and checks it against the hash in `Info.plist`, which works with the ad hoc signature. `npx @electron/fuses read --app release/mac-arm64/Plural.app` shows them.
 - The speech helper `dist-electron/plural-speech` ships as an extra resource, outside the asar archive, because macOS asks for speech permission in its name.
 - `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` are the sentences macOS shows when it asks.
 

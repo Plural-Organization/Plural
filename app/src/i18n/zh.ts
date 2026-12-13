@@ -1723,6 +1723,7 @@ export const zh: Record<string, string> = {
   "{path} is outside this session's folder, and only its own files open here.": "{path} 在此会话的文件夹之外，这里只能打开会话自己的文件。",
   "{path} could not be opened.": "无法打开 {path}。",
   "Open in {editor}": "在 {editor} 中打开",
+  "The folder did not open: {problem}": "文件夹无法打开：{problem}",
   "{editor} did not open: {problem}": "{editor} 未能打开：{problem}",
   "Open in another editor": "在其他编辑器中打开",
   "Live sessions": "实时会话",
