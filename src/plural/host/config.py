@@ -13,7 +13,8 @@ from plural.agent.providers.preset import Adapter
 from plural.protocol.hub import RoomVisibility
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 
-# The relay every room goes through, unless --local keeps it on this machine.
+# The relay every room goes through, unless --local keeps it on this machine. PLURAL_RELAY in
+# client/src/remote/computer.ts must change with it.
 DEFAULT_RELAY_URL = "wss://relay.plrl.host"
 # The gateway a chat service (Claude, ChatGPT, Grok) sends chats through. --local turns it off.
 DEFAULT_MCP_URL = "https://mcp.plrl.host"

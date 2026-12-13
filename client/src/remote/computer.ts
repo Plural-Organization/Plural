@@ -33,12 +33,23 @@ export function pairingFragment(pairing: Pairing): string {
   return PAIR_PREFIX + base64url(new TextEncoder().encode(JSON.stringify({ machine, key, secret, relay, name })));
 }
 
-/** A relay this device may send its ticket to: `wss://`, or `ws://` only to a relay on this machine. */
-function secureRelay(relay: string): boolean {
-  if (relay.startsWith("wss://")) return true;
-  if (!relay.startsWith("ws://")) return false;
-  const host = new URL(relay).hostname;
-  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+/** Plural's relay, the only one a computer pairs through outside development (PLURAL_RELAY_URL). */
+export const PLURAL_RELAY = "wss://relay.plrl.host"; // DEFAULT_RELAY_URL in src/plural/host/config.py must change with it.
+
+/** A pairing or a paired computer naming a relay this device does not send its ticket to. */
+export class ForeignRelay extends RemoteError {
+  constructor(readonly host: string) {
+    super("foreign_relay", `This link points to another relay: ${host}.`);
+  }
+}
+
+/** Throws unless the relay is Plural's, or one on this machine (`ws://` or `wss://`) for development. */
+function checkRelay(relay: string): void {
+  const url = new URL(relay);
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  if (url.protocol !== "wss:" && url.protocol !== "ws:") throw new RemoteError("damaged", "Not a relay address.");
+  if (loopback || (url.protocol === "wss:" && url.origin === PLURAL_RELAY)) return;
+  throw new ForeignRelay(url.host);
 }
 
 export async function parsePairing(fragment: string): Promise<Pairing | null> {
@@ -47,9 +58,12 @@ export async function parsePairing(fragment: string): Promise<Pairing | null> {
     const found = JSON.parse(new TextDecoder().decode(fromBase64url(fragment.slice(PAIR_PREFIX.length)))) as Record<string, unknown>;
     const { machine, key, secret, relay, name } = found;
     if (typeof machine !== "string" || typeof key !== "string" || typeof secret !== "string" || typeof relay !== "string" || typeof name !== "string") return null;
-    if (!secureRelay(relay) || (await machineId(key)) !== machine) return null;
+    if ((await machineId(key)) !== machine) return null;
+    checkRelay(relay);
     return { machine, key, secret, relay: trimEndChar(relay, "/"), name };
-  } catch {
+  } catch (error) {
+    // A link to someone else's relay is said as such, before any ticket is asked for.
+    if (error instanceof ForeignRelay) throw error;
     return null;
   }
 }
@@ -130,6 +144,8 @@ function inbox(socket: RemoteSocket) {
 export async function connectComputer(options: ConnectOptions): Promise<Computer> {
   const { computer, device, pair } = options;
   const open = options.open ?? ((url: string) => new WebSocket(url) as unknown as RemoteSocket);
+  // The ticket lets whoever holds it act as this account at the relay: it goes to ours only.
+  checkRelay(computer.relay);
   const ticket = await options.ticket();
   const socket = open(`${computer.relay}/computer/${computer.machine}/device`);
   const messages = inbox(socket);

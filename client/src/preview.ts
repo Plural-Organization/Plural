@@ -10,7 +10,8 @@ export type PreviewInput =
   | { ok: true; command: PreviewSet; external: boolean; label: string }
   | { ok: false; reason: "empty" | "long" | "scheme" | "credentials" | "host" | "port" };
 
-const LOOPBACK = /^(localhost|.*\.localhost|127(\.\d{1,3}){3}|\[::1?\]|0\.0\.0\.0)$/i;
+// `[::ffff:7f00:1]` is how a URL writes 127.0.0.1 mapped into IPv6.
+const LOOPBACK = /^(localhost|.*\.localhost|127(\.\d{1,3}){3}|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|0\.0\.0\.0)$/i;
 
 export function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK.test(hostname.replace(/\.$/, ""));
@@ -57,6 +58,17 @@ export function parsePreviewInput(text: string): PreviewInput {
 export function normalizePreview(preview: PreviewView | null | undefined): PreviewView | null {
   if (!preview) return null;
   return { ...preview, path: preview.path ?? "/", url: preview.url ?? null, by_agent: preview.by_agent ?? false };
+}
+
+/** A site on the internet, which each viewer's browser loads itself. A host names its own server by port,
+ * so a `url` on loopback (or one that does not parse) is never loaded as a site on a guest's computer. */
+export function externalPreview(preview: PreviewView): boolean {
+  if (preview.url === null) return false;
+  try {
+    return !isLoopbackHost(new URL(preview.url).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** A site loads from its own address for everyone; the host's own server from this computer. */
