@@ -124,6 +124,39 @@ async def test_a_guest_that_does_not_read_is_closed_once_it_holds_too_many_bytes
         assert await alive(host)
 
 
+async def test_the_budget_counts_bytes_not_characters(monkeypatch: pytest.MonkeyPatch) -> None:
+    stall(monkeypatch, "/r_u")
+    async with running_relay(RelayLimits(guest_queue_bytes=100_000)) as relay:
+        host = await relay.host("r_u")
+        await settle(relay, 1)
+        guest = await relay.guest("r_u")
+        conn = await first_conn(host, guest)
+        # 30 000 characters, 60 000 bytes each; the first is being sent, two more are held.
+        for _ in range(3):
+            await host.send(RelayFrame(conn=conn, data="é" * 30_000).model_dump_json())
+        assert await closed_with(guest) == CLOSE_SLOW
+
+
+async def test_a_close_that_cannot_wait_behind_a_full_queue_says_the_guest_was_slow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stall(monkeypatch, "/r_w")
+    async with running_relay(RelayLimits(guest_queue=2)) as relay:
+        host = await relay.host("r_w")
+        await settle(relay, 1)
+        guest = await relay.guest("r_w")
+        conn = await first_conn(host, guest)
+        unread = RelayFrame(conn=conn, data="unread").model_dump_json()
+        await host.send(unread)
+        await asyncio.sleep(0.2)
+        # One is being sent, two fill the queue: the close has no room behind them.
+        await host.send(unread)
+        await host.send(unread)
+        await asyncio.sleep(0.2)
+        await host.send(RelayClosed(conn=conn).model_dump_json())
+        assert await closed_with(guest) == CLOSE_SLOW
+
+
 async def test_a_host_that_does_not_read_turns_guests_away_once_it_holds_too_many_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

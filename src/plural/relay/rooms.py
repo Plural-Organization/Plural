@@ -110,26 +110,28 @@ class Outbox:
 
     def __init__(self, socket: WebSocket, size: int, budget: int) -> None:
         self._socket = socket
-        self._queue: asyncio.Queue[str | int] = asyncio.Queue(maxsize=size)
-        # Counted in characters: frames are JSON around sealed base64, so about one byte each.
+        # Each message with its size in bytes, or a close code.
+        self._queue: asyncio.Queue[tuple[str, int] | int] = asyncio.Queue(maxsize=size)
         self._budget = budget
         self._held = 0
         self._closed = False
         self._task = asyncio.create_task(self._pump())
 
     def push(self, text: str) -> bool:
-        if self._closed or self._held + len(text) > self._budget:
+        size = len(text.encode())
+        if self._closed or self._held + size > self._budget:
             return False
         try:
-            self._queue.put_nowait(text)
+            self._queue.put_nowait((text, size))
         except asyncio.QueueFull:
             return False
-        self._held += len(text)
+        self._held += size
         return True
 
     def close(self, code: int, *, flush: bool = False) -> None:
         """Closes the socket after what is queued with `flush` (a host's last word to a guest),
-        else at once, dropping what is queued."""
+        else at once, dropping what is queued. A queue too full to wait behind closes at once as
+        slow."""
         if self._closed:
             return
         self._closed = True
@@ -137,7 +139,7 @@ class Outbox:
             try:
                 self._queue.put_nowait(code)
             except asyncio.QueueFull:
-                pass
+                code = CLOSE_SLOW
             else:
                 return
         self._task.cancel()
@@ -156,8 +158,9 @@ class Outbox:
                 if isinstance(item, int):
                     await self._socket.close(item)
                     return
-                self._held -= len(item)
-                await self._socket.send_text(item)
+                text, size = item
+                self._held -= size
+                await self._socket.send_text(text)
 
     async def _close(self, code: int) -> None:
         with suppress(WebSocketDisconnect, RuntimeError):
