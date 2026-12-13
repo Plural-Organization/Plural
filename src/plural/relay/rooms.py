@@ -18,6 +18,7 @@ from starlette.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from plural.protocol.relay import (
+    MAX_RELAY_FRAME_BYTES,
     RELAY_MESSAGES,
     RelayClosed,
     RelayFrame,
@@ -424,10 +425,12 @@ class Rooms:
                 if not bucket.take():
                     await socket.close(CLOSE_RATE_LIMITED)
                     return
+                frame = RelayFrame(conn=connection_id, data=text).model_dump_json()
+                if len(frame.encode()) > MAX_RELAY_FRAME_BYTES:
+                    await socket.close(CLOSE_TOO_LARGE)
+                    return
                 host = room.current_host()
-                if host is None or not host.push(
-                    RelayFrame(conn=connection_id, data=text).model_dump_json()
-                ):
+                if host is None or not host.push(frame):
                     await socket.close(CLOSE_NO_HOST)
                     return
         except WebSocketDisconnect:
@@ -481,9 +484,12 @@ class Rooms:
             ],
             body=base64.b64encode(body).decode(),
         )
+        frame = forwarded.model_dump_json()
+        if len(frame.encode()) > MAX_RELAY_FRAME_BYTES:
+            return PlainTextResponse("the request is too large for a preview", 413)
         waiting: asyncio.Queue[RelayHttpReply | None] = asyncio.Queue(maxsize=64)
         room.requests[request_id] = waiting
-        if not room.host.push(forwarded.model_dump_json()):
+        if not room.host.push(frame):
             room.requests.pop(request_id, None)
             return PlainTextResponse("the host is busy, retry shortly", 503)
         first = await self._next_part(room, request_id, waiting)

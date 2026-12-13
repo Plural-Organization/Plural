@@ -11,6 +11,12 @@ from plural.protocol.models import Model
 USER_AGENT = f"plural/{__version__}"
 AGENT_PREFIXES = ("plural/", "plural-client")
 
+# The most the relay sends a host or a computer in one message, checked on the serialized frame: a
+# guest's text grows when wrapped (a control character is six bytes in JSON). Hosts read
+# HOST_MAX_MESSAGE_BYTES, which leaves room above it, and released hosts read 8 MiB.
+MAX_RELAY_FRAME_BYTES = 6 * 1024 * 1024
+HOST_MAX_MESSAGE_BYTES = MAX_RELAY_FRAME_BYTES + 2 * 1024 * 1024
+
 
 class RelayOpen(Model):
     type: Literal["relay.open"] = "relay.open"

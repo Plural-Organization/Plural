@@ -17,7 +17,7 @@ import structlog
 from pydantic import ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from plural.protocol.relay import RELAY_MESSAGES, RelayClosed, RelayFrame
+from plural.protocol.relay import MAX_RELAY_FRAME_BYTES, RELAY_MESSAGES, RelayClosed, RelayFrame
 from plural.protocol.remote import (
     ComputerChallenge,
     ComputerConnect,
@@ -216,6 +216,9 @@ class Computers:
                     await socket.close(CLOSE_RATE_LIMITED)
                     return
                 frame = RelayFrame(conn=connection, data=text).model_dump_json()
+                if len(frame.encode()) > MAX_RELAY_FRAME_BYTES:
+                    await socket.close(CLOSE_TOO_LARGE)
+                    return
                 if not computer.outbox.push(frame):
                     await socket.close(CLOSE_NO_HOST)
                     return
