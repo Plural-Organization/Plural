@@ -4,6 +4,7 @@ import pytest
 
 from plural.agent.sandbox import local
 from plural.agent.sandbox.local import LocalBackend
+from plural.agent.tools.core import bash
 from plural.agent.tools.streaming import MAX_BATCH_LINES, MAX_STREAMED_CHARS, LineStream
 
 
@@ -120,3 +121,28 @@ async def test_bash_reads_no_profile_or_rc_file(tmp_path: Path) -> None:
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
     result = await LocalBackend().run('echo "[$LEAKED]"', cwd=tmp_path, env=env, timeout=10)
     assert result.output.strip() == "[]"
+
+
+def test_the_login_shell_path_is_read_once_and_given_to_bash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell = tmp_path / "fake-shell"
+    shell.write_text(
+        '#!/bin/sh\necho "welcome from the profile"\nPATH=/login/bin:/usr/bin\neval "$2"\n'
+    )
+    shell.chmod(0o755)
+    found = bash.login_path(str(shell))
+    assert found == "/login/bin:/usr/bin"
+    monkeypatch.setattr(bash, "_login_path", None)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert bash.sandbox_env()["PATH"] == "/usr/bin:/bin"
+    bash.use_login_path(found)
+    assert bash.sandbox_env()["PATH"] == "/login/bin:/usr/bin"
+
+
+def test_a_slow_or_broken_login_shell_leaves_the_hosts_path(tmp_path: Path) -> None:
+    slow = tmp_path / "slow-shell"
+    slow.write_text("#!/bin/sh\nsleep 5\n")
+    slow.chmod(0o755)
+    assert bash.login_path(str(slow), timeout=0.2) is None
+    assert bash.login_path(str(tmp_path / "missing")) is None

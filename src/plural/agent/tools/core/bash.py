@@ -1,5 +1,6 @@
 import asyncio
 import os
+import subprocess
 from dataclasses import dataclass
 from typing import Final
 
@@ -16,8 +17,42 @@ SAFE_ENV_KEYS: Final = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "USER", "SHELL
 MAX_BACKGROUND: Final = 8
 
 
+LOGIN_PATH_TIMEOUT_S: Final = 5.0
+# The PATH the person's login shell sets up (nvm, cargo, pyenv), read once when the host starts:
+# commands run without profile files, so they would not get it otherwise.
+_login_path: str | None = None
+
+
+def login_path(shell: str | None = None, *, timeout: float = LOGIN_PATH_TIMEOUT_S) -> str | None:
+    """The login shell's PATH, or None when it cannot be read in time."""
+    shell = shell or os.environ.get("SHELL") or "/bin/sh"
+    try:
+        done = subprocess.run(
+            [shell, "-lc", 'printf "\\n%s" "$PATH"'],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            start_new_session=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # What a profile prints comes first; the PATH is the last line.
+    found = done.stdout.rsplit("\n", 1)[-1].strip()
+    return found if done.returncode == 0 and found else None
+
+
+def use_login_path(path: str | None) -> None:
+    global _login_path
+    _login_path = path
+
+
 def sandbox_env() -> dict[str, str]:
-    return {key: value for key in SAFE_ENV_KEYS if (value := os.environ.get(key)) is not None}
+    env = {key: value for key in SAFE_ENV_KEYS if (value := os.environ.get(key)) is not None}
+    if _login_path:
+        env["PATH"] = _login_path
+    return env
 
 
 class BashArgs(ToolArgs):
