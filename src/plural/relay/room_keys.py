@@ -55,7 +55,11 @@ class RoomKeys:
         max_per_account: int = MAX_PER_ACCOUNT,
     ) -> None:
         self._db = db
-        self._held = held or {}
+        self._held: dict[str, Holder] = {}
+        # Each account's rooms, so holding one more does not look through every account's.
+        self._by_account: dict[str, set[str]] = {}
+        for room, holder in (held or {}).items():
+            self._put(room, holder)
         self._clock = clock
         self._kept_s = kept_s
         self._max_per_account = max_per_account
@@ -90,7 +94,7 @@ class RoomKeys:
     def get(self, room: str) -> Holder | None:
         holder = self._held.get(room)
         if holder is not None and self._clock() - holder.seen_at > self._kept_s:
-            del self._held[room]
+            self._remove(room)
             return None
         return holder
 
@@ -99,12 +103,13 @@ class RoomKeys:
         now = self._clock()
         stale = [] if now - self._pruned_at < PRUNE_EVERY_S else self._expired(now)
         for gone in stale:
-            del self._held[gone]
+            self._remove(gone)
         overflow = self._overflow(room, account)
         for gone in overflow:
-            del self._held[gone]
+            self._remove(gone)
         stale += overflow
-        holder = self._held[room] = Holder(key, account, now)
+        holder = Holder(key, account, now)
+        self._put(room, holder)
         if self._db is None:
             return
         try:
@@ -126,24 +131,37 @@ class RoomKeys:
 
     def _overflow(self, room: str, account: str) -> list[str]:
         """The account's least recently seen rooms past its limit, counting `room` as held."""
-        # shortcut: scans every holder per hold; index by account if the table reaches millions.
         others = sorted(
-            (held.seen_at, other)
-            for other, held in self._held.items()
-            if held.account == account and other != room
+            (self._held[other].seen_at, other)
+            for other in self._by_account.get(account, set())
+            if other != room
         )
         excess = len(others) + 1 - self._max_per_account
         return [other for _, other in others[: max(0, excess)]]
 
     async def forget(self, room: str) -> None:
         """The room went to a host without an account: nobody holds it past the relay's memory."""
-        if self._held.pop(room, None) is None or self._db is None:
+        if self._remove(room) is None or self._db is None:
             return
         try:
             await self._db.execute("DELETE FROM rooms WHERE room = ?", (room,))
             await self._db.commit()
         except aiosqlite.Error:
             log.exception("relay.room_keys_write_failed", room=room)
+
+    def _put(self, room: str, holder: Holder) -> None:
+        self._remove(room)
+        self._held[room] = holder
+        self._by_account.setdefault(holder.account, set()).add(room)
+
+    def _remove(self, room: str) -> Holder | None:
+        holder = self._held.pop(room, None)
+        if holder is not None:
+            rooms = self._by_account[holder.account]
+            rooms.discard(room)
+            if not rooms:
+                del self._by_account[holder.account]
+        return holder
 
     async def close(self) -> None:
         if self._db is not None:

@@ -276,3 +276,16 @@ async def test_rooms_nobody_came_back_to_are_pruned_while_the_relay_runs(tmp_pat
             assert [row[0] for row in await cursor.fetchall()] == ["r_new"]
     finally:
         await keys.close()
+
+
+async def test_a_room_that_moved_to_another_account_counts_only_there() -> None:
+    clock = Clock()
+    keys = RoomKeys(clock=clock, max_per_account=2)
+    await keys.hold("r_moved", "k", "a_one")
+    clock.advance(1)
+    await keys.hold("r_moved", "k", "a_two")
+    for number in range(2):
+        clock.advance(1)
+        await keys.hold(f"r_{number}", "k", "a_one")
+    assert keys.get("r_moved") is not None
+    assert keys.get("r_0") is not None
