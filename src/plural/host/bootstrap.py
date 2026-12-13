@@ -129,6 +129,10 @@ class Host:
     invites: InviteBook
     room_link: RoomLink
     host_token: str
+    # A fresh token for the host's own links, made before `host_token` runs out.
+    renew_host_token: Callable[[], str]
+    # How often that is done: half the life of a token.
+    renew_every_s: float
     # Where the room is reached now: at the relay while that is on, else at `local_url`. Its links
     # are made from the same object, so they move with it.
     address: RoomAddress
@@ -221,6 +225,7 @@ class Host:
                 group.create_task(self.local.serve(self.inbox), name="local")
                 group.create_task(self.relay.serve(self.inbox), name="relay_switch")
                 group.create_task(self._leave_when_displaced(), name="displaced")
+                group.create_task(self._renew_host_token(), name="host_token")
                 if self.announce is not None and self.relay.link is not None:
                     group.create_task(
                         self._announce_when_taken_in(self.relay.link), name="announce"
@@ -239,6 +244,15 @@ class Host:
                     group.create_task(self.room_questions.run(), name="room_questions")
         except* HandedAway:
             raise HandedAway(f"the room {self.room} is another host's now") from None
+
+    async def _renew_host_token(self) -> None:
+        """The host's links carry a token that runs out like any other; whoever wrote them down
+        (the running-room file, the daemon) is told the new ones."""
+        while True:
+            await asyncio.sleep(self.renew_every_s)
+            self.host_token = self.renew_host_token()
+            if self.moved is not None:
+                self.moved()
 
     async def _announce_when_taken_in(self, transport: RelayLink) -> None:
         await transport.settled()
@@ -736,6 +750,8 @@ async def _assemble(
         invites=invites,
         room_link=room_link,
         host_token=host_token,
+        renew_host_token=lambda: gateway.issue(host),
+        renew_every_s=gateway.ttl_s / 2,
         address=address,
         local_url=local_url,
         handover=handover_desk,

@@ -113,6 +113,11 @@ class HubSweep:
 
 
 @dataclass(frozen=True, slots=True)
+class RenewTokens:
+    """Time to give everyone here a fresh token, before the one they hold runs out."""
+
+
+@dataclass(frozen=True, slots=True)
 class HubAnswered:
     asked: frozenset[str]
     answer: HubAnswer
@@ -296,6 +301,7 @@ InboxMessage = (
     | BriefingReady
     | ChatAccepted
     | HubSweep
+    | RenewTokens
     | HubAnswered
     | DevicePairAnswered
     | HubQuestion

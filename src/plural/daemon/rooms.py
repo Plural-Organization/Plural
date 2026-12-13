@@ -4,7 +4,7 @@ import os
 import shutil
 import socket
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -75,6 +75,8 @@ class HostControl:
         assert process.stdout is not None
         self._process = process
         self._pending: dict[str, asyncio.Future[dict[str, object]]] = {}
+        # Told the host's new links when it moves or renews its token, unasked.
+        self.on_links: Callable[[Mapping[str, object]], None] | None = None
         self.reading = asyncio.create_task(self._read(process.stdout))
 
     async def _read(self, stream: asyncio.StreamReader) -> None:
@@ -87,6 +89,9 @@ class HostControl:
                     parsed: object = json.loads(text)
                     if isinstance(parsed, dict):
                         message = cast("dict[str, object]", parsed)
+                        if message.get("type") == "links" and self.on_links is not None:
+                            self.on_links(message)
+                            continue
                         waiting = self._pending.pop(str(message.get("id")), None)
                         if waiting is not None and not waiting.done():
                             waiting.set_result(message)
@@ -156,6 +161,12 @@ class Room:
     local_link: str = ""
     # Started to stay on this computer: only the apps here may open it to others.
     local: bool = False
+
+    def readdress(self, links: Mapping[str, object]) -> None:
+        """The links the host said it is reached at now; a link it did not send stays."""
+        self.host_link = str(links.get("host_link") or self.host_link)
+        self.guest_link = str(links.get("guest_link") or self.guest_link)
+        self.local_link = str(links.get("local_link") or self.local_link)
 
     def public(self) -> dict[str, object]:
         return {
@@ -348,6 +359,7 @@ class Rooms:
             local_link=str(ready.get("local_link") or ""),
             local=local,
         )
+        room.control.on_links = room.readdress
         if agent is not None:
             try:
                 room.agent = await room.control.configure(agent)

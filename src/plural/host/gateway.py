@@ -70,6 +70,10 @@ class Gateway:
         return self._signer.sign(claims)
 
     @property
+    def ttl_s(self) -> float:
+        return self._ttl.total_seconds()
+
+    @property
     def issued(self) -> dict[str, str]:
         return dict(self._issued)
 

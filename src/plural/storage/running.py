@@ -41,13 +41,16 @@ def announce(
     return path
 
 
-def readdress(path: Path, *, host_link: str, guest_link: str) -> None:
-    """The room is reached somewhere else now; the rest of its file stays."""
+def readdress(path: Path, *, host_link: str, guest_link: str, local_link: str = "") -> None:
+    """The room is reached somewhere else now, or its host's token was renewed; the rest of its
+    file stays."""
     with suppress(OSError, ValidationError):
         entry = RunningRoom.model_validate_json(path.read_text(encoding="utf-8"))
         # Another host may have taken the room over since: the file is its own then.
         if entry.pid == os.getpid():
             links = {"host_link": host_link, "guest_link": guest_link}
+            if local_link:
+                links["local_link"] = local_link
             _write(path, entry.model_copy(update=links))
 
 

@@ -63,6 +63,13 @@ async def line(stream: IO[str] | None) -> dict[str, Any]:
     return json.loads(raw)
 
 
+async def answer(stream: IO[str] | None) -> dict[str, Any]:
+    """The host's answer to a request: the links it also says unasked when it moves are passed."""
+    while (found := await line(stream)).get("type") == "links":
+        assert found["host_link"]
+    return found
+
+
 @pytest.fixture
 async def relay() -> AsyncGenerator[RelayServer]:
     server = RelayServer()
@@ -228,7 +235,7 @@ async def test_a_host_process_is_told_to_leave_the_relay_and_come_back(
         assert host.stdin is not None
         host.stdin.write(json.dumps(request) + "\n")
         host.stdin.flush()
-        return await line(host.stdout)
+        return await answer(host.stdout)
 
     try:
         ready = await line(host.stdout)
@@ -276,7 +283,7 @@ async def test_a_room_stays_off_the_relay_until_it_is_opened_and_comes_back_the_
                     assert host.stdin is not None
                     host.stdin.write(json.dumps({"id": "1", "type": request}) + "\n")
                     host.stdin.flush()
-                    answers.append(await line(host.stdout))
+                    answers.append(await answer(host.stdout))
             finally:
                 await owner.stop()
             return ready, answers

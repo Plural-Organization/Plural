@@ -107,6 +107,7 @@ from plural.host.inbox import (
     QuestionNeeded,
     Reconfigure,
     RelayStateChanged,
+    RenewTokens,
     SkillsReply,
     SkillsUpdated,
     TypingExpired,
@@ -705,6 +706,7 @@ class SessionActor:
         if self._hub is not None:
             self._hub.start()
             sweepers.append(asyncio.create_task(self._sweep_hub_loop(self._hub.sweep_s)))
+        sweepers.append(asyncio.create_task(self._renew_tokens_loop(self._gateway.ttl_s / 2)))
         try:
             while True:
                 message = await self._inbox.get()
@@ -721,6 +723,33 @@ class SessionActor:
                 self._idle_timer.cancel()
             if self._hub is not None:
                 await self._hub.stop()
+
+    async def _renew_tokens_loop(self, every_s: float) -> None:
+        while True:
+            await asyncio.sleep(every_s)
+            self._inbox.put(RenewTokens())
+
+    async def _renew_tokens(self) -> None:
+        """A token lives `token_ttl_s`; a connection outlives it, so each one here gets a fresh
+        token in a second welcome, which every client takes as its token from then on."""
+        for connection, participant_id in self._publisher.bound():
+            participant = self._state.participants.get(participant_id)
+            if participant is None:
+                continue
+            device = self._devices.get(connection.id)
+            token = self._gateway.issue(participant, device=device[1] if device else None)
+            if self._gateway.remember(token):
+                await self._store.set_meta("issued_tokens", json.dumps(self._gateway.issued))
+            self._publisher.deliver(
+                connection,
+                SessionWelcome(
+                    room=self._publisher.room,
+                    token=token,
+                    participant=participant,
+                    base_policy=policies.to_views(self._gate.policy.rules, prefix="base"),
+                    agent=self._agent_label,
+                ),
+            )
 
     async def _sweep_hub_loop(self, every_s: float) -> None:
         while True:
@@ -848,6 +877,8 @@ class SessionActor:
                 )
             case HubSweep():
                 self._ask_hub()
+            case RenewTokens():
+                await self._renew_tokens()
             case HubAnswered(asked=asked, answer=answer):
                 await self._hub_answered(asked, answer)
             case DevicePairAnswered():
