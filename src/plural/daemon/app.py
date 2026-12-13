@@ -591,7 +591,8 @@ def create_app(
         remote_store.date_devices()
 
     def relay() -> str:
-        return DEFAULT_RELAY_URL
+        # The relay rooms are told to use (PLURAL_RELAY_URL) is the one remote control uses too.
+        return HostSettings().relay_url or DEFAULT_RELAY_URL
 
     def owner() -> str:
         linked = linked_account(accounts)

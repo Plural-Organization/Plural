@@ -116,7 +116,7 @@ def pair(
         machine=machine_id(key),
         key=key,
         secret=offer.secret,
-        relay=DEFAULT_RELAY_URL,
+        relay=HostSettings().relay_url or DEFAULT_RELAY_URL,
         name=computer_name(),
     )
     console.print("Open this on the other device, within five minutes. Send it only to yourself:")
