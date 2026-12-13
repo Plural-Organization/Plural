@@ -45,6 +45,13 @@
     "beforePack": "scripts/before-pack.cjs",
     "asar": true,
     "npmRebuild": false,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true
+    },
     "mac": {
       "target": [
         "dmg",
