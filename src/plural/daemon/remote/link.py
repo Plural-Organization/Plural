@@ -17,7 +17,13 @@ from plural.daemon.operations import Operations
 from plural.daemon.remote.commands import RemoteCommands
 from plural.daemon.remote.connection import Connection
 from plural.daemon.remote.store import RemoteStore, RemoteStoreError
-from plural.protocol.relay import RELAY_MESSAGES, USER_AGENT, RelayClosed, RelayFrame
+from plural.protocol.relay import (
+    HOST_MAX_MESSAGE_BYTES,
+    RELAY_MESSAGES,
+    USER_AGENT,
+    RelayClosed,
+    RelayFrame,
+)
 from plural.protocol.remote import (
     ComputerChallenge,
     ComputerOpen,
@@ -32,7 +38,7 @@ MAX_CONNECTIONS: Final = 8
 MAX_DELAY_S: Final = 30.0
 # A relay that has no such address is older than remote control: no use asking every second.
 UNSUPPORTED_DELAY_S: Final = 300.0
-MAX_MESSAGE_BYTES: Final = 8 * 1024 * 1024
+MAX_MESSAGE_BYTES: Final = HOST_MAX_MESSAGE_BYTES
 
 log = structlog.get_logger(__name__)
 

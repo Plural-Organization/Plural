@@ -14,7 +14,7 @@ from websockets.exceptions import ConnectionClosed
 
 from plural.protocol.relay import RelayClosed, RelayFrame, RelayOpen
 from plural.relay.app import create_app
-from plural.relay.limits import PeerGate, RelayLimits
+from plural.relay.limits import PeerGate, RelayLimits, peer_of
 from plural.relay.rooms import CLOSE_NO_HOST, CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
 from plural.security.tokens import TokenSigner
 
@@ -264,3 +264,38 @@ async def test_a_last_message_reaches_the_guest_before_the_relay_closes_it() -> 
 
         assert await guest.recv() == "the reason"
         assert await closed_with(guest) == 1000
+
+
+async def test_rooms_whose_hosts_left_do_not_fill_the_relay() -> None:
+    limits = RelayLimits(max_rooms=5, max_rooms_per_peer=1, connect_burst=100)
+    async with running_relay(limits) as relay:
+        for number in range(5):
+            host = await relay.host(f"r_{number}")
+            assert await alive(host)
+            await host.close()
+            await asyncio.sleep(0.1)
+        assert await alive(await relay.host("r_next"))
+
+
+def test_addresses_of_one_ipv6_network_count_as_one() -> None:
+    assert peer_of(None, "2001:db8:1:2::1", 0) == peer_of(None, "2001:db8:1:2:ffff::9", 0)
+    assert peer_of(None, "2001:db8:1:2::1", 0) != peer_of(None, "2001:db8:1:3::1", 0)
+    assert peer_of("2001:db8::5", "10.0.0.1", 1) == peer_of(None, "2001:db8::7", 0)
+    assert peer_of(None, "::ffff:203.0.113.4", 0) == "203.0.113.4"
+    assert peer_of(None, "203.0.113.4", 0) == "203.0.113.4"
+    assert peer_of(None, "not-an-address", 0) == "not-an-address"
+
+
+async def test_the_oldest_room_nobody_holds_makes_way_when_the_relay_keeps_too_many() -> None:
+    # The relay keeps four times max_rooms in all, hosted or waiting for their hosts.
+    limits = RelayLimits(max_rooms=1, max_rooms_per_peer=10, connect_burst=100)
+    async with running_relay(limits) as relay:
+        for number in range(5):
+            host = await relay.host(f"r_{number}")
+            assert await alive(host)
+            await host.close()
+            await asyncio.sleep(0.1)
+        assert (await relay.metrics())["rooms"] == 4
+        # r_0 was forgotten, so another key may open it; r_1 is still kept for its host.
+        assert await alive(await relay.host("r_0"))
+        assert await closed_with(await relay.host("r_2")) == CLOSE_ROOM_TAKEN
