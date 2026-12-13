@@ -347,11 +347,20 @@ from plural.storage.sessions import fork_session, read_session, session_path
 log = structlog.get_logger(__name__)
 
 
-def _turns_danger_on(command: Command) -> bool:
-    """What a device may not do: run commands unasked (ADR 0039)."""
+def _turns_danger_on(command: Command, mode: PermissionMode) -> bool:
+    """What a device may not do: run commands unasked (ADR 0039), nor, while the computer has
+    danger on, let someone write, whose commands would then run unasked too."""
     match command:
         case PermissionModeSet(mode=PermissionMode.DANGER) | TrustedSet(enabled=True):
             return True
+        case (
+            ParticipantSetRole(role=Role.PARTICIPANT)
+            | AccessDecide(decision="allow")
+            | JoinDecide(decision="allow")
+            | AdmissionSet(mode=AdmissionMode.OPEN)
+            | InviteCreate(role=Role.PARTICIPANT)
+        ):
+            return mode is PermissionMode.DANGER
         case _:
             return False
 
@@ -969,9 +978,13 @@ class SessionActor:
         assert not isinstance(command, SessionHello), "a hello authenticates nobody yet"
         participant = self._authenticate(connection, token)
         authorize(participant.role, command)
-        if connection.id in self._devices and _turns_danger_on(command):
+        if connection.id in self._devices and _turns_danger_on(
+            command, self._state.permission_mode
+        ):
             # Checked per connection: a device and the computer are the same participant.
-            raise Forbidden("danger mode is turned on only at the computer")
+            raise Forbidden(
+                "only the computer turns danger mode on, or lets someone write while it is on"
+            )
         if self._desk is not None and (
             (self._desk.frozen and isinstance(command, NEW_WORK))
             or (self._desk.packed and not isinstance(command, AFTER_PACK))
@@ -1357,6 +1370,8 @@ class SessionActor:
                     await self._emit(changed, actor_id=participant.id)
             case ParticipantSetRole():
                 self._require_guest(command.participant_id)
+                if command.role is Role.HOST:
+                    raise Invalid("only a handover makes someone the host")
                 await self._emit(
                     ParticipantRoleChanged(
                         participant_id=command.participant_id, role=command.role
@@ -1462,7 +1477,8 @@ class SessionActor:
             allowed = await self._confirm.ask(
                 f'New device: "{name}" ({key[:8]}). Give it host rights on this computer? It '
                 "will be you in every session here and can control Plural, but cannot turn on "
-                "danger mode. The name is what the device says it is."
+                "danger mode. The name is what the device says it is: allow it only if your "
+                f"device shows {key[:8]}."
             )
         except ConfirmUnavailable as error:
             self._inbox.put(answer(False, str(error)))

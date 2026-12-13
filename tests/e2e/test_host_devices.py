@@ -4,7 +4,7 @@ import asyncio
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -19,6 +19,8 @@ from plural.protocol.codec import encode_command
 from plural.protocol.commands import (
     ChatSend,
     DeviceProof,
+    InviteCreate,
+    ParticipantSetRole,
     PermissionModeSet,
     SessionHello,
     TrustedSet,
@@ -149,6 +151,46 @@ async def test_a_device_cannot_turn_danger_on(tmp_path: Path, paired: RemoteStor
             await phone.send(TrustedSet(participant_id=HOST_PARTICIPANT_ID, enabled=True), token)
             assert (await answer(phone)).error.code == "forbidden"  # type: ignore[union-attr]
             await phone.send(PermissionModeSet(mode=PermissionMode.ACCEPT_EDITS), token)
+            assert (await answer(phone)).error is None
+
+
+async def test_nobody_is_made_a_second_host(tmp_path: Path, paired: RemoteStore) -> None:
+    async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
+        await open_for_guests(session.host)
+        link = session.host.invites.create(Role.PARTICIPANT, 600).link
+        viewer_link = session.host.invites.create(Role.VIEWER, 600).link
+        viewer = JoinLink.parse(viewer_link)
+        async with sealed(link) as phone, sealed(viewer_link) as guest:
+            token = (await hello(phone, proof(phone)))["token"]
+            await guest.send(SessionHello(client=CLIENT, name="Guest", invite=viewer.invite))
+            welcome = await guest.until("session.welcome")
+            guest_id = cast(dict[str, str], welcome.payload["participant"])["id"]
+            await phone.send(ParticipantSetRole(participant_id=guest_id, role=Role.HOST), token)
+            assert (await answer(phone)).error.code == "invalid"  # type: ignore[union-attr]
+
+
+async def test_while_danger_is_on_a_device_lets_nobody_write(
+    tmp_path: Path, paired: RemoteStore
+) -> None:
+    async with running_session(tmp_path, relayed=True, provider=FakeProvider([])) as session:
+        await open_for_guests(session.host)
+        owner = await session.owner()
+        await owner.client.send(PermissionModeSet(mode=PermissionMode.DANGER))
+        link = session.host.invites.create(Role.PARTICIPANT, 600).link
+        viewer_link = session.host.invites.create(Role.VIEWER, 600).link
+        viewer = JoinLink.parse(viewer_link)
+        async with sealed(link) as phone, sealed(viewer_link) as guest:
+            token = (await hello(phone, proof(phone)))["token"]
+            await guest.send(SessionHello(client=CLIENT, name="Guest", invite=viewer.invite))
+            welcome = await guest.until("session.welcome")
+            guest_id = cast(dict[str, str], welcome.payload["participant"])["id"]
+            await phone.send(
+                ParticipantSetRole(participant_id=guest_id, role=Role.PARTICIPANT), token
+            )
+            assert (await answer(phone)).error.code == "forbidden"  # type: ignore[union-attr]
+            await phone.send(InviteCreate(role=Role.PARTICIPANT), token)
+            assert (await answer(phone)).error.code == "forbidden"  # type: ignore[union-attr]
+            await phone.send(InviteCreate(role=Role.VIEWER), token)
             assert (await answer(phone)).error is None
 
 
