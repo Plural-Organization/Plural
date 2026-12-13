@@ -37,7 +37,7 @@ What is missing is the path in between: a paired device that opens a room from t
   1. **From the computer.** As in ADR 0020: a link or QR code with the computer's key and a one-time secret, valid for five minutes. The person confirms in the system dialog.
   2. **From the room.** A device that signs in as the host's own account and offers an unknown key is held at the door, like a guest waiting for approval. The computer asks in the system dialog: *"New device: Safari, iPhone. Give it host rights on this computer?"* A yes pairs it and lets it in. A no, or no answer in two minutes, turns it away.
 - **The hub's pass never pairs a device.** It only says which account is knocking, so that the second way is offered to the host's account and to nobody else. Any other account that offers a device key is ignored and admitted as today.
-- **A host without a daemon** (`plural host` in a terminal) has no dialog to ask. It pairs only through `plural remote pair`.
+- **A host on a computer with no system dialog** (a server, a terminal over ssh) cannot ask. It refuses, and pairs only through `plural remote pair`.
 - The question names what the device said it is. The computer cannot check that name. The dialog says so, and each device is listed with the time it was paired and the time it was last seen.
 
 ### Join
@@ -112,11 +112,16 @@ Not covered:
 
 ## Rollout
 
-What 0.4.10 ships (steps 1, 3 and 4 below for browsers): a browser paired for remote control joins its computer's rooms as the host. Left for later, each its own change:
+What 0.4.10 ships: a browser paired with the computer joins its rooms as the host, and pairs either way in.
 
-- Pairing from the room (the second way in, with the dialog on the computer). Until then a device is paired from the computer, as in ADR 0020, and the host's own account that comes through the hub unpaired is a viewer, as today.
-- The desktop app and the terminal on another computer as devices (`kind: computer`).
-- The account a device was paired under. The remote-control pairing does not know it yet, so a hub pass is compared with it only when it is there.
+- From the computer: Settings > Computers in the desktop app, with a QR code and a link to the hosted app.
+- From the room: a browser that comes in through the hub always offers its key, with the name it gives itself. If the pass is the computer's own account (the one its certificate names) and the key is new, the host asks in the system's dialog. While it asks, the device sees "Confirm on your computer", and its hello waits up to two and a half minutes. A yes pairs it under that account, a no or no dialog sends it back to coming in as a viewer. A host started in a terminal asks too where the system has a dialog; where it has none, it refuses, and `plural remote pair` stays.
+
+Left for later:
+
+- The desktop app and the terminal on another computer as devices (`kind: computer`). A desktop app that joins through the hub offers no key.
+- Devices paired from the computer have no account, so a hub pass is compared with theirs only for devices paired from the room.
+- A mark for each connected device in the host's row.
 
 1. **Protocol and host:**
    - `session.hello.device`, the `device` claim on capability tokens.
