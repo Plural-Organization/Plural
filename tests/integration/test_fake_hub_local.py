@@ -25,6 +25,17 @@ def test_a_computer_signed_in_elsewhere_is_left_alone(tmp_path: Path) -> None:
     assert AccountStore(tmp_path).load() == held
 
 
+def test_a_computer_signed_in_with_the_hubs_key_passes_a_checking_relay(tmp_path: Path) -> None:
+    hub = create_app()
+    link_computer(tmp_path, "http://127.0.0.1:8790", key=hub.state.hub.key)
+    held = AccountStore(tmp_path).load()
+    assert held is not None
+    claims = EntitlementVerifier(hub.state.hub.key.public_key()).verify(
+        held.certificate, now=datetime.now(UTC)
+    )
+    assert claims.account == "a_dev"
+
+
 def test_only_a_page_from_a_named_origin_is_signed_in() -> None:
     client = TestClient(for_browser(create_app(), (PAGE,), "a_dev"))
     page = {"origin": PAGE}
