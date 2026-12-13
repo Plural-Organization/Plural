@@ -89,6 +89,17 @@ def test_an_approver_cannot_approve_their_own_prompt() -> None:
         answer(state, BEK, ApprovalDecision.ONCE)
 
 
+def test_an_approver_does_not_answer_a_run_another_guest_joined() -> None:
+    asking = approval(ALIA)
+    asking = asking.model_copy(
+        update={"provenance": asking.provenance.model_copy(update={"mixed": True})}
+    )
+    state = room(BEK.id, asking=asking)
+    with pytest.raises(Forbidden, match="more than one guest"):
+        answer(state, BEK, ApprovalDecision.ONCE)
+    answer(state, HOST, ApprovalDecision.ONCE)
+
+
 def test_an_approver_does_not_open_a_folder() -> None:
     folder = FolderAccess(folder="/etc", write=False)
     state = room(BEK.id, asking=approval(ALIA, folder=folder))

@@ -22,6 +22,9 @@ def authorize_response(
         raise Forbidden("only the host or an approver the host named can answer")
     if approval.provenance.initiator_id == responder.id:
         raise Forbidden("you cannot approve what your own prompt started")
+    # Another guest's prompt joined the run, and it does not say whose: it may be theirs.
+    if approval.provenance.mixed:
+        raise Forbidden("a run more than one guest prompted is answered by the host")
     if approval.folder is not None:
         raise Forbidden("a folder outside the session is answered by the host")
     if decision not in APPROVER_ANSWERS:
