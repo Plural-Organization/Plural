@@ -200,7 +200,7 @@ class Computers:
             with suppress(RuntimeError):
                 await socket.close(CLOSE_BAD_OPEN)
             return
-        if not self._tickets.fresh(claims.nonce, now):
+        if not self._tickets.fresh(claims.nonce, now, until=claims.exp):
             await socket.close(CLOSE_BAD_PROOF)
             return
         computer = self._computers.get(machine)
