@@ -2,8 +2,8 @@
 // is listed here or it is refused: a new daemon route does not open itself to the page.
 //
 // Left out on purpose: `POST /v1/folders` names a folder by its path, which only the main process may
-// do (after its own dialog), the daemon's own folder dialog (the app has a native one), and remote
-// access (the app does not offer it yet).
+// do (after its own dialog), and the daemon's own folder dialog (the app has a native one). The remote
+// routes are here: turning remote access on, sharing a folder and pairing each ask at the computer.
 
 export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 

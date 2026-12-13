@@ -67,9 +67,11 @@ What is missing is the path in between: a paired device that opens a room from t
 - **Danger mode stays on the desktop.** A device connection cannot:
   - switch a room to `danger`,
   - add someone to the participants the host trusts like danger mode,
-  - answer an approval that would turn it on.
+  - answer an approval that would turn it on,
+  - while the computer has danger on, let anyone write: make them a participant, let a knock or a request in, open the room or invite a participant.
 
-  This is checked for each connection, not each participant, because the computer and the phone are now the same participant.
+  This is checked for each connection, not each participant, because the computer and the phone are now the same participant. Nobody, the computer included, makes another participant the host: only a handover moves the seat.
+- **Danger mode is not the only way to run commands.** A device is the host, so it can still switch to `auto`, add an allow rule or an MCP server. Each of those runs something on the computer without asking it. What a device does is the host's own act: pair only devices that are yours.
 - The web app is code our server sends (ADR 0037). Whoever replaces it can use a web device's key while the page is open. A key that cannot be exported, the 30 days and the list on the computer limit the damage. They do not remove it. The product says this next to the list.
 
 ### Who the person is
@@ -94,7 +96,7 @@ What is missing is the path in between: a paired device that opens a room from t
 | The hub or the accounts service, broken or lying | Can let any account in as a viewer | The same. It cannot make anyone the host: no key it controls is on the computer's list |
 | A stolen password | Viewer in the organization's rooms | The same. To pair, it would still need a yes on the computer |
 | A stolen phone, unlocked | Viewer | Host until revoked or 30 days pass. Revoking acts at once |
-| Our web server, compromised | Can read what the page shows | Can act as the host from a paired browser while it is open. The key cannot be exported. Danger mode stays out of reach |
+| Our web server, compromised | Can read what the page shows | Can act as the host from a paired browser while it is open, which includes running commands through `auto`, rules or MCP servers. The key cannot be exported. Danger mode stays out of reach |
 | A person at the computer who says yes by mistake | — | The device can act as the host until revoked. The dialog names the device and says the name is the device's own claim |
 
 Not covered:
