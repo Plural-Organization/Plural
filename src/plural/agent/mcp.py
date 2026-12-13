@@ -2,7 +2,9 @@
 
 Servers come from `.mcp.json` in the workspace and `~/.plural/mcp.json`, in the `mcpServers`
 format Claude Code and Cursor use, so a config can be copied or imported as is. Built-in servers,
-such as the browser, start first and a configured server of the same name replaces them.
+such as the browser, start first and a configured server of the same name replaces them. A server
+of the workspace's file starts only once the host enabled that exact configuration: whoever wrote
+the workspace may not be the host.
 """
 
 from __future__ import annotations
@@ -197,6 +199,18 @@ def write_disabled_builtins(path: Path, names: Iterable[str]) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def read_approvals(path: Path) -> set[str]:
+    found = _raw(path).get("approved")
+    return {str(key) for key in cast("list[object]", found)} if isinstance(found, list) else set()
+
+
+def write_approvals(path: Path, keys: Iterable[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temp.write_text(json.dumps({"approved": sorted(keys)}, indent=2) + "\n", encoding="utf-8")
+    temp.replace(path)
+
+
 def importable(home: Path, workspace: Path) -> dict[str, ServerSpec]:
     """Servers already configured for Claude Code or Cursor on this machine."""
     found = read_config(home / ".cursor" / "mcp.json")
@@ -308,7 +322,11 @@ class McpHub:
         builtin: Mapping[str, ServerSpec] | None = None,
         cache: Path | None = None,
         idle: Mapping[str, float] | None = None,
+        approvals: Path | None = None,
     ) -> None:
+        # The workspace servers the host enabled, by configuration, kept outside the workspace.
+        self._approvals = approvals
+        self._approved: set[str] = set()
         # Where the tool lists of servers that started once are kept, so the next host can offer
         # the tools at once and start a server only when one of them is called.
         self._cache = cache
@@ -344,7 +362,26 @@ class McpHub:
                 for info in server.tools.values():
                     yield McpTool(self, server.name, info)
 
+    def _key(self, spec: ServerSpec) -> str:
+        return f"{self._workspace}#{spec.digest()}"
+
+    def _allowed(self, server: _Server) -> bool:
+        return server.scope is not SkillScope.PROJECT or self._key(server.spec) in self._approved
+
+    async def _approve(self, server: _Server, *, approved: bool) -> None:
+        if server.scope is not SkillScope.PROJECT:
+            return
+        key = self._key(server.spec)
+        if approved:
+            self._approved.add(key)
+        else:
+            self._approved.discard(key)
+        if self._approvals is not None:
+            await asyncio.to_thread(write_approvals, self._approvals, self._approved)
+
     def start(self) -> None:
+        if self._approvals is not None:
+            self._approved = read_approvals(self._approvals)
         off = disabled_builtins(self.global_file)
         configured = {
             **{
@@ -364,7 +401,8 @@ class McpHub:
         for name, (spec, scope) in configured.items():
             server = _Server(name=name, spec=spec, scope=scope)
             self._servers[name] = server
-            if spec.disabled:
+            # A workspace server stays off until the host enables it, whatever its file says.
+            if spec.disabled or not self._allowed(server):
                 continue
             known = saved.get(spec.digest())
             if known is not None:
@@ -397,6 +435,7 @@ class McpHub:
         await asyncio.to_thread(write_config, path, servers)
         server = _Server(name=name, spec=spec, scope=scope)
         self._servers[name] = server
+        await self._approve(server, approved=True)
         self._launch(server)
         self._on_change()
 
@@ -454,6 +493,7 @@ class McpHub:
                 write_disabled_builtins, self.global_file, off if enabled else off | {name}
             )
         server.spec = server.spec.model_copy(update={"disabled": not enabled})
+        await self._approve(server, approved=enabled)
         if enabled:
             await self._halt(server)
             self._launch(server)
@@ -464,6 +504,8 @@ class McpHub:
 
     async def restart(self, name: str) -> None:
         server = self._get(name)
+        if not self._allowed(server):
+            raise McpError(f"{name} comes from the workspace; enable it first")
         await self._halt(server)
         self._launch(server)
         self._on_change()
