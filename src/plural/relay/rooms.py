@@ -307,7 +307,10 @@ class Rooms:
         room = self._rooms.get(room_id)
         fresh = room is None
         if room is None:
-            if len(self._rooms) >= self._limits.max_rooms:
+            # Only hosted rooms count: one whose host left is kept for it until the TTL, but
+            # its opener's address or account no longer counts it, so neither should the relay.
+            hosted = sum(1 for kept in self._rooms.values() if kept.host is not None)
+            if hosted >= self._limits.max_rooms:
                 await socket.close(CLOSE_RATE_LIMITED)
                 return
             # A room its signed-in host left is still that host's, past the TTL and a restart.

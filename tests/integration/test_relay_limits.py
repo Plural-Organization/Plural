@@ -264,3 +264,14 @@ async def test_a_last_message_reaches_the_guest_before_the_relay_closes_it() -> 
 
         assert await guest.recv() == "the reason"
         assert await closed_with(guest) == 1000
+
+
+async def test_rooms_whose_hosts_left_do_not_fill_the_relay() -> None:
+    limits = RelayLimits(max_rooms=5, max_rooms_per_peer=1, connect_burst=100)
+    async with running_relay(limits) as relay:
+        for number in range(5):
+            host = await relay.host(f"r_{number}")
+            assert await alive(host)
+            await host.close()
+            await asyncio.sleep(0.1)
+        assert await alive(await relay.host("r_next"))
