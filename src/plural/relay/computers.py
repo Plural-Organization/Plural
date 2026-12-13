@@ -37,6 +37,7 @@ from plural.relay.rooms import (
     CLOSE_ROOM_TAKEN,
     CLOSE_SLOW,
     CLOSE_TOO_LARGE,
+    TOO_MUCH_REASON,
     Outbox,
     receive_text,
 )
@@ -145,7 +146,7 @@ class Computers:
         computer = Computer(
             claims.account, Outbox(socket, limits.host_queue, limits.host_queue_bytes)
         )
-        bucket = TokenBucket(limits.host_messages_per_second, limits.host_burst)
+        bucket = TokenBucket(limits.host_bytes_per_second, limits.host_burst_bytes)
         self._computers[machine] = computer
         if previous is not None:
             self._leave(previous, CLOSE_ROOM_TAKEN)
@@ -155,8 +156,8 @@ class Computers:
         try:
             while True:
                 text = await receive_text(socket)
-                if not bucket.take():
-                    await socket.close(CLOSE_RATE_LIMITED)
+                if not bucket.take(len(text.encode())):
+                    await socket.close(CLOSE_RATE_LIMITED, TOO_MUCH_REASON)
                     return
                 message = RELAY_MESSAGES.validate_json(text)
                 match message:

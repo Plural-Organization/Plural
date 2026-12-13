@@ -16,9 +16,10 @@ class RelayLimits:
     host_queue_bytes: int = 32 * 1024 * 1024
     messages_per_second: float = 20.0
     burst: int = 40
-    # A host answers every guest of its room and every preview request.
-    host_messages_per_second: float = 500.0
-    host_burst: int = 2000
+    # A host sends a frame per guest per event, and replays its queue when it reconnects, so it
+    # is held to bytes, not messages.
+    host_bytes_per_second: float = 16 * 1024 * 1024
+    host_burst_bytes: int = 64 * 1024 * 1024
     room_ttl_s: float = 900.0
     # Hosts without an account are counted by address; signed-in hosts by account, so a team
     # behind one office address is not held to five rooms.
@@ -74,13 +75,13 @@ class TokenBucket:
         refilled = self._tokens + (self._clock() - self._updated) * self._rate
         return refilled >= self._burst
 
-    def take(self) -> bool:
+    def take(self, amount: float = 1) -> bool:
         now = self._clock()
         self._tokens = min(self._burst, self._tokens + (now - self._updated) * self._rate)
         self._updated = now
-        if self._tokens < 1:
+        if self._tokens < amount:
             return False
-        self._tokens -= 1
+        self._tokens -= amount
         return True
 
 

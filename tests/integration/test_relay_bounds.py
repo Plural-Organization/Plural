@@ -138,15 +138,31 @@ async def test_a_host_that_does_not_read_turns_guests_away_once_it_holds_too_man
         assert await closed_with(guest) == CLOSE_NO_HOST
 
 
-async def test_a_host_that_sends_too_fast_is_closed() -> None:
-    limits = RelayLimits(host_messages_per_second=0.001, host_burst=5)
+async def test_a_host_that_sends_too_much_is_closed_and_told_why() -> None:
+    limits = RelayLimits(host_bytes_per_second=1, host_burst_bytes=1000)
     async with running_relay(limits) as relay:
         host = await relay.host("r_f")
         await settle(relay, 1)
         for _ in range(10):
             with suppress(ConnectionClosed):
-                await host.send(RelayClosed(conn="g_nobody").model_dump_json())
-        assert await closed_with(host) == CLOSE_RATE_LIMITED
+                await host.send(RelayClosed(conn="g_" + "n" * 200).model_dump_json())
+        assert await close_code_after_messages(host) == CLOSE_RATE_LIMITED
+        assert host.close_reason
+
+
+async def test_a_busy_host_with_many_small_frames_stays_up() -> None:
+    # A reconnecting host replays its queue at once, then streams to many guests.
+    async with running_relay(RelayLimits()) as relay:
+        host = await relay.host("r_busy")
+        await settle(relay, 1)
+        closed = RelayClosed(conn="g_nobody").model_dump_json()
+        for _ in range(5000):
+            await host.send(closed)
+        for _ in range(4):
+            for _ in range(1000):
+                await host.send(closed)
+            await asyncio.sleep(0.5)
+        assert await alive(host)
 
 
 async def test_a_host_that_never_opens_is_closed() -> None:

@@ -43,6 +43,8 @@ CLOSE_HANDED_OVER = 4411
 CLOSE_TOO_LARGE = 4413
 CLOSE_RATE_LIMITED = 4429
 CLOSE_SLOW = 4408
+# Said with CLOSE_RATE_LIMITED to a host or computer that sent more than the relay carries.
+TOO_MUCH_REASON = "this computer sent more than the relay carries at once: it will reconnect"
 # A relay run with --require-account: the host sent no certificate, or one that does not hold.
 CLOSE_ACCOUNT_REQUIRED = 4402
 CLOSE_ACCOUNT_INVALID = 4403
@@ -368,15 +370,15 @@ class Rooms:
                 self._drop(room, connection_id, CLOSE_NO_HOST)
         limits = self._limits
         outbox = room.host = Outbox(socket, limits.host_queue, limits.host_queue_bytes)
-        bucket = TokenBucket(limits.host_messages_per_second, limits.host_burst, self._clock)
+        bucket = TokenBucket(limits.host_bytes_per_second, limits.host_burst_bytes)
         self.journal.record(
             "host_connected", room=room_id, host=room.public_key, peer=peer, account=account
         )
         try:
             while True:
                 text = await receive_text(socket)
-                if not bucket.take():
-                    await socket.close(CLOSE_RATE_LIMITED)
+                if not bucket.take(len(text.encode())):
+                    await socket.close(CLOSE_RATE_LIMITED, TOO_MUCH_REASON)
                     return
                 message = RELAY_MESSAGES.validate_json(text)
                 match message:
