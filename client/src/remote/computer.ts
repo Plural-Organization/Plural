@@ -34,7 +34,7 @@ export function pairingFragment(pairing: Pairing): string {
 }
 
 /** Plural's relay, the only one a computer pairs through outside development (PLURAL_RELAY_URL). */
-export const PLURAL_RELAY = "wss://relay.plrl.host";
+export const PLURAL_RELAY = "wss://relay.plrl.host"; // DEFAULT_RELAY_URL in src/plural/host/config.py must change with it.
 
 /** A pairing or a paired computer naming a relay this device does not send its ticket to. */
 export class ForeignRelay extends RemoteError {
