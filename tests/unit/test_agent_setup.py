@@ -119,7 +119,7 @@ def test_a_choice_is_remembered_and_the_terminal_clients_other_settings_survive(
 ) -> None:
     (tmp_path / "tui.json").write_text(json.dumps({"theme": "tokyo", "bell": False}), "utf-8")
     store = AgentStore(tmp_path)
-    assert store.current().preset == "demo"
+    assert store.chosen() is None
     store.choose(Choice(preset="ollama", model="qwen3:4b", base_url="http://127.0.0.1:11434/v1"))
     saved = json.loads((tmp_path / "tui.json").read_text(encoding="utf-8"))
     assert saved["theme"] == "tokyo"
@@ -127,8 +127,10 @@ def test_a_choice_is_remembered_and_the_terminal_clients_other_settings_survive(
     assert saved["agent"]["preset"] == "ollama"
     assert saved["agentChoices"]["ollama"]["model"] == "qwen3:4b"
     assert "fastModel" not in saved["agent"]
-    assert store.current().model == "qwen3:4b"
-    assert store.saved("ollama") == store.current()
+    assert store.chosen() == Choice(
+        preset="ollama", model="qwen3:4b", base_url="http://127.0.0.1:11434/v1"
+    )
+    assert store.saved("ollama") == store.chosen()
     assert store.saved("openai") is None
 
 
@@ -136,7 +138,7 @@ def test_a_damaged_file_means_the_default(tmp_path: Path) -> None:
     (tmp_path / "tui.json").write_text("{not json", encoding="utf-8")
     (tmp_path / "credentials.json").write_text("[]", encoding="utf-8")
     store = AgentStore(tmp_path)
-    assert store.current().preset == "demo"
+    assert store.chosen() is None
     assert store.keys() == {}
 
 
@@ -283,7 +285,7 @@ def test_using_a_provider_needs_its_key_to_be_saved_or_in_the_environment(tmp_pa
         setup.use(Choice(preset="anthropic"))
     setup.set_key("anthropic", SECRET)
     setup.use(Choice(preset="anthropic"))
-    assert setup.store.current().preset == "anthropic"
+    assert setup.current().preset == "anthropic"
 
 
 def test_an_unknown_provider_is_refused(tmp_path: Path) -> None:
@@ -320,6 +322,8 @@ def test_models_are_read_from_ollama_and_from_openai_compatible_servers() -> Non
 @pytest.fixture
 def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PLURAL_DATA_DIR", str(tmp_path))
+    # No agent app on the PATH, so nothing picked means the demo agent.
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     return tmp_path
@@ -341,7 +345,8 @@ def test_use_refuses_what_is_not_ready_and_saves_what_is(data_dir: Path) -> None
     assert "API key" in refused.output
     saved = runner.invoke(app, ["agent", "use", "ollama", "--model", "qwen3:4b", "--fast", "off"])
     assert saved.exit_code == 0, saved.output
-    current = AgentStore(data_dir).current()
+    current = AgentStore(data_dir).chosen()
+    assert current is not None
     assert (current.preset, current.model, current.fast_model) == ("ollama", "qwen3:4b", "off")
 
 
@@ -375,7 +380,7 @@ def test_a_relay_an_older_client_saved_is_ignored_and_the_file_still_loads(tmp_p
         encoding="utf-8",
     )
     store = AgentStore(tmp_path)
-    assert store.current().preset == "openai"
+    assert store.chosen() == Choice(preset="openai")
     assert not hasattr(store, "relay")
 
 
@@ -383,4 +388,24 @@ def test_a_saved_claude_oauth_choice_leaves_no_agent_chosen(tmp_path: Path) -> N
     (tmp_path / "tui.json").write_text(
         json.dumps({"agent": {"preset": "anthropic_oauth", "model": "claude-haiku-4-5"}})
     )
-    assert AgentStore(tmp_path).current() == Choice(preset="demo")
+    assert AgentStore(tmp_path).chosen() is None
+
+
+def _agent_app(folder: Path, name: str) -> None:
+    folder.mkdir(exist_ok=True)
+    binary = folder / name
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o755)
+
+
+def test_with_nothing_picked_the_agent_is_the_first_agent_app_installed(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    data = tmp_path / "data"
+    assert AgentSetup(data, environ={"PATH": str(bin_dir)}).current() == Choice(preset="demo")
+    _agent_app(bin_dir, "codex")
+    assert AgentSetup(data, environ={"PATH": str(bin_dir)}).current().preset == "codex_cli"
+    _agent_app(bin_dir, "claude")
+    setup = AgentSetup(data, environ={"PATH": str(bin_dir)})
+    assert setup.current().preset == "claude_code"
+    setup.store.choose(Choice(preset="codex_cli", model="gpt-6.1-sol"))
+    assert setup.current() == Choice(preset="codex_cli", model="gpt-6.1-sol")

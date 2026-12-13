@@ -781,7 +781,7 @@ async def test_a_running_rooms_agent_can_be_switched(tmp_path: Path) -> None:
         _, listing, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="e"))
         assert listing["rooms"][0]["agent"] == "Ollama (local) · qwen3:4b"
         # The switch is saved, so the session continued later starts with it; the failed one is not.
-        saved = daemon.agent.store.current()
+        saved = daemon.agent.current()
         assert (saved.preset, saved.model) == ("ollama", "qwen3:4b")
         assert daemon.agent.store.saved("ollama") == saved
 
@@ -817,7 +817,7 @@ async def test_the_computers_agent_is_saved_and_tested_from_the_page(tmp_path: P
             body={"agent": {"preset": "ollama", "model": "qwen3:4b"}},
         )
         assert status == 204
-        assert daemon.agent.store.current().preset == "ollama"
+        assert daemon.agent.current().preset == "ollama"
 
 
 async def test_signing_in_opens_a_terminal_with_a_command_the_daemon_chose(tmp_path: Path) -> None:
@@ -1047,7 +1047,7 @@ async def test_a_continued_session_comes_back_with_its_own_agent(tmp_path: Path)
         status, room = await call("POST", "/v1/sessions/r_kept1/resume")
         assert (status, room["agent"]) == (201, "Ollama (local) · qwen3:4b")
         # A new session still starts with the agent picked last, in any room.
-        assert daemon.agent.store.current().model == "llama3.2:1b"
+        assert daemon.agent.current().model == "llama3.2:1b"
         saved = json.loads((state / "room_agents.json").read_text())
         assert saved["r_kept1"] == {
             "preset": "ollama",

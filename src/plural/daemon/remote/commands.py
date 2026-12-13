@@ -182,7 +182,7 @@ class RemoteCommands:
         """The device's preset and model over what this computer saved for that preset: the
         address and the window are only ever the computer's own."""
         store = self._operations.agent.store
-        current = store.current()
+        current = self._operations.agent.current()
         if asked is None:
             return current
         saved = current if current.preset == asked.preset else store.saved(asked.preset)

@@ -218,7 +218,7 @@ class Operations:
             raise Problem(400, "bad_link", str(error)) from error
         if parsed.token is None or ROOM_ID.fullmatch(parsed.room) is None:
             raise Problem(400, "bad_link", "that is not your own link to a room")
-        config = self.agent_config(self.agent.store.current())
+        config = self.agent_config(self.agent.current())
         try:
             room = await self.rooms.start(folder, None, name=name, agent=config, takeover=link)
         except RoomError as error:
@@ -266,13 +266,13 @@ class Operations:
 
         try:
             try:
-                started = await start(own or self.agent_config(self.agent.store.current()))
+                started = await start(own or self.agent_config(self.agent.current()))
             except RoomError as error:
                 # The room's own agent no longer starts (its app was removed, signed out): the
                 # session still opens, on this computer's agent.
                 if own is None or error.code != "agent_failed":
                     raise
-                started = await start(self.agent_config(self.agent.store.current()))
+                started = await start(self.agent_config(self.agent.current()))
         except RoomError as error:
             raise Problem(409, error.code, str(error)) from error
         return started.public(), True
