@@ -29,14 +29,3 @@ export async function logoPicture(file: File): Promise<string> {
   // Where WebP cannot be written, the PNG answered instead may be too big for the hub.
   return webp.length <= LOGO_CHARS ? webp : squarePicture(file, 128, "image/jpeg", 0.85);
 }
-
-/** The raster type the bytes start with, or null. A tab opens a blob on this page's origin, so SVG, HTML and
- * anything unknown are never opened as a picture. */
-export function imageType(data: Uint8Array): "image/png" | "image/jpeg" | "image/gif" | "image/webp" | null {
-  const starts = (bytes: number[], at = 0) => bytes.every((byte, index) => data[at + index] === byte);
-  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
-  if (starts([0xff, 0xd8, 0xff])) return "image/jpeg";
-  if (starts([0x47, 0x49, 0x46, 0x38])) return "image/gif";
-  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
-  return null;
-}

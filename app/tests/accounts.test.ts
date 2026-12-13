@@ -92,3 +92,18 @@ test("a link request is read and answered by its encoded code", async () => {
   expect(fetcher).toHaveBeenNthCalledWith(2, "https://accounts.example/device/a%2Fb/approve", { method: "POST", credentials: "include" });
   expect(fetcher).toHaveBeenNthCalledWith(3, "https://accounts.example/device/a%2Fb/deny", { method: "POST", credentials: "include" });
 });
+
+test("only a picture is opened in a tab, typed as what its bytes say", async () => {
+  const blobs: Blob[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => (blobs.push(blob as Blob), "blob:x"));
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  const click = vi.fn();
+  vi.stubGlobal("document", { createElement: () => ({ click }) });
+  const { browserShell } = await import("../src/shell/browser.ts");
+  const page = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  expect(await browserShell().openImage("x.png", page)).not.toBe("");
+  expect(click).not.toHaveBeenCalled();
+  expect(await browserShell().openImage("x.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))).toBe("");
+  expect(blobs.map((blob) => blob.type)).toEqual(["image/png"]);
+  expect(click).toHaveBeenCalledOnce();
+});

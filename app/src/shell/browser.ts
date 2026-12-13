@@ -1,12 +1,11 @@
 // The browser as the app's shell (ADR 0022): what the desktop app's main process does, done with what a page
 // has, and an honest "not here" for what needs a computer's own programs. The engine is reached over the
 // loopback port with a ticket from the accounts service.
-import { createDaemon, DaemonError, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
+import { createDaemon, DaemonError, imageType, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
 import { handheld } from "~/lib/device";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
-import { imageType } from "~/lib/picture";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
 import { BrowserAnalytics } from "./browserAnalytics";
 
@@ -132,6 +131,7 @@ const bridge: PluralDesktop = {
   editors: async () => [],
   openInEditor: async () => NOT_HERE,
   saveImage: async (name, data) => download(name, data, false),
+  // A tab opens the blob on this page's origin: only a raster picture, typed as one, is opened there.
   async openImage(name, data) {
     const type = imageType(data);
     if (type === null) return t("This file is not a picture, so it was not opened. Save it instead.");
