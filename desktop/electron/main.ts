@@ -405,7 +405,8 @@ ipcMain.handle("plural:image-open", async (_event, name: unknown, data: unknown)
 });
 ipcMain.handle("plural:open-url", (_event, url: string) => (/^https:\/\/(t\.me|plrl\.host|github\.com|skills\.sh|docs\.plrl\.host)\//.test(url) ? shell.openExternal(url) : undefined));
 const login = new Login();
-const INSTALL = "curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/install.sh | sh";
+// The installer as it was released with this version of the app, not whatever `main` holds today.
+const INSTALL = `curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/v${app.getVersion()}/install.sh | sh`;
 ipcMain.handle("plural:engine", async () => {
   const found = await engine();
   // A check that failed says nothing about the account.
