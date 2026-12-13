@@ -123,8 +123,21 @@ test("config that runs a program to reach a remote is refused before it is reach
   run(copy, "config", "credential.https://example.com.helper", `!touch '${mark}'`);
   assert.equal(await repositoryFolder(folder, "copy"), copy);
   for (const action of [fetchRemote, pull, push]) await assert.rejects(action(copy), /config runs programs \(core\.sshcommand, credential\.https:\/\/example\.com\.helper\)/);
-  await assert.rejects(commit(copy, "x", true), /config runs programs/);
+  // A commit reaches no remote: only a signing program stops it.
+  writeFileSync(join(copy, "b.txt"), "b\n");
+  assert.match(await commit(copy, "b", true), /^[0-9a-f]+$/);
+  run(copy, "config", "gpg.program", `touch '${mark}'`);
+  await assert.rejects(commit(copy, "x", true), /config runs programs \(gpg\.program\)/);
   assert.equal(existsSync(mark), false);
+});
+
+test("git-lfs as its installer writes it is not a program the config names; anything else under filter.lfs is", async (t) => {
+  const folder = workspace(t);
+  const full = repo(folder, "lfs");
+  for (const [key, value] of [["filter.lfs.clean", "git-lfs clean -- %f"], ["filter.lfs.smudge", "git-lfs smudge -- %f"], ["filter.lfs.process", "git-lfs filter-process"], ["filter.lfs.required", "true"]]) run(full, "config", key!, value!);
+  assert.equal(await repositoryFolder(folder, "lfs"), full);
+  run(full, "config", "filter.lfs.process", "git-lfs filter-process; touch x");
+  await assert.rejects(repositoryFolder(folder, "lfs"), /config runs programs \(filter\.lfs\.process\)/);
 });
 
 test("a .git file that points to a git folder elsewhere is refused; a submodule and a worktree are not", async (t) => {
@@ -140,6 +153,16 @@ test("a .git file that points to a git folder elsewhere is refused; a submodule 
   assert.equal(await repositoryFolder(folder, "parent/lib"), join(parent, "lib"));
   run(parent, "worktree", "add", "-q", "-b", "side", join(folder, "side"));
   assert.equal(await repositoryFolder(folder, "side"), join(folder, "side"));
+  // A bare repository's worktrees, one registered by a relative path.
+  run(folder, "clone", "-q", "--bare", parent, "project.git");
+  run(join(folder, "project.git"), "worktree", "add", "-q", join(folder, "tree"));
+  assert.equal(await repositoryFolder(folder, "tree"), join(folder, "tree"));
+  writeFileSync(join(folder, "project.git", "worktrees", "tree", "gitdir"), "../../../tree/.git\n");
+  assert.equal(await repositoryFolder(folder, "tree"), join(folder, "tree"));
+  // An entry that belongs to another folder does not make this one a worktree.
+  mkdirSync(join(folder, "stray"));
+  writeFileSync(join(folder, "stray", ".git"), `gitdir: ${join(folder, "project.git", "worktrees", "tree")}\n`);
+  await assert.rejects(repositoryFolder(folder, "stray"), /points to a git folder elsewhere/);
 });
 
 test("looking at a repository does not run the file monitor its config names", async (t) => {

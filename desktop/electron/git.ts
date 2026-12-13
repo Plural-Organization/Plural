@@ -5,7 +5,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { basename, isAbsolute, relative, resolve, sep, join } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep, join } from "node:path";
 
 /** Git's empty tree: what a repository without commits is compared against. */
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -275,48 +275,64 @@ export async function repositoryFolder(folder: string, path: string): Promise<st
 
 // Repository config the agent can write that makes git run a program, or include a file that could: refused for any use.
 const RUNS = /^(include|includeif)\.|^filter\.|^merge\..+\.driver$|^diff\.(external|.+\.(command|textconv))$|^core\.(pager|editor)$|^pager\.|^sequence\.editor$/i;
-// ...and config that runs a program only to reach a remote or sign a commit: refused for those.
+// ...config that runs a program to sign a commit: refused for a commit...
+const RUNS_COMMIT = /^gpg\.(.+\.)?program$/i;
+// ...and config that runs a program to reach a remote: refused for fetch, pull and push.
 const RUNS_REMOTE = /^core\.(sshcommand|askpass|gitproxy)$|^credential\.(.+\.)?helper$|^remote\..+\.(uploadpack|receivepack)$|^gpg\.(.+\.)?program$/i;
+// What `git lfs install` writes, word for word: the program is git-lfs itself, not one the config names.
+const LFS = new Map([
+  ["filter.lfs.clean", "git-lfs clean -- %f"],
+  ["filter.lfs.smudge", "git-lfs smudge -- %f"],
+  ["filter.lfs.process", "git-lfs filter-process"],
+  ["filter.lfs.required", "true"],
+]);
 
-/** The repository config keys (its own, its worktree's and what they include) that would run a program. */
-export async function riskyConfig(folder: string, remote: boolean): Promise<string[]> {
-  const run = await git(folder, ["config", "--show-scope", "--get-regexp", "."]);
+export type GitUse = "read" | "commit" | "remote";
+
+/** The repository config keys (its own, its worktree's and what they include) that would run a program for this use. */
+function riskyConfig(run: Run, use: GitUse): string[] {
   // Exit 1: no config at all.
   if (run.code !== 0 && run.code !== 1) throw refusal(run, "git could not read this repository's config");
   const keys = run.out.split("\n").flatMap((line) => {
-    const [, scope, key] = /^(\S+)\t(\S+)/.exec(line) ?? [];
-    return (scope === "local" || scope === "worktree") && key !== undefined ? [key] : [];
+    const [, scope, key, value = ""] = /^(\S+)\t(\S+)(?: (.*))?$/.exec(line) ?? [];
+    if ((scope !== "local" && scope !== "worktree") || key === undefined) return [];
+    return LFS.get(key.toLowerCase()) === value ? [] : [key];
   });
-  return [...new Set(keys.filter((key) => RUNS.test(key) || (remote && RUNS_REMOTE.test(key))))];
+  const extra = use === "commit" ? RUNS_COMMIT : use === "remote" ? RUNS_REMOTE : null;
+  return [...new Set(keys.filter((key) => RUNS.test(key) || extra?.test(key)))];
 }
 
 /**
  * Refuses a repository git would not stay in: one whose git folder is not its own `.git` (a `.git` file can point
  * anywhere), or whose config makes git run a program. A submodule's git folder in its superproject's
- * `.git/modules`, and a worktree its main repository registered, are its own.
+ * `.git/modules`, and a worktree its repository registered (`<common dir>/worktrees/<name>`), are its own.
  */
-export async function trusted(folder: string, remote = false): Promise<void> {
-  const [top, dir, superproject] = await Promise.all([git(folder, ["rev-parse", "--show-toplevel"]), git(folder, ["rev-parse", "--absolute-git-dir"]), git(folder, ["rev-parse", "--show-superproject-working-tree"])]);
+export async function trusted(folder: string, use: GitUse = "read"): Promise<void> {
+  const [paths, config] = await Promise.all([
+    git(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir", "--show-superproject-working-tree"]),
+    git(folder, ["config", "--show-scope", "--get-regexp", "."]),
+  ]);
   // Not a repository: git runs nothing of one.
-  if (top.code !== 0 || dir.code !== 0) return;
-  const root = realpathSync(top.out.trim());
-  const here = realpathSync(folder);
+  if (paths.code !== 0) return;
+  const [top = "", dir = "", common = "", parent = ""] = paths.out.split("\n");
+  const real = realpathSync.native;
+  const root = real(top);
+  const here = real(folder);
   if (here !== root && !here.startsWith(root + sep)) throw new Error("this repository's config makes git work in another folder (core.worktree); open it in a terminal");
-  const gitDir = realpathSync(dir.out.trim());
+  const gitDir = real(dir);
   const own = join(root, ".git");
   const isOwn = gitDir === own && lstatSync(own).isDirectory();
-  const parent = superproject.out.trim();
-  const isSubmodule = parent !== "" && gitDir.startsWith(join(realpathSync(parent), ".git", "modules") + sep);
-  const isWorktree = /\/\.git\/worktrees\/[^/]+$/.test(gitDir) && registered(join(gitDir, "gitdir")) === own;
+  const isSubmodule = parent !== "" && gitDir.startsWith(join(real(parent), ".git", "modules") + sep);
+  const isWorktree = dirname(gitDir) === join(real(common), "worktrees") && registered(gitDir) === own;
   if (!isOwn && !isSubmodule && !isWorktree) throw new Error("this repository's .git points to a git folder elsewhere; open it in a terminal");
-  const risky = await riskyConfig(folder, remote);
+  const risky = riskyConfig(config, use);
   if (risky.length > 0) throw new Error(`this repository's config runs programs (${risky.join(", ")}); use it in a terminal`);
 }
 
-/** The `.git` a worktree's entry in its main repository says it belongs to. */
-function registered(file: string): string | null {
+/** The `.git` a worktree's entry in its repository says it belongs to; a relative path is from the entry. */
+function registered(gitDir: string): string | null {
   try {
-    return realpathSync(readFileSync(file, "utf8").trim());
+    return realpathSync.native(resolve(gitDir, readFileSync(join(gitDir, "gitdir"), "utf8").trim()));
   } catch {
     return null;
   }
@@ -722,7 +738,7 @@ export async function commit(folder: string, message: string, all: boolean): Pro
     await add(folder, [".", ...(await withoutNested(folder))]);
   }
   // Signing runs the program the config names.
-  await trusted(folder, true);
+  await trusted(folder, "commit");
   const run = await git(folder, ["commit", "-F", "-"], `${text}\n`);
   if (run.code !== 0) throw failed(run, "the commit failed");
   const sha = await git(folder, ["rev-parse", "--short", "HEAD"]);
@@ -765,7 +781,7 @@ export async function createBranch(folder: string, name: string): Promise<void> 
 }
 
 export async function fetchRemote(folder: string): Promise<void> {
-  await trusted(folder, true);
+  await trusted(folder, "remote");
   const run = await git(folder, ["fetch", "--quiet"], undefined, NETWORK_TIMEOUT);
   if (run.code !== 0) throw refusal(run, "could not fetch from the remote");
 }
@@ -805,7 +821,7 @@ export async function push(folder: string): Promise<void> {
   const named = (await setting(`branch.${branch}.pushRemote`)) || (await setting("remote.pushDefault")) || followed;
   const remote = remotes.includes(named) ? named : remotes.length === 1 ? remotes[0]! : remotes.includes("origin") ? "origin" : null;
   if (remote === null) throw new Error(remotes.length === 0 ? "this repository has no remote to push to" : "git does not know which remote to push to; push once in a terminal");
-  await trusted(folder, true);
+  await trusted(folder, "remote");
   const ref = `refs/heads/${branch}`;
   // Follow it from now on, unless the branch takes its commits from another remote on purpose.
   const follow = remotes.includes(followed) && followed !== remote ? [] : ["--set-upstream"];
