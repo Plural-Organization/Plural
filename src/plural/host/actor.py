@@ -553,8 +553,9 @@ class SessionActor:
         # The connections of devices with host rights (ADR 0039), each with its key.
         self._devices: dict[str, tuple[Connection, str]] = {}
         self._watching_devices = False
-        # Connections of the host's new devices, waiting for a yes at the computer.
-        self._pairing: set[str] = set()
+        # The host's new devices waiting for a yes at the computer, by key: every connection of
+        # one device waits for the one question (a reload or a second view opens another).
+        self._pairing: dict[str, dict[str, tuple[Connection, str, int | None]]] = {}
         self._confirm = confirm
         self._jobs: set[asyncio.Task[None]] = set()
         self._typing_ttl_s = typing_ttl_s
@@ -1437,29 +1438,23 @@ class SessionActor:
             # Anyone else's key says nothing here: they come in as the hub lets them.
             self._hold(HubArrival(connection, envelope_id, hello, member.account, member))
             return True
-        if connection.id in self._pairing:
+        waiting = self._pairing.get(key)
+        if waiting is not None and connection.id in waiting:
             raise Conflict("this device is already waiting for the computer")
-        name = " ".join("".join(c for c in hello.device.name or "" if c.isprintable()).split())
-        self._pairing.add(connection.id)
         self._publisher.deliver(connection, JoinPending(device=True))
-        self._background(
-            self._ask_to_pair(connection, envelope_id, since, key, name or "device", member.account)
-        )
+        if waiting is not None:
+            waiting[connection.id] = (connection, envelope_id, since)
+            return True
+        self._pairing[key] = {connection.id: (connection, envelope_id, since)}
+        name = " ".join("".join(c for c in hello.device.name or "" if c.isprintable()).split())
+        self._background(self._ask_to_pair(key, name or "device", member.account))
         return True
 
     def _hub_owner(self) -> str | None:
         return self._hub.owner if self._hub is not None else None
 
-    async def _ask_to_pair(
-        self,
-        connection: Connection,
-        envelope_id: str,
-        since: int | None,
-        key: str,
-        name: str,
-        account: str,
-    ) -> None:
-        answer = partial(DevicePairAnswered, connection, envelope_id, since, key, name, account)
+    async def _ask_to_pair(self, key: str, name: str, account: str) -> None:
+        answer = partial(DevicePairAnswered, key)
         if self._confirm is None or self._data_dir is None:
             self._inbox.put(answer(False, "this host cannot ask: pair from the computer"))
             return
@@ -1483,20 +1478,18 @@ class SessionActor:
         self._inbox.put(answer(allowed))
 
     async def _device_paired(self, answer: DevicePairAnswered) -> None:
-        connection = answer.connection
-        if connection.id not in self._pairing:
-            return
-        self._pairing.discard(connection.id)
-        try:
-            if not answer.allowed:
-                raise Unauthorized(
-                    answer.unavailable or "the computer did not give this device host rights"
-                )
-            await self._admit_device(connection, answer.key, answer.since)
-        except DomainError as error:
-            self._publisher.ack(connection, answer.envelope_id, error.info())
-        else:
-            self._publisher.ack(connection, answer.envelope_id)
+        # Connections that left while asked are gone from here; the pairing itself stands.
+        for connection, envelope_id, since in self._pairing.pop(answer.key, {}).values():
+            try:
+                if not answer.allowed:
+                    raise Unauthorized(
+                        answer.unavailable or "the computer did not give this device host rights"
+                    )
+                await self._admit_device(connection, answer.key, since)
+            except DomainError as error:
+                self._publisher.ack(connection, envelope_id, error.info())
+            else:
+                self._publisher.ack(connection, envelope_id)
 
     async def _admit_device(self, connection: Connection, key: str, since: int | None) -> None:
         admission = self._gateway.admit_device(key, self._state)
@@ -2715,7 +2708,8 @@ class SessionActor:
     async def _on_disconnect(self, connection: Connection) -> None:
         self._arrivals.pop(connection.id, None)
         self._devices.pop(connection.id, None)
-        self._pairing.discard(connection.id)
+        for waiting in self._pairing.values():
+            waiting.pop(connection.id, None)
         knock = self._knocking.pop(connection.id, None)
         if knock is not None:
             knock.timer.cancel()

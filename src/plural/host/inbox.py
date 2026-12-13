@@ -122,12 +122,7 @@ class HubAnswered:
 class DevicePairAnswered:
     """The person at the computer answered whether a new device of theirs gets host rights."""
 
-    connection: Connection
-    envelope_id: str
-    since: int | None
     key: str
-    name: str
-    account: str
     allowed: bool
     # Why nobody could be asked: no dialog here, or another question already open.
     unavailable: str | None = None

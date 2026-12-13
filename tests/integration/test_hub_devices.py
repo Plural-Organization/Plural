@@ -12,7 +12,7 @@ from plural.daemon.confirm import ConfirmUnavailable
 from plural.daemon.remote.store import RemoteStore
 from plural.host.inbox import Disconnected, Incoming
 from plural.protocol.commands import DeviceProof, SessionHello
-from plural.protocol.envelope import ErrorInfo
+from plural.protocol.envelope import Envelope, ErrorInfo
 from plural.protocol.events import JoinPending, SessionWelcome
 from plural.protocol.models import HOST_PARTICIPANT_ID
 from plural.security.device_proof import join_message
@@ -155,3 +155,36 @@ async def test_a_device_that_leaves_while_asked_is_not_let_in(
     gate.set()
     await asyncio.sleep(0.2)
     assert connection.first(SessionWelcome) is None
+
+
+async def test_two_connections_of_one_new_device_wait_for_one_question(
+    shared: Shared, dialog: Asked
+) -> None:
+    # A page that opens the room twice at once (a reload, a second view) asks once and comes in
+    # as the host on both, instead of the second being refused while the first is asked.
+    gate = asyncio.Event()
+    asked = dialog.ask
+
+    async def slow(question: str) -> bool:
+        await gate.wait()
+        return await asked(question)
+
+    await knock(shared, "a_mem", phone())  # until the host can read passes
+    dialog.ask = slow  # type: ignore[method-assign]
+    device = phone()
+    connections = [sealed(shared.connection()) for _ in range(2)]
+    envelopes: list[Envelope] = []
+    for connection in connections:
+        hello = SessionHello(client=CLIENT, hub=shared.proof("a_dev"), device=offer(device))
+        envelopes.append(connection.command(hello))
+        shared.host.inbox.put(Incoming(connection, envelopes[-1]))
+    async with asyncio.timeout(10):
+        while any(connection.first(JoinPending) is None for connection in connections):
+            await asyncio.sleep(0.02)
+    gate.set()
+    for connection, envelope in zip(connections, envelopes, strict=True):
+        assert await shared.answered(connection, envelope.id) is None
+        welcome = connection.first(SessionWelcome)
+        assert welcome is not None
+        assert welcome.participant.id == HOST_PARTICIPANT_ID
+    assert len(dialog.questions) == 1
