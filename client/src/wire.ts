@@ -6,6 +6,8 @@ import { Greeting } from "./room-channel";
 
 export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+// A new device of the host's waits for the person to answer the computer's dialog, which gives up after two minutes.
+const PAIRING_TIMEOUT_MS = 150_000;
 // Sealed and in base64 a message is a third longer, and the relay takes MAX_MESSAGE_BYTES.
 const MAX_PLAIN_BYTES = 3_100_000;
 
@@ -44,6 +46,8 @@ function openSocket(url: string): WebSocket {
 interface Pending {
   resolve: (envelope: Envelope) => void;
   reject: (error: Error) => void;
+  /** Gives up on the answer after `ms`, from now. */
+  wait: (ms: number) => void;
 }
 
 export class Wire {
@@ -128,15 +132,20 @@ export class Wire {
       error: null,
       payload: payloadOf(command),
     };
-    const reply = new Promise<Envelope>((resolve, reject) => {
-      this.pending.set(envelope.id, { resolve, reject });
-    });
     // No answer in time means the link is dead: after a change of network a socket can stay open
     // without ever closing. Closing it ends the session's loop, which connects again.
-    const timer = setTimeout(() => {
-      this.settle(envelope.id, new ConnectionClosed("request timed out"));
-      this.close();
-    }, REQUEST_TIMEOUT_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        this.settle(envelope.id, new ConnectionClosed("request timed out"));
+        this.close();
+      }, ms);
+    };
+    const reply = new Promise<Envelope>((resolve, reject) => {
+      this.pending.set(envelope.id, { resolve, reject, wait });
+    });
+    wait(REQUEST_TIMEOUT_MS);
     try {
       const text = JSON.stringify(envelope);
       const [ack] = await Promise.all([reply, this.seal === null ? this.socket.send(text) : this.seal.send(text)]);
@@ -197,6 +206,8 @@ export class Wire {
       this.pending.get(envelope.re)?.resolve(envelope);
       return;
     }
+    // The host asks its computer whether this device may be the host: the hello is answered once the person did.
+    if (envelope.type === "session.pending" && envelope.payload.device === true) this.pending.forEach((request) => request.wait(PAIRING_TIMEOUT_MS));
     this.push(envelope);
   }
 

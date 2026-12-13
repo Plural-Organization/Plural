@@ -21,10 +21,10 @@ import {
 } from "@plural/client";
 import { alertMention, alertNotice } from "../lib/alert";
 import { notify } from "../state/preferences";
-import { clientInfo } from "../platform";
+import { clientInfo, shell } from "../platform";
 import { forgetRoom, rememberRoom } from "../lib/saved";
 import { passFor } from "../state/hub";
-import { hostDevice } from "../shell/computers";
+import { hostDevice, offeredDevice } from "../shell/computers";
 import { joined } from "../state/joined";
 import { attachLive } from "../state/mission";
 import { peopleIn, track, trackCommand } from "../lib/analytics";
@@ -172,7 +172,9 @@ export class SessionStore {
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
     const channel = joined().find((item) => item.room === this.link.room)?.channel;
     this.viaChannel = channel !== undefined;
-    const client = new SessionClient(link, { name: this.name, client: clientInfo(), device: hostDevice, ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
+    // Through the hub a browser always offers its key: the host's own computer may pair it from the room (ADR 0039).
+    const device = channel !== undefined && shell().kind === "browser" ? offeredDevice : hostDevice;
+    const client = new SessionClient(link, { name: this.name, client: clientInfo(), device, ...(before ? { projection: before.projection } : {}), ...(channel === undefined ? {} : { hub: passFor(channel) }) });
     this.client = client;
     if (before) this.replied = before.replied;
     this.update({

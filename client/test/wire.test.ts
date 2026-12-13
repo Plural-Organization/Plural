@@ -171,3 +171,23 @@ test("a browser without the ciphers says so, and tells the relay nothing", async
   await expect(Wire.open("ws://relay/r_1", "r_1", HostSocket.key)).rejects.toBeInstanceOf(ChannelUnsupported);
   expect(HostSocket.last.raw).toEqual([]);
 });
+
+// A host that only says it is asking its computer about this device, and then nothing for a while.
+class PairingSocket extends SilentSocket {
+  override send(): void {
+    const pending = { v: 1, id: "e_1", kind: "evt", type: "session.pending", room: "r_1", ts: "2026-01-01T00:00:00Z", payload: { waiting: 1, device: true } };
+    queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(pending) })));
+  }
+}
+
+test("a hello waits for the person at the host's computer while it asks about this device", async () => {
+  vi.stubGlobal("WebSocket", PairingSocket);
+  const wire = await Wire.open("ws://relay/r_1", "r_1", null);
+  vi.useFakeTimers();
+  const sent = wire.request({ type: "session.hello", client: { kind: "test", version: "0" }, name: "Me" } as never, null);
+  const failed = expect(sent).rejects.toThrow("request timed out");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect((wire as unknown as { pending: Map<string, unknown> }).pending.size).toBe(1);
+  await vi.advanceTimersByTimeAsync(100_000);
+  await failed;
+});

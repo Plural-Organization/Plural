@@ -197,11 +197,13 @@ export class SessionClient implements Session {
     switch (event.type) {
       case "session.pending":
         this.projection.waiting = true;
+        this.projection.pairing = event.device === true;
         break;
       case "session.refused":
         throw new JoinRefused(event.reason);
       case "session.welcome":
         this.projection.waiting = false;
+        this.projection.pairing = false;
         this.token = event.token;
         this.options.onWelcome?.({ room: event.room, token: event.token, key: this.key });
         this.projection.meId = event.participant.id;

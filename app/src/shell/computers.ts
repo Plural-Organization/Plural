@@ -78,9 +78,14 @@ export function deviceKey(): Promise<CryptoKeyPair> {
 
 /** This browser's key, when the computer known by `hostKey` paired it: there it has host rights (ADR 0039). */
 export async function hostDevice(hostKey: string): Promise<DeviceKey | null> {
-  if (!pairedComputers().some((computer) => computer.key === hostKey)) return null;
+  return pairedComputers().some((computer) => computer.key === hostKey) ? offeredDevice() : null;
+}
+
+/** This browser's key and name, offered to any host: a host whose computer does not know it asks there whether to
+ * pair it, if this is its own account, and ignores it otherwise. */
+export async function offeredDevice(): Promise<DeviceKey> {
   const { publicKey, privateKey } = await deviceKey();
-  return { key: base64url(new Uint8Array(await crypto.subtle.exportKey("raw", publicKey))), privateKey };
+  return { key: base64url(new Uint8Array(await crypto.subtle.exportKey("raw", publicKey))), privateKey, name: deviceName(navigator.userAgent) };
 }
 
 /** What the computer's pairing dialog shows for this browser: the start of its public key. */

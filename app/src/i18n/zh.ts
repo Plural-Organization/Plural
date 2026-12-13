@@ -1040,6 +1040,8 @@ export const zh: Record<string, string> = {
   "Pair a device": "配对设备",
   "Pair this device with {name}": "将此设备与 {name} 配对",
   "Devices with host rights": "拥有主持人权限的设备",
+  "This is your session. Say yes in the dialog on the computer that runs it, and this device will be you there from now on.": "这是你的会话。在运行它的电脑上的对话框中点击允许，此后这台设备在那里就是你。",
+  "Confirm on your computer": "请在电脑上确认",
   "Scan with the other device's camera": "用另一台设备的相机扫描",
   "Scan the code with the other device, or open the link there, signed in to the same account. Then answer the dialog here. It works once, for five minutes. Send it only to yourself.": "用另一台设备扫描二维码，或在登录同一账号后在那里打开链接。然后在这里的对话框中确认。仅可使用一次，有效期五分钟。只发给你自己。",
   "Turn on control from another device above to pair a new one. Revoking works either way.": "要配对新设备，请先在上方开启从其他设备控制。撤销随时都可以。",

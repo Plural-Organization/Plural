@@ -18,8 +18,11 @@ export function joinMessage(transcript: Uint8Array): Uint8Array {
 export interface DeviceKey {
   key: string;
   privateKey: CryptoKey;
+  /** What the device says it is, for the question on the computer when it is new there. */
+  name?: string;
 }
 
-export async function proveDevice(device: DeviceKey, transcript: Uint8Array): Promise<{ key: string; signature: string }> {
-  return { key: device.key, signature: await sign(device.privateKey, joinMessage(transcript)) };
+export async function proveDevice(device: DeviceKey, transcript: Uint8Array): Promise<{ key: string; signature: string; name?: string }> {
+  const signature = await sign(device.privateKey, joinMessage(transcript));
+  return device.name === undefined ? { key: device.key, signature } : { key: device.key, signature, name: device.name };
 }
