@@ -61,7 +61,7 @@ describe("a site the host sends", () => {
     expect(externalPreview(view("https://example.com/docs"))).toBe(true);
     expect(externalPreview(view(null))).toBe(false);
     // A guest's own computer is never framed as the host's site.
-    for (const url of ["http://localhost:8080/", "http://app.localhost/", "http://127.0.0.1:3000", "http://127.9.9.9", "http://2130706433/", "http://[::1]:5000/", "http://0.0.0.0/", "not a url"]) {
+    for (const url of ["http://localhost:8080/", "http://app.localhost/", "http://127.0.0.1:3000", "http://127.9.9.9", "http://2130706433/", "http://[::1]:5000/", "http://[::ffff:127.0.0.1]:3000/", "http://0.0.0.0/", "not a url"]) {
       expect(externalPreview(view(url))).toBe(false);
     }
   });

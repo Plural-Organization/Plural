@@ -10,7 +10,8 @@ export type PreviewInput =
   | { ok: true; command: PreviewSet; external: boolean; label: string }
   | { ok: false; reason: "empty" | "long" | "scheme" | "credentials" | "host" | "port" };
 
-const LOOPBACK = /^(localhost|.*\.localhost|127(\.\d{1,3}){3}|\[::1?\]|0\.0\.0\.0)$/i;
+// `[::ffff:7f00:1]` is how a URL writes 127.0.0.1 mapped into IPv6.
+const LOOPBACK = /^(localhost|.*\.localhost|127(\.\d{1,3}){3}|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|0\.0\.0\.0)$/i;
 
 export function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK.test(hostname.replace(/\.$/, ""));
