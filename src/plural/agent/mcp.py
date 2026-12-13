@@ -485,8 +485,10 @@ class McpHub:
         path = self.global_file if server.scope is SkillScope.GLOBAL else self.project_file
         servers = await asyncio.to_thread(read_config, path)
         if name in servers:
-            servers[name] = servers[name].model_copy(update={"disabled": not enabled})
-            await asyncio.to_thread(write_config, path, servers)
+            # Rewritten only for a real change: enabling a workspace server is usually an approval.
+            if servers[name].disabled == enabled:
+                servers[name] = servers[name].model_copy(update={"disabled": not enabled})
+                await asyncio.to_thread(write_config, path, servers)
         elif name in self._builtin:
             off = await asyncio.to_thread(disabled_builtins, self.global_file) - {name}
             await asyncio.to_thread(

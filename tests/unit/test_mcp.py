@@ -262,8 +262,10 @@ async def test_a_workspace_server_waits_for_the_host_to_enable_it(tmp_path: Path
         await asyncio.sleep(0.3)
         assert not marker.exists()
 
+        written = (workspace / ".mcp.json").read_bytes()
         await first.toggle("echo", enabled=True)
         assert await settled(first, "echo") is McpStatus.READY
+        assert (workspace / ".mcp.json").read_bytes() == written
         assert marker.exists()
     finally:
         await first.close()
