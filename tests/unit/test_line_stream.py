@@ -16,8 +16,7 @@ class Clock:
 
 
 def _env(home: Path) -> dict[str, str]:
-    # The backend runs `bash -lc`, which reads $HOME/.profile. Point HOME at an empty directory so a
-    # developer's profile (and whatever it prints to stderr) cannot leak into the output under test.
+    # HOME points at an empty directory so nothing of the developer's reaches the output under test.
     return {"PATH": "/usr/bin:/bin", "HOME": str(home)}
 
 
@@ -113,3 +112,11 @@ async def test_the_local_backend_keeps_only_a_bounded_output_tail(
     )
     assert result.output == "456789ab"
     assert result.omitted_bytes == 4
+
+
+async def test_bash_reads_no_profile_or_rc_file(tmp_path: Path) -> None:
+    for name in (".bash_profile", ".bash_login", ".profile", ".bashrc"):
+        (tmp_path / name).write_text("export LEAKED=from-profile\n")
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    result = await LocalBackend().run('echo "[$LEAKED]"', cwd=tmp_path, env=env, timeout=10)
+    assert result.output.strip() == "[]"
