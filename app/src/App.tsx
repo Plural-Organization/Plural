@@ -39,6 +39,7 @@ import { channelCovers, SessionSlot } from "./components/SessionSlot";
 import { ListSkeleton } from "./components/ui/skeleton";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
+import { CloneDialog, GithubMark } from "./components/CloneDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
@@ -49,6 +50,8 @@ import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
 import { Intro, introSeen } from "./components/Intro";
+import { adoptTour, markTour, TOUR, tourSeen } from "./lib/tour";
+import { DEMO_ACCOUNT, DEMO_ORGANIZATIONS } from "./lib/demo";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
@@ -79,6 +82,9 @@ const InboxPanel = lazy(() => import("./components/hub/InboxDialog").then((modul
 const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
 const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
+const Tour = lazy(() => import("./components/Tour").then((module) => ({ default: module.Tour })));
+// Dev only: `?tour` opens the workspace and its tour without an engine, to look at the tour in a browser.
+const tourPreview = import.meta.env.DEV && new URLSearchParams(location.search).has("tour");
 
 function DeferredScreen() {
   return (
@@ -132,7 +138,8 @@ export function App() {
     const gone = setTimeout(() => setProblem(null), 10_000);
     return () => clearTimeout(gone);
   }, [problem]);
-  const setup = useSetup();
+  const realSetup = useSetup();
+  const setup = useMemo(() => (tourPreview ? { ...realSetup, account: DEMO_ACCOUNT } : realSetup), [realSetup]);
   const [sidebarWidth, setSidebarWidth] = useStoredWidth("plural.desktop.sidebar", 256, 220, 420);
   const [sidebarHidden, setSidebarHidden] = useState(() => {
     try {
@@ -181,7 +188,12 @@ export function App() {
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
   const [guest, setGuest] = useState(() => browser && (shared !== "" || joined().length > 0 || savedRooms().length > 0));
-  const [touring, setTouring] = useState(() => !onboarded());
+  const [touring, setTouring] = useState(() => !tourPreview && !onboarded());
+  // The walk through the workspace follows the first setup. Someone set up before it existed is not shown it.
+  const [walking, setWalking] = useState(() => {
+    adoptTour(onboarded());
+    return tourPreview;
+  });
   const [intro, setIntro] = useState(() => !introSeen());
   const endIntro = useCallback(() => setIntro(false), []);
   // A pairing link in the address (kept by `takePairing`) lands on the page that finishes it.
@@ -191,10 +203,11 @@ export function App() {
   const clearShared = () => {
     if (shared !== "") window.history.replaceState(null, "", withoutShared(window.location));
   };
-  // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself.
+  // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself:
+  // a room link or a pairing link is read the way a fresh load reads it.
   useEffect(() => {
     if (!browser) return;
-    const changed = () => sharedOnLoad(window.location) !== "" && window.location.reload();
+    const changed = () => (sharedOnLoad(window.location) !== "" || window.location.hash.startsWith("#pair=")) && window.location.reload();
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
@@ -397,14 +410,16 @@ export function App() {
     return { room: entry.room, link: parseLink(entry.hostLink), title: folderName(entry.folder) };
   };
 
-  const pickFolder = async (): Promise<string | null> => {
-    const picked = await shell().pickFolder();
-    if (picked === null) return null;
-    // The engine named the folder with an id; the path is for showing and remembering.
+  // A folder the engine named with an id, picked or cloned; the path is for showing and remembering.
+  const takePicked = (picked: { folder: string; path: string }): string => {
     rememberFolderId(picked.path, picked.folder);
     rememberFolder(picked.path);
     setFolders(savedFolders());
     return picked.path;
+  };
+  const pickFolder = async (): Promise<string | null> => {
+    const picked = await shell().pickFolder();
+    return picked === null ? null : takePicked(picked);
   };
 
   // A private session started with no organization on screen is listed only among one's own.
@@ -421,7 +436,9 @@ export function App() {
   const folderAsked = useRef(0);
   const openFolder = async () => {
     const folder = await pickFolder();
-    if (folder === null) return;
+    if (folder !== null) await openPicked(folder);
+  };
+  const openPicked = async (folder: string) => {
     const path = canonicalFolder(folder);
     const own = sessions
       .filter((entry) => entry.workspace !== null && entry.prompts > 0 && canonicalFolder(entry.project?.path ?? entry.workspace) === path)
@@ -451,7 +468,8 @@ export function App() {
   // Organizations (ADR 0021). The rail shows once the hub has answered: signed out, or a Plural
   // without organizations, leaves the app as it was.
   const who = shell().can.hub && setup.account?.linked ? (setup.account.email ?? "signed in") : null;
-  const organizations = useOrganizations(who);
+  const polledOrganizations = useOrganizations(tourPreview ? null : who);
+  const organizations = tourPreview ? DEMO_ORGANIZATIONS : polledOrganizations;
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const organization = useOrganization(view?.organization.id ?? null);
@@ -599,6 +617,11 @@ export function App() {
   const chooseFolder = () => {
     if (engineMissing) setGuest(false);
     else void openFolder();
+  };
+  const [cloning, setCloning] = useState(false);
+  const chooseClone = () => {
+    if (engineMissing) setGuest(false);
+    else setCloning(true);
   };
 
   const open = async (folder: string, room: string): Promise<void> => {
@@ -813,7 +836,7 @@ export function App() {
   // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
   // A guest joins rooms without it, and gets back here when they ask to host.
   const engineMissing = browser && notReady(setup.engine);
-  const needsEngine = hosts && !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
+  const needsEngine = !tourPreview && hosts && !guest && !setup.loading && setup.engine !== null && (!setup.engine.installed || (browser && setup.engine.problem !== null));
   // A phone has no engine to set up: it signs in, or joins by a link.
   if (!hosts && !guest && shell().can.hub) {
     if (setup.loading) return <DeferredScreen />;
@@ -843,8 +866,8 @@ export function App() {
             markOnboarded(true);
             setTouring(false);
             firstRunDone();
+            if (!tourSeen()) setWalking(true);
           }}
-          onOpenFolder={() => void openFolder()}
           onJoin={
             browser
               ? () => {
@@ -874,6 +897,17 @@ export function App() {
     <PhoneBack.Provider value={phone ? back : null}>
     <OrgProfiles value={shownProfiles}>
     {intro ? <Intro onDone={endIntro} /> : null}
+    {walking && hosts && !guest && !phone && !touring ? (
+      <Suspense fallback={null}>
+        <Tour
+          steps={TOUR}
+          onClose={(how) => {
+            markTour(how);
+            setWalking(false);
+          }}
+        />
+      </Suspense>
+    ) : null}
     <div className="relative flex h-full flex-col bg-sidebar">
       {/* The sidebar holds dozens of stops; the keyboard gets past it in one. */}
       <a
@@ -996,6 +1030,7 @@ export function App() {
                   onOpenJoined={openJoined}
                   onLeave={leave}
                   onOpenFolder={chooseFolder}
+                  onClone={chooseClone}
                   onNewSession={(folder) => void start(folder, null)}
                   onOpen={open}
                   onStop={(room) => void stop(room)}
@@ -1012,7 +1047,7 @@ export function App() {
                   nickname={view.me.name}
                   onPresence={(presence) => void chat?.setPresence(presence).catch((error: unknown) => setProblem(reason(error)))}
                   onEditProfile={() => setEditingProfile(true)}
-                  onSettings={() => setSettings("general")}
+                  onSettings={(section) => setSettings(section ?? "general")}
                 />
               </div>
             ) : (
@@ -1037,6 +1072,7 @@ export function App() {
               onClose={() => setMission(false)}
               onOpen={openCard}
               onOpenFolder={chooseFolder}
+              onClone={chooseClone}
               onJoin={() => setJoining(true)}
               onQuickPrompt={() => setQuick(true)}
             />
@@ -1051,6 +1087,11 @@ export function App() {
                 onOpenRoom={(link) => {
                   addJoined(link, me?.name || savedName());
                   openJoined(link.room);
+                }}
+                onShowTour={() => {
+                  setSettings(null);
+                  setMission(false);
+                  setWalking(true);
                 }}
                 onRunSetup={() => {
                   markOnboarded(false);
@@ -1162,6 +1203,7 @@ export function App() {
                 openJoined(saved.room);
               }}
               onOpenFolder={chooseFolder}
+              onClone={chooseClone}
               onSetup={() => setGuest(false)}
               onJoin={() => setJoining(true)}
               onOpen={open}
@@ -1357,11 +1399,13 @@ export function App() {
           { label: t("Mission control"), run: () => (setSettings(null), setMission(true)) },
           { label: t("Quick prompt"), run: () => setQuick(true) },
           { label: t("Join with a link"), run: () => setJoining(true) },
-          ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }] : []),
+          ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }, { label: t("Clone from GitHub"), run: chooseClone }] : []),
           { label: t("Settings"), run: () => setSettings("general") },
           ...projects.map((project) => ({ label: t("New session in {folder}", { folder: folderName(project.folder) }), run: () => void start(project.folder, null) })),
         ]}
       />
+      {/* The engine names a page's clone by its name only, as it does a folder picked in its dialog. */}
+      <CloneDialog open={cloning} onClose={() => setCloning(false)} onCloned={(cloned) => void openPicked(takePicked({ folder: cloned.folder, path: cloned.path ?? cloned.name }))} />
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog
         open={joining}
@@ -1445,6 +1489,7 @@ function Welcome({
   rooms,
   onReopen,
   onOpenFolder,
+  onClone,
   onSetup,
   onJoin,
   onOpen,
@@ -1463,6 +1508,7 @@ function Welcome({
   rooms: SavedRoom[];
   onReopen: (room: SavedRoom) => void;
   onOpenFolder: () => void;
+  onClone: () => void;
   onSetup: () => void;
   onJoin: () => void;
   onOpen: (folder: string, room: string) => void;
@@ -1503,6 +1549,9 @@ function Welcome({
               <>
                 <Button size="lg" className="gel-button no-drag h-11 rounded-xl px-5 text-[15px]" onClick={onOpenFolder}>
                   <FolderPlusIcon /> {t("Open a project folder")}
+                </Button>
+                <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onClone}>
+                  <GithubMark /> {t("Clone from GitHub")}
                 </Button>
                 <Button size="lg" variant="outline" className="no-drag h-11 rounded-xl px-4 text-[15px]" onClick={onJoin}>
                   <LinkIcon /> {t("Join with a link")}

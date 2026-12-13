@@ -67,9 +67,7 @@ def login(
         else:
             console.print("Opening your browser to sign in.")
         console.print(f"  {url}")
-        console.print(
-            f"Check that the page shows the code [bold]{user_code}[/bold]. Waiting for you…"
-        )
+        console.print(f"Type the code [bold]{user_code}[/bold] on that page. Waiting for you…")
 
     try:
         if code is None:

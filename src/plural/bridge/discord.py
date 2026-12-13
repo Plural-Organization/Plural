@@ -16,7 +16,6 @@ import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
 from typing import Any, Final, Protocol, cast
 
 import structlog
@@ -219,11 +218,6 @@ class WebsocketGateway:
                 "properties": {"os": "any", "browser": "plural", "device": "plural"},
             },
         }
-
-
-@dataclass(slots=True)
-class _Tick:
-    typing_at: float = 0.0
 
 
 class Discord:

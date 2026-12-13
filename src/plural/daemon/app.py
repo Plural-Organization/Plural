@@ -23,11 +23,12 @@ from plural.daemon import hub as hub_routes
 from plural.daemon.channel import is_local
 from plural.daemon.confirm import Confirm, SystemConfirm
 from plural.daemon.folders import FolderPickerUnavailable, Folders
+from plural.daemon.github import GitHub
 from plural.daemon.guard import LoopbackGuard
 from plural.daemon.operations import Operations, Problem
 from plural.daemon.remote.link import POLL_S, RemoteLink
 from plural.daemon.remote.routes import RemoteRoutes
-from plural.daemon.remote.store import RemoteStore
+from plural.daemon.remote.store import RemoteStore, RemoteStoreError
 from plural.daemon.rooms import Rooms
 from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
@@ -74,8 +75,6 @@ class StartRoom(Sharing, RelayUse):
     folder: str
     title: str | None = None
     agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
-    # None: the relay this computer uses. "": the Plural relay. An address: that relay, from now on.
-    relay: str | None = None
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
@@ -116,6 +115,10 @@ class TakeOver(BaseModel):
 
 class RegisterFolder(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
+
+
+class Clone(BaseModel):
+    repo: str = Field(min_length=1, max_length=300)
 
 
 class SetAgent(BaseModel):
@@ -165,6 +168,7 @@ class Daemon:
         operations: Operations,
         terminal: Terminal,
         bridges: BridgeService,
+        github: GitHub,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -175,6 +179,7 @@ class Daemon:
         self._accounts = accounts
         self._key = key
         self._folders = folders
+        self._github = github
         self._clock = clock
         self._tickets = ReplayGuard(TICKET_WINDOW)
 
@@ -207,9 +212,8 @@ class Daemon:
             raise Problem(409, "not_linked", "run `plural login` on this computer")
         account, email = linked
         if claims.account != account:
-            raise Problem(
-                403, "wrong_account", "this computer belongs to another account", linked_email=email
-            )
+            # Whose it is, never to a page: anyone at this computer may make one ask.
+            raise Problem(403, "wrong_account", "this computer belongs to another account")
         if not self._tickets.fresh(claims.nonce, now):
             raise Problem(401, "ticket_used", "that ticket was already used")
         return email
@@ -253,6 +257,20 @@ class Daemon:
         folder_id, path = picked
         return JSONResponse({"folder": folder_id, "name": path.name})
 
+    async def github_repos(self, request: Request) -> Response:
+        self.authorize(request)
+        return JSONResponse(await self._github.repos())
+
+    async def clone_repo(self, request: Request) -> Response:
+        """Clones a GitHub repository into the projects folder and names it like a picked one."""
+        self.authorize(request)
+        body = await _body(request, Clone)
+        path, cloned = await self._github.clone(body.repo)
+        folder_id, resolved = self._folders.remember(path)
+        # As with a picked folder, a page learns its name only; the apps here learn the path.
+        local = {"path": str(resolved)} if is_local(request.scope) else {}
+        return JSONResponse({"folder": folder_id, "name": resolved.name, "cloned": cloned, **local})
+
     async def register_folder(self, request: Request) -> Response:
         """A folder the app chose itself, in its own dialog, named by its path: it gets an id like
         one picked here. Only the apps on this computer may name a path (ADR 0022); a page never."""
@@ -272,15 +290,10 @@ class Daemon:
         body = await _body(request, StartRoom)
         if body.local:
             _require_local(request)
-            if body.relay is not None:
-                raise Problem(400, "bad_request", "a room that stays here has no relay")
         folder = self._folders.get(body.folder)
         if folder is None:
             raise Problem(400, "unknown_folder", "choose the folder again")
-        choice = body.agent or self._agent.store.current()
-        # Refused before the relay below is saved as this computer's.
-        self._operations.agent_config(choice)
-        relay = self._relay(body.relay) or None
+        choice = body.agent or self._agent.current()
         room = await self._operations.start(
             folder,
             body.title,
@@ -288,7 +301,6 @@ class Daemon:
             organization=body.organization,
             name=name,
             choice=choice,
-            relay=relay,
             relay_on_request=body.relay_on_request,
             local=body.local,
             channel=body.channel,
@@ -305,33 +317,17 @@ class Daemon:
         room = await self._operations.take_over(folder, body.link, name=name)
         return JSONResponse(room, 201)
 
-    def _relay(self, asked: str | None) -> str:
-        """The relay for a new room. One the page names becomes this computer's relay."""
-        store = self._agent.store
-        if asked is None:
-            return store.relay()
-        try:
-            if asked.strip() != store.relay():
-                store.set_relay(asked)
-        except AgentSetupError as error:
-            raise Problem(400, "bad_relay", str(error)) from error
-        return store.relay()
-
     async def hub(self, request: Request) -> Response:
         """The app's requests to the hub, signed as this computer's account. A web page asks the
         hub itself, with its own session."""
         _require_local(request)
         return await hub_routes.forward(self._accounts, request)
 
-    async def settings(self, request: Request) -> Response:
-        self.authorize(request)
-        return JSONResponse({"relay": self._agent.store.relay() or None})
-
     async def set_room_agent(self, request: Request) -> Response:
         self.authorize(request)
         body = await _body(request, SetAgent)
         room = str(request.path_params["room"])
-        label = await self._operations.set_agent(room, body.agent)
+        label = await self._operations.set_agent(room, body.agent, as_default=True)
         return JSONResponse({"agent": label})
 
     async def set_room_relay(self, request: Request) -> Response:
@@ -488,6 +484,7 @@ class Daemon:
         room, started = await self._operations.resume(
             str(request.path_params["room"]),
             name=name,
+            here=is_local(request.scope),
             channel=asked.channel,
             relay_on_request=asked.relay_on_request,
         )
@@ -582,6 +579,7 @@ def create_app(
     port: int = DEFAULT_PORT,
     origins: tuple[str, ...] = DEFAULT_ORIGINS,
     folders: Folders | None = None,
+    github: GitHub | None = None,
     rooms: Rooms | None = None,
     agent: AgentSetup | None = None,
     terminal: Terminal | None = None,
@@ -608,12 +606,16 @@ def create_app(
         operations,
         terminal or SystemTerminal(),
         bridges,
+        github or GitHub(),
         clock=clock,
     )
     remote_store = RemoteStore(state, clock=clock)
+    with suppress(RemoteStoreError):
+        remote_store.date_devices()
 
     def relay() -> str:
-        return agent.store.relay() or DEFAULT_RELAY_URL
+        # The relay rooms are told to use (PLURAL_RELAY_URL) is the one remote control uses too.
+        return HostSettings().relay_url or DEFAULT_RELAY_URL
 
     def owner() -> str:
         linked = linked_account(accounts)
@@ -662,6 +664,8 @@ def create_app(
             Route("/v1/account", _guarded(daemon.account)),
             Route("/v1/folders/pick", _guarded(daemon.pick_folder), methods=["POST"]),
             Route("/v1/folders", _guarded(daemon.register_folder), methods=["POST"]),
+            Route("/v1/github/repos", _guarded(daemon.github_repos)),
+            Route("/v1/github/clone", _guarded(daemon.clone_repo), methods=["POST"]),
             Route("/v1/sessions", _guarded(daemon.list_sessions)),
             Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
@@ -678,7 +682,6 @@ def create_app(
                 _guarded(daemon.set_room_relay),
                 methods=["PUT", "DELETE"],
             ),
-            Route("/v1/settings", _guarded(daemon.settings)),
             Route("/v1/hub/{path:path}", _guarded(daemon.hub), methods=hub_routes.METHODS),
             Route("/v1/bridges", _guarded(daemon.list_bridges)),
             Route("/v1/bridges/{provider}", _guarded(daemon.save_bridge), methods=["PUT"]),

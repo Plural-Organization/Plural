@@ -50,6 +50,26 @@ class DaemonLock:
         except (OSError, ValueError):
             return None
 
+    @staticmethod
+    def running(state_dir: Path) -> int | None:
+        """The daemon of this data directory: the process that holds the lock now, or None.
+        0.4.9 writes the same lock, so its daemon is found the same way."""
+        if fcntl is None:
+            return None
+        try:
+            descriptor = os.open(state_dir / LOCK_NAME, os.O_RDONLY)
+        except OSError:
+            return None
+        try:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return DaemonLock.holder(state_dir)
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            return None
+        finally:
+            os.close(descriptor)
+
     def release(self) -> None:
         if self._descriptor is None:
             return

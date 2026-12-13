@@ -2,6 +2,8 @@
 
 Status: proposed.
 
+Since 0.4.10 (#299) there is no terminal client and no Claude OAuth provider: the daemon is the one place the agent is set up.
+
 ## Context
 
 The terminal client lets a person choose the agent a room runs: Claude Code, Codex, a model on their

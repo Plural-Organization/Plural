@@ -108,14 +108,16 @@ def pair(
         raise _fail("remote access is off: run `plural remote on`")
     if port_state(port) is not PortState.DAEMON:
         raise _fail("the daemon is not running: run `plural daemon`")
-    from plural.agent_setup import AgentSetup
     from plural.daemon.remote.link import computer_name
 
     key = account.signer().verifier.public_b64()
     offer = store.open_offer("terminal")
-    relay = AgentSetup(settings.state_dir).store.relay() or DEFAULT_RELAY_URL
     fragment = pairing_fragment(
-        machine=machine_id(key), key=key, secret=offer.secret, relay=relay, name=computer_name()
+        machine=machine_id(key),
+        key=key,
+        secret=offer.secret,
+        relay=HostSettings().relay_url or DEFAULT_RELAY_URL,
+        name=computer_name(),
     )
     console.print("Open this on the other device, within five minutes. Send it only to yourself:")
     print(f"{web}{fragment}", flush=True)
@@ -129,7 +131,8 @@ def pair(
                 break
             time.sleep(POLL_S)
         allowed = typer.confirm(
-            f'Let "{pending.name}" ({pending.key[:8]}) control Plural on this computer?'
+            f'Give "{pending.name}" ({pending.key[:8]}) host rights on this computer? '
+            "It will be you in every session here and can control Plural."
         )
         store.decide(Decision(key=pending.key, allow=allowed))
     except KeyboardInterrupt:

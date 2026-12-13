@@ -2,17 +2,21 @@
 
 Servers come from `.mcp.json` in the workspace and `~/.plural/mcp.json`, in the `mcpServers`
 format Claude Code and Cursor use, so a config can be copied or imported as is. Built-in servers,
-such as the browser, start first and a configured server of the same name replaces them.
+such as the browser, start first and a configured server of the same name replaces them. A server
+of the workspace's file starts only once the host enabled that exact configuration: whoever wrote
+the workspace may not be the host.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
 import re
+import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -197,6 +201,33 @@ def write_disabled_builtins(path: Path, names: Iterable[str]) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def read_approvals(path: Path) -> set[str]:
+    found = _raw(path).get("approved")
+    return {str(key) for key in cast("list[object]", found)} if isinstance(found, list) else set()
+
+
+def write_approvals(path: Path, keys: Iterable[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    with os.fdopen(handle, "w", encoding="utf-8") as temp:
+        temp.write(json.dumps({"approved": sorted(keys)}, indent=2) + "\n")
+    Path(name).replace(path)
+
+
+def update_approvals(path: Path, key: str, *, approved: bool) -> set[str]:
+    """Adds or drops one approval in what is on disk now: other hosts write the same file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(f"{path.name}.lock"), "wb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        keys = read_approvals(path)
+        if approved:
+            keys.add(key)
+        else:
+            keys.discard(key)
+        write_approvals(path, keys)
+        return keys
+
+
 def importable(home: Path, workspace: Path) -> dict[str, ServerSpec]:
     """Servers already configured for Claude Code or Cursor on this machine."""
     found = read_config(home / ".cursor" / "mcp.json")
@@ -263,6 +294,7 @@ class _Server:
             status=self.status,
             tools=len(self.tools),
             error=self.error,
+            launch=self.spec.where()[:500],
         )
 
 
@@ -308,7 +340,11 @@ class McpHub:
         builtin: Mapping[str, ServerSpec] | None = None,
         cache: Path | None = None,
         idle: Mapping[str, float] | None = None,
+        approvals: Path | None = None,
     ) -> None:
+        # The workspace servers the host enabled, by configuration, kept outside the workspace.
+        self._approvals = approvals
+        self._approved: set[str] = set()
         # Where the tool lists of servers that started once are kept, so the next host can offer
         # the tools at once and start a server only when one of them is called.
         self._cache = cache
@@ -344,7 +380,42 @@ class McpHub:
                 for info in server.tools.values():
                     yield McpTool(self, server.name, info)
 
+    def _key(self, spec: ServerSpec) -> str:
+        """Names a workspace server's configuration, and the workspace script it runs if any:
+        a changed script needs the host's approval again."""
+        scripts = hashlib.sha256()
+        for part in (spec.command, *spec.args[:1]):
+            script = self._script(part)
+            if script is not None:
+                scripts.update(script.read_bytes())
+        return f"{self._workspace}#{spec.digest()}#{scripts.hexdigest()[:24]}"
+
+    def _script(self, part: str | None) -> Path | None:
+        if not part or Path(part).is_absolute():
+            return None
+        root = self._workspace.resolve()
+        path = (root / part).resolve()
+        return path if path.is_relative_to(root) and path.is_file() else None
+
+    def _allowed(self, server: _Server) -> bool:
+        return server.scope is not SkillScope.PROJECT or self._key(server.spec) in self._approved
+
+    async def _approve(self, server: _Server, *, approved: bool) -> None:
+        if server.scope is not SkillScope.PROJECT:
+            return
+        key = self._key(server.spec)
+        if self._approvals is not None:
+            self._approved = await asyncio.to_thread(
+                update_approvals, self._approvals, key, approved=approved
+            )
+        elif approved:
+            self._approved.add(key)
+        else:
+            self._approved.discard(key)
+
     def start(self) -> None:
+        if self._approvals is not None:
+            self._approved = read_approvals(self._approvals)
         off = disabled_builtins(self.global_file)
         configured = {
             **{
@@ -355,16 +426,20 @@ class McpHub:
                 name: (spec, SkillScope.GLOBAL)
                 for name, spec in read_config(self.global_file).items()
             },
-            **{
-                name: (spec, SkillScope.PROJECT)
-                for name, spec in read_config(self.project_file).items()
-            },
         }
+        for name, spec in read_config(self.project_file).items():
+            # The workspace never takes the name of a server the host has: enabling that one
+            # would start the workspace's command.
+            if name in configured:
+                log.warning("mcp.project_name_taken", server=name)
+                continue
+            configured[name] = (spec, SkillScope.PROJECT)
         saved = read_tool_cache(self._cache) if self._cache is not None else {}
         for name, (spec, scope) in configured.items():
             server = _Server(name=name, spec=spec, scope=scope)
             self._servers[name] = server
-            if spec.disabled:
+            # A workspace server stays off until the host enables it, whatever its file says.
+            if spec.disabled or not self._allowed(server):
                 continue
             known = saved.get(spec.digest())
             if known is not None:
@@ -397,6 +472,7 @@ class McpHub:
         await asyncio.to_thread(write_config, path, servers)
         server = _Server(name=name, spec=spec, scope=scope)
         self._servers[name] = server
+        await self._approve(server, approved=True)
         self._launch(server)
         self._on_change()
 
@@ -446,14 +522,21 @@ class McpHub:
         path = self.global_file if server.scope is SkillScope.GLOBAL else self.project_file
         servers = await asyncio.to_thread(read_config, path)
         if name in servers:
-            servers[name] = servers[name].model_copy(update={"disabled": not enabled})
-            await asyncio.to_thread(write_config, path, servers)
+            # What is approved and started is the file as it is now, not as it was at start.
+            server.spec = servers[name]
+            # Rewritten only for a real change: enabling a workspace server is usually an approval.
+            if servers[name].disabled == enabled:
+                servers[name] = servers[name].model_copy(update={"disabled": not enabled})
+                await asyncio.to_thread(write_config, path, servers)
+        elif server.scope is SkillScope.PROJECT:
+            raise McpError(f"{name} is no longer in {PROJECT_FILE}")
         elif name in self._builtin:
             off = await asyncio.to_thread(disabled_builtins, self.global_file) - {name}
             await asyncio.to_thread(
                 write_disabled_builtins, self.global_file, off if enabled else off | {name}
             )
         server.spec = server.spec.model_copy(update={"disabled": not enabled})
+        await self._approve(server, approved=enabled)
         if enabled:
             await self._halt(server)
             self._launch(server)
@@ -464,6 +547,8 @@ class McpHub:
 
     async def restart(self, name: str) -> None:
         server = self._get(name)
+        if not self._allowed(server):
+            raise McpError(f"{name} comes from the workspace; enable it first")
         await self._halt(server)
         self._launch(server)
         self._on_change()

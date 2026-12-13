@@ -32,8 +32,6 @@ const KINDS: Record<string, (item: FeedItem) => boolean> = {
   briefing: (item) => item.kind === "briefing",
 };
 
-export const SEARCH_FILTERS = Object.keys(KINDS);
-
 interface Query {
   words: string[];
   filters: ((item: FeedItem) => boolean)[];

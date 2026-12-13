@@ -3,6 +3,8 @@
 Status: accepted. Supersedes the rendering part of ADR 0005; the rest of ADR 0005 (TypeScript client,
 Python host, shared `@plural/client`, one binary built with Bun) stands.
 
+The terminal client, and with it this decision, was removed in 0.4.10 (#299).
+
 ## Context
 
 ADR 0005 chose Ink in inline mode so the transcript would live in the terminal's own scrollback. The

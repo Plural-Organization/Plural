@@ -6,7 +6,7 @@ import { TakeOverCard, type CardProps } from "../src/components/TakeOverDialog.t
 vi.mock("~/platform", () => ({ daemon: vi.fn(), shell: vi.fn() }));
 vi.mock("~/i18n", () => ({ t: (text: string, values: Record<string, string> = {}) => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "") }));
 
-const COMMAND = "plural-host host --takeover 'wss://r/x?token=t'";
+const COMMAND = "plural host --takeover 'wss://r/x?token=t'";
 
 function render(over: Partial<CardProps> = {}) {
   const props: CardProps = { who: "Bob", phase: "ready", stuck: false, command: COMMAND, accepted: false, step: "asking", problem: null, onDecline: () => undefined, onTake: () => undefined, ...over };
@@ -48,12 +48,12 @@ test("while the browser holds the question the person is told to allow the local
 test("without Plural on this computer the person can still take it from a terminal", () => {
   const html = render({ phase: "absent" });
   expect(html).toContain("take it from a terminal");
-  expect(html).toContain("plural-host host --takeover");
+  expect(html).toContain("plural host --takeover");
   expect(html).toContain("do not share it");
 });
 
 test("with Plural running there the terminal command is not in the way", () => {
-  expect(render({ phase: "ready" })).not.toContain("plural-host host --takeover");
+  expect(render({ phase: "ready" })).not.toContain("plural host --takeover");
 });
 
 test("while the session moves the person is told it may take a moment", () => {

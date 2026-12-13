@@ -102,7 +102,8 @@ export function useFrameShare(frame: RefObject<HTMLIFrameElement | null>, share:
     if (message === null) return;
     if (message.type === "cursor") point(message.x === null ? null : { x: round(message.x), y: round(message.y), ink: false, color: null, width: null, surface: "preview" });
     else if (message.type === "picked") {
-      if (!share.canPick) return;
+      // Only an answer to a pick this person started: a page cannot put a note and a question up by itself.
+      if (!share.canPick || !picking) return;
       setPicked(message.component);
       setPicking(false);
     } else if (message.type === "pick-cancel") setPicking(false);

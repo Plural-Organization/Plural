@@ -26,6 +26,7 @@ import {
 } from "@plural/client";
 import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { atStart } from "~/lib/startOfRoom";
@@ -81,7 +82,7 @@ import { Backdrop } from "./Backdrop";
 import { useStoredWidth } from "./ResizeHandle";
 import { useAppearance } from "~/state/appearance";
 import { Badge } from "./ui/badge";
-import { EditorFolder, OpenInEditor } from "./OpenInEditor";
+import { EditorRoom, OpenInEditor } from "./OpenInEditor";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 import { Tip } from "./ui/tip";
@@ -199,6 +200,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   // Files a reply names, opened from this computer's copy of the session's folder: only its host has one.
   const [files, setFiles] = useState<CanvasDoc[]>([]);
   const [severalFiles, setSeveralFiles] = useState<SeveralFiles | null>(null);
+  // Shows the room's folder in Finder, and says so when it cannot.
+  const reveal = (room: string) =>
+    void shell()
+      .reveal(room)
+      .then((problem) => {
+        if (problem !== "") session.notify("dim", t("The folder did not open: {problem}", { problem }));
+      });
   const notifyRef = useRef(session.notify);
   notifyRef.current = session.notify;
   // A reply names a file before the agent writes it: a click meanwhile finds nothing yet.
@@ -817,14 +825,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
           {hosted !== null ? (
             <Tip label={t("Show in Finder")}>
-              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => void shell().reveal(hosted.folder)} />}>
+              <Badge variant="outline" className="hidden max-w-40 min-w-0 shrink gap-1 text-muted-foreground @xl/chat:inline-flex" render={<button type="button" onClick={() => reveal(hosted.room)} />}>
                 <FolderIcon className="size-3" />
                 <span className="truncate">{folderName(hosted.folder)}</span>
               </Badge>
             </Tip>
           ) : null}
           {hosted !== null ? (
-            <OpenInEditor folder={hosted.folder} onProblem={(text) => session.notify("dim", text)} />
+            <OpenInEditor room={hosted.room} onProblem={(text) => session.notify("dim", text)} />
           ) : (
             <Badge variant="outline" className="hidden max-w-48 min-w-0 shrink gap-1.5 text-muted-foreground @xl/chat:inline-flex" title={t("You joined this session; it runs on the host's computer")}>
               <Avatar name={hostName ?? link.room} className="size-3" />
@@ -912,7 +920,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {narrow ? (
               <>
                 {hosted !== null && shell().can.reveal ? (
-                  <MenuItem onClick={() => void shell().reveal(hosted.folder)}>
+                  <MenuItem onClick={() => reveal(hosted.room)}>
                     <FolderIcon /> <span className="min-w-0 flex-1 truncate">{folderName(hosted.folder)}</span>
                     <span className="text-2xs text-muted-foreground">{t("Show in Finder")}</span>
                   </MenuItem>
@@ -975,7 +983,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 </>
               ) : null}
               {hosted !== null && !narrow ? (
-                <MenuItem onClick={() => void shell().reveal(hosted.folder)}>
+                <MenuItem onClick={() => reveal(hosted.room)}>
                   <FolderIcon /> {t("Show the folder")}
                 </MenuItem>
               ) : null}
@@ -1073,7 +1081,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           )}
         </div>
       ) : null}
-      {waiting ? <Knocking host={hostName} room={link.room} onLeave={onLeave} /> : null}
+      {waiting ? <Knocking host={hostName} room={link.room} pairing={projection.pairing} onLeave={onLeave} /> : null}
       {hosted === null && onTakenOver !== undefined && !isHost && projection.ready && state.handover !== null && state.handover.participant_id === projection.meId ? (
         <TakeOverDialog offer={state.handover} state={state} address={session.address} send={send} onTakenOver={onTakenOver} {...(onSetup === undefined ? {} : { onSetup })} />
       ) : null}
@@ -1093,11 +1101,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         onScroll={follow.onScroll}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
-        <EditorFolder value={hosted?.folder ?? null}>
+        <EditorRoom value={hosted?.room ?? null}>
         <OpenFile value={openFile}>
           <Timeline paused={!active} items={shownItems} meId={projection.meId} activity={activity} branching={branching} extras={extras} agent={state.agent || null} />
         </OpenFile>
-        </EditorFolder>
+        </EditorRoom>
       </div>
       {empty || waiting || loadingState ? null : (
         <div className="relative h-0 shrink-0">
@@ -1139,7 +1147,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       {empty || waiting ? null : composerView}
       </DropZone>
       {canvas !== null ? (
-        <EditorFolder value={hosted?.folder ?? null}>
+        <EditorRoom value={hosted?.room ?? null}>
         <OpenFile value={openFile}>
         <CanvasPane
           tab={canvas}
@@ -1173,7 +1181,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           beside={details === null ? "0px" : `max(17.5rem, min(${detailsWidth}px, 45%))`}
         />
         </OpenFile>
-        </EditorFolder>
+        </EditorRoom>
       ) : null}
       {details !== null ? (
         // Below the wide layout the panel floats over the chat; a click beside it puts it away.
@@ -1292,7 +1300,20 @@ function EmptyState({ folder, agent, note, guest = false }: { folder: string; ag
 }
 
 /** A guest at the door: the host decides who comes in through the room link. */
-function Knocking({ host, room, onLeave }: { host: string | null; room: string; onLeave?: () => void }) {
+// The code the computer's dialog shows for this device: a yes there is for this one only.
+function DeviceCode() {
+  const [code, setCode] = useState<string | null>(null);
+  useEffect(() => {
+    void deviceFingerprint().then(setCode, () => undefined);
+  }, []);
+  return (
+    <p className="mx-auto max-w-sm text-sm text-muted-foreground">
+      {t("The dialog should show {code}. Deny any other code.", { code: code ?? "…" })}
+    </p>
+  );
+}
+
+function Knocking({ host, room, pairing, onLeave }: { host: string | null; room: string; pairing: boolean; onLeave?: () => void }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-5 px-6 pb-10 text-center">
       <div className="knock-door relative flex items-end gap-1">
@@ -1303,10 +1324,11 @@ function Knocking({ host, room, onLeave }: { host: string | null; room: string; 
         </span>
       </div>
       <div className="space-y-1.5">
-        <h2 className="text-2xl font-bold text-foreground">{t("Knocking")}</h2>
+        <h2 className="text-2xl font-bold text-foreground">{pairing ? t("Confirm on your computer") : t("Knocking")}</h2>
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-          {host ? t("{host} lets people in from this room link. This opens as soon as they say yes.", { host }) : t("The host lets people in from this room link. This opens as soon as they say yes.")}
+          {pairing ? t("This is your session. Say yes in the dialog on the computer that runs it, and this device will be you there from now on.") : host ? t("{host} lets people in from this room link. This opens as soon as they say yes.", { host }) : t("The host lets people in from this room link. This opens as soon as they say yes.")}
         </p>
+        {pairing ? <DeviceCode /> : null}
       </div>
       {onLeave ? (
         <Button size="sm" variant="ghost-muted" onClick={onLeave}>

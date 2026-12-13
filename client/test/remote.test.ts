@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { Channel, fromBase64url, machineId, pairingFragment, pairMac, parsePairing, sign, toSign, verify, type Transcript } from "../src/remote";
+import { describe, expect, test, vi } from "vitest";
+import { allowDevelopmentRelay, Channel, connectComputer, ForeignRelay, fromBase64url, machineId, pairingFragment, pairMac, parsePairing, PLURAL_RELAY, sign, toSign, verify, type Transcript } from "../src/remote";
 import vectors from "./fixtures/remote-vectors.json";
 
 // The DER around a raw 32-byte private key, as Web Crypto imports it.
@@ -39,17 +39,45 @@ describe("the pairing link", () => {
   const pairing = { machine: vectors.machine, key: vectors.computer_key, secret: vectors.pair.secret, relay: "wss://relay.example", name: "Ноутбук" };
 
   test("comes back as it was written, here or by the computer's terminal", async () => {
-    expect(await parsePairing(pairingFragment(pairing))).toEqual(pairing);
+    const ours = { ...pairing, relay: PLURAL_RELAY };
+    expect(await parsePairing(pairingFragment(ours))).toEqual(ours);
     expect(pairingFragment({ ...pairing, name: vectors.pair.name })).toBe(vectors.pairing_fragment);
   });
 
   test("is refused when its id is not its key's, or its relay is not a socket", async () => {
-    expect(await parsePairing(pairingFragment({ ...pairing, machine: "m_0000000000000000" }))).toBeNull();
+    expect(await parsePairing(pairingFragment({ ...pairing, relay: PLURAL_RELAY, machine: "m_0000000000000000" }))).toBeNull();
     expect(await parsePairing(pairingFragment({ ...pairing, relay: "https://relay.example" }))).toBeNull();
-    // The ticket would travel in clear: only a relay on this machine may be plain ws.
-    expect(await parsePairing(pairingFragment({ ...pairing, relay: "ws://relay.example" }))).toBeNull();
+    // A relay on this machine, for development, plain ws included.
     expect(await parsePairing(pairingFragment({ ...pairing, relay: "ws://localhost:8787" }))).not.toBeNull();
+    expect(await parsePairing(pairingFragment({ ...pairing, relay: "wss://127.0.0.1:8787" }))).not.toBeNull();
     expect(await parsePairing("#pair=not-a-link")).toBeNull();
     expect(await parsePairing("#join=x")).toBeNull();
+  });
+});
+
+describe("another relay", () => {
+  const pairing = { machine: vectors.machine, key: vectors.computer_key, secret: vectors.pair.secret, relay: "wss://relay.example", name: "Ноутбук" };
+
+  test("a pairing link through it is refused by name", async () => {
+    for (const relay of ["wss://relay.example", "ws://relay.example", "wss://relay.plrl.host.example", "wss://relay.plrl.host:444", "wss://x@relay.example"]) {
+      await expect(parsePairing(pairingFragment({ ...pairing, relay }))).rejects.toBeInstanceOf(ForeignRelay);
+    }
+    await expect(parsePairing(pairingFragment(pairing))).rejects.toMatchObject({ host: "relay.example" });
+  });
+
+  test("a computer remembered with it never gets a ticket", async () => {
+    const ticket = vi.fn(async () => "t");
+    const device = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]) as CryptoKeyPair;
+    await expect(connectComputer({ computer: pairing, device, ticket, open: () => { throw new Error("opened"); } })).rejects.toBeInstanceOf(ForeignRelay);
+    expect(ticket).not.toHaveBeenCalled();
+  });
+
+  test("a development build's own relay is the only other one let through", async () => {
+    const local = { ...pairing, relay: "ws://relay.localtest.me:8797" };
+    await expect(parsePairing(pairingFragment(local))).rejects.toBeInstanceOf(ForeignRelay);
+    allowDevelopmentRelay("ws://relay.localtest.me:8797");
+    expect(await parsePairing(pairingFragment(local))).not.toBeNull();
+    await expect(parsePairing(pairingFragment({ ...pairing, relay: "ws://relay.localtest.me:9999" }))).rejects.toBeInstanceOf(ForeignRelay);
+    await expect(parsePairing(pairingFragment(pairing))).rejects.toBeInstanceOf(ForeignRelay);
   });
 });

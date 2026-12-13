@@ -22,6 +22,7 @@ from plural.agent_setup import AgentSetup
 from plural.bridge.service import BridgeService
 from plural.daemon.app import create_app
 from plural.daemon.folders import FolderPickerUnavailable, Folders
+from plural.daemon.github import GitHub
 from plural.daemon.rooms import Rooms
 from plural.daemon.serve import DaemonServer
 from plural.daemon.terminal import TerminalUnavailable
@@ -120,6 +121,22 @@ class Terminal:
         self.ran.append(command)
 
 
+class Git:
+    """git on this computer, as far as a clone goes: it makes the folder and nothing else."""
+
+    def __init__(self) -> None:
+        self.cloned: list[str] = []
+
+    async def __call__(
+        self, argv: list[str], env: dict[str, str], timeout: float
+    ) -> tuple[int, str, str]:
+        if "clone" in argv:
+            self.cloned.append(argv[-2])
+            await asyncio.to_thread(Path(argv[-1]).mkdir, parents=True)
+            return 0, "", ""
+        return 1, "", ""
+
+
 @dataclass(slots=True)
 class Daemon:
     url: str
@@ -131,6 +148,7 @@ class Daemon:
     terminal: Terminal
     received: Path
     confirm: Confirm
+    git: Git
     socket: Path | None = None
 
     def host_arguments(self) -> list[list[str]]:
@@ -265,12 +283,14 @@ async def running_daemon(
     )
     port = free_port()
     confirm = Confirm()
+    git = Git()
     app = create_app(
         store,
         key,
         port=port,
         origins=(WEB + "/",),
         folders=Folders(picker),
+        github=GitHub(tmp_path / "Plural", run=git, which=lambda name: name),
         rooms=Rooms([sys.executable, str(script)], limit=limit),
         agent=agent,
         terminal=terminal,
@@ -299,6 +319,7 @@ async def running_daemon(
             terminal,
             tmp_path / "received.jsonl",
             confirm,
+            git,
             socket_file,
         )
     finally:
@@ -372,11 +393,9 @@ async def test_only_a_fresh_ticket_for_this_computers_account_gets_in(tmp_path: 
             "forged",
         )
         status, body, _ = await daemon.call("GET", "/v1/account", ticket=daemon.ticket("a_other"))
-        assert (status, body["error"]["code"], body["error"]["linked_email"]) == (
-            403,
-            "wrong_account",
-            "alia@example.com",
-        )
+        assert (status, body["error"]["code"]) == (403, "wrong_account")
+        # Whose computer it is stays with the person at it.
+        assert "alia@example.com" not in json.dumps(body)
 
 
 async def test_a_ticket_for_the_relay_does_not_open_the_daemon(tmp_path: Path) -> None:
@@ -611,11 +630,37 @@ async def test_a_takeover_needs_a_folder_the_person_picked(tmp_path: Path) -> No
         assert daemon.host_arguments() == []
 
 
-@pytest.mark.parametrize("path", ["/v1/folders/pick", "/v1/rooms", "/v1/rooms/takeover"])
+@pytest.mark.parametrize(
+    "path", ["/v1/folders/pick", "/v1/rooms", "/v1/rooms/takeover", "/v1/github/clone"]
+)
 async def test_every_action_needs_a_ticket(tmp_path: Path, path: str) -> None:
     async with running_daemon(tmp_path) as daemon:
-        status, body, _ = await daemon.call("POST", path, body={"folder": "x"})
+        status, body, _ = await daemon.call("POST", path, body={"folder": "x", "repo": "octo/app"})
         assert (status, body["error"]["code"]) == (401, "no_ticket")
+        status, body, _ = await daemon.call("GET", "/v1/github/repos")
+        assert (status, body["error"]["code"]) == (401, "no_ticket")
+        assert daemon.git.cloned == []
+
+
+async def test_a_clone_is_named_like_a_picked_folder_and_its_path_kept_from_the_page(
+    tmp_path: Path,
+) -> None:
+    async with running_daemon(tmp_path) as daemon:
+        status, body, _ = await daemon.call(
+            "POST", "/v1/github/clone", ticket=daemon.ticket(nonce="c"), body={"repo": "octo/app"}
+        )
+        assert status == 200, body
+        assert (body["name"], body["cloned"], "path" in body) == ("app", True, False)
+        assert daemon.git.cloned == ["https://github.com/octo/app.git"]
+        status, room, _ = await daemon.call(
+            "POST", "/v1/rooms", ticket=daemon.ticket(nonce="r"), body={"folder": body["folder"]}
+        )
+        assert status == 201, room
+        status, body, _ = await daemon.call(
+            "POST", "/v1/github/clone", ticket=daemon.ticket(nonce="b"), body={"repo": "../x"}
+        )
+        assert (status, body["error"]["code"]) == (400, "bad_repo")
+        assert daemon.git.cloned == ["https://github.com/octo/app.git"]
 
 
 # --- the agent ---------------------------------------------------------------------------------
@@ -781,7 +826,7 @@ async def test_a_running_rooms_agent_can_be_switched(tmp_path: Path) -> None:
         _, listing, _ = await daemon.call("GET", "/v1/rooms", ticket=daemon.ticket(nonce="e"))
         assert listing["rooms"][0]["agent"] == "Ollama (local) · qwen3:4b"
         # The switch is saved, so the session continued later starts with it; the failed one is not.
-        saved = daemon.agent.store.current()
+        saved = daemon.agent.current()
         assert (saved.preset, saved.model) == ("ollama", "qwen3:4b")
         assert daemon.agent.store.saved("ollama") == saved
 
@@ -817,7 +862,7 @@ async def test_the_computers_agent_is_saved_and_tested_from_the_page(tmp_path: P
             body={"agent": {"preset": "ollama", "model": "qwen3:4b"}},
         )
         assert status == 204
-        assert daemon.agent.store.current().preset == "ollama"
+        assert daemon.agent.current().preset == "ollama"
 
 
 async def test_signing_in_opens_a_terminal_with_a_command_the_daemon_chose(tmp_path: Path) -> None:
@@ -867,58 +912,21 @@ def relay_of(arguments: list[str]) -> str | None:
     return arguments[arguments.index("--relay") + 1] if "--relay" in arguments else None
 
 
-async def test_a_room_goes_through_the_relay_the_page_names_and_it_is_remembered(
+async def test_a_relay_a_page_names_is_ignored_and_the_room_goes_through_ours(
     tmp_path: Path,
 ) -> None:
-    own = "wss://relay.example.org"
     async with running_daemon(tmp_path) as daemon:
-        status, settings, _ = await daemon.call(
-            "GET", "/v1/settings", ticket=daemon.ticket(nonce="s")
-        )
-        assert (status, settings) == (200, {"relay": None})
         folder = await picked(daemon, tmp_path / "one", "a")
         status, _, _ = await daemon.call(
             "POST",
             "/v1/rooms",
             ticket=daemon.ticket(nonce="b"),
-            body={"folder": folder, "relay": own},
+            body={"folder": folder, "relay": "wss://relay.example.org"},
         )
         assert status == 201
-        folder = await picked(daemon, tmp_path / "two", "c")
-        await daemon.call(
-            "POST", "/v1/rooms", ticket=daemon.ticket(nonce="d"), body={"folder": folder}
-        )
-        assert [relay_of(arguments) for arguments in daemon.host_arguments()] == [own, own]
-        _, settings, _ = await daemon.call("GET", "/v1/settings", ticket=daemon.ticket(nonce="e"))
-        assert settings == {"relay": own}
-        assert daemon.agent.store.relay() == own
-        folder = await picked(daemon, tmp_path / "three", "f")
-        await daemon.call(
-            "POST",
-            "/v1/rooms",
-            ticket=daemon.ticket(nonce="g"),
-            body={"folder": folder, "relay": ""},
-        )
-        assert relay_of(daemon.host_arguments()[-1]) is None
-        assert daemon.agent.store.relay() == ""
-
-
-async def test_a_relay_that_is_not_one_is_refused_and_starts_nothing(tmp_path: Path) -> None:
-    async with running_daemon(tmp_path) as daemon:
-        for nonce, bad in (
-            ("a", "https://relay.example.org"),
-            ("b", "wss://user:pw@relay.example"),
-            ("c", "wss://"),
-        ):
-            folder = await picked(daemon, tmp_path / f"p{nonce}", f"pick{nonce}")
-            status, body, _ = await daemon.call(
-                "POST",
-                "/v1/rooms",
-                ticket=daemon.ticket(nonce=nonce),
-                body={"folder": folder, "relay": bad},
-            )
-            assert (status, body["error"]["code"]) == (400, "bad_relay"), bad
-        assert daemon.host_arguments() == []
+        (arguments,) = daemon.host_arguments()
+        # No relay is named to the host: it goes through the Plural relay.
+        assert relay_of(arguments) is None
 
 
 async def test_a_room_is_shared_only_when_both_the_visibility_and_the_channel_say_so(
@@ -988,13 +996,21 @@ async def test_a_new_room_takes_an_audience_in_a_channel_or_an_organization_of_i
 
 
 async def keep_session(
-    state: Path, room: str, *, workspace: Path | None, team: str | None = None, title: str = "Fix"
+    state: Path,
+    room: str,
+    *,
+    workspace: Path | None,
+    team: str | None = None,
+    title: str = "Fix",
+    local: bool = False,
 ) -> None:
     """A session this computer already keeps, as a host that has stopped leaves it."""
     store = await SqliteEventStore.open(session_path(state, room))
     try:
         await store.set_meta("title", title)
         await store.set_meta("team", team or "")
+        if local:
+            await store.set_meta("kept_here", "1")
         if workspace is not None:
             await store.set_meta("workspace", str(workspace))
         await store.append(
@@ -1084,7 +1100,7 @@ async def test_a_continued_session_comes_back_with_its_own_agent(tmp_path: Path)
         status, room = await call("POST", "/v1/sessions/r_kept1/resume")
         assert (status, room["agent"]) == (201, "Ollama (local) · qwen3:4b")
         # A new session still starts with the agent picked last, in any room.
-        assert daemon.agent.store.current().model == "llama3.2:1b"
+        assert daemon.agent.current().model == "llama3.2:1b"
         saved = json.loads((state / "room_agents.json").read_text())
         assert saved["r_kept1"] == {
             "preset": "ollama",
@@ -1236,6 +1252,8 @@ async def test_remote_access_is_off_and_only_a_yes_at_the_computer_widens_it(
         assert (await call("PUT", "/v1/remote", {"enabled": True}))[0] == 204
         status, shared = await call("POST", "/v1/remote/projects", {"folder": folder})
         assert (status, shared["name"]) == (201, "project")
+        # A page learns the folder's name, never where it is.
+        assert "path" not in (await call("GET", "/v1/remote"))[1]["projects"][0]
         status, pairing = await call("POST", "/v1/remote/pair")
         assert status == 201
         assert {"machine", "key", "secret", "relay", "name", "expires_at"} <= set(pairing)

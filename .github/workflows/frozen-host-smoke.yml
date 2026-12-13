@@ -22,6 +22,6 @@ jobs:
         run: sh scripts/build-host.sh stage
       - name: Smoke test
         run: |
-          ./stage/plural-host/plural-host --help
-          ./stage/plural-host/plural-host doctor
-          ./stage/plural-host/plural-host --frozen-selftest
+          ./stage/plural/plural --help
+          ./stage/plural/plural doctor
+          ./stage/plural/plural --frozen-selftest

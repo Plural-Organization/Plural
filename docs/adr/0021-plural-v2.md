@@ -1,7 +1,7 @@
 # ADR 0021: Plural v2: organizations, channels and rooms
 
 Status: accepted. The working plan, with the reasoning behind each choice, the phases and the
-open checks, is [`docs/plans/plural-v2.md`](../plans/plural-v2.md) (in Russian).
+open checks, was an internal document (in Russian).
 
 Name: the product stays Plural. v2 is **Plural Workspaces**, with the working codename **Atrium** (a
 test name, not final). "Workspace" already means a project folder in the host's code, so this ADR and
@@ -126,7 +126,7 @@ carried over, and saved sessions are imported as rooms.
 
 - Teams, members and the room registry move from the relay's SQLite to the hub; the relay keeps no state.
   (Since then the relay keeps one small table, optional: which key and account hold each room, so a
-  signed-in host keeps its room while away. See `docs/self-hosting.md`, "Rooms stay with their host".)
+  signed-in host keeps its room while away. See `docs/self-hosting.md` (since removed), "Rooms stay with their host".)
 - Inbox moves from a session's state to the hub; `peer.ask` and teammate delegation become inbox kinds.
 - `ContextBuilder` grows layers (`ORG`, `CHANNEL`, `PULLED`) and budgets, and needs an evaluation set
   before release, including one that pulled-in text cannot instruct the agent.
@@ -150,7 +150,7 @@ carried over, and saved sessions are imported as rooms.
 
 ## Plan
 
-Phases are in [`docs/plans/plural-v2.md`](../plans/plural-v2.md): 0 decisions and the legal and
+Phases were in the internal plan: 0 decisions and the legal and
 repository split; 1 the hub (organizations, channels, room registry); 3a the shared UI base, in parallel
 with 1; 2 context engineering (and 2b the `full` storage mode); 3b the v2 layout; 4 the inbox; 5 MCP and
 roles; 6 convergence (the TUI goes). The work lands in one long-lived pull request, in slices.

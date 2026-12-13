@@ -220,17 +220,19 @@ def test_a_host_connects_to_the_chat_gateway_unless_it_stays_local(
     assert own.mcp_url == "https://mcp.example"
 
 
-def test_a_host_stays_on_this_machine_when_asked_or_given_its_own_address(
+def test_a_host_stays_on_this_machine_only_when_asked(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     clean_address_environment(monkeypatch, tmp_path)
     workspace = ["--workspace", str(tmp_path)]
     local = host_settings(monkeypatch, [*workspace, "--local"])
     assert (local.relay_url, local.bind_host, local.port) == (None, "127.0.0.1", 7777)
+    # An address of its own no longer takes a room off the relay: links go only through ours.
     bound = host_settings(monkeypatch, [*workspace, "--bind", "0.0.0.0"])
-    assert bound.relay_url is None
-    public = host_settings(monkeypatch, [*workspace, "--public-url", "wss://host.example.com"])
-    assert public.relay_url is None
+    assert bound.relay_url == DEFAULT_RELAY_URL
+    assert (
+        runner.invoke(app, ["host", *workspace, "--public-url", "wss://h.example"]).exit_code == 2
+    )
     ported = host_settings(monkeypatch, [*workspace, "--port", "9300"])
     assert ported.relay_url == DEFAULT_RELAY_URL
 
@@ -247,12 +249,15 @@ def test_local_overrides_a_relay_from_the_environment(
     assert local.relay_url is None
 
 
-def test_the_environment_can_give_a_host_its_own_address(
+def test_an_address_in_the_environment_keeps_the_room_on_the_relay(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     clean_address_environment(monkeypatch, tmp_path)
     monkeypatch.setenv("PLURAL_BIND_HOST", "0.0.0.0")
-    assert host_settings(monkeypatch, ["--workspace", str(tmp_path)]).relay_url is None
+    monkeypatch.setenv("PLURAL_PUBLIC_URL", "wss://host.example.com")
+    settings = host_settings(monkeypatch, ["--workspace", str(tmp_path)])
+    assert settings.relay_url == DEFAULT_RELAY_URL
+    assert settings.room_url("r_x") == f"{DEFAULT_RELAY_URL}/r_x"
 
 
 def test_relay_listens_on_the_port_the_platform_assigns(monkeypatch: pytest.MonkeyPatch) -> None:

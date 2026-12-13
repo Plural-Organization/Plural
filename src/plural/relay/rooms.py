@@ -12,12 +12,12 @@ from datetime import UTC, datetime
 from typing import Final
 
 import structlog
-from pydantic import ValidationError
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from plural.protocol.relay import (
+    MAX_RELAY_FRAME_BYTES,
     RELAY_MESSAGES,
     RelayClosed,
     RelayFrame,
@@ -43,6 +43,10 @@ CLOSE_HANDED_OVER = 4411
 CLOSE_TOO_LARGE = 4413
 CLOSE_RATE_LIMITED = 4429
 CLOSE_SLOW = 4408
+# How many rooms the relay keeps in all, hosted or waiting for their hosts, per hosted room allowed.
+KEPT_ROOMS_PER_HOSTED = 4
+# Said with CLOSE_RATE_LIMITED to a host or computer that sent more than the relay carries.
+TOO_MUCH_REASON = "this computer sent more than the relay carries at once: it will reconnect"
 # A relay run with --require-account: the host sent no certificate, or one that does not hold.
 CLOSE_ACCOUNT_REQUIRED = 4402
 CLOSE_ACCOUNT_INVALID = 4403
@@ -100,32 +104,78 @@ REFUSALS: Final[dict[Outcome, tuple[int, str]]] = {
 
 
 class Outbox:
-    def __init__(self, socket: WebSocket, size: int) -> None:
+    """Sends one socket's messages in order, from a task of its own. A loop that closes it never
+    waits on that socket's client, and a client that stopped reading is closed without first
+    being sent what it has not read."""
+
+    def __init__(self, socket: WebSocket, size: int, budget: int) -> None:
         self._socket = socket
-        self._queue: asyncio.Queue[str | int] = asyncio.Queue(maxsize=size)
+        # Each message with its size in bytes, or a close code.
+        self._queue: asyncio.Queue[tuple[str, int] | int] = asyncio.Queue(maxsize=size)
+        self._budget = budget
+        self._held = 0
+        self._closed = False
+        self._task = asyncio.create_task(self._pump())
 
     def push(self, text: str) -> bool:
+        size = len(text.encode())
+        if self._closed or self._held + size > self._budget:
+            return False
         try:
-            self._queue.put_nowait(text)
+            self._queue.put_nowait((text, size))
         except asyncio.QueueFull:
             return False
+        self._held += size
         return True
 
-    async def pump(self) -> None:
+    def close(self, code: int, *, flush: bool = False) -> None:
+        """Closes the socket after what is queued with `flush` (a host's last word to a guest),
+        else at once, dropping what is queued. A queue too full to wait behind closes at once as
+        slow."""
+        if self._closed:
+            return
+        self._closed = True
+        if flush:
+            try:
+                self._queue.put_nowait(code)
+            except asyncio.QueueFull:
+                code = CLOSE_SLOW
+            else:
+                return
+        self._task.cancel()
+        while not self._queue.empty():
+            self._queue.get_nowait()
+        self._held = 0
+        self._task = asyncio.create_task(self._close(code))
+
+    def stop(self) -> None:
+        self._task.cancel()
+
+    async def _pump(self) -> None:
         with suppress(WebSocketDisconnect, RuntimeError):
             while True:
                 item = await self._queue.get()
                 if isinstance(item, int):
                     await self._socket.close(item)
                     return
-                await self._socket.send_text(item)
+                text, size = item
+                self._held -= size
+                await self._socket.send_text(text)
 
-    async def close(self, code: int) -> None:
-        try:
-            self._queue.put_nowait(code)
-        except asyncio.QueueFull:
-            with suppress(RuntimeError):
-                await self._socket.close(code)
+    async def _close(self, code: int) -> None:
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await self._socket.close(code)
+
+
+async def receive_text(socket: WebSocket) -> str:
+    """The next text message; a binary one raises ValueError, as the protocol has none."""
+    message = await socket.receive()
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(message.get("code", 1000), message.get("reason"))
+    text = message.get("text")
+    if text is None:
+        raise ValueError("a binary frame")
+    return text
 
 
 @dataclass(slots=True)
@@ -171,6 +221,8 @@ class Rooms:
         self._proxy_hops = proxy_hops
         self._gate = PeerGate(limits, clock)
         self._rooms: dict[str, Room] = {}
+        # Rooms with a host now; max_rooms bounds these, and KEPT_ROOMS_PER_HOSTED times it all.
+        self._hosted = 0
         self._preview_peers = Throttle(
             limits.preview_requests_per_second, limits.preview_burst, clock
         )
@@ -194,6 +246,21 @@ class Rooms:
                 and now - room.vacated_at >= self._limits.room_ttl_s
             ):
                 del self._rooms[room_id]
+
+    def _make_way(self) -> bool:
+        """Room for one more room in all: past the bound, the room left longest ago that no
+        signed-in host holds is forgotten. False when every kept room is hosted or held."""
+        if len(self._rooms) < KEPT_ROOMS_PER_HOSTED * self._limits.max_rooms:
+            return True
+        idle = [
+            (room.vacated_at or 0.0, room_id)
+            for room_id, room in self._rooms.items()
+            if room.host is None and not room.guests and self.room_keys.get(room_id) is None
+        ]
+        if not idle:
+            return False
+        del self._rooms[min(idle)[1]]
+        return True
 
     def _peer(self, socket: WebSocket) -> str:
         return peer_of(
@@ -222,12 +289,19 @@ class Rooms:
             self._gate.release(peer, host=False)
 
     async def _serve_host(self, socket: WebSocket, room_id: str, peer: str) -> None:
-        try:
-            opening = RelayOpen.model_validate_json(await socket.receive_text())
-        except (ValidationError, WebSocketDisconnect):
-            await socket.close(CLOSE_BAD_OPEN)
+        if not self._gate.begin_opening(peer):
+            await socket.close(CLOSE_RATE_LIMITED)
             return
-        verifier = TokenVerifier.from_b64(opening.public_key)
+        try:
+            raw = await asyncio.wait_for(receive_text(socket), self._limits.opening_timeout_s)
+            opening = RelayOpen.model_validate_json(raw)
+            verifier = TokenVerifier.from_b64(opening.public_key)
+        except (ValueError, WebSocketDisconnect, TimeoutError):
+            with suppress(RuntimeError):
+                await socket.close(CLOSE_BAD_OPEN)
+            return
+        finally:
+            self._gate.end_opening(peer)
         if opening.room != room_id or not verifier.verify_proof(room_id.encode(), opening.proof):
             await socket.close(CLOSE_BAD_PROOF)
             return
@@ -274,7 +348,9 @@ class Rooms:
         room = self._rooms.get(room_id)
         fresh = room is None
         if room is None:
-            if len(self._rooms) >= self._limits.max_rooms:
+            # Only hosted rooms count: one whose host left is kept for it until the TTL, but
+            # its opener's address or account no longer counts it, so neither should the relay.
+            if self._hosted >= self._limits.max_rooms or not self._make_way():
                 await socket.close(CLOSE_RATE_LIMITED)
                 return
             # A room its signed-in host left is still that host's, past the TTL and a restart.
@@ -286,7 +362,7 @@ class Rooms:
             )
         if room.public_key == opening.public_key:
             gone = CLOSE_ROOM_TAKEN
-        elif await self._succeed(room, opening, room_id):
+        elif self._succeed(room, opening, room_id):
             # Before the account is looked at: a room may go between two computers of one person,
             # and the old host has to hear that it was handed over, or it would come back for it.
             gone = CLOSE_HANDED_OVER
@@ -306,28 +382,35 @@ class Rooms:
         else:
             await self.room_keys.hold(room_id, opening.public_key, account)
         if room.host is not None:
-            await room.host.close(gone)
+            room.host.close(gone)
             for waiting in room.requests.values():
                 _abandon(waiting)
             room.requests.clear()
             # The new socket's host does not know these guests, so they reconnect and say hello.
             for connection_id in list(room.guests):
-                await self._drop(room, connection_id, CLOSE_NO_HOST)
-        outbox = room.host = Outbox(socket, self._limits.host_queue)
-        pump = asyncio.create_task(outbox.pump())
+                self._drop(room, connection_id, CLOSE_NO_HOST)
+        limits = self._limits
+        if room.host is None:
+            self._hosted += 1
+        outbox = room.host = Outbox(socket, limits.host_queue, limits.host_queue_bytes)
+        bucket = TokenBucket(limits.host_bytes_per_second, limits.host_burst_bytes)
         self.journal.record(
             "host_connected", room=room_id, host=room.public_key, peer=peer, account=account
         )
         try:
             while True:
-                message = RELAY_MESSAGES.validate_json(await socket.receive_text())
+                text = await receive_text(socket)
+                if not bucket.take(len(text.encode())):
+                    await socket.close(CLOSE_RATE_LIMITED, TOO_MUCH_REASON)
+                    return
+                message = RELAY_MESSAGES.validate_json(text)
                 match message:
                     case RelayFrame(conn=connection_id, data=data):
                         guest = room.guests.get(connection_id)
                         if guest is not None and not guest.push(data):
-                            await self._drop(room, connection_id, CLOSE_SLOW)
+                            self._drop(room, connection_id, CLOSE_SLOW)
                     case RelayClosed(conn=connection_id):
-                        await self._drop(room, connection_id, 1000)
+                        self._drop(room, connection_id, 1000, flush=True)
                     case RelayHttpReply(id=request_id):
                         waiting = room.requests.get(request_id)
                         if waiting is not None:
@@ -340,24 +423,29 @@ class Rooms:
                                 room.requests.pop(request_id, None)
                     case RelayOpen() | RelayHttpRequest():
                         pass
-        except (WebSocketDisconnect, ValidationError):
+        except WebSocketDisconnect:
             pass
+        except ValueError:
+            # Not the protocol: a binary frame, or JSON that is not a relay message.
+            with suppress(RuntimeError):
+                await socket.close(CLOSE_BAD_OPEN)
         finally:
-            pump.cancel()
+            outbox.stop()
             self.journal.record("host_left", room=room_id, host=room.public_key, peer=peer)
             if room.host is outbox:
                 if room.account is not None:
                     # Counted from when it left, so a room open for weeks is not forgotten at once.
                     await self.room_keys.hold(room_id, room.public_key, room.account)
                 room.host = None
+                self._hosted -= 1
                 room.vacated_at = self._clock()
                 for waiting in room.requests.values():
                     _abandon(waiting)
                 room.requests.clear()
                 for connection_id in list(room.guests):
-                    await self._drop(room, connection_id, CLOSE_NO_HOST)
+                    self._drop(room, connection_id, CLOSE_NO_HOST)
 
-    async def _succeed(self, room: Room, opening: RelayOpen, room_id: str) -> bool:
+    def _succeed(self, room: Room, opening: RelayOpen, room_id: str) -> bool:
         """Gives the room to a new key when its current key said so, for this key and just now."""
         if opening.succession is None:
             return False
@@ -375,7 +463,7 @@ class Rooms:
         log.info("relay.room_handed_over", room=room_id)
         # They were talking to the old host; the new one has not met them, so they come back.
         for connection_id in list(room.guests):
-            await self._drop(room, connection_id, CLOSE_HOST_CHANGED)
+            self._drop(room, connection_id, CLOSE_HOST_CHANGED)
         return True
 
     def _judge(
@@ -410,30 +498,40 @@ class Rooms:
             await socket.close(CLOSE_RATE_LIMITED)
             return
         connection_id = f"g_{secrets.token_hex(8)}"
-        outbox = room.guests[connection_id] = Outbox(socket, self._limits.guest_queue)
+        outbox = room.guests[connection_id] = Outbox(
+            socket, self._limits.guest_queue, self._limits.guest_queue_bytes
+        )
         bucket = TokenBucket(self._limits.messages_per_second, self._limits.burst)
-        pump = asyncio.create_task(outbox.pump())
         seen = {"room": room_id, "host": room.public_key, "peer": peer, "conn": connection_id}
         self.journal.record("guest_joined", **seen)
         try:
             while True:
-                text = await socket.receive_text()
+                text = await receive_text(socket)
                 if len(text.encode()) > self._limits.max_message_bytes:
                     await socket.close(CLOSE_TOO_LARGE)
                     return
                 if not bucket.take():
                     await socket.close(CLOSE_RATE_LIMITED)
                     return
+                frame = RelayFrame(conn=connection_id, data=text).model_dump_json()
+                if len(frame.encode()) > MAX_RELAY_FRAME_BYTES:
+                    await socket.close(CLOSE_TOO_LARGE)
+                    return
+                # A guest the host or the relay closed says nothing more while its close goes out.
+                if room.guests.get(connection_id) is not outbox:
+                    continue
                 host = room.current_host()
-                if host is None or not host.push(
-                    RelayFrame(conn=connection_id, data=text).model_dump_json()
-                ):
+                if host is None or not host.push(frame):
                     await socket.close(CLOSE_NO_HOST)
                     return
         except WebSocketDisconnect:
             pass
+        except ValueError:
+            # Not the protocol: a binary frame, or JSON that is not a relay message.
+            with suppress(RuntimeError):
+                await socket.close(CLOSE_BAD_OPEN)
         finally:
-            pump.cancel()
+            outbox.stop()
             self.journal.record("guest_left", **seen)
             if room.guests.pop(connection_id, None) is not None and (host := room.current_host()):
                 host.push(RelayClosed(conn=connection_id).model_dump_json())
@@ -462,12 +560,15 @@ class Rooms:
             return PlainTextResponse("the preview is busy, retry shortly", 503)
         body = bytearray()
         try:
-            async for chunk in request.stream():
-                body += chunk
-                if len(body) > limits.max_preview_body_bytes:
-                    return PlainTextResponse("the request is too large for a preview", 413)
+            async with asyncio.timeout(limits.preview_timeout_s):
+                async for chunk in request.stream():
+                    body += chunk
+                    if len(body) > limits.max_preview_body_bytes:
+                        return PlainTextResponse("the request is too large for a preview", 413)
         except ClientDisconnect:
             return PlainTextResponse("", 499)
+        except TimeoutError:
+            return PlainTextResponse("the request's body did not come in time", 408)
         request_id = secrets.token_hex(8)
         target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         forwarded = RelayHttpRequest(
@@ -481,9 +582,12 @@ class Rooms:
             ],
             body=base64.b64encode(body).decode(),
         )
+        frame = forwarded.model_dump_json()
+        if len(frame.encode()) > MAX_RELAY_FRAME_BYTES:
+            return PlainTextResponse("the request is too large for a preview", 413)
         waiting: asyncio.Queue[RelayHttpReply | None] = asyncio.Queue(maxsize=64)
         room.requests[request_id] = waiting
-        if not room.host.push(forwarded.model_dump_json()):
+        if not room.host.push(frame):
             room.requests.pop(request_id, None)
             return PlainTextResponse("the host is busy, retry shortly", 503)
         first = await self._next_part(room, request_id, waiting)
@@ -522,10 +626,10 @@ class Rooms:
             room.requests.pop(request_id, None)
             return None
 
-    async def _drop(self, room: Room, connection_id: str, code: int) -> None:
+    def _drop(self, room: Room, connection_id: str, code: int, *, flush: bool = False) -> None:
         guest = room.guests.pop(connection_id, None)
         if guest is not None:
-            await guest.close(code)
+            guest.close(code, flush=flush)
 
 
 def _abandon(waiting: "asyncio.Queue[RelayHttpReply | None]") -> None:

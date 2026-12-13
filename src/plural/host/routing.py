@@ -41,7 +41,7 @@ def fast_settings(settings: HostSettings, environ: Mapping[str, str]) -> HostSet
     if _cheap(settings.model):
         return None
     match provider:
-        case "anthropic" | "anthropic_oauth":
+        case "anthropic":
             return settings.model_copy(update={"model": ANTHROPIC_FAST})
         case "openai":
             model = _openai_fast(settings.base_url)

@@ -56,7 +56,7 @@ class Gateway:
         self._clock = clock
         self._ttl = timedelta(seconds=token_ttl_s)
 
-    def issue(self, participant: Participant) -> str:
+    def issue(self, participant: Participant, *, device: str | None = None) -> str:
         now = self._clock.now()
         claims = CapabilityClaims(
             room=self._room,
@@ -65,6 +65,7 @@ class Gateway:
             iat=now,
             exp=now + self._ttl,
             jti=self._ids.new("t_"),
+            device=device,
         )
         return self._signer.sign(claims)
 
@@ -87,6 +88,12 @@ class Gateway:
     def admit_approved(self, name: str, role: Role) -> Admission:
         participant = Participant(id=self._ids.new("p_"), name=name, role=role)
         return Admission(participant, self.issue(participant))
+
+    def admit_device(self, key: str, state: SessionState) -> Admission:
+        """A device the computer's list gives host rights, proven on this connection (ADR 0039). It
+        is the host, one more connection of `p_host`, and its token holds only with its key."""
+        host = state.participants[HOST_PARTICIPANT_ID]
+        return Admission(host, self.issue(host, device=key))
 
     def admit(self, hello: SessionHello, state: SessionState) -> Admission | NeedsApproval:
         if hello.token is not None:
@@ -117,12 +124,18 @@ class Gateway:
             return self.issue(participant)
         return token
 
-    def identify(self, token: str, state: SessionState) -> Participant:
+    def identify(
+        self, token: str, state: SessionState, *, device: str | None = None
+    ) -> Participant:
+        """`device`: the key this connection proved it holds, if any."""
         try:
             claims = self._signer.verifier.verify(token, now=self._clock.now())
             person = claims.participant
         except InvalidToken as error:
             claims, person = self._identify_before(token, error)
+        if claims.device is not None and claims.device != device:
+            # Stolen alone, a device's token is worth nothing.
+            raise Unauthorized("this token works only from its device")
         if claims.room != self._room:
             raise Unauthorized("token belongs to another room")
         participant = state.participants.get(person)
@@ -142,6 +155,9 @@ class Gateway:
                 claims = TokenVerifier.from_b64(key).verify(token, now=self._clock.now())
             except (InvalidToken, ValueError):
                 continue
+            if claims.device is not None:
+                # A device has host rights on that computer, not on this one.
+                break
             return (
                 claims,
                 former if claims.participant == HOST_PARTICIPANT_ID else claims.participant,

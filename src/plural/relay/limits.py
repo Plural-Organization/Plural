@@ -1,3 +1,4 @@
+import ipaddress
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -10,8 +11,15 @@ class RelayLimits:
     max_rooms: int = 1000
     guest_queue: int = 512
     host_queue: int = 4096
+    # What the relay holds for one socket that is slow to read, before it gives up on it.
+    guest_queue_bytes: int = 8 * 1024 * 1024
+    host_queue_bytes: int = 32 * 1024 * 1024
     messages_per_second: float = 20.0
     burst: int = 40
+    # A host sends a frame per guest per event, and replays its queue when it reconnects, so it
+    # is held to bytes, not messages.
+    host_bytes_per_second: float = 16 * 1024 * 1024
+    host_burst_bytes: int = 64 * 1024 * 1024
     room_ttl_s: float = 900.0
     # Hosts without an account are counted by address; signed-in hosts by account, so a team
     # behind one office address is not held to five rooms.
@@ -26,14 +34,31 @@ class RelayLimits:
     max_preview_requests: int = 64
     max_preview_body_bytes: int = 1_000_000
     preview_timeout_s: float = 30.0
+    # How long a host or computer has to say who it is, and how many may be saying it at once
+    # from one address.
+    opening_timeout_s: float = 10.0
+    max_openings_per_peer: int = 20
 
 
 def peer_of(forwarded: str | None, client: str | None, proxy_hops: int) -> str:
     if proxy_hops > 0 and forwarded:
         hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
         if len(hops) >= proxy_hops:
-            return hops[-proxy_hops]
-    return client or "unknown"
+            return _network(hops[-proxy_hops])
+    return _network(client or "unknown")
+
+
+def _network(address: str) -> str:
+    """One IPv6 subscriber holds a whole /64, so the limits count the /64."""
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(parsed, ipaddress.IPv6Address):
+        if parsed.ipv4_mapped is not None:
+            return str(parsed.ipv4_mapped)
+        return str(ipaddress.IPv6Network((parsed, 64), strict=False))
+    return address
 
 
 class TokenBucket:
@@ -50,13 +75,13 @@ class TokenBucket:
         refilled = self._tokens + (self._clock() - self._updated) * self._rate
         return refilled >= self._burst
 
-    def take(self) -> bool:
+    def take(self, amount: float = 1) -> bool:
         now = self._clock()
         self._tokens = min(self._burst, self._tokens + (now - self._updated) * self._rate)
         self._updated = now
-        if self._tokens < 1:
+        if self._tokens < amount:
             return False
-        self._tokens -= 1
+        self._tokens -= amount
         return True
 
 
@@ -65,9 +90,10 @@ class _Peer:
     bucket: TokenBucket
     hosts: int = 0
     guests: int = 0
+    openings: int = 0
 
     def idle(self) -> bool:
-        return self.hosts == 0 and self.guests == 0 and self.bucket.full()
+        return self.hosts == 0 and self.guests == 0 and self.openings == 0 and self.bucket.full()
 
 
 class PeerGate:
@@ -106,6 +132,19 @@ class PeerGate:
             )
             entry = self._peers[peer] = _Peer(bucket)
         return entry
+
+    def begin_opening(self, peer: str) -> bool:
+        """Counts a host that has connected but not yet said who it is, within the limit."""
+        entry = self._entry(peer)
+        if entry.openings >= self._limits.max_openings_per_peer:
+            return False
+        entry.openings += 1
+        return True
+
+    def end_opening(self, peer: str) -> None:
+        entry = self._peers.get(peer)
+        if entry is not None:
+            entry.openings = max(0, entry.openings - 1)
 
     def release(self, peer: str, *, host: bool) -> None:
         entry = self._peers.get(peer)

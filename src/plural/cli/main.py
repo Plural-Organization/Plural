@@ -70,7 +70,25 @@ class _Group(LazyGroup):
     }
 
 
-app = typer.Typer(name="plural-host", no_args_is_help=True, add_completion=False, cls=_Group)
+app = typer.Typer(name="plural", no_args_is_help=True, add_completion=False, cls=_Group)
+
+
+def _show_version(value: bool) -> None:
+    if value:
+        print(__version__)
+        raise typer.Exit
+
+
+@app.callback()
+def _plural(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version", callback=_show_version, is_eager=True, help="Show the version and exit."
+        ),
+    ] = False,
+) -> None:
+    """Plural: your team and its agents in one room. Start one with `plural host`."""
 
 
 class _LazyConsole:
@@ -109,12 +127,12 @@ def host(
     workspace: Annotated[
         Path | None, typer.Option(help="Project directory the agent works in.")
     ] = None,
-    bind: Annotated[str | None, typer.Option(help="Address for direct mode.")] = None,
-    port: Annotated[int | None, typer.Option(help="Port for direct mode.")] = None,
-    relay: Annotated[
-        str | None,
-        typer.Option(help="Relay URL. Default: the Plural relay."),
+    bind: Annotated[
+        str | None, typer.Option(help="Address a --local room listens on.", hidden=True)
     ] = None,
+    port: Annotated[int | None, typer.Option(help="Port a --local room listens on.")] = None,
+    # Internal: the daemon and tests point a host at a relay of their own; people use ours.
+    relay: Annotated[str | None, typer.Option(hidden=True)] = None,
     local: Annotated[
         bool, typer.Option("--local", help="Stay on this machine: no relay, direct mode.")
     ] = False,
@@ -125,7 +143,6 @@ def host(
             help="Stay off the relay until the room is opened to others.",
         ),
     ] = False,
-    public_url: Annotated[str | None, typer.Option(help="Public ws(s) URL for links.")] = None,
     mcp_url: Annotated[
         str | None,
         typer.Option(help="MCP gateway that lets Claude, ChatGPT or Grok send chats here."),
@@ -187,8 +204,6 @@ def host(
         "workspace": workspace,
         "bind_host": bind,
         "port": port,
-        "relay_url": relay,
-        "public_url": public_url,
         "mcp_url": mcp_url,
         "room": room,
         "title": title,
@@ -205,6 +220,8 @@ def host(
     options["audience"] = audience
     options["organization"] = organization
     options["relay_on_request"] = relay_on_request
+    if relay is not None:
+        options["relay_url"] = relay
     if audience is not None and channel is None:
         raise typer.BadParameter("--audience is for a room shared with --channel")
     if local and channel is not None:
@@ -217,10 +234,13 @@ def host(
     if local:
         settings = settings.model_copy(update={"relay_url": None, "mcp_url": None})
     else:
-        if settings.mcp_url is None:
-            settings = settings.model_copy(update={"mcp_url": DEFAULT_MCP_URL})
-        if _wants_relay(settings):
-            settings = settings.model_copy(update={"relay_url": DEFAULT_RELAY_URL})
+        # Our relay; PLURAL_RELAY_URL is only for development and tests against a local one.
+        settings = settings.model_copy(
+            update={
+                "relay_url": settings.relay_url or DEFAULT_RELAY_URL,
+                "mcp_url": settings.mcp_url or DEFAULT_MCP_URL,
+            }
+        )
     from plural.host.account_gate import AccountRequired
     from plural.host.handover import HandedAway
     from plural.host.providers import ConfigError
@@ -279,7 +299,7 @@ def warm() -> None:
     )
     if not arguments or arguments[0] != "host":
         raise typer.Exit(2)
-    app(args=arguments, prog_name="plural-host")
+    app(args=arguments, prog_name="plural")
 
 
 def _progress(machine: bool) -> "Callable[[str], None]":
@@ -289,12 +309,6 @@ def _progress(machine: bool) -> "Callable[[str], None]":
         print(text, file=sys.stderr, flush=True)
 
     return say if machine else console.print
-
-
-def _wants_relay(settings: HostSettings) -> bool:
-    """A host with no address of its own goes through a relay; --bind and --public-url opt out."""
-    direct = settings.public_url or "bind_host" in settings.model_fields_set
-    return settings.relay_url is None and not direct
 
 
 async def _reached_by_others(settings: HostSettings) -> bool:
@@ -320,9 +334,7 @@ def _saved_workspace(room: str) -> Path:
         raise typer.Exit(2) from error
     info = read_session(path) if path.exists() else None
     if info is None:
-        console.print(
-            f"[red]There is no session {room}. List them with plural-host sessions.[/red]"
-        )
+        console.print(f"[red]There is no session {room}. List them with plural sessions.[/red]")
         raise typer.Exit(1)
     if info.workspace is None:
         return Path.cwd()
@@ -568,7 +580,7 @@ def relay(
         Path | None,
         typer.Option(
             help="SQLite file for a journal of who connected and when, as hashes. Without it "
-            "the relay keeps none. Read it with `plural-host relay-report`.",
+            "the relay keeps none. Read it with `plural relay-report`.",
             envvar="PLURAL_RELAY_JOURNAL",
         ),
     ] = None,
@@ -833,6 +845,7 @@ def doctor(
     table = Table("check", "status", "detail")
     for title, ok, detail in checks:
         table.add_row(title, "[green]ok[/green]" if ok else "[red]fail[/red]", detail)
+    # plural-host is the name before 0.4.10: a copy left on the PATH is worth a note.
     for program in ("plural", "plural-host"):
         # Not a failure: an older copy that comes first runs instead of the one just installed.
         found = copies_of(program)

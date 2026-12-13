@@ -1,7 +1,7 @@
 // Controlling computers from a browser (ADR 0020): set remote access up on the computer this page runs on, pair this
 // browser with another computer, and work on a paired one. Everything that widens access is confirmed in a dialog of the
 // computer itself, so this page says to look for one while it waits.
-import { connectComputer, pairingFragment, parseLink, parsePairing, RemoteError, DaemonError, daemonMessage, type Computer, type JoinLink, type PairedComputer, type Pairing, type RemoteStatus, type SavedSession, type StartedRoom } from "@plural/client";
+import { connectComputer, ForeignRelay, pairingFragment, parseLink, parsePairing, RemoteError, DaemonError, daemonMessage, type Computer, type JoinLink, type PairedComputer, type Pairing, type RemoteStatus, type SavedSession, type StartedRoom } from "@plural/client";
 import { MonitorIcon, ShareIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { t } from "~/i18n";
@@ -12,11 +12,14 @@ import type { Setup } from "~/state/setup";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { CopyBox } from "./CopyBox";
+import { QrCode } from "./QrCode";
 import { Outcome, Page, Pick, Row, Section } from "./SettingsKit";
 
 const POLL_MS = 3000;
+const HOSTED_APP = "https://plrl.host/app/";
 
 export function remoteMessage(error: unknown): string {
+  if (error instanceof ForeignRelay) return t("This link points to another relay: {host}. Only Plural's relay is used, so nothing was sent there.", { host: error.host });
   if (error instanceof RemoteError && error.code === "not_paired") return t("This computer no longer knows this device. Pair them again.");
   return error instanceof Error ? error.message : t("Something went wrong. Try again.");
 }
@@ -33,7 +36,8 @@ export function Computers({ setup, onOpen }: { setup: Setup; onOpen: (link: Join
 function Signed({ setup, onOpen }: { setup: Setup; onOpen: (link: JoinLink) => void }) {
   return (
     <>
-      <PairedComputers onOpen={onOpen} />
+      {/* The desktop app is the computer: it controls no other. */}
+      {shell().can.remote ? <PairedComputers onOpen={onOpen} /> : null}
       <ThisComputer email={setup.account?.email ?? null} ready={!setup.loading && setup.engine?.installed === true && setup.engine.problem === null} />
     </>
   );
@@ -111,28 +115,46 @@ function ThisComputer({ email, ready }: { email: string | null; ready: boolean }
               {t("Share a folder")}
             </Button>
           </Row>
-          {status.devices.map((device) => (
-            <Row key={device.key} title={`${device.name} · ${device.key.slice(0, 8)}`}>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.revokeDevice(device.key))}>
-                {t("Revoke")}
-              </Button>
-            </Row>
-          ))}
-          <Row
-            title="Paired devices"
-            note={pairing === null ? "Pair a phone or another browser with this computer." : "Open this link on the other device, signed in to the same account, then answer the dialog here. It works once, for five minutes. Send it only to yourself."}
-            footer={pairing === null ? undefined : <CopyBox text={`${window.location.origin}${window.location.pathname}${pairingFragment(pairing)}`} label="Copy the pairing link" />}
-          >
-            {pairing === null ? (
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.openPairing().then(setPairing))}>
-                {t("Pair a device")}
-              </Button>
-            ) : null}
-          </Row>
         </>
       ) : null}
+      <Row
+        title="Devices with host rights"
+        note={pairing === null && !status.enabled ? "Turn on control from another device above to pair a new one. Revoking works either way." : pairing === null ? "A paired phone or browser is you in this computer's sessions and can control it. Its name is what the device says it is. Danger mode stays on this computer." : "Scan the code with the other device, or open the link there, signed in to the same account. Then answer the dialog here. It works once, for five minutes. Send it only to yourself."}
+        footer={
+          pairing === null ? undefined : (
+            <div className="flex min-w-0 flex-col items-stretch gap-2">
+              <QrCode text={`${pairingPage()}${pairingFragment(pairing)}`} label="Scan with the other device's camera" />
+              <CopyBox text={`${pairingPage()}${pairingFragment(pairing)}`} label="Copy the pairing link" />
+            </div>
+          )
+        }
+      >
+        {pairing === null && status.enabled ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.openPairing().then(setPairing))}>
+            {t("Pair a device")}
+          </Button>
+        ) : null}
+      </Row>
+      {status.devices.map((device) => (
+        <Row key={device.key} title={`${device.name} · ${device.key.slice(0, 8)}`} note={deviceNote(device)}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.revokeDevice(device.key))}>
+            {t("Revoke")}
+          </Button>
+        </Row>
+      ))}
     </Section>
   );
+}
+
+/** Where the other device opens the pairing link: this page in a browser, the hosted app from the desktop app. */
+function pairingPage(): string {
+  return shell().kind === "desktop" ? HOSTED_APP : `${window.location.origin}${window.location.pathname}`;
+}
+
+function deviceNote(device: { last_seen: string | null; expires_at: string | null }): string {
+  const day = (iso: string) => new Date(iso).toLocaleDateString();
+  const seen = device.last_seen === null ? t("Not used yet") : t("Last used {date}", { date: day(device.last_seen) });
+  return device.expires_at === null ? seen : `${seen} · ${t("Pair again after {date}", { date: day(device.expires_at) })}`;
 }
 
 // ——— Computers this browser is paired with ———
@@ -150,13 +172,19 @@ function PairedComputers({ onOpen }: { onOpen: (link: JoinLink) => void }) {
     const fragment = pendingPairing();
     if (fragment === null) return;
     void deviceFingerprint().then(setFingerprint, () => undefined);
-    void parsePairing(fragment).then((found) => {
-      if (found === null) {
+    void parsePairing(fragment).then(
+      (found) => {
+        if (found === null) {
+          forgetPairing();
+          setProblem(t("That pairing link is damaged. Make a new one on the computer."));
+        }
+        setPairing(found);
+      },
+      (error: unknown) => {
         forgetPairing();
-        setProblem(t("That pairing link is damaged. Make a new one on the computer."));
-      }
-      setPairing(found);
-    });
+        setProblem(remoteMessage(error));
+      },
+    );
   }, []);
 
   const drop = () => {

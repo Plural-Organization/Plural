@@ -26,7 +26,7 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
   return (
     <>
       {onNew ? (
-        <button type="button" onClick={onNew} className={NAV_ROW}>
+        <button type="button" onClick={onNew} className={NAV_ROW} data-tour="new">
           <SquarePenIcon className="size-5" />
           <span className={NAV_LABEL}>{t("New session")}</span>
           <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">⌘N</kbd>
@@ -54,6 +54,7 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
           type="button"
           onClick={mission.onToggle}
           data-active={mission.open || undefined}
+          data-tour="mission"
           className={NAV_ROW}
         >
           <LayoutGridIcon className="size-5" />

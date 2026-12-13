@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, DaemonStatus, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
 
 /** The first host that takes a `channel`: an older daemon ignores the field and starts an ordinary private room. */
 export const SHARING_HOST = "0.4.0";
@@ -80,6 +80,12 @@ export function createDaemon(transport: DaemonTransport) {
     /** A folder the app chose in its own dialog, by its path, for an id (the app's socket only). */
     registerFolder: (path: string) => call<PickedFolder>("POST", "/v1/folders", { path }),
 
+    /** The person's GitHub repositories, through the `gh` CLI on this computer; null from an older daemon. */
+    githubRepos: () => orNull<GitHubRepos>("GET", "/v1/github/repos"),
+
+    /** Clones a GitHub repository (`owner/name` or its link) into the projects folder, and names it like a picked one. */
+    cloneRepo: (repo: string) => call<ClonedFolder>("POST", "/v1/github/clone", { repo }),
+
     /** The rooms hosts on this computer serve right now; null from an older daemon. */
     rooms: () => orNull<{ rooms: StartedRoom[] }>("GET", "/v1/rooms").then((found) => found?.rooms ?? null),
 
@@ -87,7 +93,7 @@ export function createDaemon(transport: DaemonTransport) {
       if (options.channel !== undefined) await requireSharing();
       // An older daemon would drop the field and show the room to everyone: refused before it starts.
       if (options.audience !== undefined && options.audience !== "open" && (await status())?.audience !== true) throw new DaemonError(426, "host_too_old", "Plural on this computer is too old to limit who sees a room.");
-      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relay === undefined ? {} : { relay: options.relay.trim() }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }) };
+      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
@@ -122,12 +128,6 @@ export function createDaemon(transport: DaemonTransport) {
     deleteSession: (id: string) => call<void>("DELETE", session(id)),
     /** A text file of the folder a session works in. */
     sessionFile: (id: string, path: string) => call<{ path: string; text: string; truncated: boolean }>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
-
-    /** What this computer starts rooms with when a client says nothing. */
-    async settings(): Promise<{ relay: string }> {
-      const found = await call<{ relay: string | null }>("GET", "/v1/settings");
-      return { relay: found.relay ?? "" };
-    },
 
 
     // The agent this computer runs.

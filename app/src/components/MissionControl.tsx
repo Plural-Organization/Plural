@@ -10,6 +10,7 @@ import { decideJoin, isWorking, keepPlaces, respond, useMission, waitingCount, t
 import { Avatar } from "./chat/Timeline";
 import { LogoMark } from "./LogoMark";
 import { BackButton } from "./PhoneBack";
+import { GithubMark } from "./CloneDialog";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/kbd";
 import { Skeleton } from "./ui/skeleton";
@@ -22,6 +23,7 @@ export function MissionControl({
   onClose,
   onOpen,
   onOpenFolder,
+  onClone,
   onJoin,
   onQuickPrompt,
 }: {
@@ -29,6 +31,7 @@ export function MissionControl({
   onClose: () => void;
   onOpen: (card: Card) => void;
   onOpenFolder: () => void;
+  onClone: () => void;
   onJoin: () => void;
   onQuickPrompt: () => void;
 }) {
@@ -93,7 +96,7 @@ export function MissionControl({
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {cards.length === 0 ? (
-          <Empty onOpenFolder={onOpenFolder} onJoin={onJoin} />
+          <Empty onOpenFolder={onOpenFolder} onClone={onClone} onJoin={onJoin} />
         ) : (
           <div className={cn("mx-auto flex max-w-[90rem] flex-col gap-6 p-4", mac && "pb-6")}>
             {LANES.map((lane) => {
@@ -121,7 +124,7 @@ export function MissionControl({
   );
 }
 
-function Empty({ onOpenFolder, onJoin }: { onOpenFolder: () => void; onJoin: () => void }) {
+function Empty({ onOpenFolder, onClone, onJoin }: { onOpenFolder: () => void; onClone: () => void; onJoin: () => void }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
       <LogoMark className="size-9 text-muted-foreground" />
@@ -131,9 +134,14 @@ function Empty({ onOpenFolder, onJoin }: { onOpenFolder: () => void; onJoin: () 
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         {shell().can.host ? (
-          <Button size="sm" onClick={onOpenFolder}>
-            <FolderPlusIcon /> {t("Open a project folder")}
-          </Button>
+          <>
+            <Button size="sm" onClick={onOpenFolder}>
+              <FolderPlusIcon /> {t("Open a project folder")}
+            </Button>
+            <Button size="sm" variant="outline" onClick={onClone}>
+              <GithubMark /> {t("Clone from GitHub")}
+            </Button>
+          </>
         ) : null}
         <Button size="sm" variant="outline" onClick={onJoin}>
           <LinkIcon /> {t("Join with a link")}

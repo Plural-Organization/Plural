@@ -21,8 +21,8 @@ function EditorIcon({ editor }: { editor: Editor }) {
   return editor.icon ? <img src={editor.icon} alt="" aria-hidden className="size-4 shrink-0 scale-[1.4]" draggable={false} /> : <CodeXmlIcon />;
 }
 
-/** The folder of the session on screen, for what is shown beside the chat to open its files in an editor. */
-export const EditorFolder = createContext<string | null>(null);
+/** The room of the hosted session on screen, for what is shown beside the chat to open its folder's files in an editor. */
+export const EditorRoom = createContext<string | null>(null);
 
 const KEY = "plural.desktop.editor";
 let found: Promise<Editor[]> | null = null;
@@ -60,13 +60,13 @@ export function useEditors(): { editors: Editor[]; preferred: Editor | null; rem
   return { editors, preferred: editors.find((item) => item.id === last) ?? editors[0] ?? null, remember };
 }
 
-export function OpenInEditor({ folder, file = null, line = null, compact = false, onProblem }: { folder: string; file?: string | null; line?: number | null; compact?: boolean; onProblem?: (text: string) => void }) {
+export function OpenInEditor({ room, file = null, line = null, compact = false, onProblem }: { room: string; file?: string | null; line?: number | null; compact?: boolean; onProblem?: (text: string) => void }) {
   const { editors, preferred, remember } = useEditors();
   if (preferred === null) return null;
   const open = (editor: Editor) => {
     remember(editor.id);
     void shell()
-      .openInEditor(editor.id, folder, file, line)
+      .openInEditor(editor.id, room, file, line)
       .then((problem) => {
         if (problem !== "") onProblem?.(t("{editor} did not open: {problem}", { editor: editor.name, problem }));
       });

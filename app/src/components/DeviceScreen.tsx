@@ -5,7 +5,7 @@ import { CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import { reason, shell } from "~/platform";
-import type { LinkRequest } from "~/shell/accounts";
+import { sameDeviceCode, type LinkRequest } from "~/shell/accounts";
 import { LogoMark } from "./LogoMark";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
@@ -150,22 +150,45 @@ export function DeviceScreen({ code }: { code: string }) {
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             {t("{name} asks to use your account{email}.", { name: request.name || t("A computer"), email: who.email ? ` (${who.email})` : "" })}
           </p>
-          <div className="mt-4 flex items-center justify-between rounded-xl border bg-background px-4 py-3">
-            <span className="text-sm text-muted-foreground">{t("The terminal shows")}</span>
-            <code className="font-mono text-base tracking-wider">{code.toUpperCase()}</code>
-          </div>
-          <p className="mt-2 text-sm text-muted-foreground">{t("Link it only if that code is the one in your terminal.")}</p>
-          {problem !== null ? <p role="alert" className="mt-3 text-sm text-destructive-foreground">{problem}</p> : null}
-          <div className="mt-5 flex gap-2">
-            <Button className="flex-1" size="lg" variant="outline" disabled={busy} onClick={() => decide(false)}>
-              {t("Cancel")}
-            </Button>
-            <Button className="flex-1" size="lg" disabled={busy} onClick={() => decide(true)}>
-              {t("Link this computer")}
-            </Button>
-          </div>
+          <AskingCode code={code} busy={busy} problem={problem} onDecide={decide} />
         </>
       )}
     </Card>
+  );
+}
+
+/** The address carries a code, but anyone can send such an address: the person types the code their own terminal
+ * shows, and Link works only when it matches (RFC 8628). */
+export function AskingCode({ code, busy, problem, onDecide, initial = "" }: { code: string; busy: boolean; problem: string | null; onDecide: (approve: boolean) => void; initial?: string }) {
+  const [typed, setTyped] = useState(initial);
+  const matches = sameDeviceCode(typed, code);
+  return (
+    <>
+      <label className="mt-4 block text-sm text-muted-foreground" htmlFor="device-code">
+        {t("Type the code Plural showed you when you started signing in")}
+      </label>
+      <input
+        id="device-code"
+        value={typed}
+        maxLength={32}
+        autoComplete="off"
+        autoCapitalize="characters"
+        spellCheck={false}
+        placeholder="XXXX-XXXX"
+        onChange={(event) => setTyped(event.target.value)}
+        className="mt-2 h-11 w-full rounded-xl border border-input bg-background px-4 font-mono text-base tracking-wider uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      {typed.trim() !== "" && !matches ? <p className="mt-2 text-sm text-destructive-foreground">{t("That is not the code this page was opened for.")}</p> : null}
+      <p className="mt-2 text-sm text-muted-foreground">{t("If you did not just run `plural login` yourself, close this page.")}</p>
+      {problem !== null ? <p role="alert" className="mt-3 text-sm text-destructive-foreground">{problem}</p> : null}
+      <div className="mt-5 flex gap-2">
+        <Button className="flex-1" size="lg" variant="outline" disabled={busy} onClick={() => onDecide(false)}>
+          {t("Cancel")}
+        </Button>
+        <Button className="flex-1" size="lg" disabled={busy || !matches} onClick={() => onDecide(true)}>
+          {t("Link this computer")}
+        </Button>
+      </div>
+    </>
   );
 }

@@ -11,7 +11,12 @@ class Rule(Model):
     action: PolicyAction
 
     def matches(self, tool: str, subject: str) -> bool:
-        return fnmatchcase(tool, self.tool) and fnmatchcase(subject, self.pattern)
+        if not fnmatchcase(tool, self.tool):
+            return False
+        if self.action is PolicyAction.ALLOW:
+            return fnmatchcase(subject, self.pattern)
+        # A rule that holds a call back matches without case: macOS opens `.ENV` as `.env`.
+        return fnmatchcase(subject.casefold(), self.pattern.casefold())
 
 
 class RuleSet(Model):
@@ -84,6 +89,11 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
             # git takes any unambiguous start of an option: these write a file or run a program.
             "git diff *--o*": "ask",
             "git diff *--ext*": "ask",
+            # A path outside the repository makes git diff read any two files, as --no-index.
+            "git diff *--no-index*": "ask",
+            "git diff*[ \"'=]/*": "ask",
+            "git diff*[ \"'=]~*": "ask",
+            "git diff *../*": "ask",
             "ls": "allow",
             "ls *": "allow",
             "rm -rf*": "deny",

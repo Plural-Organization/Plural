@@ -1,4 +1,4 @@
-// What the app asks Plural's engine (`plural-host`) for, outside a session: is it installed, which
+// What the app asks Plural's engine (`plural`) for, outside a session: is it installed, which
 // account this computer is linked to, which AI providers it can use and what each still needs.
 import { spawn, type ChildProcess } from "node:child_process";
 import { hostCommand } from "@plural/engine/host-process";
@@ -10,7 +10,7 @@ export interface RunResult {
   err: string;
 }
 
-/** One plural-host command to the end, with text for its stdin if given. */
+/** One plural command to the end, with text for its stdin if given. */
 export function run(args: string[], input: string | null = null, timeoutMs = 120_000): Promise<RunResult> {
   // Anything but a plain read may change what the cached answers say.
   const reads = args[0] === "whoami" && args.length <= 2;
@@ -79,7 +79,7 @@ async function engineNow(): Promise<{ engine: Engine; account: Account | null }>
       account: { linked: parsed.linked === true, email: parsed.email ?? null, expiresAt: parsed.certificate_expires_at ?? null },
     };
   } catch {
-    return { engine: { installed: true, command, problem: lastLine(result) || "plural-host answered with something unexpected" }, account: null };
+    return { engine: { installed: true, command, problem: lastLine(result) || "plural answered with something unexpected" }, account: null };
   }
 }
 

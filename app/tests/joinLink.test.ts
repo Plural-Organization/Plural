@@ -1,6 +1,6 @@
 // Reading what was pasted, or carried by the page's address, to join a session without the engine.
 import { describe, expect, test } from "vitest";
-import { blockedByMixedContent, linkText, readLink, sharedOnLoad, unwrap, webLink, withoutShared } from "../src/lib/joinLink.ts";
+import { blockedByMixedContent, readLink, sharedOnLoad, unwrap, webLink, withoutShared } from "../src/lib/joinLink.ts";
 
 const INVITE = "ws://127.0.0.1:7777/r_1?invite=abc";
 const TEAM = "https://plural.example/?team=join-code&relay=wss%3A%2F%2Frelay.example";
@@ -75,9 +75,3 @@ test("the address loses the shared room and keeps the rest", () => {
   expect(withoutShared({ pathname: "/app", search: "?join=x&lang=ru", hash: "#a" })).toBe("/app?lang=ru#a");
 });
 
-test("a pass joins again as the same person", () => {
-  const link = readLink("wss://relay.example/r_1?token=t").link;
-  expect(linkText(link)).toContain("token=t");
-  const key = "k".repeat(43);
-  expect(readLink(linkText({ ...link, key })).link.key).toBe(key);
-});

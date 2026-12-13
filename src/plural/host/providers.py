@@ -39,13 +39,6 @@ def resolve_api_key(settings: HostSettings, environ: Mapping[str, str]) -> str |
 
 
 def provider_secrets(settings: HostSettings, api_key: str | None) -> tuple[str, ...]:
-    if settings.resolved_provider() == "anthropic_oauth":
-        try:
-            from plural.agent.providers.api.anthropic.oauth import load_credentials
-        except ModuleNotFoundError as error:
-            extra_missing("anthropic", error)
-        credentials = load_credentials(settings.state_dir / "anthropic-oauth.json")
-        return (credentials.access, credentials.refresh)
     return (api_key,) if api_key else ()
 
 
@@ -79,18 +72,6 @@ def build_provider(settings: HostSettings, api_key: str | None) -> LLMProvider:
                 max_tokens=settings.max_output_tokens or anthropic_api.DEFAULT_MAX_TOKENS,
                 effort=settings.effort,
                 base_url=settings.base_url,
-            )
-        case "anthropic_oauth":
-            try:
-                from plural.agent.providers.api.anthropic import adapter as anthropic_api
-                from plural.agent.providers.api.anthropic.oauth import AnthropicOAuthProvider
-            except ModuleNotFoundError as error:
-                extra_missing("anthropic", error)
-            return AnthropicOAuthProvider(
-                credentials_path=settings.state_dir / "anthropic-oauth.json",
-                model=settings.model or anthropic_api.DEFAULT_OAUTH_MODEL,
-                max_tokens=settings.max_output_tokens or anthropic_api.DEFAULT_MAX_TOKENS,
-                effort=settings.effort,
             )
         case "openai":
             if not settings.model:

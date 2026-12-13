@@ -40,6 +40,26 @@ export interface PickedFolder {
   path?: string;
 }
 
+/** A repository as `gh repo list --json` names it. */
+export interface GitHubRepo {
+  nameWithOwner: string;
+  description: string | null;
+  isPrivate: boolean;
+  updatedAt: string;
+}
+
+/** The person's repositories; empty when the `gh` CLI is missing (`gh: false`) or not signed in. */
+export interface GitHubRepos {
+  gh: boolean;
+  signed_in: boolean;
+  repos: GitHubRepo[];
+}
+
+/** A clone opened like a picked folder; `cloned` is false when it was already on this computer. */
+export interface ClonedFolder extends PickedFolder {
+  cloned: boolean;
+}
+
 // A saved session this computer keeps after its host stopped, which the person can pick up again.
 /** A session of another coding agent on this computer, to continue in Plural. */
 export interface ForeignSession {
@@ -83,8 +103,6 @@ export interface SavedSession {
 export interface RoomOptions {
   /** The provider and model the person chose; the key is never sent, the daemon holds it. */
   agent?: AgentChoice;
-  /** The relay to go through: empty for the Plural relay. Left out: the one this computer uses. */
-  relay?: string;
   /** Stay off the relay until `setRoomRelay` opens the room to others. An older daemon ignores it and starts on the relay. */
   relayOnRequest?: boolean;
   /** A room that stays on this computer, with no relay: for the apps on this computer only. */
@@ -102,8 +120,9 @@ export interface RemoteStatus {
   /** Whether the computer is on the relay right now. */
   connected: boolean;
   computer: string;
-  devices: { key: string; name: string; added_at: string }[];
-  projects: { id: string; name: string; path: string }[];
+  devices: { key: string; name: string; added_at: string; expires_at: string | null; last_seen: string | null }[];
+  // The whole path only for the apps on the computer itself.
+  projects: { id: string; name: string; path?: string }[];
 }
 
 // The agent a computer runs, as the daemon reports it (`GET /v1/agent`). A client keeps no list of providers.

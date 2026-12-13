@@ -241,7 +241,7 @@ mirror the session elsewhere or update `plural.status`.
 
 A plugin can be a folder `~/.plural/plugins/<name>/` starting from `plugin.py`, importing its other
 modules relatively (`from .client import Tracker`), with PyPI packages in `requirements.txt`. The host
-installs one with `plural-host plugins install <git URL | folder | file> [--name N]`, which puts the
+installs one with `plural plugins install <git URL | folder | file> [--name N]`, which puts the
 requirements in the folder's own `.deps` with uv. Prefer a single file until it grows.
 
 ## Shortcuts

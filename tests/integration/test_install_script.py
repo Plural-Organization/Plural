@@ -44,12 +44,7 @@ def release_assets() -> dict[str, bytes]:
     """A release as the installer expects it: gzip archives with their checksums."""
     system, arch = _os_arch()
     script = f"#!/bin/sh\necho {VERSION}\n".encode()
-    archives = {
-        f"plural-{system}-{arch}.tar.gz": _archive({"plural": (script, 0o755)}),
-        f"plural-host-{system}-{arch}.tar.gz": _archive(
-            {"plural-host/plural-host": (script, 0o755)}
-        ),
-    }
+    archives = {f"plural-{system}-{arch}.tar.gz": _archive({"plural/plural": (script, 0o755)})}
     assets = dict(archives)
     for name, data in archives.items():
         assets[f"{name}.sha256"] = f"{hashlib.sha256(data).hexdigest()}  {name}\n".encode()
@@ -187,14 +182,14 @@ def test_a_release_installs(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert f"plural {VERSION} is installed" in done.stdout
     assert (tmp_path / "bin" / "plural").exists()
-    assert (tmp_path / "bin" / "plural-host").exists()
+    assert not (tmp_path / "bin" / "plural-host").exists()
     assert not lock_of(tmp_path).exists()
 
 
 def test_interrupting_leaves_no_download_running(tmp_path: Path) -> None:
     with release_server(slow=True) as port:
         process = start(tmp_path, port)
-        wait_for(lambda: len(curls_of(port, downloads_only=True)) >= 2, "both downloads to start")
+        wait_for(lambda: len(curls_of(port, downloads_only=True)) >= 1, "the download to start")
         ctrl_c(process)
         process.communicate(timeout=60)
         assert process.returncode == 130
@@ -209,7 +204,7 @@ def test_a_second_install_is_refused_while_one_runs(tmp_path: Path) -> None:
         try:
             wait_for(
                 lambda: (
-                    lock_of(tmp_path).exists() and len(curls_of(port, downloads_only=True)) >= 2
+                    lock_of(tmp_path).exists() and len(curls_of(port, downloads_only=True)) >= 1
                 ),
                 "the first run",
             )
@@ -274,7 +269,7 @@ def test_the_host_is_started_once_before_the_installer_ends(tmp_path: Path) -> N
         done = run_installer(tmp_path, port)
     assert done.returncode == 0, done.stderr
     # The slow first start is paid here, where an install is waited for, not in `plural login`.
-    assert "Starting the host once" in done.stdout
+    assert "Starting plural once" in done.stdout
 
 
 def test_an_older_copy_that_comes_first_is_called_out_and_left_alone(tmp_path: Path) -> None:
@@ -289,12 +284,12 @@ def test_an_older_copy_that_comes_first_is_called_out_and_left_alone(tmp_path: P
 
 
 def test_a_copy_that_comes_later_is_only_mentioned(tmp_path: Path) -> None:
-    old = other_copy(tmp_path / "elsewhere", "plural-host")
+    old = other_copy(tmp_path / "elsewhere", "plural")
     with release_server(slow=False) as port:
         environment_path = f"{tmp_path / 'bin'}:{tmp_path / 'elsewhere'}:{SYSTEM_PATH}"
         done = run_installer(tmp_path, port, PATH=environment_path)
     assert done.returncode == 0, done.stderr
-    assert "other copies of plural-host are on your PATH" in done.stdout
+    assert "other copies of plural are on your PATH" in done.stdout
     assert str(old.resolve()) in done.stdout
     assert "warning" not in done.stdout
 
@@ -304,6 +299,31 @@ def test_a_single_install_says_nothing_about_copies(tmp_path: Path) -> None:
         done = run_installer(tmp_path, port)
     assert "other copies" not in done.stdout
     assert "resolves to" not in done.stdout
+
+
+def test_an_install_of_0_4_9_is_replaced_by_one_plural(tmp_path: Path) -> None:
+    """Up to 0.4.9: a Bun client `plural` in bin, and the engine `plural-host` linked from data."""
+    bin_dir, data = tmp_path / "bin", tmp_path / ".local" / "share" / "plural"
+    other_copy(bin_dir, "plural")
+    engine = other_copy(data / "plural-host", "plural-host")
+    (bin_dir / "plural-host").symlink_to(engine)
+    with release_server(slow=False) as port:
+        done = run_installer(tmp_path, port)
+    assert done.returncode == 0, done.stderr
+    assert (bin_dir / "plural").resolve() == (data / "plural" / "plural").resolve()
+    assert not (bin_dir / "plural-host").is_symlink()
+    assert not (data / "plural-host").exists()
+    assert "warning" not in done.stdout
+
+
+def test_a_plural_host_elsewhere_on_the_path_is_named_and_left_alone(tmp_path: Path) -> None:
+    old = other_copy(tmp_path / "elsewhere", "plural-host")
+    with release_server(slow=False) as port:
+        environment_path = f"{tmp_path / 'bin'}:{tmp_path / 'elsewhere'}:{SYSTEM_PATH}"
+        done = run_installer(tmp_path, port, PATH=environment_path)
+    assert done.returncode == 0, done.stderr
+    assert f"{old} is the engine of Plural 0.4.9 or older" in done.stdout
+    assert old.exists()
 
 
 def test_old_unfinished_downloads_are_cleared_and_recent_ones_kept(tmp_path: Path) -> None:
@@ -341,7 +361,7 @@ def test_an_old_uv_install_of_the_host_is_removed_when_the_frozen_host_takes_ove
     assert "tool uninstall plural-agent" in calls
     assert "Removing the old uv install" in done.stdout
     # The frozen host is what stays on the path.
-    assert (tmp_path / "bin" / "plural-host").exists()
+    assert (tmp_path / "bin" / "plural").exists()
 
 
 def test_without_an_old_uv_install_uv_is_left_alone(tmp_path: Path) -> None:

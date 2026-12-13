@@ -6,8 +6,8 @@ Plural Code puts other people, an AI agent and web pages next to your files. Thi
 
 | Part | Runs on | Can touch |
 | --- | --- | --- |
-| The agent and its tools | The host's computer, inside `plural-host`, in the session's project folder | What the engine's sandbox and the session's permission mode allow, and what the host approves |
-| `plural-host` processes | The host's computer, started by the app's main process | The project folder, `~/.plural` (settings, keys, sessions) |
+| The agent and its tools | The host's computer, inside `plural`, in the session's project folder | What the engine's sandbox and the session's permission mode allow, and what the host approves |
+| `plural` processes | The host's computer, started by the app's main process | The project folder, `~/.plural` (settings, keys, sessions) |
 | The app's main process | Your computer | Starts engine processes, runs git in hosted folders, reads the clipboard on ask, holds the voice keys |
 | The app's page (renderer) | Your computer, sandboxed | Only the methods `window.plural` exposes |
 | Guests | Their own computers | Their prompts reach the host's agent. They never touch the host's files directly |
@@ -33,7 +33,7 @@ The `BrowserWindow` runs with `contextIsolation: true`, `sandbox: true` and `nod
 
 - **Navigation.** The window never navigates away from the app. Links open in the system browser, and only `http(s)` ones. New windows are always denied.
 - **Opening links.** `plural:open-url` opens only `https://` addresses on `t.me`, `plrl.host`, `docs.plrl.host`, `github.com` and `skills.sh`.
-- **Revealing folders.** `plural:reveal` shows an existing absolute folder in Finder without opening anything in it.
+- **Revealing folders.** `plural:reveal` and `plural:open-in-editor` take a room, not a path: the daemon says which folder that room works in, and only that folder (or a file inside it) is shown in Finder, without opening anything in it, or opened in an editor.
 - **Deleting a session** accepts only a room id of the exact form `r_` plus 26 characters.
 - **The clipboard** is read only when the join dialog opens, to offer a link you just copied, and at most 4096 characters.
 - **Content Security Policy.** The built page allows scripts from the app itself only (`script-src 'self'`, no inline script), frames from `http:` and `https:` only, no plugins (`object-src 'none'`), and no `<base>` (`base-uri 'none'`). A `javascript:` address therefore cannot run with access to `window.plural`.
@@ -48,8 +48,8 @@ The preview shows a page from the host's dev server, or a site on the internet t
 - A site on the internet loads from its own address in every viewer's frame. Neither the relay nor the host fetches it, so it cannot be used to reach the relay's or the host's network. Its origin always shows in the address bar, before any title, with "Everyone sees this site"; an address the agent opened says "Opened by the agent". The host approves a site the agent wants to open, since it puts a page in front of everyone.
 - The address field checks the address before it is sent (http/https only, at most 2048 characters, no user name or password), and the host checks it again.
 - The main process refuses any frame navigation that is not `http(s)` or `about:blank`.
-- The frame is sandboxed with `allow-scripts allow-forms allow-same-origin allow-popups` only: no downloads, no `alert`/`confirm`/`prompt` dialogs, no top-level navigation of the app.
-- It gets no permissions (below). Popups and links from it open in the system browser.
+- The frame is sandboxed with `allow-scripts allow-forms allow-same-origin` only: no popups, no downloads, no `alert`/`confirm`/`prompt` dialogs, no top-level navigation of the app. Electron cannot tell which frame asked for a new window, so only the app's own page may open one; its links open in the system browser.
+- It gets no permissions (below).
 
 ## Microphone and other permissions
 
@@ -78,9 +78,9 @@ The Changes tab runs git in a hosted session's folder (`electron/git.ts`, `elect
 
 ## Secrets stay in the main process
 
-- **AI provider keys** are saved by `plural-host agent key` in `~/.plural/credentials.json`, shared with the terminal client. The page sends a key once to save it and never reads it back.
+- **AI provider keys** are saved by `plural agent key` in `~/.plural/credentials.json`, shared with every room on this computer. The page sends a key once to save it and never reads it back.
 - **Whisper keys** for voice are read by the main process when it transcribes; the page only gets the text.
-- **The Plural account** sign-in runs in `plural-host login`; the app gets the email, not the credentials.
+- **The Plural account** sign-in runs in `plural login`; the app gets the email, not the credentials.
 - **Join passes** that rejoin a room as the same person are stored in the window's storage, like the web client's.
 
 ## Reporting a problem

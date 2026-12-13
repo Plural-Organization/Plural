@@ -8,7 +8,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Final
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
@@ -63,9 +63,20 @@ def _reachable(room: Result) -> bool:
     return not _local(str(room["host_link"]))
 
 
+def _without_token(link: str) -> str:
+    parts = urlsplit(link)
+    query = [(name, value) for name, value in parse_qsl(parts.query) if name != "token"]
+    return parts._replace(query=urlencode(query)).geturl()
+
+
 def _for_device(room: Result) -> Result:
-    """Without the way in that only works on this computer."""
-    return {key: value for key, value in room.items() if key != "local_link"}
+    """Without the way in that only works on this computer, and without the host's token: the
+    device proves its own key in the room and gets a token bound to it (ADR 0039), so revoking
+    it shuts it out without stopping the room."""
+    shown = {key: value for key, value in room.items() if key != "local_link"}
+    if "host_link" in shown:
+        shown["host_link"] = _without_token(str(shown["host_link"]))
+    return shown
 
 
 class RemoteCommands:
@@ -120,7 +131,13 @@ class RemoteCommands:
 
     async def _sessions(self, _: Nothing, state: RemoteState, __: str) -> Result:
         found = await self._operations.sessions(only=state.allows)
-        return {"sessions": [item for item in found if not self._kept_here(str(item["room"]))]}
+        return {
+            "sessions": [
+                item
+                for item in found
+                if not item["local"] and not self._kept_here(str(item["room"]))
+            ]
+        }
 
     async def _rooms(self, _: Nothing, state: RemoteState, __: str) -> Result:
         return {
@@ -137,13 +154,11 @@ class RemoteCommands:
         # The folder may be gone, or have become a link to somewhere else since it was shared.
         if folder is None or not await asyncio.to_thread(_usable, state, folder):
             raise Problem(400, "unknown_project", "this computer does not share that project")
-        relay = self._relay()
         room = await self._operations.start(
             folder,
             asked.title,
             name=name,
             choice=self._choice(asked.agent),
-            relay=relay,
         )
         return _for_device(room)
 
@@ -152,9 +167,8 @@ class RemoteCommands:
         running = self._operations.rooms.running(asked.room)
         if running is not None and not running.local and not _reachable(running.public()):
             # Off the relay because nobody else needed it: the person is elsewhere now and does.
-            self._relay()
             return _for_device(await self._operations.set_relay(asked.room, on=True))
-        room, _ = await self._operations.resume(asked.room, name=name)
+        room, _ = await self._operations.resume(asked.room, name=name, here=False)
         if not _reachable(room):
             raise Problem(409, "local_only", "this session is kept to the computer itself")
         return _for_device(room)
@@ -166,16 +180,10 @@ class RemoteCommands:
 
     async def _set_agent(self, asked: SetAgent, state: RemoteState, _: str) -> Result:
         await self._require_shared(state, asked.room)
-        label = await self._operations.set_agent(asked.room, self._choice(asked.agent))
+        label = await self._operations.set_agent(
+            asked.room, self._choice(asked.agent), as_default=False
+        )
         return {"agent": label}
-
-    def _relay(self) -> str | None:
-        """This computer's relay, None for Plural's own."""
-        relay = self._operations.agent.store.relay() or None
-        # It may be a local one, which a phone cannot reach.
-        if relay is not None and _local(relay):
-            raise Problem(409, "local_only", "this computer's relay is reachable only from itself")
-        return relay
 
     def _kept_here(self, room: str) -> bool:
         running = self._operations.rooms.running(room)
@@ -193,7 +201,7 @@ class RemoteCommands:
         """The device's preset and model over what this computer saved for that preset: the
         address and the window are only ever the computer's own."""
         store = self._operations.agent.store
-        current = store.current()
+        current = self._operations.agent.current()
         if asked is None:
             return current
         saved = current if current.preset == asked.preset else store.saved(asked.preset)

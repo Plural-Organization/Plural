@@ -243,11 +243,12 @@ export interface PluralDesktop {
   gitDropStash(room: string, repo: string, sha: string): Promise<void>;
   copy(text: string): Promise<void>;
   paste(): Promise<string>;
-  reveal(folder: string): Promise<string>;
+  /** Shows the folder of a room hosted here in Finder. */
+  reveal(room: string): Promise<string>;
   /** The code editors installed on this computer. */
   editors(): Promise<{ id: string; name: string; icon?: string | null }[]>;
-  /** Opens a folder, or one file of it (at a line), in an installed editor; "" when it opened, else why not. */
-  openInEditor(id: string, folder: string, file: string | null, line: number | null): Promise<string>;
+  /** Opens the folder of a room hosted here, or one file of it (at a line), in an installed editor; "" when it opened, else why not. */
+  openInEditor(id: string, room: string, file: string | null, line: number | null): Promise<string>;
   /** A picture from the chat: saved where the person picks, answering the path or null; or opened in the system viewer. */
   saveImage(name: string, data: Uint8Array): Promise<string | null>;
   openImage(name: string, data: Uint8Array): Promise<string>;
@@ -303,8 +304,8 @@ export interface Capabilities {
   /** Answer a computer's request to link itself to the account (`plural login`), which the browser's page does with the accounts service. */
   device: boolean;
   /**
-   * Control a paired computer from this page, and set remote access up on the computer it runs on (ADR 0020). Browser
-   * only, and only in a build made with VITE_REMOTE=true: the desktop app's daemon routes carry nothing of it.
+   * Control a paired computer from this page (ADR 0020): a browser build made with VITE_REMOTE=true. Setting remote
+   * access up on this computer, and its devices with host rights, is also in the desktop app (ADR 0039).
    */
   remote: boolean;
   /** Organizations, channels and shared rooms (ADR 0021): the desktop app always, a browser build made for a Plural with accounts. */

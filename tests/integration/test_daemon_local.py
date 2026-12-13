@@ -23,10 +23,14 @@ async def test_the_person_at_the_computer_needs_no_ticket(tmp_path: Path) -> Non
     async with running_daemon(tmp_path, local_socket=True) as daemon:
         assert await daemon.local("GET", "/v1/rooms") == (200, {"rooms": []})
         assert await daemon.local("GET", "/v1/sessions") == (200, {"sessions": []})
-        status, settings = await daemon.local("GET", "/v1/settings")
-        assert status == 200
-        assert "relay" in settings
         assert await daemon.local("GET", "/v1/account") == (200, {"email": "alia@example.com"})
+
+
+async def test_a_clone_asked_on_the_socket_names_its_path(tmp_path: Path) -> None:
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, body = await daemon.local("POST", "/v1/github/clone", {"repo": "octo/app"})
+        assert status == 200, body
+        assert body["path"] == str((tmp_path / "Plural" / "app").resolve())
 
 
 async def test_the_web_port_does_not_become_the_socket_by_asking(tmp_path: Path) -> None:
@@ -226,13 +230,6 @@ async def test_a_room_that_stays_on_this_computer_is_for_the_apps_here_alone(
         )
         assert (status, body["error"]["code"]) == (403, "local_only")
         assert daemon.host_arguments() == []
-        # It has no relay to name.
-        status, body = await daemon.local(
-            "POST",
-            "/v1/rooms",
-            {"folder": picked["folder"], "local": True, "relay": "wss://r.example"},
-        )
-        assert (status, body["error"]["code"]) == (400, "bad_request")
         status, room = await daemon.local(
             "POST", "/v1/rooms", {"folder": picked["folder"], "local": True}
         )
@@ -399,6 +396,9 @@ async def test_a_file_named_from_a_folder_below_opens_or_says_which_ones_it_coul
         status, several = await daemon.local("GET", "/v1/sessions/r_kept1/file?path=go.mod")
         assert (status, several["error"]["code"]) == (409, "several_files")
         assert sorted(several["error"]["matches"]) == ["cart-api/go.mod", "group-api/go.mod"]
+        (project / ".env").write_text("SECRET=1\n")
+        status, refused = await daemon.local("GET", "/v1/sessions/r_kept1/file?path=.env")
+        assert (status, refused["error"]["code"]) == (403, "protected")
 
 
 async def test_the_app_starts_a_room_off_the_relay_until_it_is_opened(tmp_path: Path) -> None:
@@ -421,3 +421,18 @@ async def test_the_app_starts_a_room_off_the_relay_until_it_is_opened(tmp_path: 
         asked = ["--relay-on-request" in arguments for arguments in daemon.host_arguments()]
         assert asked == [True, True, False]
         assert not any("--local" in arguments for arguments in daemon.host_arguments())
+
+
+async def test_a_session_kept_to_this_computer_comes_back_only_here(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    await keep_session(tmp_path / "state", "r_local1", workspace=project, local=True)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        status, body, _ = await daemon.call(
+            "POST", "/v1/sessions/r_local1/resume", ticket=daemon.ticket()
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+        assert daemon.host_arguments() == []
+        status, _ = await daemon.local("POST", "/v1/sessions/r_local1/resume")
+        assert status == 201
+        assert "--local" in daemon.host_arguments()[-1]

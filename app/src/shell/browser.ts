@@ -1,7 +1,7 @@
 // The browser as the app's shell (ADR 0022): what the desktop app's main process does, done with what a page
 // has, and an honest "not here" for what needs a computer's own programs. The engine is reached over the
 // loopback port with a ticket from the accounts service.
-import { createDaemon, DaemonError, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
+import { allowDevelopmentRelay, createDaemon, DaemonError, imageType, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
 import { handheld } from "~/lib/device";
@@ -16,6 +16,9 @@ const ACCOUNTS_URL = ((import.meta.env.VITE_ACCOUNTS_URL as string | undefined) 
 // Off until the accounts service, the relay and the host that serve remote control are out (ADR 0020, rollout).
 const REMOTE = ACCOUNTS_URL !== "" && (import.meta.env.VITE_REMOTE as string | undefined) === "true";
 const NOT_HERE = "That needs the Plural app on your computer.";
+// A local stand's relay (docs/development.md); a production build has no such relay and pairs only through Plural's.
+const DEVELOPMENT_RELAY = import.meta.env.DEV ? (import.meta.env.VITE_RELAY_URL as string | undefined) : undefined;
+if (DEVELOPMENT_RELAY) allowDevelopmentRelay(DEVELOPMENT_RELAY);
 
 const accounts = accountsClient(ACCOUNTS_URL);
 // A phone or tablet has no engine: it is never asked for one.
@@ -69,8 +72,8 @@ function readLoginError(): void {
 const refused = (): Promise<never> => Promise.reject(new Error(NOT_HERE));
 const nothing = () => () => undefined;
 
-function download(name: string, data: Uint8Array, open: boolean): string {
-  const url = URL.createObjectURL(new Blob([new Uint8Array(data)]));
+function download(name: string, data: Uint8Array, open: boolean, type = ""): string {
+  const url = URL.createObjectURL(new Blob([new Uint8Array(data)], { type }));
   const link = document.createElement("a");
   link.href = url;
   if (open) link.target = "_blank";
@@ -131,7 +134,13 @@ const bridge: PluralDesktop = {
   editors: async () => [],
   openInEditor: async () => NOT_HERE,
   saveImage: async (name, data) => download(name, data, false),
-  openImage: async (name, data) => download(name, data, true),
+  // A tab opens the blob on this page's origin: only a raster picture, typed as one, is opened there.
+  async openImage(name, data) {
+    const type = imageType(data);
+    if (type === null) return t("This file is not a picture, so it was not opened. Save it instead.");
+    download(name, data, true, type);
+    return "";
+  },
   onMenu: nothing,
   setTray: () => undefined,
   async openUrl(url) {

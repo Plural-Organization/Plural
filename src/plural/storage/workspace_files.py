@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
 
+from plural.security.secrets import is_credential_store, is_denied_path
+
 SHOWN_BYTES: Final = 512 * 1024
 MAX_MATCHES: Final = 50
 # shortcut: a file past this many others is not found by name, raise it if folders get larger
@@ -49,6 +51,8 @@ def read_in(workspace: Path, asked: str) -> Shown:
             names = tuple(match.relative_to(root).as_posix() for match in matches)
             raise NotShown("several_files", "the folder has several files with that name", names)
         target = matches[0]
+    if _denied(root, target):
+        raise NotShown("protected", "this file is protected and not shown")
     with target.open("rb") as file:
         data = file.read(SHOWN_BYTES + 1)
     if b"\0" in data[:8192]:
@@ -70,9 +74,17 @@ def _ending_in(root: Path, asked: PurePosixPath) -> list[Path]:
         if asked.name in files:
             path = Path(current, asked.name)
             # A link is left out: it could lead out of the folder.
-            if path.parts[-len(asked.parts) :] == asked.parts and not path.is_symlink():
+            if (
+                path.parts[-len(asked.parts) :] == asked.parts
+                and not path.is_symlink()
+                and not _denied(root, path)
+            ):
                 found.append((path.stat().st_mtime, path))
         if walked > MAX_WALKED:
             break
     found.sort(key=lambda item: (-item[0], item[1]))
     return [path for _, path in found[:MAX_MATCHES]]
+
+
+def _denied(root: Path, path: Path) -> bool:
+    return is_denied_path(path.relative_to(root)) or is_credential_store(path)

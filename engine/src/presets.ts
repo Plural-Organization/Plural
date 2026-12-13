@@ -19,7 +19,6 @@ export const AGENT_CLIS = [
 export type ProviderKind =
   | "fake"
   | "anthropic"
-  | "anthropic_oauth"
   | "claude_code"
   | "codex_cli"
   | "openai"

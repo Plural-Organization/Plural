@@ -13,7 +13,7 @@ sees its commands in the suggestions and can run the ones the plugin allows.
 The easiest way is to ask the agent: it has a built-in `plural-plugins` skill with this whole guide,
 loads it when you ask for a plugin, and writes the file for you to install.
 
-In the terminal client, as the host:
+In a session you host, in the desktop or web app:
 
 ```text
 /plugins new hello      creates ~/.plural/plugins/hello.py from a template
@@ -34,9 +34,9 @@ own `.deps`, apart from the host and from other plugins.
 Install one from a git repository, a folder or a single file:
 
 ```bash
-plural-host plugins install https://github.com/acme/plural-plugin-tracker
-plural-host plugins install ~/code/my-plugin --name tools
-plural-host plugins install ./ci.py
+plural plugins install https://github.com/acme/plural-plugin-tracker
+plural plugins install ~/code/my-plugin --name tools
+plural plugins install ./ci.py
 ```
 
 The name comes from the source, without a `plural-plugin-` or `plural-` prefix, unless `--name` gives
@@ -65,10 +65,10 @@ def setup(plural):
 `/name`. Names use `a-z`, `0-9`, `-` and `_`, and cannot reuse a built-in command or another plugin's
 command. `host_only=True` refuses the command to everyone but the host. Viewers cannot run commands.
 
-`shortcut` binds a key that runs the command with no arguments in the terminal client: `ctrl+<letter>`
-or `f5` to `f12`, as in `@plural.command("ship", shortcut="f5")`. The client's own keys, such as
-`ctrl+o` or `ctrl+f`, and a key another plugin took make the plugin fail to load. A host-only
-command's key works for the host alone.
+`shortcut` names a key for the command, `ctrl+<letter>` or `f5` to `f12`, as in
+`@plural.command("ship", shortcut="f5")`. The host still checks it (a reserved key, or one another
+plugin took, makes the plugin fail to load), but no client binds it now: it was the terminal client's,
+which is gone.
 
 The handler gets a context:
 
@@ -108,8 +108,7 @@ async def deploy(ctx):
     await ctx.reply(await ctx.run("./deploy.sh", target))
 ```
 
-A question goes only to the person who ran the command: the terminal opens it under the composer (esc
-closes it), the web client puts it first in the inbox. One question is open per person at a time.
+A question goes only to the person who ran the command: the app puts it first in the inbox. One question is open per person at a time.
 
 `ctx.ask` sees the conversation so far, cannot call tools, and adds nothing to the history; its tokens
 count as session usage.
@@ -239,8 +238,8 @@ sees, like any MCP server's.
 ## Model providers
 
 A plugin can offer a model provider: a company gateway, a local server, any API that speaks the
-OpenAI or Anthropic protocol. It shows in the host's model settings (`F2` → Model) next to the built-in
-presets:
+OpenAI or Anthropic protocol. It shows in the host's model settings (Settings → AI provider) next to the
+built-in presets:
 
 ```python
 def setup(plural):
@@ -276,12 +275,12 @@ def setup(plural):
 changes the model; with `provider`, a preset name such as `anthropic` or `openai`, it switches to that
 preset with its own sign-in. It returns the new model's label, and everyone in the room sees the
 change. It raises `PluginError` when the person who ran the command is not the host, while the agent
-works, or when the host was started without a client to configure it, such as `plural-host` on its
-own.
+works, or when the host was started without an app to configure it, such as `plural host` run in a
+terminal.
 
 ## Forking and switching sessions
 
-A command the host runs can fork the session and move the host's terminal client between sessions:
+A command the host runs can fork the session and ask the host's client to move between sessions:
 
 ```python
 def setup(plural):
@@ -299,8 +298,8 @@ def setup(plural):
 before a prompt, into a new one and returns its id, as `/fork` does; with `switch=True` the host's
 client goes on in the copy. `await ctx.switch(room)` asks the host's client to leave this session for
 another one this host keeps. Both raise when the person who ran the command is not the host, or when
-the session or prompt is not there. Switching needs the terminal client: a host started on its own
-keeps the fork for `plural -r`.
+the session or prompt is not there. No client acts on the switch now (it was the
+terminal client's), so the fork stays for the app's session list or `plural host --room`.
 
 ## Which tools the agent has
 

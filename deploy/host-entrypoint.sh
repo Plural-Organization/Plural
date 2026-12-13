@@ -21,4 +21,4 @@ if [ -z "${PLURAL_ROOM:-}" ]; then
 fi
 
 export PLURAL_WORKSPACE="$workspace" PLURAL_ROOM
-exec plural-host host
+exec plural host

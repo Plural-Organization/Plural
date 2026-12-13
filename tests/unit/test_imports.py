@@ -570,12 +570,11 @@ class NoAgent:
 
     class store:  # noqa: N801 - stands in for AgentSetup.store
         @staticmethod
-        def current() -> None:
-            return None
-
-        @staticmethod
         def relay() -> None:
             return None
+
+    def current(self) -> None:
+        return None
 
     def config(self, choice: object) -> None:
         return None

@@ -25,7 +25,7 @@ test("the run status follows what the run is waiting for", () => {
   expect(status(projection)).toBe("… waiting for the model");
   projection.reasoning = 40;
   expect(status(projection)).toBe("… thinking (40 chars)");
-  const call = { id: "t1", name: "bash", risk: "exec", subject: "ls", args: {} } as const;
+  const call = { id: "t1", name: "bash", risk: "exec", subject: "ls", args: {}, protected: false } as const;
   projection.state = {
     ...projection.state,
     transcript: [{ id: "t1", kind: "tool", author_id: null, text: "", tool: call, ok: null, output: "", via: null, display: null, attachments: [] }],
@@ -36,7 +36,7 @@ test("the run status follows what the run is waiting for", () => {
   expect(status(projection)).toBe("… waiting for host approval");
 });
 
-test.each(["Claude OAuth · claude-haiku-4-5", "Claude Code · claude-sonnet-5-5", "Codex CLI · gpt-6.1-sol"])("OAuth connections hide the context meter: %s", (agent) => {
+test.each(["Claude Code · claude-sonnet-5-5", "Codex CLI · gpt-6.1-sol"])("OAuth connections hide the context meter: %s", (agent) => {
   const state = { ...emptyState(), agent, context: { tokens: 96000, window: 128000, compact_at: 0.75, parts: [], hit: null } };
   expect(contextMeter(state)).toBeNull();
   expect(state.context.tokens).toBe(96000);

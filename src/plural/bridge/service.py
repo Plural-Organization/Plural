@@ -55,7 +55,6 @@ class _Live:
     identity: str = ""
     error: str = ""
     links: Links = field(default_factory=Links)
-    retry_in: float = field(default=0.0)
 
 
 class BridgeService:
@@ -370,7 +369,6 @@ class BridgeService:
             except Exception as error:
                 live.state, live.error = State.FAILED, "internal error"
                 log.exception("bridge.crashed", provider=provider_id, error=str(error))
-            live.retry_in = delay
             await asyncio.sleep(delay)
             delay = min(delay * 2, RETRY_MAX_S)
 

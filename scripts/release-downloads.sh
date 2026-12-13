@@ -3,6 +3,7 @@
 # GitHub keeps only a running total per file, so a daily snapshot is what makes a graph over time possible.
 # The totals count downloads, not people: updates, CI and mirrors are in them too.
 # Programs: plural and plural-host (tarballs) and the desktop app, plural-code (Plural-Code-<arch>.dmg and .zip).
+# Up to 0.4.9 `plural` was the terminal client and `plural-host` the engine; from 0.4.10 `plural` is the engine.
 set -eu
 
 REPO="${GITHUB_REPOSITORY:-Plural-Organization/Plural}"

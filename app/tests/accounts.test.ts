@@ -1,7 +1,7 @@
 // The browser's Plural sign-in: the accounts service calls, what the page does with its answers, and what a
 // call to this computer says when the person is not signed in.
 import { afterEach, expect, test, vi } from "vitest";
-import { accountsClient, AccountError, activeMachines, deviceCode, loginErrorMessage, signInUrl, takeLoginError } from "../src/shell/accounts.ts";
+import { accountsClient, AccountError, deviceCode, loginErrorMessage, signInUrl, takeLoginError } from "../src/shell/accounts.ts";
 
 vi.mock("~/i18n", () => ({ t: (text: string) => text }));
 
@@ -43,12 +43,10 @@ test("a failed call says what the service said, an unreachable service says so",
   await expect(down.signOut()).rejects.toMatchObject({ code: "unreachable" });
 });
 
-test("a machine is removed by its encoded id, and removed ones are not listed", async () => {
+test("a machine is removed by its encoded id", async () => {
   const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
   await accountsClient("https://accounts.example", fetcher).revokeMachine("m/1");
   expect(fetcher).toHaveBeenCalledWith("https://accounts.example/machines/m%2F1", { method: "DELETE", credentials: "include" });
-  const account = { id: "u", email: "e", name: "n", machines: [{ id: "a", created_at: "", last_seen_at: null, revoked: false }, { id: "b", created_at: "", last_seen_at: null, revoked: true }] };
-  expect(activeMachines(account).map((machine) => machine.id)).toEqual(["a"]);
 });
 
 test("a call to this computer from a page that is signed out answers with a clear sign-in message", async () => {
@@ -93,4 +91,19 @@ test("a link request is read and answered by its encoded code", async () => {
   await client.answerLinkRequest("a/b", false);
   expect(fetcher).toHaveBeenNthCalledWith(2, "https://accounts.example/device/a%2Fb/approve", { method: "POST", credentials: "include" });
   expect(fetcher).toHaveBeenNthCalledWith(3, "https://accounts.example/device/a%2Fb/deny", { method: "POST", credentials: "include" });
+});
+
+test("only a picture is opened in a tab, typed as what its bytes say", async () => {
+  const blobs: Blob[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => (blobs.push(blob as Blob), "blob:x"));
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  const click = vi.fn();
+  vi.stubGlobal("document", { createElement: () => ({ click }) });
+  const { browserShell } = await import("../src/shell/browser.ts");
+  const page = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  expect(await browserShell().openImage("x.png", page)).not.toBe("");
+  expect(click).not.toHaveBeenCalled();
+  expect(await browserShell().openImage("x.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))).toBe("");
+  expect(blobs.map((blob) => blob.type)).toEqual(["image/png"]);
+  expect(click).toHaveBeenCalledOnce();
 });

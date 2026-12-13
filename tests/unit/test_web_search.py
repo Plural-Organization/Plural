@@ -17,11 +17,8 @@ from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 from tests.doubles import FakeProvider
 
-from plural.agent.providers.api.anthropic.oauth import AnthropicOAuthProvider
-from plural.agent.providers.base import ProviderError
 from plural.agent.providers.web_search import (
     PydanticWebSearch,
-    anthropic_oauth_search,
     web_search_tool,
 )
 from plural.agent.tools.base import ToolError
@@ -247,33 +244,6 @@ async def test_the_tool_reports_failures_and_conflicting_domains() -> None:
         await failing.prepare(both).execute(None)  # pyright: ignore[reportArgumentType]
 
 
-async def test_a_claude_login_searches_with_a_fresh_token_and_the_oauth_beta(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    recorder = Recorder(ANTHROPIC_REPLY)
-    tokens = iter(["sk-ant-oat-1", "sk-ant-oat-2"])
-
-    async def token() -> str:
-        return next(tokens)
-
-    real = anthropic.AsyncAnthropic
-
-    def routed(**kwargs: Any) -> anthropic.AsyncAnthropic:
-        transport = httpx2.MockTransport(recorder)
-        return real(**kwargs, http_client=anthropic.DefaultAsyncHttpxClient(transport=transport))
-
-    monkeypatch.setattr("anthropic.AsyncAnthropic", routed)
-    search = anthropic_oauth_search("claude-haiku-4-5", token, NativeWebSearch())
-    await search.search("first")
-    await search.search("second")
-
-    assert [h["authorization"] for h in recorder.headers] == [
-        "Bearer sk-ant-oat-1",
-        "Bearer sk-ant-oat-2",
-    ]
-    assert all("oauth-2025-04-20" in h["anthropic-beta"] for h in recorder.headers)
-
-
 def test_the_host_searches_only_with_a_provider_that_can(tmp_path: Path) -> None:
     key, fake = SecretStr("sk-test"), FakeProvider()
     found = build_web_search(HostSettings(provider="anthropic", api_key=key), "sk-test", fake)
@@ -285,18 +255,6 @@ def test_the_host_searches_only_with_a_provider_that_can(tmp_path: Path) -> None
     assert build_web_search(cheap, "sk-test", fake).model == "anthropic:claude-haiku-4-5"  # pyright: ignore[reportOptionalMemberAccess]
     other = HostSettings(provider="openai", model="gpt-5", web_search_model="anthropic:claude-x")
     assert build_web_search(other, "sk-test", fake).model == "openai:gpt-5"  # pyright: ignore[reportOptionalMemberAccess]
-
-    (tmp_path / "oauth.json").write_text(
-        json.dumps({"access": "a", "refresh": "r", "expires": 9e12})
-    )
-    login = AnthropicOAuthProvider(
-        credentials_path=tmp_path / "oauth.json",
-        model="claude-haiku-4-5",
-        max_tokens=1,
-        effort=None,
-    )
-    oauth = HostSettings(provider="anthropic_oauth", model="claude-haiku-4-5")
-    assert build_web_search(oauth, None, login) is not None
 
     assert build_web_search(HostSettings(provider="anthropic"), None, fake) is None
     assert build_web_search(HostSettings(provider="claude_code"), "sk-test", fake) is None
@@ -328,12 +286,3 @@ def test_the_settings_become_web_search_tool_fields() -> None:
         blocked_domains=["spam.example"],
         user_location={"country": "KZ"},
     )
-
-
-async def test_an_expired_claude_login_is_a_search_failure() -> None:
-    async def expired() -> str:
-        raise ProviderError("Claude login expired; sign in again in Model settings")
-
-    search = anthropic_oauth_search("claude-haiku-4-5", expired, NativeWebSearch())
-    with pytest.raises(SearchFailed, match="login expired"):
-        await search.search("q")

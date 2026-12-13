@@ -15,7 +15,13 @@ from plural.agent.providers.base import ProviderError
 from plural.agent.providers.catalog import PRESETS, Preset, preset
 from plural.agent.providers.cli import CLI_PROVIDERS
 from plural.agent_setup import probes
-from plural.agent_setup.store import AgentSetupError, AgentStore, Choice
+from plural.agent_setup.store import (
+    ANY_ADDRESS,
+    DEFAULT_PRESET,
+    AgentSetupError,
+    AgentStore,
+    Choice,
+)
 from plural.host import extras, tools
 from plural.host.config import HostSettings
 from plural.host.control import AgentConfig, probe, provider_for
@@ -23,7 +29,6 @@ from plural.host.providers import ConfigError
 
 LAST_CHARS: Final = 4
 LAST_CHARS_MIN_KEY: Final = 20
-_OAUTH_FILE: Final = "anthropic-oauth.json"
 
 
 class State(StrEnum):
@@ -102,10 +107,6 @@ def key_source(
     return None
 
 
-def _oauth_saved(directory: Path) -> bool:
-    return (directory / _OAUTH_FILE).is_file()
-
-
 def readiness_of(
     entry: Preset,
     store: AgentStore,
@@ -159,13 +160,6 @@ def readiness_of(
         return Readiness(
             state=State.NEEDS_SDK, detail=extras.LABELS[extra], command=extras.hint(extra)
         )
-    if adapter == "anthropic_oauth":
-        if _oauth_saved(directory):
-            return READY
-        return Readiness(
-            state=State.NEEDS_SIGN_IN,
-            detail="Sign in with Claude from the terminal client's Model settings",
-        )
     if entry.needs_key and key_source(entry, store, environ) is None:
         return Readiness(state=State.NEEDS_KEY, detail=f"{entry.label} needs an API key")
     return READY
@@ -216,6 +210,18 @@ class AgentSetup:
         self._store = AgentStore(directory)
         self._environ = os.environ if environ is None else environ
 
+    def current(self) -> Choice:
+        """The agent sessions run on: the one picked, else the first agent app installed here (in
+        the catalog's order, Claude Code first), else the demo agent."""
+        chosen = self._store.chosen()
+        if chosen is not None:
+            return chosen
+        path = self._environ.get("PATH", "")
+        for adapter, cli in CLI_PROVIDERS.items():
+            if shutil.which(cli.binary, path=path) is not None:
+                return self._store.saved(adapter) or Choice(preset=adapter)
+        return Choice(preset=DEFAULT_PRESET)
+
     @property
     def store(self) -> AgentStore:
         return self._store
@@ -264,7 +270,7 @@ class AgentSetup:
                 )
                 for entry in PRESETS
             ),
-            current=self._store.current(),
+            current=self.current(),
             local=tuple(
                 LocalView(name=s.name, preset=s.preset, base_url=s.base_url, models=s.models)
                 for s in local
@@ -273,10 +279,20 @@ class AgentSetup:
         )
 
     def config(self, choice: Choice, key: str | None = None) -> AgentConfig:
-        """The host's `configure` request for a choice, with the key this computer holds for it."""
+        """The host's `configure` request for a choice, with the key this computer holds for it.
+        A key it holds goes only to the address it was used with: another needs the key typed."""
         entry = _known(choice.preset)
         found = key or (key_source(entry, self._store, self._environ) or ("", None))[1]
-        return config_for(entry, choice, found)
+        config = config_for(entry, choice, found)
+        if not key and found and entry.editable_url:
+            bound = self._store.addresses().get(entry.id)
+            saved = self._store.saved(entry.id)
+            if bound is None and saved is not None:
+                # Kept before keys were bound: the address it was saved with.
+                bound = config_for(entry, saved, found).base_url or ""
+            if bound not in (None, ANY_ADDRESS, config.base_url or ""):
+                raise AgentSetupError("a new address needs the API key typed again")
+        return config
 
     def set_key(self, provider_id: str, key: str) -> None:
         self._store.set_key(_known(provider_id).id, key)
@@ -286,7 +302,10 @@ class AgentSetup:
 
     def use(self, choice: Choice) -> None:
         """Make it this computer's agent. It must be complete: a key, a model, an address."""
-        self.config(choice, None)
+        config = self.config(choice, None)
+        entry = _known(choice.preset)
+        if entry.editable_url and config.api_key is not None:
+            self._store.bind_address(entry.id, config.base_url or "")
         self._store.choose(choice)
 
     async def test(self, choice: Choice, key: str | None = None) -> str:

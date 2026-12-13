@@ -103,22 +103,3 @@ export function readLink(raw: string, protocol = ""): ReadLink {
   };
 }
 
-/** Whether pasted text looks like it is meant to be a Plural link, for reading the clipboard. */
-export function looksLikeLink(text: string, protocol = ""): boolean {
-  try {
-    readLink(text, protocol);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** A link that joins again: the pass this computer holds if it has one, the original otherwise. */
-export function linkText(link: JoinLink): string {
-  const url = new URL(link.url);
-  if (link.token) url.searchParams.set("token", link.token);
-  else if (link.invite) url.searchParams.set("invite", link.invite);
-  if (!link.token && link.join) url.searchParams.set("join", link.join);
-  if (link.key) url.searchParams.set("key", link.key);
-  return url.toString();
-}

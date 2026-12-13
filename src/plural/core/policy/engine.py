@@ -24,6 +24,10 @@ READ_ONLY: Final = (
     "change and nothing may be sent anywhere. Study with read-only tools, then reply with the "
     "answer"
 )
+PROTECTED: Final = (
+    "this changes a file that makes other programs run things (git hooks, CI, editor or agent "
+    "settings): only a run the host started may change it, after the host approves"
+)
 GUEST_BUDGET: Final = "the token budget for a run started by a guest is used up"
 UNLOCKED: Final[dict[PermissionMode, frozenset[ToolRisk]]] = {
     PermissionMode.ACCEPT_EDITS: frozenset({ToolRisk.WRITE}),
@@ -36,6 +40,8 @@ class ToolInvocation(Model):
     name: str
     risk: ToolRisk
     subject: str
+    # It changes a file that makes other programs run things.
+    protected: bool = False
 
 
 class Decision(Model):
@@ -85,6 +91,9 @@ def effective_mode(policy: Policy, provenance: Provenance) -> PermissionMode:
 TEAM_CONTENT: frozenset[str] = frozenset(
     {"context_search", "context_read", "context_propose", "channel_read"}
 )
+# A server on the host's computer answers a guest through the preview as if the host asked it,
+# so a run a guest started asks the host before it shares one.
+HOST_REACH: frozenset[str] = TEAM_CONTENT | {"preview"}
 
 
 def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance) -> Decision:
@@ -99,6 +108,13 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
     reason = "session rule" if session else "policy rule" if base else "default"
     if policy.mode is PermissionMode.PLAN and _changes_things(invocation, action):
         return Decision(action=PolicyAction.DENY, reason=PLAN_MODE)
+    if invocation.protected:
+        # No mode, rule or trust lets it pass unasked, and a guest's words never reach it.
+        if is_guest_originated(provenance):
+            return Decision(action=PolicyAction.DENY, reason=PROTECTED)
+        if action is PolicyAction.DENY:
+            return Decision(action=action, reason=reason)
+        return Decision(action=PolicyAction.ASK, reason="protected file")
     mode = effective_mode(policy, provenance)
     unlocked = invocation.risk in UNLOCKED.get(mode, frozenset())
     if action is PolicyAction.ASK and unlocked:
@@ -109,7 +125,7 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         )
     if action is PolicyAction.ALLOW:
         if (
-            (invocation.risk in policy.guest_taint or invocation.name in TEAM_CONTENT)
+            (invocation.risk in policy.guest_taint or invocation.name in HOST_REACH)
             and is_guest_originated(provenance)
             # Danger mode lets a guest's turn go unasked, never a colleague's inbox item (ADR 0026).
             and (mode is not PermissionMode.DANGER or provenance.origin is Origin.INBOX)

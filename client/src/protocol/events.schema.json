@@ -2356,6 +2356,10 @@
     },
     "JoinPending": {
       "properties": {
+        "device": {
+          "default": false,
+          "type": "boolean"
+        },
         "type": {
           "const": "session.pending",
           "default": "session.pending",
@@ -2368,7 +2372,8 @@
       },
       "required": [
         "type",
-        "waiting"
+        "waiting",
+        "device"
       ],
       "type": "object"
     },
@@ -2505,6 +2510,10 @@
           ],
           "default": null
         },
+        "launch": {
+          "default": "",
+          "type": "string"
+        },
         "name": {
           "type": "string"
         },
@@ -2528,7 +2537,8 @@
         "scope",
         "status",
         "tools",
-        "error"
+        "error",
+        "launch"
       ],
       "type": "object"
     },
@@ -4764,6 +4774,10 @@
         "name": {
           "type": "string"
         },
+        "protected": {
+          "default": false,
+          "type": "boolean"
+        },
         "risk": {
           "$ref": "#/$defs/ToolRisk"
         },
@@ -4777,7 +4791,8 @@
         "name",
         "risk",
         "subject",
-        "args"
+        "args",
+        "protected"
       ],
       "type": "object"
     },

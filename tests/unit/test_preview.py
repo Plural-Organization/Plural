@@ -2,6 +2,8 @@ import asyncio
 
 import pytest
 
+from plural.core.policy.engine import Policy, ToolInvocation, evaluate
+from plural.core.provenance import direct, from_proposal
 from plural.host.preview import (
     BRIDGE_LOADER,
     MAX_CONCURRENT,
@@ -10,6 +12,7 @@ from plural.host.preview import (
     PreviewProxy,
     resource_path,
 )
+from plural.protocol.models import PermissionMode, PolicyAction, Role, ToolRisk
 from plural.protocol.preview import (
     LocalTarget,
     PreviewAddressError,
@@ -256,3 +259,25 @@ def test_a_preview_address_is_the_hosts_server_or_a_site(raw: str, target: Previ
 def test_a_preview_address_is_refused(raw: str) -> None:
     with pytest.raises(PreviewAddressError):
         preview_target(raw)
+
+
+GUEST = from_proposal("p_alia", Role.PARTICIPANT)
+
+
+def _preview_action(
+    _name: str, risk: ToolRisk, subject: str, *, guest: bool = False
+) -> PolicyAction:
+    provenance = GUEST if guest else direct("p_host", Role.HOST)
+    return evaluate(
+        Policy(), ToolInvocation(name="preview", risk=risk, subject=subject), provenance
+    ).action
+
+
+def test_a_guest_run_asks_before_it_shares_a_local_server() -> None:
+    assert _preview_action("preview", ToolRisk.READ, "localhost:3000/") is PolicyAction.ALLOW
+    assert (
+        _preview_action("preview", ToolRisk.READ, "localhost:3000/", guest=True) is PolicyAction.ASK
+    )
+    accept = Policy(mode=PermissionMode.ACCEPT_EDITS)
+    invocation = ToolInvocation(name="preview", risk=ToolRisk.READ, subject="localhost:3000/")
+    assert evaluate(accept, invocation, GUEST).action is PolicyAction.ASK

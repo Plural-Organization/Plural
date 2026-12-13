@@ -6,7 +6,7 @@ from pathlib import Path
 
 def test_machine_mode_host_quits_when_its_parent_closes_stdin(tmp_path: Path) -> None:
     command = [
-        str(Path(sys.executable).parent / "plural-host"),
+        str(Path(sys.executable).parent / "plural"),
         "host",
         "--json",
         "--local",

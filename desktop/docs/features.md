@@ -27,7 +27,7 @@ What each part of Plural Code does, and how to use it. For how it works inside, 
 
 The first time it opens, the app walks through four steps. Each can be done later from Settings, except the first, since nothing runs without it.
 
-1. **The Plural engine.** The app drives `plural-host`, which runs sessions and the agent. If it is missing, the app opens Terminal with the install command so you can watch it run.
+1. **The Plural engine.** The app drives `plural`, which runs sessions and the agent. If it is missing, the app opens Terminal with the install command so you can watch it run.
 2. **Your Plural account.** Sign in to share sessions through the Plural relay and to join a team. The app shows a code, the browser opens Plural's sign-in, you confirm the code there, and the app hears back on its own.
 3. **The AI.** An agent app you already pay for and are signed in to (Claude Code, Codex), an API key, or a model on this computer. Switch any time in Settings, AI provider, or per session from the model menu under the message box.
 4. **A project.** Open a folder and start the first session.
@@ -36,7 +36,7 @@ The first time it opens, the app walks through four steps. Each can be done late
 
 ## Sessions
 
-A session is one conversation with an agent in one project folder. Open a folder (`⌘N` starts a new session in the most recent one), and the app starts a `plural-host` for it. The sidebar groups sessions by project; a green dot means the session is running.
+A session is one conversation with an agent in one project folder. Open a folder (`⌘N` starts a new session in the most recent one), and the app starts a `plural` for it. The sidebar groups sessions by project; a green dot means the session is running.
 
 ![A session with a conversation and a diff](images/session.png)
 
@@ -50,7 +50,7 @@ A session is one conversation with an agent in one project folder. Open a folder
 
 ## Joining a session
 
-`⌘J` or "Join with a link" opens the join dialog. Paste what the host sent: a `wss://` room link, a `plrl.host` link with `?join=`, or the whole `plural join …` line. A link already on the clipboard is offered when the dialog opens. Before you join, the dialog reads the link and shows whether it goes through the relay or to a computer on your network, and whether the host lets you straight in or asks first. Pick the name the room will call you, and join.
+`⌘J` or "Join with a link" opens the join dialog. Paste what the host sent: a `wss://` room link, a `plrl.host` link with `?join=`, or an old `plural join …` line. A link already on the clipboard is offered when the dialog opens. Before you join, the dialog reads the link and shows whether the host lets you straight in or asks first. Pick the name the room will call you, and join.
 
 ![The join dialog](images/join.png)
 

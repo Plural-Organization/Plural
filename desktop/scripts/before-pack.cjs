@@ -4,6 +4,6 @@ const { existsSync } = require("node:fs");
 const { join } = require("node:path");
 
 exports.default = async function beforePack(context) {
-  const host = join(context.packager.projectDir, "host", "plural-host", "plural-host");
+  const host = join(context.packager.projectDir, "host", "plural", "plural");
   if (!existsSync(host)) throw new Error(`the frozen host is missing: ${host}. Build it with scripts/build-host.sh desktop/host`);
 };

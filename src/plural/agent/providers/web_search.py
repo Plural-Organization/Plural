@@ -6,8 +6,8 @@ search still waits for the host's approval and shows in the room like any other 
 """
 
 import os
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import replace
 from functools import partial
 from typing import Final, Literal, cast
@@ -108,28 +108,6 @@ def anthropic_search(model: str, api_key: str, tool: WebSearchTool) -> PydanticW
 
     found = AnthropicModel(model, provider=AnthropicProvider(api_key=api_key))
     return PydanticWebSearch(f"anthropic:{model}", partial(nullcontext, found), tool)
-
-
-def anthropic_oauth_search(
-    model: str, token: Callable[[], Awaitable[str]], tool: WebSearchTool
-) -> PydanticWebSearch:
-    """Search with a Claude login: each search asks for a fresh access token."""
-    from anthropic import AsyncAnthropic
-    from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
-    from pydantic_ai.providers.anthropic import AnthropicProvider
-
-    from plural.agent.providers.api.anthropic.adapter import OAUTH_BETA
-
-    @asynccontextmanager
-    async def signed_in() -> AsyncGenerator[Model]:
-        client = AsyncAnthropic(api_key=None, auth_token=await token(), max_retries=0)
-        try:
-            yield AnthropicModel(model, provider=AnthropicProvider(anthropic_client=client))
-        finally:
-            await client.close()
-
-    settings = AnthropicModelSettings(anthropic_betas=[OAUTH_BETA])
-    return PydanticWebSearch(f"anthropic:{model}", signed_in, tool, settings)
 
 
 def openai_search(model: str, api_key: str, tool: WebSearchTool) -> PydanticWebSearch:

@@ -7,14 +7,14 @@ You need macOS, Node.js 22 or newer, and Plural's engine. This app is the `deskt
 ```sh
 git clone https://github.com/Plural-Organization/Plural
 cd Plural
-uv sync                          # creates .venv/bin/plural-host
+uv sync                          # creates .venv/bin/plural
 npm ci
 npm run dev --workspace desktop
 ```
 
-The app finds the repository's `.venv/bin/plural-host` on its own. To use another checkout, set `PLURAL_REPO=/path/to/Plural`. To use some other command, set `PLURAL_HOST_CMD`. See [How the app finds the engine](../README.md#how-the-app-finds-the-engine).
+The app finds the repository's `.venv/bin/plural` on its own. To use another checkout, set `PLURAL_REPO=/path/to/Plural`. To use some other command, set `PLURAL_HOST_CMD`. See [How the app finds the engine](../README.md#how-the-app-finds-the-engine).
 
-The engine keeps its settings, keys and saved sessions in `~/.plural`, shared with Plural's terminal client. Set up an AI there or in the app's first-run setup before hosting a session.
+The engine keeps its settings, keys and saved sessions in `~/.plural`, shared with the `plural` command line. Set up an AI there or in the app's first-run setup before hosting a session.
 
 ## Dev loop
 
@@ -78,13 +78,14 @@ scripts/build-host.sh desktop/host   # from the repository root: the frozen engi
 npm run dist:mac
 ```
 
-The build stops when `host/plural-host` is missing (`scripts/before-pack.cjs`), since an app without its engine cannot start a session. The host has to be built for the architecture of the app it goes into; a release builds each app on a runner of its own architecture.
+The build stops when `host/plural` is missing (`scripts/before-pack.cjs`), since an app without its engine cannot start a session. The host has to be built for the architecture of the app it goes into; a release builds each app on a runner of its own architecture.
 
 electron-builder writes `Plural-Code-arm64.dmg` and `Plural-Code-x64.dmg`, with `.zip` siblings, to `release/`. One Mac builds both: Electron is downloaded for each architecture, and the speech helper is compiled for both and joined into one universal binary with `lipo`. The settings live under `build` in `package.json`:
 
 - App id `host.plrl.desktop`, product name Plural, icon and DMG background from `build/`.
 - `mac.artifactName` is `Plural-Code-${arch}.${ext}`. Download links elsewhere point at `releases/latest/download/Plural-Code-<arch>.dmg`, so keep these names.
 - `mac.identity: "-"`: the app is signed ad hoc. It is not signed with a Developer ID and not notarized yet, and `hardenedRuntime` is off. People who download it have to approve it the first time (right-click, Open, or System Settings, Privacy and Security).
+- `electronFuses` turns off what would let another program run code as the app: `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and `--inspect`. The app loads only from `app.asar`, and checks it against the hash in `Info.plist`, which works with the ad hoc signature. `npx @electron/fuses read --app release/mac-arm64/Plural.app` shows them.
 - The speech helper `dist-electron/plural-speech` ships as an extra resource, outside the asar archive, because macOS asks for speech permission in its name.
 - `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` are the sentences macOS shows when it asks.
 
@@ -133,6 +134,6 @@ A string without a translation shows in English, so a partly translated language
 - **Code adapted from T3 Code** carries a header comment that says so, and the license is in `app/THIRD_PARTY_NOTICES.md`.
 - **The page has no Node access.** Anything that touches the computer goes through a new method in `electron/preload.ts`, a handler in `electron/main.ts` that checks its arguments, and the type in `app/src/platform.ts`.
 - **Engine commands** run through `run()` in `electron/services.ts` with an argument list, never a shell string.
-- **The client and the engine are workspaces** (`client/` and `engine/` at the repository root, imported as `@plural/client` and `@plural/engine/<module>`). Change them there; the terminal client and the web client use them too.
+- **The client and the engine are workspaces** (`client/` and `engine/` at the repository root, imported as `@plural/client` and `@plural/engine/<module>`). Change them there; the web app uses them too.
 - **Storage**: `localStorage` under `plural.desktop.*` keys, always inside `try`, since storage can fail and the app must still work.
 - **Commits**: conventional prefixes (`feat(gui):`, `fix(gui):`, `chore:`), one change per commit.

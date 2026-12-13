@@ -2,6 +2,8 @@
 
 Status: accepted for Chromium; Safari, Firefox and Google Chrome itself are still to be tried (see Slice 0).
 
+Since 0.4.10 (#299) there is no terminal client and `plural-host` is named `plural`.
+
 ## Context
 
 The web client can sign a person in and link a computer to the account, but a host is still started

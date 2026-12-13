@@ -14,11 +14,12 @@ import structlog
 from pydantic import ValidationError
 
 from plural.host.relay_http import ConnectFailed, urlopen
+from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.models import Model
 from plural.protocol.relay import USER_AGENT
 from plural.security.identity import Identity
 from plural.security.keys import load_or_create_host_key
-from plural.security.tokens import TokenSigner
+from plural.security.tokens import TokenSigner, b64decode
 
 log = structlog.get_logger(__name__)
 
@@ -39,6 +40,15 @@ class Entitlement(Model):
     email: str
     certificate: str
     expires_at: datetime
+
+    @property
+    def account(self) -> str | None:
+        """The account the certificate names. Read, not checked: this computer stored it itself."""
+        try:
+            body = b64decode(self.certificate.split(".")[0])
+            return EntitlementClaims.model_validate_json(body).account
+        except (ValueError, ValidationError):
+            return None
 
 
 def normalize_code(code: str) -> str:

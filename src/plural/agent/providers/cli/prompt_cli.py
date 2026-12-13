@@ -89,13 +89,9 @@ def conversation_key(request: LlmRequest) -> str:
 Part = str | LlmImage
 
 
-def continuation_text(messages: Sequence[LlmMessage]) -> str:
-    """The messages that came since the model's last answer, for a CLI that kept the rest."""
-    return join_text(continuation_parts(messages))
-
-
 def continuation_parts(messages: Sequence[LlmMessage], *, shown: int | None = None) -> list[Part]:
-    """`continuation_text` in pieces. With `shown`, the count of images the session was sent
+    """The messages that came since the model's last answer, for a CLI that kept the rest, in
+    pieces. With `shown`, the count of images the session was sent
     before, each image follows the message it belongs to; without it, a note stands for it."""
     parts: list[Part] = ["<conversation_continues>"]
     parts += _messages(messages, shown)

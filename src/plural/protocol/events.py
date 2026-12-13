@@ -313,6 +313,8 @@ class BriefingImported(EventBase):
 class JoinPending(TransientEvent):
     type: Literal["session.pending"] = "session.pending"
     waiting: int = 1
+    # A new device of the host's waits for a yes on the host's computer (ADR 0039).
+    device: bool = False
 
 
 class JoinRefused(TransientEvent):

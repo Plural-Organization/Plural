@@ -1,4 +1,4 @@
-// Every `plural-host` command starts a Python process that takes about half a second of a core
+// Every `plural` command starts a Python process that takes about half a second of a core
 // before it does anything. The page asks for the same answers from several places at once (start-up,
 // window focus, a timer, after each session started), so equal asks share one process, and a fresh
 // answer is reused for a moment.

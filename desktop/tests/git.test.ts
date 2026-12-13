@@ -84,7 +84,7 @@ test("a conflict is what a repository shows first", async (t) => {
   assert.equal((await repositories(folder))[0]!.state, "conflict");
 });
 
-test("only a repository inside the folder is worked in", (t) => {
+test("only a repository inside the folder is worked in", async (t) => {
   const folder = workspace(t);
   const outside = repo(workspace(t), "secret");
   const project = join(folder, "project");
@@ -92,9 +92,77 @@ test("only a repository inside the folder is worked in", (t) => {
   mkdirSync(join(project, "plain"));
   repo(folder, "beside");
   symlinkSync(outside, join(project, "link"));
-  assert.equal(repositoryFolder(project, ""), project);
-  assert.equal(repositoryFolder(project, "api"), join(project, "api"));
-  for (const path of ["../beside", outside, "link", "plain", "missing", "api/../../beside", "api\0"]) assert.throws(() => repositoryFolder(project, path), path);
+  assert.equal(await repositoryFolder(project, ""), project);
+  assert.equal(await repositoryFolder(project, "api"), join(project, "api"));
+  for (const path of ["../beside", outside, "link", "plain", "missing", "api/../../beside", "api\0"]) await assert.rejects(repositoryFolder(project, path), Error, path);
+});
+
+test("a repository whose config would run a program is refused, and nothing of it runs", async (t) => {
+  const folder = workspace(t);
+  const mark = join(folder, "ran");
+  const program = `touch '${mark}'; cat`;
+  const settings: [string, string][] = [["filter.x.clean", program], ["diff.external", program], ["core.pager", program], ["include.path", join(folder, "more")]];
+  for (const [key, value] of settings) {
+    const full = repo(folder, key);
+    run(full, "config", key, value);
+    writeFileSync(join(full, ".gitattributes"), "* filter=x\n");
+    writeFileSync(join(full, "a.txt"), "two\n");
+    await assert.rejects(repositoryFolder(folder, key), new RegExp(`config runs programs \\(${key.replace(".", "\\.")}\\)`, "i"));
+  }
+  assert.deepEqual((await repositories(folder)).map((item) => item.state), settings.map(() => "unreadable"));
+  assert.equal(existsSync(mark), false);
+});
+
+test("config that runs a program to reach a remote is refused before it is reached, not for looking", async (t) => {
+  const folder = workspace(t);
+  const origin = repo(folder, "origin");
+  run(folder, "clone", "-q", origin, "copy");
+  const copy = join(folder, "copy");
+  const mark = join(folder, "ran");
+  run(copy, "config", "core.sshCommand", `touch '${mark}'`);
+  run(copy, "config", "credential.https://example.com.helper", `!touch '${mark}'`);
+  assert.equal(await repositoryFolder(folder, "copy"), copy);
+  for (const action of [fetchRemote, pull, push]) await assert.rejects(action(copy), /config runs programs \(core\.sshcommand, credential\.https:\/\/example\.com\.helper\)/);
+  // A commit reaches no remote: only a signing program stops it.
+  writeFileSync(join(copy, "b.txt"), "b\n");
+  assert.match(await commit(copy, "b", true), /^[0-9a-f]+$/);
+  run(copy, "config", "gpg.program", `touch '${mark}'`);
+  await assert.rejects(commit(copy, "x", true), /config runs programs \(gpg\.program\)/);
+  assert.equal(existsSync(mark), false);
+});
+
+test("git-lfs as its installer writes it is not a program the config names; anything else under filter.lfs is", async (t) => {
+  const folder = workspace(t);
+  const full = repo(folder, "lfs");
+  for (const [key, value] of [["filter.lfs.clean", "git-lfs clean -- %f"], ["filter.lfs.smudge", "git-lfs smudge -- %f"], ["filter.lfs.process", "git-lfs filter-process"], ["filter.lfs.required", "true"]]) run(full, "config", key!, value!);
+  assert.equal(await repositoryFolder(folder, "lfs"), full);
+  run(full, "config", "filter.lfs.process", "git-lfs filter-process; touch x");
+  await assert.rejects(repositoryFolder(folder, "lfs"), /config runs programs \(filter\.lfs\.process\)/);
+});
+
+test("a .git file that points to a git folder elsewhere is refused; a submodule and a worktree are not", async (t) => {
+  const folder = workspace(t);
+  const elsewhere = repo(workspace(t), "elsewhere");
+  mkdirSync(join(folder, "fake"));
+  writeFileSync(join(folder, "fake", ".git"), `gitdir: ${join(elsewhere, ".git")}\n`);
+  await assert.rejects(repositoryFolder(folder, "fake"), /points to a git folder elsewhere/);
+  assert.deepEqual((await repositories(folder)).map((item) => [item.path, item.state]), [["fake", "unreadable"]]);
+  const parent = repo(folder, "parent");
+  const library = repo(workspace(t), "library");
+  execFileSync("git", ["-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "lib"], { cwd: parent, stdio: "pipe" });
+  assert.equal(await repositoryFolder(folder, "parent/lib"), join(parent, "lib"));
+  run(parent, "worktree", "add", "-q", "-b", "side", join(folder, "side"));
+  assert.equal(await repositoryFolder(folder, "side"), join(folder, "side"));
+  // A bare repository's worktrees, one registered by a relative path.
+  run(folder, "clone", "-q", "--bare", parent, "project.git");
+  run(join(folder, "project.git"), "worktree", "add", "-q", join(folder, "tree"));
+  assert.equal(await repositoryFolder(folder, "tree"), join(folder, "tree"));
+  writeFileSync(join(folder, "project.git", "worktrees", "tree", "gitdir"), "../../../tree/.git\n");
+  assert.equal(await repositoryFolder(folder, "tree"), join(folder, "tree"));
+  // An entry that belongs to another folder does not make this one a worktree.
+  mkdirSync(join(folder, "stray"));
+  writeFileSync(join(folder, "stray", ".git"), `gitdir: ${join(folder, "project.git", "worktrees", "tree")}\n`);
+  await assert.rejects(repositoryFolder(folder, "stray"), /points to a git folder elsewhere/);
 });
 
 test("looking at a repository does not run the file monitor its config names", async (t) => {

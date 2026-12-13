@@ -123,15 +123,15 @@ content_length() {
     awk 'tolower($1) == "content-length:" { value = $2 } END { gsub(/\r/, "", value); print value + 0 }'
 }
 
-# The downloads run side by side in the background, so curl's own bar is off. On a terminal this shows
-# one line that moves, so a slow connection does not look like a hang.
+# The download runs in the background, so curl's own bar is off. On a terminal this shows one line
+# that moves, so a slow connection does not look like a hang.
 watch_downloads() {
   [ -t 2 ] || return 0
   seen=0
-  while kill -0 "$1" 2>/dev/null || kill -0 "$2" 2>/dev/null; do
+  while kill -0 "$1" 2>/dev/null; do
     line=""
     sum=0
-    for name in plural plural-host; do
+    for name in plural; do
       entry="$(cat "$CACHE/progress-$name" 2>/dev/null || true)"
       [ -n "$entry" ] || continue
       target="${entry% *}"
@@ -173,7 +173,7 @@ installed_extras() {
 host_extras() {
   wanted="$(printf '%s\n' "$EXTRAS" | tr ',' ' ')"
   case "${PLURAL_PROVIDER:-}" in
-    anthropic | anthropic_oauth) wanted="$wanted anthropic" ;;
+    anthropic) wanted="$wanted anthropic" ;;
     openai) wanted="$wanted openai" ;;
     *) ;;
   esac
@@ -222,10 +222,10 @@ install_host() {
     fi
   fi
   if host_is_current; then
-    step "plural-host is already up to date"
+    step "plural is already up to date"
     return
   fi
-  step "Installing the host (plural-host)"
+  step "Installing plural"
   # No --python: any Python >= 3.12 on the machine works, and uv fetches one only when none does.
   # Only plural-agent is revalidated against the index, so a stale cache cannot keep an old host;
   # its dependencies are pinned by that release and come straight from uv's cache when it has them.
@@ -251,7 +251,7 @@ can_unpack_xz() {
   [ "$(uname -s)" = Darwin ] || command -v xz >/dev/null 2>&1
 }
 
-# Download, verify and place one frozen executable (plural, or plural-host). Returns 2 when this
+# Download, verify and place one frozen executable (plural). Returns 2 when this
 # release has no such asset, so the caller can fall back.
 install_binary() {
   name="$1"
@@ -300,7 +300,8 @@ install_binary() {
     rm -rf "$app_dir/$name"
     mv "$app_dir/$name.new" "$app_dir/$name"
     # Before the link: removing the uv install also removes the program it put at this path.
-    [ "$name" != plural-host ] || retire_uv_host
+    retire_uv_host
+    retire_old_names "$app_dir"
     ln -sf "$app_dir/$name/$name" "$BIN_DIR/$name"
   else
     mv -f "$work/$name" "$BIN_DIR/$name"
@@ -311,16 +312,12 @@ install_binary() {
   rm -f "$cache/progress-$name"
 }
 
-install_client() {
-  install_binary plural || fail "could not download the checksum for plural from $RELEASES"
-}
-
 # The frozen host needs no Python or uv. A release without one, or PLURAL_HOST_PACKAGE (a custom
 # build to install from an index), takes the uv install.
 install_host_any() {
   if [ -z "$HOST_PACKAGE" ]; then
     status=0
-    install_binary plural-host || status=$?
+    install_binary plural || status=$?
     [ "$status" = 2 ] || return "$status"
     step "This release has no frozen host, installing it with uv"
   fi
@@ -406,6 +403,13 @@ retire_uv_host() {
   uv tool uninstall plural-agent >/dev/null 2>&1 || true
 }
 
+# Up to 0.4.9 the engine was `plural-host`, beside a terminal client called `plural`; `plural` is the engine now.
+# The old engine and its link go, so the PATH has one Plural. A plural-host elsewhere is the person's, and only named.
+retire_old_names() {
+  [ ! -L "$BIN_DIR/plural-host" ] && [ ! -f "$BIN_DIR/plural-host" ] || rm -f "$BIN_DIR/plural-host"
+  rm -rf "$1/plural-host" "$CACHE"/installed-plural-host-*
+}
+
 # Downloads of releases that were never finished are kept so a run can continue them. A week old is not going to be.
 prune_cache() {
   find "$CACHE" -mindepth 1 -maxdepth 1 -type d ! -name install.lock -mtime +7 -exec rm -rf {} + >/dev/null 2>&1 || true
@@ -415,7 +419,7 @@ prune_cache() {
 # macOS does not stop the app the first time the way it does for one downloaded in a browser (the app is not notarized).
 # Folder: /Applications, or ~/Applications when that is not writable; PLURAL_APP_DIR names another.
 install_app() {
-  [ "$(detect_os)" = darwin ] || fail "the desktop app is for macOS. Run this installer without --app for the terminal client"
+  [ "$(detect_os)" = darwin ] || fail "the desktop app is for macOS. Run this installer without --app for the command line"
   need hdiutil
   need ditto
   asset="Plural-Code-$(detect_arch).dmg"
@@ -471,37 +475,28 @@ fi
 acquire_lock
 prune_cache
 
-# The client and the host each wait on the network, so they download side by side.
-client_log="$(mktemp)"
 host_log="$(mktemp)"
-client_pid=""
 host_pid=""
 cleanup() {
-  stop_tree "$client_pid"
   stop_tree "$host_pid"
-  rm -f "$client_log" "$host_log" "$CACHE/progress-plural" "$CACHE/progress-plural-host"
+  rm -f "$host_log" "$CACHE/progress-plural"
   release_lock
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
-install_client >"$client_log" 2>&1 &
-client_pid=$!
 install_host_any >"$host_log" 2>&1 &
 host_pid=$!
-step "Downloading plural and plural-host"
-watch_downloads "$client_pid" "$host_pid"
+step "Downloading plural"
+watch_downloads "$host_pid"
 failed=0
-wait "$client_pid" || failed=1
-cat "$client_log"
 wait "$host_pid" || failed=1
 cat "$host_log"
-client_pid=""
 host_pid=""
 if [ "$failed" = 1 ]; then
   exit 1
 fi
-rm -f "$client_log" "$host_log"
+rm -f "$host_log"
 
 path_missing=0
 if ! on_path "$BIN_DIR"; then
@@ -511,24 +506,24 @@ fi
 
 PATH="$BIN_DIR:$PATH"
 export PATH
-installed="$("$BIN_DIR/plural" --version)" || fail "the installed client does not run"
-# The first start of a new install is the slow one: the system looks over every file of the host before it
-# lets it run, which can take many seconds on macOS. Do it here, where the person is waiting for an install
+# The first start of a new install is the slow one: the system looks over every file of the program before
+# it lets it run, which can take many seconds on macOS. Do it here, where the person is waiting for an install
 # anyway, instead of in the middle of `plural login`.
-step "Starting the host once (the first start of a new install is slow)"
-"$BIN_DIR/plural-host" --help >/dev/null 2>&1 || true
+step "Starting plural once (the first start of a new install is slow)"
+installed="$("$BIN_DIR/plural" --version)" || fail "the installed plural does not run"
 
 warn_other_copies plural
-warn_other_copies plural-host
+old="$(PATH="$ORIGINAL_PATH" command -v plural-host 2>/dev/null || true)"
+[ -z "$old" ] || say "note: $old is the engine of Plural 0.4.9 or older. plural replaces it; you can delete it."
 
 say ""
 say "${BOLD}plural $installed is installed${RESET}"
 say ""
-say "  cd your-project"
-say "  plural"
+say "  plural login"
+say "  cd your-project && plural host"
 say ""
 say "${DIM}The demo agent needs no key. For a model, set a provider and its key:${RESET}"
-say "  ANTHROPIC_API_KEY=... PLURAL_PROVIDER=anthropic plural"
+say "  ANTHROPIC_API_KEY=... PLURAL_PROVIDER=anthropic plural host"
 if [ "$path_missing" = 1 ]; then
   say ""
   say "Open a new terminal, or run: export PATH=\"$BIN_DIR:\$PATH\""

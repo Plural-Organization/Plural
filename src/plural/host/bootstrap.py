@@ -20,6 +20,7 @@ from plural.agent.sandbox.local import LocalBackend
 from plural.agent.skills import SkillLibrary
 from plural.agent.subagents import AgentLibrary
 from plural.agent.tools.base import ToolCtx
+from plural.agent.tools.core.bash import read_login_path
 from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
@@ -39,6 +40,7 @@ from plural.agent.tools.extra.skills import skill_tools
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.errors import Conflict
 from plural.core.policy.engine import Policy
+from plural.daemon.confirm import SystemConfirm
 from plural.host.account import AccountError, AccountStore
 from plural.host.actor import SessionActor
 from plural.host.agent_run import AgentRun
@@ -101,7 +103,7 @@ from plural.security.private import private_dir
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.session_lock import SessionBusy, SessionLock
-from plural.storage.sessions import HUB_CHANNEL, ORGANIZATION, RELAY
+from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY
 from plural.storage.sqlite_store import SqliteEventStore
 
 log = structlog.get_logger(__name__)
@@ -271,7 +273,7 @@ async def _code_mode(tools: ToolRegistry) -> Closable:
         await code_mode.start()
     except ImportError as error:
         raise ConfigError(
-            "the code mode sandbox is missing from this install: run plural update"
+            "the code mode sandbox is missing from this install: install Plural again"
         ) from error
     tools.fold(FOLDED)
     tools.add_source(code_mode)
@@ -290,9 +292,7 @@ def build_web_search(
         return None
     try:
         from plural.agent.providers.api.anthropic import adapter as anthropic_api
-        from plural.agent.providers.api.anthropic.oauth import AnthropicOAuthProvider
         from plural.agent.providers.web_search import (
-            anthropic_oauth_search,
             anthropic_search,
             openai_search,
             web_search_tool,
@@ -312,16 +312,12 @@ def build_web_search(
         blocked_domains=settings.web_search_blocked_domains,
         location={key: value for key, value in place.items() if value},
     )
-    family = "anthropic" if provider_name in {"anthropic", "anthropic_oauth"} else provider_name
+    family = provider_name
     chosen, _, named = (settings.web_search_model or "").rpartition(":")
     model = named if chosen == family else settings.model
     match provider_name:
         case "anthropic" if api_key:
             return anthropic_search(model or anthropic_api.DEFAULT_MODEL, api_key, tool)
-        case "anthropic_oauth" if isinstance(provider, AnthropicOAuthProvider):
-            return anthropic_oauth_search(
-                model or anthropic_api.DEFAULT_OAUTH_MODEL, provider.token, tool
-            )
         case "openai" if api_key and model:
             return openai_search(model, api_key, tool)
         case _:
@@ -336,6 +332,7 @@ async def remember_session(
 ) -> None:
     await store.set_meta("workspace", str(workspace))
     await store.set_meta("host_name", settings.host_name)
+    await store.set_meta(KEPT_HERE, "0" if settings.relay_url else "1")
     if await store.meta("created_at") is None:
         await store.set_meta("created_at", now.isoformat())
     if settings.title:
@@ -413,6 +410,7 @@ async def _assemble(
         hub=state_dir / "team-skills" / room if shared else None,
         switches=state_dir / "skills_on.json",
     )
+    read_login_path()
     tools = builtin_tools()
     agent = provider or build_provider(settings, api_key)
     web_search = WebSearchSlot()
@@ -427,6 +425,7 @@ async def _assemble(
         home=Path.home(),
         logs=state_dir / "logs",
         cache=state_dir / "mcp-tools.json",
+        approvals=state_dir / "mcp-approved.json",
         on_change=lambda: inbox.put(McpUpdated()),
         builtin=(
             {BROWSER_SERVER: browser_spec(settings.browser, state_dir / "browser")}
@@ -698,6 +697,7 @@ async def _assemble(
         agents=agents,
         plugins=plugins,
         data_dir=settings.state_dir,
+        confirm=SystemConfirm(),
         typing_ttl_s=settings.typing_ttl_s,
         disconnect_grace_s=settings.disconnect_grace_s,
         agent_label=settings.agent_label(),
@@ -817,6 +817,7 @@ async def _hub_admission(
         banned=await _meta_names(store, "hub_banned"),
         # Who the host let write, by channel, for all of this computer's rooms in it.
         writers=settings.state_dir / "hub_writers.json",
+        owner=held.account if held is not None else None,
     )
 
 

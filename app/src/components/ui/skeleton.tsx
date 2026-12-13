@@ -34,22 +34,6 @@ export function useLoadingVisible(loading: boolean, delay = 120, minimum = 300):
   return visible;
 }
 
-/** The region that is loading: `aria-busy`, and the words for a screen reader. */
-export function LoadingRegion({ loading, children, className, label }: { loading: boolean; children: ReactNode; className?: string; label?: string }) {
-  return (
-    <div aria-busy={loading} className={className}>
-      {loading ? <span className="sr-only" role="status">{label ?? t("Loading…")}</span> : null}
-      {children}
-    </div>
-  );
-}
-
-/** Shows `placeholder` while `loading` (after the delay), else `children`. */
-export function WhenLoaded({ loading, placeholder, children, delay, minimum }: { loading: boolean; placeholder: ReactNode; children: ReactNode; delay?: number; minimum?: number }) {
-  const visible = useLoadingVisible(loading, delay, minimum);
-  return <>{loading || visible ? (visible ? placeholder : null) : children}</>;
-}
-
 /** Rows of text lines and avatars, the shape of a conversation that is not here yet. */
 export function FeedSkeleton({ rows = 4, className }: { rows?: number; className?: string }) {
   return (

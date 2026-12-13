@@ -13,4 +13,4 @@ RUN uv sync --frozen --no-dev
 RUN mkdir -p /data && chown plural /data
 USER plural
 EXPOSE 8787
-CMD ["plural-host", "relay"]
+CMD ["plural", "relay"]

@@ -15,6 +15,7 @@ from plural.host.preview import PreviewProxy
 from plural.host.transport.sealing import HostSeal, Line
 from plural.protocol.envelope import Envelope
 from plural.protocol.relay import (
+    HOST_MAX_MESSAGE_BYTES,
     RELAY_MESSAGES,
     USER_AGENT,
     RelayClosed,
@@ -64,7 +65,7 @@ def backoff_delay(attempt: int, *, jitter: float | None = None) -> float:
 
 
 # What the relay may send: a guest's message, or a preview request's body in base64 with headers.
-MAX_RELAY_MESSAGE_BYTES = 8 * 1024 * 1024
+MAX_RELAY_MESSAGE_BYTES = HOST_MAX_MESSAGE_BYTES
 # The first command on every connection; anything else first means the host lost track of it.
 HELLO = "session.hello"
 
@@ -84,6 +85,10 @@ class RelayConnection:
     @property
     def sealed(self) -> bool:
         return self.line.sealed
+
+    @property
+    def transcript(self) -> bytes | None:
+        return self.line.transcript
 
     def send(self, envelope: Envelope) -> None:
         # Asked first: a message that was sealed and then not sent would break the count.

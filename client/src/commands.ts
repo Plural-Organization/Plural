@@ -1,16 +1,16 @@
 import type { ChatMode, Command, PluginCommandView, PromptMode, Role, SkillView } from "./protocol";
 import { SlashError, type Slash } from "./slash";
 
-// Every slash command, once. The terminal client and the web client read this list for what to suggest, what /help says, who
+// Every slash command, once. The app reads this list for what to suggest, what /help says, who
 // may run what and how a line is parsed; only what a command does on screen is each client's own.
 //
 //   kind "parsed"  the line becomes a protocol command or a `show.*` request, the same everywhere (`parse` is here);
 //   kind "local"   each client carries it out itself, and TypeScript makes it name a handler for every surface it works on;
 //   kind "chat"    the chat parser takes it (`/team`).
 //
-// `surfaces` says where a command works (both by default), `unlisted` where it works but is not offered in suggestions and
-// /help, `describe` a different line for one surface.
-export type Surface = "tui" | "web";
+// `surfaces` says where a command works (everywhere by default), `unlisted` where it works but is not offered in
+// suggestions and /help. The web app, in the browser and the desktop, is the one surface today.
+export type Surface = "web";
 
 interface Base {
   name: string;
@@ -19,7 +19,6 @@ interface Base {
   hostOnly?: boolean;
   surfaces?: readonly Surface[];
   unlisted?: readonly Surface[];
-  describe?: Partial<Record<Surface, string>>;
 }
 
 type Spec = Base & ({ kind: "parsed"; parse: (argument: string) => Slash } | { kind: "local" } | { kind: "chat" });
@@ -44,12 +43,11 @@ const SPECS = [
   { name: "draw", usage: "/draw", description: "open a board everyone draws on", kind: "local", surfaces: ["web"] },
   { name: "team", usage: "/team <message>", description: "write to the room; the agent reads it only in mention mode", kind: "chat" },
   {
-    name: "invite", usage: "/invite [link|once|viewer|revoke|open|approve]", description: "copy the room link, or a one-time invite, or change who may join", hostOnly: true, kind: "local",
-    describe: { web: "show the room link, or a one-time invite, or change who may join" },
+    name: "invite", usage: "/invite [link|once|viewer|revoke|open|approve]", description: "show the room link, or a one-time invite, or change who may join", hostOnly: true, kind: "local",
   },
   { name: "import", usage: "/import", description: "the address that lets Claude, ChatGPT or Grok send a chat's context to this session", hostOnly: true, kind: "local" },
-  { name: "brief", usage: "/brief share off|ask|team", description: "who may ask your agent for a briefing of this session", hostOnly: true, kind: "local", unlisted: ["tui"] },
-  { name: "ask", usage: "/ask <question> · /ask give", description: "ask the host's agent about this session, then hand the answer to yours (host: /ask share off|ask|team)", kind: "local", describe: { web: "send a question to a colleague's inbox: /ask @name <question>" } },
+  { name: "brief", usage: "/brief share off|ask|team", description: "who may ask your agent for a briefing of this session", hostOnly: true, kind: "local" },
+  { name: "ask", usage: "/ask <question> · /ask give", description: "send a question to a colleague's inbox: /ask @name <question>", kind: "local" },
   { name: "task", usage: "/task @name <work>", description: "send work to a colleague's inbox; it runs only when they start it, under their approvals", kind: "local", surfaces: ["web"] },
   { name: "review", usage: "/review @name <what to check>", description: "ask a colleague to check a branch, a diff or a room", kind: "local", surfaces: ["web"] },
   { name: "handoff", usage: "/handoff @name <what to hand over>", description: "ask a colleague to hand their work over to you: the branch, what is done and what is left; nothing waits for them", kind: "local", surfaces: ["web"] },
@@ -58,8 +56,7 @@ const SPECS = [
   { name: "approver", usage: "/approver [add|rm <name>]", description: "let a participant answer tool calls when you are away (once or refuse, never a rule)", hostOnly: true, kind: "local" },
   { name: "access", usage: "/access [note]", description: "ask the host for the right to write (host: allow|deny|revoke <name>)", kind: "local" },
   {
-    name: "preview", usage: "/preview <port|url> [title] | off", description: "show a server on this machine, or a site, in everyone's preview", hostOnly: true, kind: "local",
-    describe: { web: "show a server on this machine, or a site, in the canvas" },
+    name: "preview", usage: "/preview <port|url> [title] | off", description: "show a server on this machine, or a site, in the canvas", hostOnly: true, kind: "local",
   },
   { name: "kick", usage: "/kick <name>", description: "remove someone from the session; a team member stays out", hostOnly: true, kind: "local" },
   { name: "mode", usage: "/mode open|review", description: "who may prompt directly", hostOnly: true, kind: "parsed", parse: mode },
@@ -77,15 +74,11 @@ const SPECS = [
     parse: (argument) => ({ type: "trace.get", run_id: null, everything: argument === "all" }),
   },
   { name: "plugins", usage: "/plugins [new <name> | reload]", description: "the host's plugins and their commands", kind: "parsed", parse: pluginsCommand },
-  { name: "fork", usage: "/fork [title]", description: "copy this session into a new one and go on there", hostOnly: true, kind: "local", surfaces: ["tui"] },
-  { name: "resume", usage: "/resume <id|title>", description: "switch to another session of yours", hostOnly: true, kind: "local", surfaces: ["tui"] },
   { name: "compact", usage: "/compact", description: "summarize the context before the next prompt", hostOnly: true, kind: "parsed", parse: () => ({ type: "context.compact" }) },
   { name: "abort", usage: "/abort", description: "stop the current run", hostOnly: true, kind: "parsed", parse: () => ({ type: "run.abort" }) },
   { name: "cancel", usage: "/cancel <n>", description: "remove a queued prompt (yours, or any as host)", kind: "local" },
-  { name: "settings", usage: "/settings", description: "theme, prompt mode and other preferences", kind: "local", surfaces: ["tui"] },
   { name: "copy", usage: "/copy", description: "copy the last reply to the clipboard", kind: "local" },
   { name: "leave", usage: "/leave", description: "leave the room", kind: "local", surfaces: ["web"] },
-  { name: "quit", usage: "/quit", description: "leave the session", kind: "local", surfaces: ["tui"] },
 ] as const satisfies readonly Spec[];
 
 type Entry = (typeof SPECS)[number];
@@ -112,7 +105,7 @@ export function listedCommands(surface: Surface): CommandHint[] {
     .map((spec) => ({
       name: spec.name,
       usage: spec.usage,
-      description: spec.describe?.[surface] ?? spec.description,
+      description: spec.description,
       ...(spec.hostOnly ? { hostOnly: true } : {}),
     }));
 }

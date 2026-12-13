@@ -133,7 +133,7 @@ def try_provider(
 ) -> None:
     """Ask a provider one short question to see that it answers."""
     setup = _setup()
-    chosen = provider or setup.store.current().preset
+    chosen = provider or setup.current().preset
     try:
         message = asyncio.run(setup.test(_choice(setup, chosen, model, endpoint, window, fast)))
     except AgentSetupError as error:

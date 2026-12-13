@@ -3,6 +3,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -10,6 +11,7 @@ from typer.testing import CliRunner
 from plural.cli import stop as stop_module
 from plural.cli.main import app
 from plural.cli.stop import Proc, is_daemon, is_plural, select, terminate
+from plural.daemon.lock import DaemonLock
 
 
 def test_plural_programs_are_told_from_other_commands() -> None:
@@ -18,6 +20,7 @@ def test_plural_programs_are_told_from_other_commands() -> None:
     assert is_plural("python -c from plural.cli.main import app; app() daemon --port 47831")
     assert is_plural("uv run plural-host host --json")
     assert is_plural("plural")
+    assert is_plural("/home/a/.local/share/plural/plural/plural daemon --port 47831")
     assert not is_plural("/venv/bin/python3 .venv/bin/plural-accounts")
     assert not is_plural("vim plural-host")
     assert not is_plural("")
@@ -25,6 +28,7 @@ def test_plural_programs_are_told_from_other_commands() -> None:
 
 def test_only_the_daemon_is_a_daemon() -> None:
     assert is_daemon("plural-host daemon --port 47831")
+    assert is_daemon("plural daemon --port 47831")
     assert not is_daemon("plural-host host --json --workspace /w")
 
 
@@ -40,6 +44,8 @@ PROCS = [
     Proc(401, 400, "plural"),
     Proc(402, 401, "plural-host host --json"),
     Proc(403, 402, "claude"),
+    Proc(500, 1, "/stand/.venv/bin/plural daemon --port 48989"),
+    Proc(501, 500, "/stand/.venv/bin/plural host --json"),
 ]
 
 
@@ -49,12 +55,28 @@ def pids(found: list[Proc]) -> set[int]:
 
 def test_everything_of_plural_goes_with_what_it_started() -> None:
     found = select(PROCS, daemon_only=False, me=999)
-    assert pids(found) == {100, 101, 102, 103, 200, 401, 402, 403}
+    assert pids(found) == {100, 101, 102, 103, 200, 401, 402, 403, 500, 501}
 
 
 def test_the_daemon_scope_leaves_relays_and_terminals_alone() -> None:
-    found = select(PROCS, daemon_only=True, me=999)
+    found = select(PROCS, daemon_only=True, me=999, daemon=100)
     assert pids(found) == {100, 101, 102, 103}
+
+
+def test_the_daemon_scope_leaves_another_data_directorys_daemon_alone() -> None:
+    assert pids(select(PROCS, daemon_only=True, me=999, daemon=500)) == {500, 501}
+    # No daemon of its own, or a lock naming something that is not a daemon: nothing goes.
+    assert select(PROCS, daemon_only=True, me=999, daemon=None) == []
+    assert select(PROCS, daemon_only=True, me=999, daemon=400) == []
+
+
+def test_the_lock_names_the_running_daemon_and_only_while_it_runs(tmp_path: Path) -> None:
+    assert DaemonLock.running(tmp_path) is None
+    lock = DaemonLock.take(tmp_path)
+    assert lock is not None
+    assert DaemonLock.running(tmp_path) == os.getpid()
+    lock.release()
+    assert DaemonLock.running(tmp_path) is None
 
 
 def test_the_command_and_what_it_runs_under_are_never_chosen() -> None:
@@ -101,9 +123,10 @@ def test_the_command_lists_and_stops(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(stop_module, "snapshot", lambda: PROCS)
     monkeypatch.setattr(stop_module, "terminate", record)
+    monkeypatch.setattr(stop_module, "_own_daemon", lambda: 100)
     result = CliRunner().invoke(app, ["stop", "--dry-run"])
     assert result.exit_code == 0
-    assert "8 would stop" in result.output
+    assert "10 would stop" in result.output
     assert stopped == []
     CliRunner().invoke(app, ["stop", "--daemon"])
     assert sorted(stopped[0]) == [100, 101, 102, 103]

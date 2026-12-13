@@ -11,13 +11,15 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Final, cast
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
+from plural.agent.providers.catalog import preset as find_preset
+
 CREDENTIALS: Final = "credentials.json"
 SETTINGS: Final = "tui.json"
+# The agent when nobody picked one and no agent app is installed here.
 DEFAULT_PRESET: Final = "demo"
 MAX_KEY_CHARS: Final = 4096
 _PRESET_ID: Final = re.compile(r"^[a-z0-9_]{1,64}$")
@@ -80,26 +82,14 @@ def _choice(raw: Any) -> Choice | None:
         return None
 
 
-MAX_RELAY_CHARS: Final = 2000
-
-
-def check_relay(url: str) -> str:
-    """A relay address a host can connect to: ws:// or wss://, with a host, without a password."""
-    url = url.strip()
-    parsed = urlsplit(url)
-    if len(url) > MAX_RELAY_CHARS or parsed.scheme not in ("ws", "wss"):
-        raise AgentSetupError(
-            "the relay address starts with wss:// (or ws:// on a private network)"
-        )
-    if not parsed.hostname or parsed.username or parsed.password:
-        raise AgentSetupError("the relay address needs a host and no password")
-    return url
-
-
 def check_preset(preset: str) -> str:
     if not _PRESET_ID.match(preset):
         raise AgentSetupError("not a provider id")
     return preset
+
+
+# What a key just typed is bound to: whichever address is chosen with it next.
+ANY_ADDRESS = "*"
 
 
 class AgentStore:
@@ -127,6 +117,27 @@ class AgentStore:
             raise AgentSetupError("that does not look like an API key")
         data = _read(self._credentials)
         data["keys"] = {**self.keys(), preset: key}
+        entry = find_preset(preset)
+        if entry is not None and entry.editable_url:
+            # A new key goes to the next address chosen with it, and from then on only there.
+            data["addresses"] = {**self.addresses(), preset: ANY_ADDRESS}
+        _write(self._credentials, data)
+
+    def addresses(self) -> dict[str, str]:
+        """The address each provider's key was last used with: the only one it goes to."""
+        stored: object = _read(self._credentials).get("addresses")
+        if not isinstance(stored, dict):
+            return {}
+        return {
+            name: value
+            for name, value in cast(dict[object, object], stored).items()
+            if isinstance(name, str) and isinstance(value, str)
+        }
+
+    def bind_address(self, preset: str, address: str) -> None:
+        check_preset(preset)
+        data = _read(self._credentials)
+        data["addresses"] = {**self.addresses(), preset: address}
         _write(self._credentials, data)
 
     def clear_key(self, preset: str) -> None:
@@ -135,24 +146,13 @@ class AgentStore:
         data["keys"] = {name: value for name, value in self.keys().items() if name != preset}
         _write(self._credentials, data)
 
-    def relay(self) -> str:
-        """The relay this computer's rooms use, as the terminal client saved it. Empty: default."""
-        data = _read(self._settings)
-        url = data.get("relayUrl")
-        if data.get("share", "relay") != "relay" or not isinstance(url, str):
-            return ""
-        return url
-
-    def set_relay(self, url: str) -> None:
-        """Rooms go through this relay from now on; an empty address means the Plural relay."""
-        url = check_relay(url) if url.strip() else ""
-        data = _read(self._settings)
-        data["share"] = "relay"
-        data["relayUrl"] = url
-        _write(self._settings, data)
-
-    def current(self) -> Choice:
-        return _choice(_read(self._settings).get("agent")) or Choice(preset=DEFAULT_PRESET)
+    def chosen(self) -> Choice | None:
+        """The agent this computer was set to, or None when nobody picked one yet."""
+        found = _choice(_read(self._settings).get("agent"))
+        # A provider Plural no longer has (Claude OAuth, gone in 0.4.10) leaves no agent chosen.
+        if found is None or find_preset(found.preset) is None:
+            return None
+        return found
 
     def saved(self, preset: str) -> Choice | None:
         choices = _read(self._settings).get("agentChoices")

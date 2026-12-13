@@ -25,35 +25,6 @@ export const TEST_CATALOG: Preset[] = [
     "extra": "anthropic"
   },
   {
-    "id": "anthropic_oauth",
-    "label": "Claude OAuth",
-    "provider": "anthropic_oauth",
-    "baseUrl": "",
-    "needsKey": false,
-    "editableUrl": false,
-    "contextWindow": false,
-    "models": [
-      "claude-haiku-4-5-20251001",
-      "claude-haiku-5-5",
-      "claude-sonnet-5-5",
-      "claude-opus-5-5",
-      "claude-fable-5-1",
-      "claude-opus-5",
-      "claude-sonnet-5",
-      "claude-fable-5",
-      "claude-opus-4-8",
-      "claude-opus-4-7",
-      "claude-sonnet-4-6",
-      "claude-opus-4-6",
-      "claude-opus-4-5-20251101",
-      "claude-sonnet-4-5-20250929"
-    ],
-    "hint": "Claude model IDs; Test connection checks access for your account",
-    "connection": "oauth",
-    "keyEnv": [],
-    "extra": "anthropic"
-  },
-  {
     "id": "claude_code",
     "label": "Claude Code",
     "provider": "claude_code",

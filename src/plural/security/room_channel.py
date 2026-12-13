@@ -85,6 +85,8 @@ class Met:
 
     channel: Channel
     host_key: str
+    # What a device signs to prove it has host rights on the host's computer (ADR 0039).
+    transcript: bytes
 
 
 class Greeting:
@@ -122,7 +124,7 @@ class Greeting:
             sends=TO_HOST,
             receives=TO_GUEST,
         )
-        return Met(channel, welcome.host_key)
+        return Met(channel, welcome.host_key, transcript.bytes())
 
 
 def follows(expected: str, key: str, room: str, successions: Iterable[str]) -> bool:

@@ -11,7 +11,7 @@ def test_a_client_configures_the_host_over_stdin_and_the_key_stays_off_disk(
 ) -> None:
     data = tmp_path / "data"
     command = [
-        str(Path(sys.executable).parent / "plural-host"),
+        str(Path(sys.executable).parent / "plural"),
         "host",
         "--json",
         "--local",

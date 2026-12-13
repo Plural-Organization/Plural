@@ -63,7 +63,7 @@ interface UsagePopoverProps {
 export function UsagePopover({ state, meter, isHost, room, budget, onBudget, send }: UsagePopoverProps) {
   const totals = spend(state.usage);
   // A subscription sign-in (Claude Code, Codex) is not billed per token; the price is what an API key would pay.
-  const plan = /^(Claude OAuth|Claude Code|Codex CLI)(?: ·|$)/.test(state.agent);
+  const plan = /^(Claude Code|Codex CLI)(?: ·|$)/.test(state.agent);
   if (meter === null && state.usage.length === 0) return null;
   const over = budget !== null && totals.anyPriced && totals.cost >= budget;
   const tone = meter?.level === "danger" || over ? "text-destructive-foreground" : meter?.level === "warn" ? "text-warning-foreground" : "";

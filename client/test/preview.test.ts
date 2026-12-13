@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hostAddress, normalizePreview, parsePreviewInput, previewLabel, reduce, emptyState, safeFrameAddress, type EventRecord, type PreviewView } from "../src";
+import { externalPreview, hostAddress, normalizePreview, parsePreviewInput, previewLabel, reduce, emptyState, safeFrameAddress, type EventRecord, type PreviewView } from "../src";
 
 describe("the preview address field", () => {
   test("a port, a localhost address and a site", () => {
@@ -51,5 +51,18 @@ describe("a shared preview", () => {
     expect(safeFrameAddress("http://localhost:5173/x", "http://localhost:5173")).toBe("about:blank");
     expect(safeFrameAddress("https://a:b@example.com/", "file://")).toBe("about:blank");
     expect(safeFrameAddress(null, "file://")).toBe("about:blank");
+  });
+});
+
+describe("a site the host sends", () => {
+  const view = (url: string | null): PreviewView => ({ id: "p", port: url === null ? 5173 : null, path: "/", title: "x", url, by_agent: false });
+
+  test("loads on each viewer's computer only when it is on the internet", () => {
+    expect(externalPreview(view("https://example.com/docs"))).toBe(true);
+    expect(externalPreview(view(null))).toBe(false);
+    // A guest's own computer is never framed as the host's site.
+    for (const url of ["http://localhost:8080/", "http://app.localhost/", "http://127.0.0.1:3000", "http://127.9.9.9", "http://2130706433/", "http://[::1]:5000/", "http://[::ffff:127.0.0.1]:3000/", "http://0.0.0.0/", "not a url"]) {
+      expect(externalPreview(view(url))).toBe(false);
+    }
   });
 });

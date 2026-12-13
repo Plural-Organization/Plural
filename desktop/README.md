@@ -6,7 +6,7 @@ The desktop app for [Plural](https://plrl.host), the shared coding-agent room.
 
 Plural lets a team work with one coding agent together. The host runs a session on their computer, in a project folder. Teammates join with a link. Everyone prompts the same agent (Claude Code, Codex, or a model behind an API key) and sees the same work as it happens, and the host approves what the agent may change. Plural Code is the desktop client for this: it hosts sessions on your Mac, joins sessions other people host, and keeps an eye on all of them at once.
 
-It is an Electron app with React 19, Tailwind CSS v4 and HeroUI v3. Its layout and UI primitives are adapted from [T3 Code](https://github.com/pingdotgg/t3code) (MIT License, see [../app/THIRD_PARTY_NOTICES.md](../app/THIRD_PARTY_NOTICES.md)). The sessions themselves run in Plural's engine, `plural-host`.
+It is an Electron app with React 19, Tailwind CSS v4 and HeroUI v3. Its layout and UI primitives are adapted from [T3 Code](https://github.com/pingdotgg/t3code) (MIT License, see [../app/THIRD_PARTY_NOTICES.md](../app/THIRD_PARTY_NOTICES.md)). The sessions themselves run in Plural's engine, `plural`.
 
 ## Contents
 
@@ -23,7 +23,7 @@ It is an Electron app with React 19, Tailwind CSS v4 and HeroUI v3. Its layout a
 - Apple silicon (M1 and newer): [Plural-Code-arm64.dmg](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-arm64.dmg)
 - Intel: [Plural-Code-x64.dmg](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-x64.dmg)
 
-Open the `.dmg` and drag Plural to Applications. The app carries Plural's engine, `plural-host`, so there is nothing else to install. All versions are on the [releases page](https://github.com/Plural-Organization/Plural/releases).
+Open the `.dmg` and drag Plural to Applications. The app carries Plural's engine, `plural`, so there is nothing else to install. All versions are on the [releases page](https://github.com/Plural-Organization/Plural/releases).
 
 ### How to open the first time
 
@@ -124,13 +124,13 @@ More on each feature in [docs/features.md](docs/features.md).
 
 - macOS. The app is built and tested on macOS for now; the code has Windows and Linux branches, but they are not packaged or tested.
 - Node.js 22 or newer.
-- Plural's engine, `plural-host`. Either install Plural:
+- Plural's engine, `plural`. Either install Plural:
 
   ```sh
   curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/main/install.sh | sh
   ```
 
-  or work in the Plural repository, which this app is the `desktop/` folder of, with its virtual environment set up (`uv sync` creates `.venv/bin/plural-host`).
+  or work in the Plural repository, which this app is the `desktop/` folder of, with its virtual environment set up (`uv sync` creates `.venv/bin/plural`).
 - An AI the engine can run: Claude Code or Codex signed in with their own account, or an API key. The app's first-run setup walks through this.
 - Xcode command line tools (optional). With `swiftc` present, the build also compiles the on-device speech helper for voice input.
 
@@ -158,12 +158,12 @@ On a Mac the installed app updates itself: **Settings, About, Updates** and **Fi
 
 ## How the app finds the engine
 
-Every session and every account, team, agent action goes through `plural-host`. The app looks for it in this order:
+Every session and every account, team, agent action goes through `plural`. The app looks for it in this order:
 
-1. `PLURAL_HOST_CMD`, if set: the command to run, split on spaces, so it can carry arguments (`uv run plural-host`).
-2. The engine of the repository this app is in, at `.venv/bin/plural-host` (the app is the repository's `desktop/` folder), or of the checkout `PLURAL_REPO` names. Use this while developing, since the checkout has the newest protocol.
-3. The engine the installed app carries (`plural-host` in the app's resources, the same release as the app). A daemon that is still running from an older engine, for instance after the app was updated, is ended when the app opens (after a yes, if sessions run on it) and the engine of the app starts instead; a daemon at the same version or newer is never touched.
-4. `plural-host` on `PATH`. Opened from the Dock, an app gets a short `PATH`, so the app adds `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, where the installer puts it.
+1. `PLURAL_HOST_CMD`, if set: the command to run, split on spaces, so it can carry arguments (`uv run plural`).
+2. The engine of the repository this app is in, at `.venv/bin/plural` (the app is the repository's `desktop/` folder), or of the checkout `PLURAL_REPO` names. Use this while developing, since the checkout has the newest protocol.
+3. The engine the installed app carries (`plural` in the app's resources, the same release as the app). A daemon that is still running from an older engine, for instance after the app was updated, is ended when the app opens (after a yes, if sessions run on it) and the engine of the app starts instead; a daemon at the same version or newer is never touched.
+4. `plural` on `PATH`. Opened from the Dock, an app gets a short `PATH`, so the app adds `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, where the installer puts it.
 
 If none is found, the first-run setup offers to install it in a Terminal window you can watch.
 

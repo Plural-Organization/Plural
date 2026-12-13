@@ -73,7 +73,7 @@ def test_a_daemon_that_dies_does_not_keep_the_lock(tmp_path: Path) -> None:
 def test_the_daemon_command_does_nothing_when_one_runs_already(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The apps start `plural-host daemon` when nothing answers; a second one, on another port or
+    # The apps start `plural daemon` when nothing answers; a second one, on another port or
     # not, must leave at once instead of becoming one more of a pile.
     monkeypatch.setenv("PLURAL_DATA_DIR", str(tmp_path))
     held = DaemonLock.take(tmp_path)
