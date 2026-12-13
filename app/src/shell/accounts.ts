@@ -52,6 +52,12 @@ export function deviceCode(search: string): string | null {
   return code === null || code.trim() === "" ? null : code.trim();
 }
 
+/** Whether what the person typed is the code their terminal shows (`K7QF-29XD`), however spaced or cased. */
+export function sameDeviceCode(typed: string, code: string): boolean {
+  const plain = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return plain(typed) !== "" && plain(typed) === plain(code);
+}
+
 /** A code that links one computer: `plural login --code <code>` uses it once. */
 export interface Claim {
   code: string;
