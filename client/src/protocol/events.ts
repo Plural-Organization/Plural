@@ -1196,6 +1196,7 @@ export interface McpChanged {
  */
 export interface McpServerView {
   error: string | null;
+  launch: string;
   name: string;
   scope: SkillScope;
   status: McpStatus;
@@ -1352,6 +1353,7 @@ export interface ToolCallView {
   };
   id: string;
   name: string;
+  protected: boolean;
   risk: ToolRisk;
   subject: string;
 }

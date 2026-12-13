@@ -8,7 +8,7 @@ const items: FeedItem[] = [
   {
     kind: "tool",
     id: "t1",
-    call: { id: "c1", name: "bash", risk: "exec", subject: "pytest tests/test_login.py -x", args: {} },
+    call: { id: "c1", name: "bash", risk: "exec", subject: "pytest tests/test_login.py -x", args: {}, protected: false },
     status: "ok",
     output: "3 passed",
     diff: null,
@@ -17,7 +17,7 @@ const items: FeedItem[] = [
   {
     kind: "tool",
     id: "t2",
-    call: { id: "c2", name: "edit", risk: "write", subject: "src/auth/session.py", args: {} },
+    call: { id: "c2", name: "edit", risk: "write", subject: "src/auth/session.py", args: {}, protected: false },
     status: "ok",
     output: "",
     diff: "-    return None\n+    return token",

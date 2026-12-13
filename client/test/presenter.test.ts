@@ -25,7 +25,7 @@ test("the run status follows what the run is waiting for", () => {
   expect(status(projection)).toBe("… waiting for the model");
   projection.reasoning = 40;
   expect(status(projection)).toBe("… thinking (40 chars)");
-  const call = { id: "t1", name: "bash", risk: "exec", subject: "ls", args: {} } as const;
+  const call = { id: "t1", name: "bash", risk: "exec", subject: "ls", args: {}, protected: false } as const;
   projection.state = {
     ...projection.state,
     transcript: [{ id: "t1", kind: "tool", author_id: null, text: "", tool: call, ok: null, output: "", via: null, display: null, attachments: [] }],

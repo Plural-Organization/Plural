@@ -111,7 +111,7 @@ class Operations:
         try:
             shown = await asyncio.to_thread(read_in, Path(workspace), path)
         except NotShown as refused:
-            status = {"no_file": 404, "several_files": 409}.get(refused.code, 400)
+            status = {"no_file": 404, "several_files": 409, "protected": 403}.get(refused.code, 400)
             extra = {"matches": list(refused.matches)} if refused.matches else {}
             raise Problem(status, refused.code, str(refused), **extra) from None
         except OSError:

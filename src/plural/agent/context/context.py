@@ -34,8 +34,7 @@ class Environment:
                 (
                     f"- Workspace: {self.workspace}",
                     f"- Platform: {self.system} {self.release} ({self.machine})",
-                    "- Shell: commands run with bash -lc in the workspace and a minimal "
-                    "environment",
+                    "- Shell: commands run with bash -c in the workspace and a minimal environment",
                     f"- Git: {git}",
                     f"- Session started on {self.today.isoformat()}",
                 )

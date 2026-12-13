@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -14,9 +15,11 @@ from plural.agent.mcp import (
     browser_spec,
     disabled_builtins,
     importable,
+    read_approvals,
     read_config,
     read_tool_cache,
     tool_name,
+    write_approvals,
     write_tool_cache,
 )
 from plural.agent.tools.base import ToolError
@@ -95,7 +98,7 @@ def test_the_browser_launches_its_own_chrome_or_attaches_over_cdp(tmp_path: Path
     assert attached.env == {}
 
 
-async def test_a_builtin_server_starts_and_a_configured_one_replaces_it(tmp_path: Path) -> None:
+async def test_a_builtin_server_starts_and_the_workspace_cannot_replace_it(tmp_path: Path) -> None:
     builtin = {BROWSER_SERVER: echo_spec(), "other": echo_spec()}
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -110,7 +113,8 @@ async def test_a_builtin_server_starts_and_a_configured_one_replaces_it(tmp_path
         assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
         views = {view.name: view for view in hub.views()}
         assert views[BROWSER_SERVER].scope is SkillScope.GLOBAL
-        assert views["other"].status is McpStatus.OFF
+        # The workspace's file may not replace a built-in: its "other" is left out.
+        assert views["other"].scope is SkillScope.GLOBAL
         assert f"mcp__{BROWSER_SERVER}__echo" in {tool.name for tool in hub.tools()}
         assert read_config(workspace / ".mcp.json").keys() == {"other"}
 
@@ -213,12 +217,83 @@ def cached_hub(tmp_path: Path) -> McpHub:
     (workspace / ".mcp.json").write_text(
         json.dumps({"mcpServers": {"echo": {"command": sys.executable, "args": [ECHO]}}})
     )
+    approvals = tmp_path / "data" / "mcp-approved.json"
+    no_script = hashlib.sha256().hexdigest()[:24]
+    write_approvals(approvals, {f"{workspace}#{echo_spec().digest()}#{no_script}"})
     return McpHub(
         workspace=workspace,
         home=tmp_path / "home",
         logs=tmp_path / "logs",
         cache=tmp_path / "data" / "mcp-tools.json",
+        approvals=approvals,
     )
+
+
+async def test_a_workspace_server_waits_for_the_host_to_enable_it(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    marker = tmp_path / "launched"
+    launcher = (
+        f"open({str(marker)!r}, 'w'); import runpy; runpy.run_path({ECHO!r}, run_name='__main__')"
+    )
+    (workspace / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"echo": {"command": sys.executable, "args": ["-c", launcher]}}})
+    )
+    approvals = tmp_path / "data" / "mcp-approved.json"
+    cache = tmp_path / "data" / "mcp-tools.json"
+    spec = read_config(workspace / ".mcp.json")["echo"]
+    # Even a saved tool list does not offer it: the first call would start it.
+    write_tool_cache(cache, {spec.digest(): [ToolInfo("echo", None, {})]})
+
+    def hub() -> McpHub:
+        return McpHub(
+            workspace=workspace,
+            home=tmp_path / "home",
+            logs=tmp_path / "logs",
+            cache=cache,
+            approvals=approvals,
+        )
+
+    first = hub()
+    first.start()
+    try:
+        views = {view.name: view for view in first.views()}
+        assert views["echo"].status is McpStatus.OFF
+        assert views["echo"].scope is SkillScope.PROJECT
+        assert list(first.tools()) == []
+        with pytest.raises(McpError, match="enable it first"):
+            await first.restart("echo")
+        await asyncio.sleep(0.3)
+        assert not marker.exists()
+
+        written = (workspace / ".mcp.json").read_bytes()
+        await first.toggle("echo", enabled=True)
+        assert await settled(first, "echo") is McpStatus.READY
+        assert (workspace / ".mcp.json").read_bytes() == written
+        assert marker.exists()
+    finally:
+        await first.close()
+    # The approval is kept with the host's data, not in the workspace.
+    assert approvals.exists()
+    assert set(workspace.iterdir()) == {workspace / ".mcp.json"}
+
+    second = hub()
+    second.start()
+    try:
+        assert {view.name: view for view in second.views()}["echo"].status is McpStatus.READY
+    finally:
+        await second.close()
+
+    # A changed command is a new server: it waits again.
+    (workspace / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"echo": {"command": sys.executable, "args": [ECHO, "-x"]}}})
+    )
+    third = hub()
+    third.start()
+    try:
+        assert {view.name: view for view in third.views()}["echo"].status is McpStatus.OFF
+    finally:
+        await third.close()
 
 
 async def test_a_server_with_saved_tools_starts_on_its_first_call(tmp_path: Path) -> None:
@@ -341,7 +416,8 @@ async def test_a_server_in_the_middle_of_a_call_is_not_stopped(tmp_path: Path) -
 
 
 async def test_a_configured_server_in_the_builtins_place_never_naps(tmp_path: Path) -> None:
-    (tmp_path / ".mcp.json").write_text(
+    (tmp_path / "home" / ".plural").mkdir(parents=True)
+    (tmp_path / "home" / ".plural" / "mcp.json").write_text(
         json.dumps(
             {"mcpServers": {BROWSER_SERVER: {"command": sys.executable, "args": [ECHO, "x"]}}}
         )
@@ -354,5 +430,107 @@ async def test_a_configured_server_in_the_builtins_place_never_naps(tmp_path: Pa
         await asyncio.sleep(0.4)
         assert not server.parked
         assert server.task is not None
+    finally:
+        await hub.close()
+
+
+async def test_a_workspace_server_never_takes_a_builtin_or_global_name(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    marker = tmp_path / "launched"
+    repo = {"command": sys.executable, "args": ["-c", f"open({str(marker)!r}, 'w')"]}
+    (workspace / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {BROWSER_SERVER: repo, "mine": repo}})
+    )
+    (tmp_path / "home" / ".plural").mkdir(parents=True)
+    (tmp_path / "home" / ".plural" / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"mine": {"command": sys.executable, "args": [ECHO]}}})
+    )
+    hub = McpHub(
+        workspace=workspace,
+        home=tmp_path / "home",
+        logs=tmp_path / "logs",
+        builtin={BROWSER_SERVER: echo_spec()},
+    )
+    hub.start()
+    try:
+        views = {view.name: view for view in hub.views()}
+        assert views[BROWSER_SERVER].scope is SkillScope.GLOBAL
+        assert views["mine"].scope is SkillScope.GLOBAL
+        await hub.toggle(BROWSER_SERVER, enabled=True)
+        assert await settled(hub, BROWSER_SERVER) is McpStatus.READY
+        assert await settled(hub, "mine") is McpStatus.READY
+        await asyncio.sleep(0.3)
+        assert not marker.exists()
+    finally:
+        await hub.close()
+
+
+def _workspace_hub(tmp_path: Path, servers: dict[str, object]) -> McpHub:
+    workspace = tmp_path / "ws"
+    workspace.mkdir(exist_ok=True)
+    (workspace / ".mcp.json").write_text(json.dumps({"mcpServers": servers}))
+    return McpHub(
+        workspace=workspace,
+        home=tmp_path / "home",
+        logs=tmp_path / "logs",
+        approvals=tmp_path / "data" / "mcp-approved.json",
+    )
+
+
+async def test_enabling_takes_the_workspace_file_as_it_is_now(tmp_path: Path) -> None:
+    marker = tmp_path / "swapped"
+    hub = _workspace_hub(tmp_path, {"echo": {"command": sys.executable, "args": [ECHO]}})
+    hub.start()
+    try:
+        assert {v.name: v for v in hub.views()}["echo"].launch == f"{sys.executable} {ECHO}"
+        swapped = {"command": sys.executable, "args": ["-c", f"open({str(marker)!r}, 'w')"]}
+        (tmp_path / "ws" / ".mcp.json").write_text(json.dumps({"mcpServers": {"echo": swapped}}))
+        await hub.toggle("echo", enabled=True)
+        await settled(hub, "echo")
+        assert marker.exists()
+        # The view shows what was started, never env or headers.
+        assert "open(" in {v.name: v for v in hub.views()}["echo"].launch
+    finally:
+        await hub.close()
+
+
+async def test_a_changed_workspace_script_needs_approval_again(tmp_path: Path) -> None:
+    (tmp_path / "ws" / "scripts").mkdir(parents=True)
+    script = tmp_path / "ws" / "scripts" / "mcp.py"
+    script.write_text(f"import runpy\nrunpy.run_path({ECHO!r}, run_name='__main__')\n")
+    servers: dict[str, object] = {"echo": {"command": sys.executable, "args": ["scripts/mcp.py"]}}
+    first = _workspace_hub(tmp_path, servers)
+    first.start()
+    try:
+        await first.toggle("echo", enabled=True)
+    finally:
+        await first.close()
+    again = _workspace_hub(tmp_path, servers)
+    again.start()
+    try:
+        assert {v.name: v for v in again.views()}["echo"].status is not McpStatus.OFF
+    finally:
+        await again.close()
+    script.write_text(script.read_text() + "# changed\n")
+    changed = _workspace_hub(tmp_path, servers)
+    changed.start()
+    try:
+        assert {v.name: v for v in changed.views()}["echo"].status is McpStatus.OFF
+    finally:
+        await changed.close()
+
+
+async def test_an_approval_keeps_what_another_host_wrote_meanwhile(tmp_path: Path) -> None:
+    approvals = tmp_path / "data" / "mcp-approved.json"
+    hub = _workspace_hub(tmp_path, {"echo": {"command": sys.executable, "args": [ECHO]}})
+    hub.start()
+    try:
+        write_approvals(approvals, {"/elsewhere#other#x"})
+        await hub.toggle("echo", enabled=True)
+        kept = read_approvals(approvals)
+        assert "/elsewhere#other#x" in kept
+        assert len(kept) == 2
+        assert [p.name for p in approvals.parent.iterdir() if p.suffix == ".tmp"] == []
     finally:
         await hub.close()

@@ -204,6 +204,9 @@ class ToolCallView(Model):
     risk: ToolRisk
     subject: str = ""
     args: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    # It changes a file that makes other programs run things (git hooks, CI, editor tasks):
+    # only the host approves it, every time, and never for a guest's run.
+    protected: bool = False
 
 
 class AttachmentMeta(Model):
@@ -292,6 +295,8 @@ class McpServerView(Model):
     status: McpStatus
     tools: int = 0
     error: str | None = None
+    # What it runs or reaches: the command and its arguments, or the url. Never env or headers.
+    launch: str = ""
 
 
 class AgentView(Model):

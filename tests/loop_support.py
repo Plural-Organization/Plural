@@ -26,6 +26,7 @@ class StubGate:
         self.limit = limit
         self.runs = 0
         self.seen: list[tuple[str, Provenance]] = []
+        self.calls: list[ToolCallView] = []
         self.folders: list[tuple[str, bool, Provenance]] = []
         self.folder_answer = FolderResult(False, False, "stub refused the folder")
 
@@ -42,6 +43,7 @@ class StubGate:
         self, call: ToolCallView, *, subject: str, provenance: Provenance
     ) -> GateResult:
         self.seen.append((subject, provenance))
+        self.calls.append(call)
         if self.block:
             await asyncio.Event().wait()
         return GateResult(allowed=self.allowed, reason="stub")

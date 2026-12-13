@@ -13,6 +13,9 @@ from typing import Final
 from plural.agent.sandbox.base import IGNORED_DIRECTORIES, DirEntry, OutputSink, ProcResult
 
 MAX_CAPTURE_BYTES: Final = 5_000_000
+# No profile or rc file: they could put back what the environment scrub took out. PATH is the
+# host's own.
+SHELL: Final = ("bash", "--noprofile", "--norc", "-c")
 # How long a command's process group has to wind down after SIGTERM before it is killed.
 TERMINATE_GRACE_S: Final = 1.0
 # What a background command may print between two reads before its oldest part is dropped.
@@ -115,8 +118,7 @@ class LocalBackend:
         on_output: OutputSink | None = None,
     ) -> LocalJob:
         process = await asyncio.create_subprocess_exec(
-            "bash",
-            "-lc",
+            *SHELL,
             command,
             cwd=cwd,
             env=dict(env),
@@ -137,8 +139,7 @@ class LocalBackend:
         on_output: OutputSink | None = None,
     ) -> ProcResult:
         process = await asyncio.create_subprocess_exec(
-            "bash",
-            "-lc",
+            *SHELL,
             command,
             cwd=cwd,
             env=dict(env),
@@ -198,7 +199,7 @@ async def _collect(
 
 async def _stop_group(process: asyncio.subprocess.Process) -> None:
     """End the command and everything it started: SIGTERM to its process group, SIGKILL after a
-    short grace. The command leads its own session, so a `bash -lc` pipeline dies whole."""
+    short grace. The command leads its own session, so a `bash -c` pipeline dies whole."""
     with suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
     with suppress(TimeoutError):

@@ -20,6 +20,7 @@ from plural.agent.sandbox.local import LocalBackend
 from plural.agent.skills import SkillLibrary
 from plural.agent.subagents import AgentLibrary
 from plural.agent.tools.base import ToolCtx
+from plural.agent.tools.core.bash import read_login_path
 from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
@@ -409,6 +410,7 @@ async def _assemble(
         hub=state_dir / "team-skills" / room if shared else None,
         switches=state_dir / "skills_on.json",
     )
+    read_login_path()
     tools = builtin_tools()
     agent = provider or build_provider(settings, api_key)
     web_search = WebSearchSlot()
@@ -423,6 +425,7 @@ async def _assemble(
         home=Path.home(),
         logs=state_dir / "logs",
         cache=state_dir / "mcp-tools.json",
+        approvals=state_dir / "mcp-approved.json",
         on_change=lambda: inbox.put(McpUpdated()),
         builtin=(
             {BROWSER_SERVER: browser_spec(settings.browser, state_dir / "browser")}
