@@ -43,12 +43,20 @@ export class ForeignRelay extends RemoteError {
   }
 }
 
+let developmentRelay: string | null = null;
+
+/** A development build's own relay, such as `ws://relay.localtest.me:8797` (docs/development.md): a shared room needs a
+ * name with a dot, which loopback is not. A production build never calls this. */
+export function allowDevelopmentRelay(relay: string): void {
+  developmentRelay = new URL(relay).origin;
+}
+
 /** Throws unless the relay is Plural's, or one on this machine (`ws://` or `wss://`) for development. */
 function checkRelay(relay: string): void {
   const url = new URL(relay);
   const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
   if (url.protocol !== "wss:" && url.protocol !== "ws:") throw new RemoteError("damaged", "Not a relay address.");
-  if (loopback || (url.protocol === "wss:" && url.origin === PLURAL_RELAY)) return;
+  if (loopback || url.origin === developmentRelay || (url.protocol === "wss:" && url.origin === PLURAL_RELAY)) return;
   throw new ForeignRelay(url.host);
 }
 
