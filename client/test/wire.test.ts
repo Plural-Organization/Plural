@@ -40,8 +40,8 @@ class HostSocket extends EventTarget {
   readonly raw: string[] = [];
   readonly opened: { type: string; id: string }[] = [];
   closed = false;
-  private channel: Channel | null = null;
-  private reading: Promise<void> = Promise.resolve();
+  protected channel: Channel | null = null;
+  protected reading: Promise<void> = Promise.resolve();
 
   static async keys(): Promise<void> {
     HostSocket.pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -190,4 +190,34 @@ test("a hello waits for the person at the host's computer while it asks about th
   expect((wire as unknown as { pending: Map<string, unknown> }).pending.size).toBe(1);
   await vi.advanceTimersByTimeAsync(100_000);
   await failed;
+});
+
+// A host that refuses every hello: this device no longer has host rights there.
+class RefusingHost extends HostSocket {
+  override send(text: string): void {
+    super.send(text);
+    this.reading = this.reading.then(() => this.answerHellos());
+  }
+
+  private async answerHellos(): Promise<void> {
+    const asked = this.opened.splice(0) as unknown as { id: string; type: string; payload: { device?: unknown } }[];
+    for (const request of asked) {
+      if (request.type !== "session.hello") continue;
+      const message = request.payload.device ? "this device has no host rights on this computer: pair it again" : "no invite";
+      const ack = { v: 1, id: `a_${request.id}`, kind: "ack", room: "r_1", ts: "2026-01-01T00:00:00Z", re: request.id, ok: false, error: { code: "unauthorized", message }, payload: {} };
+      this.say(JSON.stringify({ type: "seal.data", data: await this.channel!.seal(JSON.stringify(ack)) }));
+    }
+  }
+}
+
+test("a revoked device with nothing else to come in with ends in the host's words", async () => {
+  await HostSocket.keys();
+  vi.stubGlobal("WebSocket", RefusingHost);
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
+  const client = new SessionClient(parseLink(`ws://relay/r_1?key=${HostSocket.key}`), {
+    name: "Phone",
+    client: { kind: "test", version: "0" },
+    device: async () => ({ key: "phone", privateKey: pair.privateKey }),
+  });
+  await expect(client.events().next()).rejects.toThrow("pair it again");
 });

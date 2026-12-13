@@ -120,6 +120,8 @@ export class SessionClient implements Session {
               // Its token was bound to the device, so it goes too.
               this.deviceRefused = true;
               this.token = null;
+              // A link with nothing else to come in with (one from remote control): the host's words are the answer.
+              if (!this.link.invite && !this.link.join && !this.options.hub) throw new JoinRefused(error.error.message);
               throw new ConnectionClosed(error.error.message);
             }
             // Set before the status changes, so a status listener reads it.
