@@ -14,7 +14,7 @@ from websockets.exceptions import ConnectionClosed
 
 from plural.protocol.relay import RelayClosed, RelayFrame, RelayOpen
 from plural.relay.app import create_app
-from plural.relay.limits import PeerGate, RelayLimits
+from plural.relay.limits import PeerGate, RelayLimits, peer_of
 from plural.relay.rooms import CLOSE_NO_HOST, CLOSE_RATE_LIMITED, CLOSE_ROOM_TAKEN
 from plural.security.tokens import TokenSigner
 
@@ -275,3 +275,12 @@ async def test_rooms_whose_hosts_left_do_not_fill_the_relay() -> None:
             await host.close()
             await asyncio.sleep(0.1)
         assert await alive(await relay.host("r_next"))
+
+
+def test_addresses_of_one_ipv6_network_count_as_one() -> None:
+    assert peer_of(None, "2001:db8:1:2::1", 0) == peer_of(None, "2001:db8:1:2:ffff::9", 0)
+    assert peer_of(None, "2001:db8:1:2::1", 0) != peer_of(None, "2001:db8:1:3::1", 0)
+    assert peer_of("2001:db8::5", "10.0.0.1", 1) == peer_of(None, "2001:db8::7", 0)
+    assert peer_of(None, "::ffff:203.0.113.4", 0) == "203.0.113.4"
+    assert peer_of(None, "203.0.113.4", 0) == "203.0.113.4"
+    assert peer_of(None, "not-an-address", 0) == "not-an-address"

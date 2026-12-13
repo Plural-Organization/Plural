@@ -1,3 +1,4 @@
+import ipaddress
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,8 +43,21 @@ def peer_of(forwarded: str | None, client: str | None, proxy_hops: int) -> str:
     if proxy_hops > 0 and forwarded:
         hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
         if len(hops) >= proxy_hops:
-            return hops[-proxy_hops]
-    return client or "unknown"
+            return _network(hops[-proxy_hops])
+    return _network(client or "unknown")
+
+
+def _network(address: str) -> str:
+    """One IPv6 subscriber holds a whole /64, so the limits count the /64."""
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(parsed, ipaddress.IPv6Address):
+        if parsed.ipv4_mapped is not None:
+            return str(parsed.ipv4_mapped)
+        return str(ipaddress.IPv6Network((parsed, 64), strict=False))
+    return address
 
 
 class TokenBucket:
