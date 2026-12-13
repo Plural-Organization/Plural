@@ -8,6 +8,7 @@ import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from 
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
+import { isSignInUrl } from "./links";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
@@ -421,7 +422,7 @@ ipcMain.handle("plural:install-engine", () => {
 });
 ipcMain.handle("plural:login", () => {
   login.start((event) => {
-    if (event.url) void shell.openExternal(event.url);
+    if (isSignInUrl(event.url)) void shell.openExternal(event.url!);
     main?.webContents.send("plural:login-event", event);
   });
 });
