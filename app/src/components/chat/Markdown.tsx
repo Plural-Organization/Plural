@@ -3,6 +3,7 @@ import { t } from "~/i18n";
 import { CODE_LINES, lineCount } from "~/lib/canvas";
 import { blocks } from "~/lib/markdown";
 import { cn } from "~/lib/utils";
+import { CodeBlock } from "./CodeBlock";
 import { DocCard, OpenDoc } from "./DocCard";
 import { FileLink, OpenFile, fileRef } from "./FileLink";
 
@@ -81,27 +82,19 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
   const files = use(OpenFile) !== null;
   const inline = (text: string) => inlineNodes(text, 0, files);
   let code = -1;
+  const parsed = blocks(text);
   return (
     <div className={cn("chat-markdown min-w-0 space-y-4 text-[15px] leading-[1.7] text-foreground/92 wrap-break-word", className)}>
-      {blocks(text).map((block, index) => {
+      {parsed.map((block, index) => {
         switch (block.kind) {
           case "code": {
             code += 1;
             const lines = lineCount(block.text);
             if (docId !== undefined && openDoc !== null && lines >= CODE_LINES) {
               const id = `${docId}:${code}`;
-              return <DocCard key={index} title={block.lang || "code"} meta={t("{count} lines", { count: String(lines) })} preview={block.text} onOpen={() => openDoc(id)} />;
+              return <DocCard key={index} title={block.file ?? (block.lang || "code")} meta={t("{count} lines", { count: String(lines) })} preview={block.text} onOpen={() => openDoc(id)} />;
             }
-            return (
-              <div key={index} className="min-w-0 overflow-hidden rounded-xl bg-code ring-1 ring-foreground/8 ring-inset" data-lang={block.lang || undefined}>
-                {block.lang ? (
-                  <div className="border-b border-foreground/6 px-3.5 py-1 font-mono text-2xs text-muted-foreground select-none">{block.lang}</div>
-                ) : null}
-                <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[13px] leading-relaxed text-foreground/90">
-                  <code>{block.text}</code>
-                </pre>
-              </div>
-            );
+            return <CodeBlock key={index} code={block.text} lang={block.lang} {...(block.file ? { file: block.file } : {})} streaming={streaming && index === parsed.length - 1} />;
           }
           case "heading": {
             // A heading opens a part of the answer: air above it, so the eye finds the parts before the words.
@@ -115,7 +108,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
           case "list": {
             const Tag = block.ordered ? "ol" : "ul";
             return (
-              <Tag key={index} className={cn("space-y-2 ps-5 marker:text-muted-foreground", block.ordered ? "list-decimal marker:tabular-nums" : "list-disc")}>
+              <Tag key={index} start={block.start} className={cn("space-y-2 ps-5 marker:text-muted-foreground", block.ordered ? "list-decimal marker:tabular-nums" : "list-disc")}>
                 {block.items.map((item, position) => (
                   <li key={position}>{inline(item)}</li>
                 ))}

@@ -233,17 +233,20 @@ class Operations:
         name: str,
         here: bool,
         channel: str | None = None,
+        audience: RoomVisibility | None = None,
+        organization: str | None = None,
         relay_on_request: bool = False,
     ) -> tuple[dict[str, object], bool]:
         """Continue a saved session: the same history, in the folder it worked in. The flag says
         whether a host had to be started: one that already serves it is handed back instead.
-        `channel` shares it there; a host already running cannot be told, so it is refused.
+        `channel` shares it there, with `audience`; a host already running cannot be told, so it
+        is refused. `organization` lists a private one under it, as for a new room.
         A session kept to this computer comes back the same way, and only for an app `here`."""
         if ROOM_ID.fullmatch(room) is None:
             raise Problem(400, "bad_session", "that is not a session id")
         for item in await self.running():
             if item["room"] == room:
-                if channel is not None:
+                if channel is not None or organization is not None:
                     raise Problem(409, "room_running", "stop the session before sharing it")
                 return item, False
         info = await asyncio.to_thread(read_session, session_path(self._state, room))
@@ -268,6 +271,8 @@ class Operations:
                 local=info.local,
                 resume=room,
                 channel=channel,
+                audience=audience,
+                organization=organization,
             )
 
         try:
@@ -342,7 +347,14 @@ class Operations:
         return rows
 
     async def open_import(
-        self, foreign: str, *, name: str, relay_on_request: bool = False
+        self,
+        foreign: str,
+        *,
+        name: str,
+        channel: str | None = None,
+        audience: RoomVisibility | None = None,
+        organization: str | None = None,
+        relay_on_request: bool = False,
     ) -> tuple[dict[str, object], bool]:
         """Continue another agent's session in Plural: made into a Plural session the first time,
         then resumed like any other. A second call for one session while the first is under way
@@ -352,7 +364,14 @@ class Operations:
             room, _ = await asyncio.shield(pending)
             return room, False
         task = asyncio.ensure_future(
-            self._open_import(foreign, name=name, relay_on_request=relay_on_request)
+            self._open_import(
+                foreign,
+                name=name,
+                channel=channel,
+                audience=audience,
+                organization=organization,
+                relay_on_request=relay_on_request,
+            )
         )
         self._importing[foreign] = task
         try:
@@ -364,7 +383,14 @@ class Operations:
                 task.add_done_callback(lambda _: self._importing.pop(foreign, None))
 
     async def _open_import(
-        self, foreign: str, *, name: str, relay_on_request: bool
+        self,
+        foreign: str,
+        *,
+        name: str,
+        channel: str | None,
+        audience: RoomVisibility | None,
+        organization: str | None,
+        relay_on_request: bool,
     ) -> tuple[dict[str, object], bool]:
         done = await asyncio.to_thread(imported, self._state)
         room = done.get(foreign)
@@ -377,7 +403,15 @@ class Operations:
             room = UlidGenerator().new("r_")
             await write_session(self._state, item, room, host_name=name, now=datetime.now(UTC))
         # Imports are asked for only by an app on this computer.
-        return await self.resume(room, name=name, here=True, relay_on_request=relay_on_request)
+        return await self.resume(
+            room,
+            name=name,
+            here=True,
+            channel=channel,
+            audience=audience,
+            organization=organization,
+            relay_on_request=relay_on_request,
+        )
 
     async def delete_session(self, room: str) -> None:
         """Removes a saved session from this computer, ending it first when this daemon hosts it.

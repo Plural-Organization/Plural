@@ -233,8 +233,18 @@ function apply(state: SessionState, record: EventRecord): SessionState {
           attachments: event.attachments,
         },
       );
-    case "prompt.dequeued":
-      return { ...state, queue: state.queue.filter((entry) => entry.prompt_id !== event.prompt_id) };
+    case "prompt.dequeued": {
+      if (!state.queue.some((entry) => entry.prompt_id === event.prompt_id)) return state;
+      // A queued prompt joins the conversation when the agent takes it, after what the agent did
+      // meanwhile; one that never reached it leaves no trace there. As in core/state.py.
+      const entry = state.transcript.find((item) => item.id === event.prompt_id);
+      const others = state.transcript.filter((item) => item.id !== event.prompt_id);
+      return {
+        ...state,
+        queue: state.queue.filter((queued) => queued.prompt_id !== event.prompt_id),
+        transcript: event.reason === "delivered" && entry !== undefined ? [...others, entry] : others,
+      };
+    }
     case "run.started":
       return {
         ...state,

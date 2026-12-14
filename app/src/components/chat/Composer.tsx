@@ -1,8 +1,8 @@
 // The prompt box: T3 Code's composer surface (https://github.com/pingdotgg/t3code, MIT License)
 // around Plural's input, with / commands and @ mentions from @plural/client.
 import { sendsOnEnter, usePreferences } from "~/state/preferences";
-import { historyView, jump, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
-import { ArrowUpIcon, MicIcon, PaperclipIcon, QuoteIcon, SquareIcon, XIcon } from "lucide-react";
+import { historyView, jump, MAX_PROMPT_CHARS, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
+import { ArrowUpIcon, FileTextIcon, MicIcon, PaperclipIcon, QuoteIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "~/i18n";
 import type { Attachments } from "~/session/useAttachments";
@@ -11,7 +11,7 @@ import { suggestions, type CommandHint } from "~/lib/commands";
 import { loadHistory, recall, saveHistory } from "~/lib/promptHistory";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
-import { useDraft } from "~/session/drafts";
+import { useDraft, type Quote } from "~/session/drafts";
 import { Tip } from "../ui/tip";
 import { AttachmentTray } from "./AttachmentTray";
 import { ComposerSurface } from "./ComposerSurface";
@@ -19,6 +19,11 @@ import { HistoryList } from "./HistoryList";
 import { VoiceStrip } from "./VoiceStrip";
 
 const MAX_HEIGHT = 240;
+
+/** Pasted text this long goes beside the box as a card, as Claude does, rather than flooding it. */
+export function pastesAsCard(text: string): boolean {
+  return text.length > 1500 || text.split("\n").length > 15;
+}
 /** The most suggestions the menu lists at once. */
 const MAX_HINTS = 12;
 
@@ -58,11 +63,13 @@ interface ComposerProps {
   quote?: { text: string; key: number } | null;
   /** A new key answers a colleague: their tag goes in the box and their message rides along as a quote. */
   reply?: { name: string; text: string; key: number } | null;
+  /** A new key puts its text back in the box (a queued message taken back to edit), before what is typed. */
+  restore?: { text: string; key: number } | null;
 }
 
-export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null, reply = null }: ComposerProps) {
+export function Composer({ draftKey, role, people, commands, placeholder, disabled, running, canStop, banner, footer, attachments, onOpenSettings, onSubmit, editing = null, onCancelEdit, waiting = false, onStop, onTyping, quote = null, reply = null, restore = null }: ComposerProps) {
   // What is typed stays with the room, not with this box: it is built again when the screen around it changes.
-  const { value, setValue, quotes, setQuotes } = useDraft(draftKey, editing !== null);
+  const { value, setValue, quotes, setQuotes, pastes, setPastes } = useDraft(draftKey, editing !== null);
   const picker = useRef<HTMLInputElement>(null);
   // Spoken words land where the cursor was, for a read before sending.
   const voice = useVoice((spoken) => {
@@ -163,6 +170,19 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
   }, [reply?.key]);
 
   useEffect(() => {
+    if (restore === null) return;
+    setValue((now) => (now.trim() === "" ? restore.text : `${restore.text}\n\n${now}`));
+    const timer = setTimeout(() => {
+      const element = area.current;
+      if (element) {
+        element.focus();
+        element.setSelectionRange(restore.text.length, restore.text.length);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [restore?.key]);
+
+  useEffect(() => {
     if (editing === null) return;
     const draft = value;
     setValue(editing.text);
@@ -193,12 +213,23 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
   };
 
   const filesBusy = attachments?.busy ?? false;
-  const canSend = (value.trim() !== "" || quotes.length > 0 || (attachments?.ready ?? 0) > 0) && disabled === null && !filesBusy && !listening;
+  // What was pasted aside goes after what is typed, so a short ask reads first.
+  const typed = [value.trim(), ...pastes.map((item) => item.text.replace(/\s+$/, ""))].filter((part) => part !== "").join("\n\n");
+  const text = (quotes.reduce((draft, item) => withQuote(draft, item.text), "") + typed).trim();
+  // The host refuses a longer prompt; it is stopped here, before the words could be lost.
+  const tooLong = text.length > MAX_PROMPT_CHARS;
+  const canSend = (value.trim() !== "" || quotes.length > 0 || pastes.length > 0 || (attachments?.ready ?? 0) > 0) && disabled === null && !filesBusy && !listening && !tooLong;
+  // Pasted text past what a prompt holds goes to the agent as a file instead, as Claude does.
+  const pastesToFile = () => {
+    if (attachments === undefined || pastes.length === 0) return;
+    attachments.add([new File([pastes.map((item) => item.text).join("\n\n")], "pasted-text.txt", { type: "text/plain" })]);
+    setPastes([]);
+  };
   const submit = () => {
-    const text = (quotes.reduce((draft, item) => withQuote(draft, item.text), "") + value.trim()).trim();
-    if ((text === "" && (attachments?.ready ?? 0) === 0) || disabled !== null || filesBusy || listening) return;
+    if ((text === "" && (attachments?.ready ?? 0) === 0) || disabled !== null || filesBusy || listening || tooLong) return;
     if (!onSubmit(text)) return;
     setQuotes([]);
+    setPastes([]);
     // Read again: another session may have sent something since this box was drawn.
     if (editing === null) saveHistory(remember(loadHistory(), text));
     setWalk({ entries: [], browsing: NOT_BROWSING });
@@ -329,11 +360,22 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
   }, [disabled, voice.phase, holdToTalk]);
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    if (attachments === undefined) return;
-    const pasted = [...event.clipboardData.files];
-    if (pasted.length === 0) return;
+    const files = [...event.clipboardData.files];
+    if (attachments !== undefined && files.length > 0) {
+      event.preventDefault();
+      attachments.add(files);
+      return;
+    }
+    const text = event.clipboardData.getData("text/plain");
+    if (!pastesAsCard(text)) return;
     event.preventDefault();
-    attachments.add(pasted);
+    setPastes((now) => [...now, { key: Date.now(), text }]);
+  };
+  // A card taken back into the box, to edit it as text.
+  const unpaste = (item: Quote) => {
+    setPastes((now) => now.filter((other) => other.key !== item.key));
+    setValue((now) => (now.trim() === "" ? item.text : `${now}\n\n${item.text}`));
+    area.current?.focus();
   };
 
   return (
@@ -356,10 +398,15 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
                 role="option"
                 aria-selected={index === pick}
                 onMouseEnter={() => setPick(index)}
-                className={cn("flex w-full items-baseline gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm", index === pick ? "bg-accent text-foreground" : "text-muted-foreground")}
+                title={hint.usage}
+                className={cn("flex w-full items-baseline gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs", index === pick ? "bg-accent text-foreground" : "text-muted-foreground")}
               >
-                <span className="min-w-28 shrink-0 font-mono text-xs text-foreground">{hint.usage}</span>
-                <span className="min-w-0 truncate text-xs">{hint.description}</span>
+                {/* The command and its arguments in a column of their own, so the descriptions line up. */}
+                <span className="w-2/5 max-w-72 min-w-28 shrink-0 truncate font-mono">
+                  <span className="font-medium text-foreground">{hint.usage.split(" ")[0]}</span>
+                  {hint.usage.includes(" ") ? <span className="text-muted-foreground"> {hint.usage.slice(hint.usage.indexOf(" ") + 1)}</span> : null}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{hint.description}</span>
               </button>
             ))}
           </div>
@@ -381,6 +428,37 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
                     </li>
                   ))}
                 </ul>
+              ) : null}
+              {pastes.length > 0 ? (
+                <ul className="flex flex-wrap gap-1.5 px-3 pt-3" aria-label={t("Pasted text")}>
+                  {pastes.map((item) => {
+                    const lines = item.text.replace(/\n+$/, "").split("\n").length;
+                    return (
+                      <li key={item.key} className="flex max-w-64 min-w-0 items-center gap-2 rounded-lg bg-foreground/[0.04] py-1.5 ps-2 pe-1 ring-1 ring-foreground/10 ring-inset">
+                        <FileTextIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                        <button type="button" className="min-w-0 flex-1 text-left" title={t("Edit as text")} onClick={() => unpaste(item)}>
+                          <span className="block truncate text-xs font-medium text-foreground">{t("Pasted text")}</span>
+                          <span className="block truncate text-2xs text-muted-foreground tabular-nums">
+                            {t("{count} {count:line|lines}", { count: lines })} · {item.text.trim().split("\n")[0]}
+                          </span>
+                        </button>
+                        <button type="button" aria-label={t("Remove the pasted text")} className="rounded-md p-0.5 text-muted-foreground hover:bg-foreground/8 hover:text-foreground" onClick={() => setPastes((now) => now.filter((other) => other.key !== item.key))}>
+                          <XIcon className="size-3.5" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+              {tooLong ? (
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-2 text-xs text-destructive-foreground" role="alert">
+                  <span>{t("Too long to send: {count} of {max} characters", { count: text.length.toLocaleString(), max: MAX_PROMPT_CHARS.toLocaleString() })}</span>
+                  {attachments !== undefined && pastes.length > 0 ? (
+                    <Button size="xs" variant="outline" onClick={pastesToFile}>
+                      {t("Attach as a file")}
+                    </Button>
+                  ) : null}
+                </p>
               ) : null}
               <VoiceStrip voice={voice} onOpenSettings={onOpenSettings} />
               {editing !== null ? <p className="px-4 pt-2.5 text-xs text-muted-foreground">{t("Editing the proposal · Enter sends it to the agent, Esc cancels")}</p> : null}

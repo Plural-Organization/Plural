@@ -4,7 +4,9 @@
 // call works in one of them. Nothing here forces a push, resets hard or cleans.
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
+
+const COUNTED = 200;
 import { basename, dirname, isAbsolute, relative, resolve, sep, join } from "node:path";
 
 /** Git's empty tree: what a repository without commits is compared against. */
@@ -185,12 +187,13 @@ export async function hasHead(folder: string): Promise<boolean> {
   return (await git(folder, ["rev-parse", "--verify", "--quiet", "HEAD"])).code === 0;
 }
 
-function countLines(folder: string, rel: string): { added: number; binary: boolean } {
+// Read off the main process's thread: a folder full of new or generated files froze the window after each tool call.
+async function countLines(folder: string, rel: string): Promise<{ added: number; binary: boolean }> {
   try {
     const full = resolve(folder, rel);
-    const stat = lstatSync(full);
+    const stat = await lstat(full);
     if (!stat.isFile() || stat.size > 4_000_000) return { added: 0, binary: !stat.isFile() ? false : true };
-    const data = readFileSync(full);
+    const data = await readFile(full);
     if (data.subarray(0, 8000).includes(0)) return { added: 0, binary: true };
     const text = data.toString("utf8");
     if (text === "") return { added: 0, binary: false };
@@ -391,7 +394,10 @@ export async function status(folder: string): Promise<GitStatus> {
   if (!(await inRepository(folder))) return { repo: false };
   const head = await hasHead(folder);
   const { branch, upstream, ahead, behind, files, local } = await changes(folder);
-  for (const file of files) if (file.group === "untracked") Object.assign(file, countLines(folder, file.path));
+  // shortcut: past the first COUNTED new files no lines are counted (they show 0); count in batches if that is missed.
+  const untracked = files.filter((file) => file.group === "untracked").slice(0, COUNTED);
+  const counts = await Promise.all(untracked.map((file) => countLines(folder, file.path)));
+  untracked.forEach((file, index) => Object.assign(file, counts[index]));
   // Line counts against the last commit, staged and unstaged together.
   const numstat = await git(folder, ["diff", head ? "HEAD" : EMPTY_TREE, "--numstat", "-z", "-M", "--", "."]);
   if (numstat.code === 0) {

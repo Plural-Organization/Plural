@@ -1,9 +1,10 @@
 // The browser as the app's shell (ADR 0022): what the desktop app's main process does, done with what a page
 // has, and an honest "not here" for what needs a computer's own programs. The engine is reached over the
 // loopback port with a ticket from the accounts service.
-import { allowDevelopmentRelay, createDaemon, DaemonError, imageType, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
+import { createDaemon, DaemonError, imageType, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
+import { copyText } from "~/lib/clipboard";
 import { handheld } from "~/lib/device";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
@@ -16,10 +17,6 @@ const ACCOUNTS_URL = ((import.meta.env.VITE_ACCOUNTS_URL as string | undefined) 
 // Off until the accounts service, the relay and the host that serve remote control are out (ADR 0020, rollout).
 const REMOTE = ACCOUNTS_URL !== "" && (import.meta.env.VITE_REMOTE as string | undefined) === "true";
 const NOT_HERE = "That needs the Plural app on your computer.";
-// A local stand's relay (docs/development.md); a production build has no such relay and pairs only through Plural's.
-const DEVELOPMENT_RELAY = import.meta.env.DEV ? (import.meta.env.VITE_RELAY_URL as string | undefined) : undefined;
-if (DEVELOPMENT_RELAY) allowDevelopmentRelay(DEVELOPMENT_RELAY);
-
 const accounts = accountsClient(ACCOUNTS_URL);
 // A phone or tablet has no engine: it is never asked for one.
 const HOSTS = !handheld();
@@ -128,7 +125,10 @@ const bridge: PluralDesktop = {
   gitStash: refused,
   gitApplyStash: refused,
   gitDropStash: refused,
-  copy: (text) => navigator.clipboard.writeText(text),
+  // The Clipboard API can be refused (an embedded page, no permission): the copy falls back to a selection.
+  copy: async (text) => {
+    if (!(await copyText(text))) throw new Error(t("The browser blocked the clipboard"));
+  },
   paste: () => navigator.clipboard.readText().then((text) => text.slice(0, 4096), () => ""),
   reveal: async () => NOT_HERE,
   editors: async () => [],

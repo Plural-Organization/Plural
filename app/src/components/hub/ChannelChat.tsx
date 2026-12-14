@@ -25,6 +25,7 @@ import { ToEnd, useFollowEnd } from "../chat/FollowEnd";
 import { Mentioned } from "../chat/Mentioned";
 import { EmojiPicker, QUICK } from "./EmojiPicker";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
+import { ChannelRooms, type ChannelRoomsProps } from "./ChannelRooms";
 
 // Messages of one author closer than this read as one group.
 const GROUP_MS = 7 * 60_000;
@@ -782,7 +783,7 @@ function MemberList({ people }: { people: ChatPeople }) {
   );
 }
 
-export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare }: {
+export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, direct, onInvite, onShare, rooms }: {
   chat: OrgChat;
   channel: HubChannel;
   topic: string | null;
@@ -794,17 +795,28 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
   /** First moves offered at the start of a channel: bring people in, share a session. */
   onInvite?: () => void;
   onShare?: () => void;
+  /** A channel's sessions, shown beside its chat with their people in place of the member list (ADR 0040). */
+  rooms?: Omit<ChannelRoomsProps, "channel" | "entries" | "profiles">;
 }) {
   // This view reads the whole chat: it is the one that shows each message and typing mark.
   const state = useChat(chat, (snapshot) => snapshot);
   const phone = usePhone();
   // On a phone the list covers the chat, so it is shut until asked for.
-  const [members, setMembers] = useState(!phone);
+  // Beside the chat where the window is wide enough; on a narrow window or a phone it lies over the chat, so it starts shut.
+  const [members, setMembers] = useState(() => !phone && window.matchMedia("(min-width: 64rem)").matches);
   const [starting, setStarting] = useState<{ from: ChatMessage | null } | null>(null);
   const [listing, setListing] = useState(false);
   const [removing, setRemoving] = useState<Topic | null>(null);
   const topics = state.topics[channel.id];
-  usePhoneBack(members, () => setMembers(false));
+  // The topic and the member list share the column beside the chat: the list is seen only while no topic is open.
+  const membersShown = members && topic === null;
+  const toggleMembers = () => {
+    if (topic !== null) {
+      onTopic(null);
+      setMembers(true);
+    } else setMembers((shown) => !shown);
+  };
+  usePhoneBack(membersShown, () => setMembers(false));
   usePhoneBack(topic !== null, () => onTopic(null));
 
   useEffect(() => {
@@ -863,7 +875,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
               </Popover.Positioner>
             </Popover.Portal>
           </Popover.Root>
-          <Button size="icon-sm" variant={members ? "secondary" : "ghost"} title={t("Member list")} aria-label={t("Member list")} aria-pressed={members} onClick={() => setMembers((shown) => !shown)}>
+          <Button size="icon-sm" variant={membersShown ? "secondary" : "ghost"} title={t("Member list")} aria-label={t("Member list")} aria-pressed={membersShown} onClick={toggleMembers}>
             <UsersIcon />
           </Button>
         </div>
@@ -965,7 +977,7 @@ export function ChannelChat({ chat, channel, topic, people, onTopic, onContext, 
             />
           </section>
         ) : members ? (
-          <MemberList people={people} />
+          rooms && !direct ? <ChannelRooms {...rooms} channel={channel} entries={state.entries} profiles={people.profiles} /> : <MemberList people={people} />
         ) : null}
       </div>
       {starting !== null ? (

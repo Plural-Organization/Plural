@@ -12,7 +12,7 @@ from websockets.exceptions import ConnectionClosed
 from plural.protocol.codec import encode_command
 from plural.protocol.commands import Command
 from plural.protocol.envelope import Envelope, ErrorCode, ErrorInfo, Kind
-from plural.protocol.relay import USER_AGENT
+from plural.protocol.relay import USER_AGENT, plural_relay
 from plural.protocol.sealed import SealData, SealWelcome
 from plural.security.channel import ChannelError
 from plural.security.room_channel import MAX_PLAIN_BYTES, Greeting, Met
@@ -42,7 +42,9 @@ class Wire:
     async def open(cls, url: str, *, room: str, key: str | None) -> Self:
         """With the key of the room's host, everything is sealed for it (ADR 0037), and nothing is
         sent before it proves that key: `ChannelError` when it does not."""
-        socket = await connect(url, max_size=MAX_MESSAGE_BYTES, user_agent_header=USER_AGENT)
+        socket = await connect(
+            plural_relay(url), max_size=MAX_MESSAGE_BYTES, user_agent_header=USER_AGENT
+        )
         if key is None:
             return cls(socket, room=room)
         try:

@@ -1,7 +1,7 @@
 {
   "name": "@plural/desktop",
   "productName": "Plural",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "private": true,
   "description": "Plural Code: the desktop app for Plural's shared coding-agent sessions",
   "type": "module",
@@ -21,11 +21,11 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "electron": "44.10.1",
+    "electron": "45.7.0",
     "electron-builder": "26.18.1",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "typescript": "5.6.3",
-    "vite": "^8.3.5"
+    "vite": "^8.4.2"
   },
   "build": {
     "appId": "host.plrl.desktop",

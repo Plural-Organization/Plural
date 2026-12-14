@@ -45,7 +45,7 @@ from plural.protocol.hub import RoomStatus, SharedRoomPublish
 from plural.protocol.models import BriefingSharing, PermissionMode, Role
 from plural.security.identity import Identity, build_hub_proof
 
-RELAY = "wss://relay.test"
+RELAY = "wss://relay.localtest.me"
 URL = f"{RELAY}/{ROOM}"
 MEMBER = "p_hub_a_mem"
 
@@ -472,7 +472,7 @@ async def test_a_room_on_a_relay_the_hub_does_not_know_is_shown_without_an_addre
     shared: Shared,
 ) -> None:
     await shared.stop()
-    await shared.start(relay_url="wss://own-relay.test")
+    await shared.start(relay_url="wss://other.localtest.me")
     [shown] = shared.hub.rooms()
     assert shown["url"] is None, "the old address is cleared too"
 

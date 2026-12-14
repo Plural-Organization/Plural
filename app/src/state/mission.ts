@@ -70,6 +70,8 @@ export interface Card {
   askedBy: string | null;
   /** The latest prompt, shown while the session is idle. */
   lastPrompt: string | null;
+  /** The agent's run, if one goes on, and whether this person started it. */
+  run: { id: string; mine: boolean } | null;
 }
 
 /** A borrowed session store (src/session/useSession.ts). */
@@ -94,15 +96,37 @@ const watchers = new Map<string, Watcher>();
 const touched = new Map<string, number>();
 const listeners = new Set<() => void>();
 let cards: Card[] = [];
+// Dev only: the cards of lib/demo.ts in place of live ones.
+let fixed: Card[] | null = null;
+
+export function showFixedCards(list: Card[]): void {
+  fixed = list;
+  flush();
+}
 
 // A streaming agent sends many events a second, and every card change redraws the app around it.
 const FLUSH_MS = 150;
+const ACTIVITY_STEP = 10_000;
 let timer: ReturnType<typeof setTimeout> | null = null;
+
+// Each card's serialized form at the last flush: a card that did not change keeps its object, and when none changed
+// nobody is woken. Every token of a streaming agent ends up here, and the whole app listens.
+let written = new Map<string, string>();
 
 function flush(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
-  cards = targets.map(cardOf);
+  const previous = new Map(cards.map((card) => [card.room, card]));
+  const texts = new Map<string, string>();
+  const next = (fixed ?? targets.map(cardOf)).map((card) => {
+    const text = JSON.stringify(card);
+    texts.set(card.room, text);
+    const before = previous.get(card.room);
+    return before !== undefined && written.get(card.room) === text ? before : card;
+  });
+  written = texts;
+  if (next.length === cards.length && next.every((card, index) => card === cards[index])) return;
+  cards = next;
   listeners.forEach((listener) => listener());
 }
 
@@ -186,10 +210,11 @@ function ensureWatcher(target: Target): void {
       for await (const event of client.events()) {
         if (!alive) return;
         follow(watcher, event);
+        // Typing, a cursor or a selection changes no card: only other events are worked out again.
         if (event.type !== "participant.typing" && event.type !== "participant.cursor" && event.type !== "participant.selected") {
           touched.set(target.room, Date.now());
+          changed();
         }
-        changed();
       }
     } catch {
       // The room refused the watcher (a host restarting, a newer version, a pass not valid yet).
@@ -236,10 +261,12 @@ function cardOf(target: Target): Card {
     questions: [],
     joins: [],
     isHost: target.kind === "hosted",
-    lastActivity: Math.max(target.updatedAt, touched.get(target.room) ?? 0),
+    // To the 10 s: the cards say "a minute ago", and a card that moved on every token would redraw the app on each.
+    lastActivity: Math.max(target.updatedAt, Math.floor((touched.get(target.room) ?? 0) / ACTIVITY_STEP) * ACTIVITY_STEP),
     context: null,
     askedBy: null,
     lastPrompt: null,
+    run: null,
   };
   if (projection === null || connection === null) return base;
   if (!projection.ready) return { ...base, status: connection === "offline" ? "offline" : "connecting" };
@@ -268,6 +295,7 @@ function cardOf(target: Target): Card {
     context: state.context && state.context.window > 0 && state.context.tokens > 0 ? state.context.tokens / state.context.window : null,
     lastPrompt: lastPrompt(state.transcript),
     askedBy: asker ? label(state, asker) : null,
+    run: state.run ? { id: state.run.id, mine: state.run.provenance.initiator_id === projection.meId } : null,
   };
 }
 

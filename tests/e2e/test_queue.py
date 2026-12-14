@@ -4,6 +4,7 @@ import pytest
 
 from plural.client.connection import CommandRejected
 from plural.protocol.commands import (
+    MAX_PROMPT_CHARS,
     ApprovalRespond,
     PromptSubmit,
     QueueCancel,
@@ -11,7 +12,7 @@ from plural.protocol.commands import (
 )
 from plural.protocol.envelope import ErrorCode
 from plural.protocol.events import ApprovalRequested, PromptDequeued, RunEnded
-from plural.protocol.models import ApprovalDecision, Delivery, DequeueReason
+from plural.protocol.models import ApprovalDecision, Delivery, DequeueReason, EntryKind
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Session, Watcher, running_session
 
@@ -55,6 +56,14 @@ async def test_prompts_sent_during_a_run_wait_in_the_queue(tmp_path: Path) -> No
         assert owner.client.projection.state.queue == ()
         reasons = [e.reason for e in owner.events if isinstance(e, PromptDequeued)]
         assert reasons == [DequeueReason.DELIVERED, DequeueReason.DELIVERED]
+        # Each queued prompt joins the conversation where the agent took it: the steer after the
+        # tool call, the follow-up after the reply it waited for.
+        said = [
+            entry.text
+            for entry in owner.client.projection.state.transcript
+            if entry.kind in (EntryKind.PROMPT, EntryKind.ASSISTANT) and entry.text
+        ]
+        assert said == ["start", "and then this", "first done", "and this", "second done"]
 
 
 async def test_the_author_and_the_host_can_cancel_a_queued_prompt(tmp_path: Path) -> None:
@@ -78,6 +87,9 @@ async def test_the_author_and_the_host_can_cancel_a_queued_prompt(tmp_path: Path
         await owner.client.send(QueueCancel(prompt_id=second.prompt_id))
         assert (await owner.next(PromptDequeued)).prompt_id == second.prompt_id
         assert owner.client.projection.state.queue == ()
+        ids = {entry.id for entry in owner.client.projection.state.transcript}
+        assert first.prompt_id not in ids
+        assert second.prompt_id not in ids
 
         with pytest.raises(CommandRejected) as gone:
             await owner.client.send(QueueCancel(prompt_id=second.prompt_id))
@@ -111,9 +123,23 @@ async def test_aborting_the_run_drops_what_was_queued(tmp_path: Path) -> None:
         dropped = await owner.next(PromptDequeued)
         assert dropped.reason is DequeueReason.DROPPED
         assert guest.client.projection.state.queue == ()
+        # It never reached the agent, so it is not part of the conversation either.
+        texts = [entry.text for entry in guest.client.projection.state.transcript]
+        assert "never runs" not in texts
 
 
 async def test_a_prompt_during_an_idle_session_is_never_queued(session: Session) -> None:
     guest = await session.guest("Alia")
     await guest.client.send(PromptSubmit(text="hello"))
     assert guest.client.projection.state.queue == ()
+
+
+async def test_a_prompt_past_the_limit_is_refused_without_its_text(session: Session) -> None:
+    owner = await session.owner()
+    text = "x" * (MAX_PROMPT_CHARS + 1)
+    with pytest.raises(CommandRejected) as rejected:
+        # Built without checks, as a client that does not know the limit sends it.
+        await owner.client.send(PromptSubmit.model_construct(text=text))
+    assert rejected.value.error.code is ErrorCode.INVALID
+    assert str(MAX_PROMPT_CHARS) in rejected.value.error.message
+    assert len(rejected.value.error.message) < 300

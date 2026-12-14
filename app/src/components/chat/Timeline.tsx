@@ -20,6 +20,7 @@ import {
   XIcon,
   PanelRightOpenIcon,
   ReplyIcon,
+  SparklesIcon,
 } from "lucide-react";
 import { createContext, memo, use, useCallback, useMemo, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
@@ -30,6 +31,7 @@ import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
 import { looksLikeDiff, parseDiff } from "~/lib/diff";
 import { DiffStats, DiffView } from "./DiffView";
+import { CodeLine, CopyButton, useHighlight } from "./CodeBlock";
 import { Critter } from "../details/Crew";
 import { Activity } from "./Activity";
 import { PromptActions, type BranchAction, type VersionStep } from "./PromptActions";
@@ -140,6 +142,18 @@ export function roomAccounts(host: string | null): (participant: string) => stri
   return found;
 }
 
+/** The command a message came from: a skill by its name, a plugin's command as typed. */
+export function CommandChip({ via, className }: { via: string; className?: string }) {
+  const skill = via.startsWith("skill:") ? via.slice("skill:".length) : null;
+  const Icon = skill === null ? SquareTerminalIcon : SparklesIcon;
+  return (
+    <span title={skill === null ? `/${via}` : t("The {name} skill", { name: skill })} className={cn("inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 align-middle text-xs leading-4 font-medium text-foreground/80 ring-1 ring-foreground/10 ring-inset", className)}>
+      <Icon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+      <span className={cn("min-w-0 truncate", skill === null && "font-mono text-[11px]")}>{skill ?? `/${via}`}</span>
+    </span>
+  );
+}
+
 export function Avatar({ name, className, participant }: { name: string; className?: string; participant?: string }) {
   const account = use(RoomAccounts)(participant ?? "");
   const picture = account === null ? null : (use(OrgProfiles)[account]?.avatar ?? null);
@@ -147,10 +161,17 @@ export function Avatar({ name, className, participant }: { name: string; classNa
   return <span className={cn("inline-block size-5 shrink-0 rounded-full shadow-[inset_0_1px_1px_rgb(255_255_255/45%),0_1px_2px_rgb(0_0_0/30%)]", className)} style={orbFor(name)} title={name} aria-hidden />;
 }
 
+/** A message too long to read in passing: past about a screenful it folds. */
+export function longMessage(text: string): boolean {
+  return text.length > 1200 || text.split("\n").length > 14;
+}
+
 const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item: Item<"user">; mine: boolean; branching: Branching | null; extras: MessageExtras | null }) {
   // A host before 0.3.0 names the files but not their ids: they show as cards.
   const files = extras?.filesOf(item.id) ?? (item.files ?? []).map((name, index): FileRef => ({ id: `${item.id}:${index}`, name, size: null, image: false, url: null, missing: false }));
   const fetch = extras?.fetch ?? (() => undefined);
+  const [whole, setWhole] = useState(false);
+  const bubble = useRef<HTMLDivElement>(null);
   const editing = mine && item.via == null ? (extras?.editing ?? null) : null;
   const pending = editing?.pending?.promptId === item.id ? editing.pending : null;
   const text = item.full ?? item.text;
@@ -179,9 +200,9 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
   return (
     <div className={cn("group flex flex-col gap-1.5", mine ? "items-end" : "items-start")} data-prompt-id={item.id}>
       {!mine ? (
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <Avatar name={item.name} participant={item.participantId} />
-          <span className="font-medium text-foreground/80">{item.name}</span>
+          <span className="min-w-0 truncate font-medium text-foreground/80" title={item.name}>{item.name}</span>
           {item.role !== "host" ? <span className="text-guest-foreground">{t("guest")}</span> : null}
           {item.viaProposal ? <span>· {t("approved by the host")}</span> : null}
           {item.viaInbox ? <span>· {t("from the host's inbox")}</span> : null}
@@ -199,9 +220,30 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
             pending && "opacity-70",
           )}
           data-user-message-bubble=""
+          ref={bubble}
         >
-          {item.via ? <span className="me-1 font-mono text-xs text-muted-foreground">/{item.via}</span> : null}
-          {shownText.trim() === "" ? null : <MessageText text={shownText} anchor={item.id} names={extras?.names} />}
+          {item.via ? <span className={cn("flex", shownText.trim() !== "" && "mb-1.5")}><CommandChip via={item.via} /></span> : null}
+          {shownText.trim() === "" ? null : longMessage(shownText) && !whole ? (
+            // A long message (a pasted log, a file) shows its start; the rest is a click away.
+            <div className="max-h-64 overflow-hidden mask-b-from-60%">
+              <MessageText text={shownText} anchor={item.id} names={extras?.names} />
+            </div>
+          ) : (
+            <MessageText text={shownText} anchor={item.id} names={extras?.names} />
+          )}
+          {longMessage(shownText) ? (
+            <button
+              type="button"
+              onClick={() => {
+                // Folding a message read to its end would leave the view far below it, or pin it to the
+                // feed's end: its top comes into view first, then it folds under the reader.
+                if (whole && (bubble.current?.getBoundingClientRect().top ?? 0) < 0) bubble.current?.scrollIntoView({ block: "start" });
+                setWhole(!whole);
+              }}
+              className="mt-1 text-xs font-medium text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+              {whole ? t("Show less") : shownText.split("\n").length > 14 ? t("Show all {count} {count:line|lines}", { count: shownText.split("\n").length }) : t("Show more")}
+            </button>
+          ) : null}
         </div>
       ) : null}
       {pending ? (
@@ -315,20 +357,57 @@ function useDisclosure(): Disclosure {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const isOpen = useCallback((id: string, initial = false) => open[id] ?? initial, [open]);
   const toggle = useCallback((id: string, initial = false) => setOpen((current) => ({ ...current, [id]: !(current[id] ?? initial) })), []);
-  return { isOpen, toggle };
+  // One object until something opens or shuts, so the rows memoised on it hold.
+  return useMemo(() => ({ isOpen, toggle }), [isOpen, toggle]);
 }
 
 /** A tool row under `rows`. A failed one starts open, so its error shows without a click, unless
  * `failOpen` is false: a failure the agent went past in an earlier turn waits for the click. */
 function toolRow(item: Item<"tool">, rows: Disclosure, failOpen = true): ReactNode {
   const initial = failOpen && item.status === "failed";
-  return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id, initial)} onToggle={() => rows.toggle(item.id, initial)} />;
+  return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id, initial)} initial={initial} onToggle={rows.toggle} />;
 }
 
 // A failed step shows the end of what it printed, where the error is.
 const TAIL_LINES = 12;
 
-const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"tool">; open: boolean; onToggle: () => void }) {
+// A file the agent read comes numbered, "     1  code" or "     1→code"; a line without a number is a note.
+const NUMBERED = /^\s*(\d+)(?:→| {2}|\t)(.*)$/;
+
+/** A read file's lines, numbers apart from the code, or null when the output is not one. */
+export function readLines(output: string): { numbers: (string | null)[]; code: string } | null {
+  const lines = output.replace(/\n+$/, "").split("\n");
+  const found = lines.map((line) => NUMBERED.exec(line));
+  if (found.filter((match) => match !== null).length < Math.max(1, lines.length - 2)) return null;
+  return { numbers: found.map((match) => match?.[1] ?? null), code: lines.map((line, index) => found[index]?.[2] ?? line).join("\n") };
+}
+
+/** What a read file showed, coloured, with its line numbers in a gutter the copy leaves out. */
+function ReadOutput({ lines, file }: { lines: { numbers: (string | null)[]; code: string }; file: string }) {
+  const tokens = useHighlight(lines.code, file);
+  return (
+    <table className="border-collapse">
+      <tbody>
+        {lines.code.split("\n").map((line, index) =>
+          lines.numbers[index] === null ? (
+            <tr key={index}>
+              <td colSpan={2} className="pt-1 text-muted-foreground">{line}</td>
+            </tr>
+          ) : (
+            <tr key={index}>
+              <td className="pe-3 text-end align-top text-muted-foreground/70 tabular-nums select-none">{lines.numbers[index]}</td>
+              <td className="whitespace-pre">
+                <CodeLine text={line} tokens={tokens?.[index]} />
+              </td>
+            </tr>
+          ),
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+const ToolRow = memo(function ToolRow({ item, open, initial = false, onToggle }: { item: Item<"tool">; open: boolean; initial?: boolean; onToggle: Disclosure["toggle"] }) {
   const Icon = toolIcon(item.call.name);
   const body = item.status === "running" ? item.live : item.diff ?? item.output;
   // An edit's change, whether the host sent it as a diff or the tool wrote one as its output.
@@ -348,6 +427,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
   const [whole, setWhole] = useState(false);
   const bodyLines = body.replace(/\n+$/, "").split("\n");
   const tail = failed && !showDiff && !whole && bodyLines.length > TAIL_LINES;
+  const read = useMemo(() => (item.call.name.toLowerCase() === "read" && item.status === "ok" && !showDiff ? readLines(item.output) : null), [item.call.name, item.status, item.output, showDiff]);
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-center gap-0.5">
@@ -355,7 +435,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         type="button"
         disabled={!canOpen}
         aria-expanded={canOpen ? open : undefined}
-        onClick={onToggle}
+        onClick={() => onToggle(item.id, initial)}
         className={cn(
           "group/work flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150",
           "enabled:hover:bg-foreground/4 enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
@@ -419,15 +499,18 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
             {t("Show all {count} {count:line|lines}", { count: bodyLines.length })}
           </button>
         ) : null}
-        <pre
-          className={cn(
-            "ms-7 mt-1 mb-2 max-h-80 animate-reveal overflow-auto rounded-lg bg-code px-3 py-2 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset",
-            // A diff keeps its columns; anything else wraps, so an error message reads whole.
-            showDiff ? "whitespace-pre" : "whitespace-pre-wrap wrap-break-word",
-          )}
-        >
-          {showDiff ? <Diff text={item.diff!} /> : tail ? bodyLines.slice(-TAIL_LINES).join("\n") : shown}
-        </pre>
+        <div className="group/code relative ms-7 mt-1 mb-2 animate-reveal">
+          <pre
+            className={cn(
+              "max-h-80 overflow-auto rounded-lg bg-code py-2 ps-3 pe-9 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset [tab-size:4]",
+              // Code keeps its columns; anything else wraps, so an error message reads whole.
+              showDiff || read ? "whitespace-pre" : "whitespace-pre-wrap wrap-break-word",
+            )}
+          >
+            {showDiff ? <Diff text={item.diff!} /> : read ? <ReadOutput lines={read} file={item.call.subject} /> : tail ? bodyLines.slice(-TAIL_LINES).join("\n") : shown}
+          </pre>
+          <CopyButton text={showDiff ? item.diff! : read ? read.code : shown} className="absolute end-1.5 top-1.5 bg-code opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100" />
+        </div>
         </>
       ) : null}
     </div>
@@ -440,7 +523,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
  * stays a row of its own. */
 const MIN_FOLDED = 2;
 
-const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: { items: Item<"tool">[]; unfolded: boolean; onUnfold: () => void; rows: Disclosure }) {
+const WorkGroup = memo(function WorkGroup({ id, items, unfolded, onUnfold, rows }: { id: string; items: Item<"tool">[]; unfolded: boolean; onUnfold: Disclosure["toggle"]; rows: Disclosure }) {
   const regionId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const folding = useRef(false);
@@ -469,7 +552,7 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
           aria-controls={regionId}
           onClick={() => {
             folding.current = unfolded;
-            onUnfold();
+            onUnfold(id);
           }}
           className={cn("flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", unfolded && "text-foreground")}
         >
@@ -488,13 +571,15 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
       {items.slice(canFold ? foldable : 0).map(row)}
     </div>
   );
-}, (a, b) => a.unfolded === b.unfolded && a.items.length === b.items.length && a.items.every((item, index) => item === b.items[index] && a.rows.isOpen(item.id, item.status === "failed") === b.rows.isOpen(item.id, item.status === "failed")));
+}, (a, b) => a.id === b.id && a.unfolded === b.unfolded && a.items.length === b.items.length && a.items.every((item, index) => item === b.items[index] && a.rows.isOpen(item.id, item.status === "failed") === b.rows.isOpen(item.id, item.status === "failed")));
 
 /** What a finished turn did, in one line that names the files it changed (2 at most) and counts
  * the rest: "Edited Timeline.tsx, work.ts +1 · read 3 files, ran 2 commands · +14 −3". The line
  * wraps instead of cutting, so the files stay readable in a narrow window. The agent's words
  * between its steps fold in with them; a failed step stays out, open on its error. */
-function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem[]; unfolded: boolean; onUnfold: () => void; rows: Disclosure; render: (item: FeedItem) => ReactNode }) {
+// Memoised on its steps one by one: the fold is rebuilt on every render of the timeline, a token
+// of the reply below it included, and what it shows changes only with them.
+const TurnFold = memo(function TurnFold({ id, steps, unfolded, onUnfold, rows, render }: { id: string; steps: FeedItem[]; unfolded: boolean; onUnfold: Disclosure["toggle"]; rows: Disclosure; render: (item: FeedItem) => ReactNode }) {
   const regionId = useId();
   const tools = steps.filter((item): item is Item<"tool"> => item.kind === "tool");
   const work = tools.filter((item) => !breaksWork(item));
@@ -531,7 +616,7 @@ function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem
         type="button"
         aria-expanded={unfolded}
         aria-controls={regionId}
-        onClick={onUnfold}
+        onClick={() => onUnfold(id)}
         className="group/work flex min-h-7 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1 text-left text-[13px] leading-5 text-muted-foreground outline-none transition-colors duration-150 hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex h-5 w-4 shrink-0 items-center justify-center">
@@ -571,7 +656,7 @@ function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem
       {!unfolded && standing.length > 0 ? <div className="flex min-w-0 flex-col">{standing.map((item) => toolRow(item, rows, item === endedOn))}</div> : null}
     </div>
   );
-}
+}, (a, b) => a.id === b.id && a.unfolded === b.unfolded && a.rows === b.rows && a.render === b.render && a.steps.length === b.steps.length && a.steps.every((item, index) => item === b.steps[index]));
 
 /** A task the agent handed to a teammate's agent, shown as that agent: who it is, what it was
  * asked, its steps while it works on their computer, and its report as its own message. */
@@ -802,7 +887,7 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     }
     case "tool":
       if (item.call.name === "agent") return <SubAgentRow key={item.id} item={item} />;
-      if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={() => rows.toggle(item.id)} />;
+      if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />;
       return <TeammateRow key={item.id} item={item} />;
     case "chat":
       return <ChatRow key={item.id} item={item} onReply={extras?.reply ?? null} names={extras?.names} />;
@@ -874,14 +959,15 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
   const long = items.length > 40;
   const wrap = (key: string, node: ReactNode) => <div key={key} className={long ? "tl-row" : undefined}>{node}</div>;
   // Inside a folded turn a failure waits for a click: the line above already counts it.
-  const render = (item: FeedItem, failOpen = true) => (item.kind === "tool" && !breaksWork(item) ? toolRow(item, tools, failOpen) : row(item, meId, tools, branching, extras));
+  const render = useCallback((item: FeedItem, failOpen = true) => (item.kind === "tool" && !breaksWork(item) ? toolRow(item, tools, failOpen) : row(item, meId, tools, branching, extras)), [meId, tools, branching, extras]);
+  const folded = useCallback((item: FeedItem) => <div key={item.id}>{render(item, false)}</div>, [render]);
   // A turn shown open: consecutive tool calls read as one block of work, tight together.
   const openRows = (list: FeedItem[]): ReactNode[] => {
     const made: ReactNode[] = [];
     let block: Item<"tool">[] = [];
     const close = () => {
       const first = block[0];
-      if (first !== undefined) made.push(wrap(`work:${first.id}`, <WorkGroup items={block} unfolded={groups.isOpen(first.id)} onUnfold={() => groups.toggle(first.id)} rows={tools} />));
+      if (first !== undefined) made.push(wrap(`work:${first.id}`, <WorkGroup id={first.id} items={block} unfolded={groups.isOpen(first.id)} onUnfold={groups.toggle} rows={tools} />));
       block = [];
     };
     for (const item of list) {
@@ -920,7 +1006,7 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
     const lone = steps.length === 1 && steps[0]!.kind === "tool" ? steps[0]! : null;
     if (steps.length === 0) rows[at] = null;
     else if (lone !== null) rows[at] = wrap(`step:${lone.id}`, render(lone));
-    else rows[at] = wrap(`turn:${id}`, <TurnFold steps={steps} unfolded={groups.isOpen(`turn:${id}`)} onUnfold={() => groups.toggle(`turn:${id}`)} rows={tools} render={(item) => <div key={item.id}>{render(item, false)}</div>} />);
+    else rows[at] = wrap(`turn:${id}`, <TurnFold id={`turn:${id}`} steps={steps} unfolded={groups.isOpen(`turn:${id}`)} onUnfold={groups.toggle} rows={tools} render={folded} />);
     if (reply) {
       const made = row(reply, meId, tools, branching, extras);
       if (made !== null) rows.push(wrap(`row:${reply.id}`, made));
@@ -930,7 +1016,7 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
   let run: Item<"tool">[] = [];
   const flush = () => {
     const first = run[0];
-    if (first !== undefined) rows.push(wrap(`work:${first.id}`, <WorkGroup items={run} unfolded={groups.isOpen(first.id)} onUnfold={() => groups.toggle(first.id)} rows={tools} />));
+    if (first !== undefined) rows.push(wrap(`work:${first.id}`, <WorkGroup id={first.id} items={run} unfolded={groups.isOpen(first.id)} onUnfold={groups.toggle} rows={tools} />));
     run = [];
   };
   items.forEach((original, index) => {

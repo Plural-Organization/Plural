@@ -56,7 +56,7 @@ uv run plural relay --bind 127.0.0.1 --port 8797
 PLURAL_DATA_DIR=/tmp/plural-a PLURAL_RELAY_URL=ws://relay.localtest.me:8797 PLURAL_MCP_URL=http://127.0.0.1:9 PLURAL_PROVIDER=fake uv run plural daemon --port 47989 --origin http://localhost:5733
 ```
 
-The colleague's daemon is the same line with `/tmp/plural-b` and another port. For two people in two browsers, serve the app twice and give the second page its own account: `--origin http://localhost:5734=a_mem`. An app reaches a daemon by its data directory (the desktop app, `PLURAL_DATA_DIR`) or, in a browser, by `VITE_DAEMON_URL=http://127.0.0.1:47989 VITE_ACCOUNTS_URL=http://127.0.0.1:8790`. To pair a browser with a computer through the local relay, also give the dev server `VITE_RELAY_URL=ws://relay.localtest.me:8797`: otherwise a page pairs only through Plural's relay or one on `localhost`.
+The colleague's daemon is the same line with `/tmp/plural-b` and another port. For two people in two browsers, serve the app twice and give the second page its own account: `--origin http://localhost:5734=a_mem`. An app reaches a daemon by its data directory (the desktop app, `PLURAL_DATA_DIR`) or, in a browser, by `VITE_DAEMON_URL=http://127.0.0.1:47989 VITE_ACCOUNTS_URL=http://127.0.0.1:8790`. Rooms and pairing go only through Plural's relay or one on this computer (`localhost`, `*.localhost`, `*.localtest.me`), so the local relay works with no setting.
 
 ## What a session cost
 

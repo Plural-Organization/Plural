@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgMember, type SharedRoom } from "@plural/client";
 import { shell, type Hosted, type SavedSession } from "~/platform";
 import { signingKey } from "~/shell/keystore";
+import { noteHomes } from "./roomHomes";
 
 export const hub = () => createHub(shell().hubTransport());
 
@@ -131,6 +132,7 @@ async function loadOrganization(id: string): Promise<Organized> {
   const [channels, members] = await Promise.all([found.channels(id), found.members(id)]);
   const open = channels.filter((channel) => channel.archived_at === null);
   const rooms = await Promise.all(open.map((channel) => found.rooms(channel.id)));
+  noteHomes(id, rooms.flat().map((room) => room.id));
   return { channels: open, members, rooms: Object.fromEntries(open.map((channel, index) => [channel.id, rooms[index]!.filter((room) => room.status !== "archived")])) };
 }
 

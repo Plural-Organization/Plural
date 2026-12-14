@@ -23,7 +23,7 @@ from plural.host.account_gate import AccountRequired, ensure_signed_in
 from plural.host.config import HostSettings
 from plural.host.transport.relay_link import _account_refusal  # pyright: ignore[reportPrivateUsage]
 
-RELAY = "wss://relay.example"
+RELAY = "wss://relay.localhost"
 
 
 class _Reply(io.BytesIO):
@@ -68,7 +68,7 @@ async def test_a_relay_that_needs_an_account_stops_a_host_that_has_none(
     asked = healthz(monkeypatch, {"ok": True, "accounts": "required"})
     with pytest.raises(AccountRequired, match="plural login"):
         await ensure_signed_in(settings(tmp_path))
-    assert asked == ["https://relay.example/healthz"]
+    assert asked == ["https://relay.localhost/healthz"]
 
 
 async def test_a_signed_in_host_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -15,18 +15,18 @@ function join(link: string, asked: string[]) {
 
 test("without a token the hello carries a pass, asked for each time", async () => {
   const asked: string[] = [];
-  const client = join("wss://relay.test/r_1", asked);
+  const client = join("wss://relay.plrl.host/r_1", asked);
   const first = (await client["hello"](PLAIN)) as { hub?: { proof: string; nonce: string }; token: string | null };
   const second = (await client["hello"](PLAIN)) as { hub?: { nonce: string } };
   expect(first.token).toBeNull();
   expect(first.hub?.proof).toBe("signed plural-room-join");
   expect(second.hub?.nonce).not.toBe(first.hub?.nonce);
-  expect(asked).toEqual(["r_1 wss://relay.test/r_1", "r_1 wss://relay.test/r_1"]);
+  expect(asked).toEqual(["r_1 wss://relay.plrl.host/r_1", "r_1 wss://relay.plrl.host/r_1"]);
 });
 
 test("with a token no pass is asked for and the field is not sent", async () => {
   const asked: string[] = [];
-  const hello = await join("wss://relay.test/r_1?token=t", asked)["hello"](PLAIN);
+  const hello = await join("wss://relay.plrl.host/r_1?token=t", asked)["hello"](PLAIN);
   expect(asked).toEqual([]);
   expect("hub" in hello).toBe(false);
 });
@@ -34,7 +34,7 @@ test("with a token no pass is asked for and the field is not sent", async () => 
 test("a device the host's computer paired proves itself in every hello, only on a sealed connection", async () => {
   const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
   const asked: string[] = [];
-  const client = new SessionClient(parseLink("wss://relay.test/r_1?token=t"), {
+  const client = new SessionClient(parseLink("wss://relay.plrl.host/r_1?token=t"), {
     name: "Me",
     client: CLIENT,
     device: async (hostKey) => {

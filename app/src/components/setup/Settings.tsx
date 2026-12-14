@@ -261,7 +261,7 @@ function General() {
     <Page
       title="General"
       note="How the app behaves on this computer."
-      action={<ResetButton onReset={() => setPreferences({ notify: DEFAULTS.notify, perProject: DEFAULTS.perProject, foldProjects: DEFAULTS.foldProjects, confirmDelete: DEFAULTS.confirmDelete })} />}
+      action={<ResetButton onReset={() => setPreferences({ notify: DEFAULTS.notify, sounds: DEFAULTS.sounds, perProject: DEFAULTS.perProject, foldProjects: DEFAULTS.foldProjects, confirmDelete: DEFAULTS.confirmDelete })} />}
     >
       <Section title="Language and alerts">
         <Row title="Interface language" note="The language of the app. Agents answer in the language you write to them.">
@@ -281,6 +281,9 @@ function General() {
               { value: "always", label: "Always" },
             ]}
           />
+        </Row>
+        <Row title="Agent sounds" note="A quiet chime when an agent needs you, another when it is done. Quiet for a short run you started and watch.">
+          <Toggle label="Agent sounds" on={prefs.sounds} onChange={(sounds) => setPreferences({ sounds })} />
         </Row>
       </Section>
       <Section title="Sidebar">

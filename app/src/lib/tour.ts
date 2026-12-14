@@ -40,6 +40,21 @@ export interface Box {
   height: number;
 }
 
+/** The part of `box` that shows through every box it is clipped by: a mark inside a scrolled list is lit only where it is seen. */
+export function clip(box: Box, clips: readonly Box[]): Box {
+  let top = box.top;
+  let left = box.left;
+  let bottom = box.top + box.height;
+  let right = box.left + box.width;
+  for (const edge of clips) {
+    top = Math.max(top, edge.top);
+    left = Math.max(left, edge.left);
+    bottom = Math.min(bottom, edge.top + edge.height);
+    right = Math.min(right, edge.left + edge.width);
+  }
+  return { top, left, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+}
+
 const GAP = 14;
 const EDGE = 12;
 const OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" } as const;

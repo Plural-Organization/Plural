@@ -213,6 +213,19 @@ describe("sharing a room in a channel", () => {
     }
   });
 
+  it("continues a session where the person chose only on a host that takes it", async () => {
+    const answer = (continues: boolean) => (request: DaemonRequest): DaemonReply => (request.path === "/v1/status" ? { status: 200, body: { daemon: true, version: "0.4.12", linked: true, continues } } : { status: 201, body: { room: "r_1" } });
+    const fresh = recording(answer(true));
+    await fresh.daemon.openImport("codex:c1", { channel: "ch_1", audience: "hidden" });
+    expect(fresh.sent.at(-1)).toEqual({ method: "POST", path: "/v1/imports/codex%3Ac1/open", body: { visibility: "shared", channel: "ch_1", audience: "hidden" } });
+    await fresh.daemon.resumeSession("r_a", { organization: "org_1" });
+    expect(fresh.sent.at(-1)).toEqual({ method: "POST", path: "/v1/sessions/r_a/resume", body: { organization: "org_1" } });
+    const old = recording(answer(false));
+    await expect(old.daemon.openImport("codex:c1", { channel: "ch_1" })).rejects.toMatchObject({ code: "host_too_old" });
+    await expect(old.daemon.resumeSession("r_a", { channel: "ch_1", audience: "private" })).rejects.toMatchObject({ code: "host_too_old" });
+    expect(old.sent.every((request) => request.path === "/v1/status")).toBe(true);
+  });
+
   it("asks nothing extra for a room that is not shared", async () => {
     const started = recording(answering("0.3.1"));
     await started.daemon.startRoom("f_1", "");

@@ -2,7 +2,7 @@
 // Claude Code, Codex or pi session that worked in it, to pick one up or start anew.
 import { AlertTriangleIcon, ArrowRightIcon, FolderIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { ListSkeleton } from "./ui/skeleton";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ForeignSession } from "@plural/client";
 import { t } from "~/i18n";
 import { FOREIGN_AGENTS, foreignAgent } from "~/lib/foreign-agents";
@@ -49,17 +49,7 @@ export function FolderSessions({ past, onNew, onOpen, onClose, agent = null, loa
   const words = query.trim().toLocaleLowerCase();
   const shown = rows.filter((row) => (filter === "all" || row.kind === filter) && (words === "" || row.title.toLocaleLowerCase().includes(words)));
   const label = (kind: Filter) => (kind === "all" ? t("All") : kind === "plural" ? "Plural" : foreignAgent(kind).name);
-  // ↑ and ↓ move between the rows, as in a menu; Tab still leaves the list.
-  const move = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button[data-row]") ?? [])];
-    if (buttons.length === 0) return;
-    event.preventDefault();
-    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const step = event.key === "ArrowDown" ? 1 : -1;
-    const next = at === -1 ? (step === 1 ? 0 : buttons.length - 1) : Math.min(buttons.length - 1, Math.max(0, at + step));
-    buttons[next]?.focus();
-  };
+  const move = (event: KeyboardEvent<HTMLElement>) => moveBetweenRows(event, list.current);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-lg">
@@ -107,30 +97,13 @@ export function FolderSessions({ past, onNew, onOpen, onClose, agent = null, loa
           ) : null}
           <div ref={list} onKeyDown={move} className="-mx-2 flex max-h-[min(24rem,50dvh)] flex-col gap-0.5 overflow-y-auto">
             {shown.map((row) => (
-              <button
+              <PastRow
                 key={`${row.kind}:${row.id}`}
-                type="button"
-                data-row=""
+                icon={row.kind === "plural" ? <Avatar name={row.id} className="size-7" /> : <ProviderLogo id={foreignAgent(row.kind).logo} label={foreignAgent(row.kind).name} size={28} />}
+                title={row.title}
+                note={`${label(row.kind)} · ${agoPhrase(row.at)}${row.kind !== "plural" && agent ? ` · ${t("continues with {agent}", { agent })}` : ""}`}
                 onClick={() => onOpen(row.id)}
-                className="group flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {row.kind === "plural" ? (
-                  <Avatar name={row.id} className="size-7" />
-                ) : (
-                  <ProviderLogo id={foreignAgent(row.kind).logo} label={foreignAgent(row.kind).name} size={28} />
-                )}
-                <span className="min-w-0 flex-1">
-                  {/* A title is often the person's first prompt: two lines say what it was about. */}
-                  <span className="line-clamp-2 text-sm wrap-break-word" title={row.title}>
-                    {row.title}
-                  </span>
-                  <span className="block truncate text-2xs text-foreground/60">
-                    {label(row.kind)} · {agoPhrase(row.at)}
-                    {row.kind !== "plural" && agent ? ` · ${t("continues with {agent}", { agent })}` : ""}
-                  </span>
-                </span>
-                <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100" />
-              </button>
+              />
             ))}
             {loading ? (
               <ListSkeleton rows={3} label={t("Looking for sessions of other agents…")} />
@@ -146,5 +119,40 @@ export function FolderSessions({ past, onNew, onOpen, onClose, agent = null, loa
         </DialogPanel>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** ↑ and ↓ move between the rows (`button[data-row]`) of `list`, as in a menu; Tab still leaves it. */
+export function moveBetweenRows(event: KeyboardEvent<HTMLElement>, list: HTMLElement | null): void {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const buttons = [...(list?.querySelectorAll<HTMLButtonElement>("button[data-row]") ?? [])];
+  if (buttons.length === 0) return;
+  event.preventDefault();
+  const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const step = event.key === "ArrowDown" ? 1 : -1;
+  const next = at === -1 ? (step === 1 ? 0 : buttons.length - 1) : Math.min(buttons.length - 1, Math.max(0, at + step));
+  buttons[next]?.focus();
+  buttons[next]?.scrollIntoView({ block: "nearest" });
+}
+
+/** A past session to pick up: who ran it, what it was about, and when. */
+export function PastRow({ icon, title, note, onClick }: { icon: ReactNode; title: string; note: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-row=""
+      onClick={onClick}
+      className="group flex min-w-0 shrink-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 outline-none hover:bg-foreground/8 focus-visible:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {icon}
+      <span className="min-w-0 flex-1">
+        {/* A title is often the person's first prompt: two lines say what it was about. */}
+        <span className="line-clamp-2 text-sm wrap-break-word" title={title}>
+          {title}
+        </span>
+        <span className="block truncate text-2xs text-foreground/60">{note}</span>
+      </span>
+      <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100" />
+    </button>
   );
 }

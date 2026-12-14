@@ -1,3 +1,4 @@
+import { checkRelay, ForeignRelay } from "../relay";
 import { trimEndChar } from "../trim";
 import { base64url, Channel, ephemeral, fromBase64url, machineId, pairMac, sign, toSign, verify, type Transcript } from "./channel";
 
@@ -31,33 +32,6 @@ const PAIR_PREFIX = "#pair=";
 export function pairingFragment(pairing: Pairing): string {
   const { machine, key, secret, relay, name } = pairing;
   return PAIR_PREFIX + base64url(new TextEncoder().encode(JSON.stringify({ machine, key, secret, relay, name })));
-}
-
-/** Plural's relay, the only one a computer pairs through outside development (PLURAL_RELAY_URL). */
-export const PLURAL_RELAY = "wss://relay.plrl.host"; // DEFAULT_RELAY_URL in src/plural/host/config.py must change with it.
-
-/** A pairing or a paired computer naming a relay this device does not send its ticket to. */
-export class ForeignRelay extends RemoteError {
-  constructor(readonly host: string) {
-    super("foreign_relay", `This link points to another relay: ${host}.`);
-  }
-}
-
-let developmentRelay: string | null = null;
-
-/** A development build's own relay, such as `ws://relay.localtest.me:8797` (docs/development.md): a shared room needs a
- * name with a dot, which loopback is not. A production build never calls this. */
-export function allowDevelopmentRelay(relay: string): void {
-  developmentRelay = new URL(relay).origin;
-}
-
-/** Throws unless the relay is Plural's, or one on this machine (`ws://` or `wss://`) for development. */
-function checkRelay(relay: string): void {
-  const url = new URL(relay);
-  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (url.protocol !== "wss:" && url.protocol !== "ws:") throw new RemoteError("damaged", "Not a relay address.");
-  if (loopback || url.origin === developmentRelay || (url.protocol === "wss:" && url.origin === PLURAL_RELAY)) return;
-  throw new ForeignRelay(url.host);
 }
 
 export async function parsePairing(fragment: string): Promise<Pairing | null> {

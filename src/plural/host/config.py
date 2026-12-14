@@ -12,10 +12,10 @@ from plural.agent.providers.cli import CLI_PROVIDERS
 from plural.agent.providers.preset import Adapter
 from plural.protocol.hub import RoomVisibility
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
+from plural.protocol.relay import PLURAL_RELAY, plural_relay
 
-# The relay every room goes through, unless --local keeps it on this machine. PLURAL_RELAY in
-# client/src/remote/computer.ts must change with it.
-DEFAULT_RELAY_URL = "wss://relay.plrl.host"
+# The relay every room goes through, unless --local keeps it on this machine.
+DEFAULT_RELAY_URL = PLURAL_RELAY
 # The gateway a chat service (Claude, ChatGPT, Grok) sends chats through. --local turns it off.
 DEFAULT_MCP_URL = "https://mcp.plrl.host"
 # Where a computer is linked to an account.
@@ -103,6 +103,12 @@ class HostSettings(BaseSettings):
     web_search_region: str | None = None
     web_search_country: str | None = None
     web_search_timezone: str | None = None
+
+    @field_validator("relay_url")
+    @classmethod
+    def _plural_relay(cls, value: str | None) -> str | None:
+        # PLURAL_RELAY_URL and --relay name a relay on this computer, for development; no other.
+        return None if value is None else plural_relay(value)
 
     @field_validator("idle_compact_at")
     @classmethod
