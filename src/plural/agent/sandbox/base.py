@@ -186,3 +186,8 @@ class Workspace:
 def _denied(path: Path, base: Path) -> bool:
     # A credential store is judged by where it is: a folder opened above it does not open it.
     return is_denied_path(path.relative_to(base)) or is_credential_store(path)
+
+
+class NoBash(Exception):
+    """Commands run in bash, and this computer has none Plural can use. The message says what
+    to install, for the model to pass on."""
