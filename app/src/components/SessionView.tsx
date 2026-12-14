@@ -152,6 +152,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const live = useSession(link, name, (reason) => closed.current(reason), active);
   // Opening the room to others, or closing it to them. The relay can take some seconds to answer.
   const [reaching, setReaching] = useState(false);
+  const [titleClipped, setTitleClipped] = useState(false);
   const own = useRef({ hosted, onReach });
   own.current = { hosted, onReach };
   const reach = useCallback(
@@ -819,9 +820,12 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             (container queries on the chat column), and the more menu carries what they said. */}
         <div className="no-drag flex min-w-0 flex-1 items-center gap-2 phone:gap-1.5">
           <BackButton />
-          <h1 className="min-w-12 shrink truncate text-sm font-medium text-foreground phone:text-base" title={title}>
-            {title}
-          </h1>
+          {/* The whole title on hover, only when the header cut it short. */}
+          <Tip label={title} align="start" disabled={!titleClipped} className="max-w-[min(36rem,80vw)] text-pretty break-words">
+            <h1 className="min-w-12 shrink truncate text-sm font-medium text-foreground phone:text-base" onPointerEnter={(event) => setTitleClipped(event.currentTarget.scrollWidth > event.currentTarget.clientWidth)}>
+              {title}
+            </h1>
+          </Tip>
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
           {hosted !== null ? (
             <Tip label={t("Show in Finder")}>
@@ -832,7 +836,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             </Tip>
           ) : null}
           {hosted !== null ? (
-            <OpenInEditor room={hosted.room} onProblem={(text) => session.notify("dim", text)} />
+            <OpenInEditor room={hosted.room} compact onProblem={(text) => session.notify("dim", text)} />
           ) : (
             <Badge variant="outline" className="hidden max-w-48 min-w-0 shrink gap-1.5 text-muted-foreground @xl/chat:inline-flex" title={t("You joined this session; it runs on the host's computer")}>
               <Avatar name={hostName ?? link.room} className="size-3" />
