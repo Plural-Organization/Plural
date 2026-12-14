@@ -19,3 +19,12 @@ export function foreignAgent(source: string): { logo: string; name: string } {
     .join(" ");
   return { logo: source, name: name || "Agent" };
 }
+
+/** Agents a person may also use whose sessions Plural cannot read yet: shown as not available, never faked. */
+export const NOT_YET: readonly { logo: string; name: string }[] = [
+  { logo: "gemini_cli", name: "Gemini CLI" },
+  { logo: "cursor_cli", name: "Cursor" },
+  { logo: "copilot_cli", name: "GitHub Copilot" },
+  { logo: "opencode_cli", name: "OpenCode" },
+  { logo: "qwen_cli", name: "Qwen Code" },
+];

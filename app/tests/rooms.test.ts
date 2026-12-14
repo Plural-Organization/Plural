@@ -8,8 +8,9 @@ const startCall = vi.fn(async () => started);
 let rows = [row("r_1", "f_app", "app")];
 let kind = "browser";
 const resumeCall = vi.fn(async () => started);
+const importCall = vi.fn(async () => started);
 const relayCall = vi.fn(async (_room: string, open: boolean) => ({ ...started, guest_link: open ? "wss://relay/r_new?join=j" : "ws://here/r_new?join=j", host_link: open ? "wss://relay/r_new?token=t" : "ws://here/r_new?token=t", local_link: "ws://here/r_new?token=t" }));
-vi.mock("~/platform", () => ({ shell: () => ({ kind }), daemon: () => ({ sessions: async () => rows, startRoom: startCall, resumeSession: resumeCall, setRoomRelay: relayCall }) }));
+vi.mock("~/platform", () => ({ shell: () => ({ kind }), daemon: () => ({ sessions: async () => rows, startRoom: startCall, resumeSession: resumeCall, openImport: importCall, setRoomRelay: relayCall }) }));
 beforeEach(() => {
   kind = "browser";
   vi.clearAllMocks();
@@ -38,6 +39,16 @@ test("the desktop app starts its rooms off the relay; a shared one and a helper'
   await startRoom("app", "r_1");
   await startRoom("app", "r_1", false, "ch_1");
   expect(resumeCall.mock.calls.map((call: unknown[]) => call[1])).toEqual([{ relayOnRequest: true }, { channel: "ch_1", relayOnRequest: false }]);
+});
+
+test("another agent's session is continued where the person chose, as a new room is", async () => {
+  kind = "desktop";
+  await startRoom("app", "codex:c1", false, "ch_1", { audience: "hidden" });
+  await startRoom("app", "claude-code:a1", false, undefined, { organization: "org_1" });
+  expect(importCall.mock.calls).toEqual([
+    ["codex:c1", { channel: "ch_1", audience: "hidden", relayOnRequest: false }],
+    ["claude-code:a1", { organization: "org_1", relayOnRequest: true }],
+  ]);
 });
 
 test("the app keeps its own way into a room when it is opened to others and closed again", async () => {

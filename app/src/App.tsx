@@ -742,7 +742,7 @@ export function App() {
     if (notReady(setup.engine) && browser) return setGuest(false);
     setCreating({ channel: channel ?? (chatAt !== null && chatDirect === undefined ? chatAt.channel : null) });
   };
-  const createSession = async ({ folder, channel, audience, kept }: NewSession) => {
+  const createSession = async ({ folder, channel, audience, kept, resume }: NewSession) => {
     if (view === null) return;
     // Before anything is stopped to make room for the new one.
     if (channel !== null) await requireSharing();
@@ -751,7 +751,7 @@ export function App() {
     setMission(false);
     setProblem(null);
     setChatAt(null);
-    const failed = await start(folder, null, true, channel ?? undefined, place);
+    const failed = await start(folder, resume, true, channel ?? undefined, place);
     if (failed === false) return;
     if (failed !== null) throw new Error(failed);
     // An older host does not keep it under the organization: it is among one's own sessions.
@@ -1489,6 +1489,8 @@ export function App() {
           channel={creating.channel}
           folders={projects.map((project) => project.folder)}
           mayShare={canShare(view.me)}
+          foreign={shell().can.imports ? foreign : null}
+          onLoadForeign={listForeignIn}
           onPickFolder={pickFolder}
           onCreate={createSession}
           onJoin={() => {

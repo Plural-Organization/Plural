@@ -67,18 +67,9 @@ class RelayUse(BaseModel):
     relay_on_request: bool = False
 
 
-class Resume(Sharing, RelayUse):
-    pass
-
-
-class StartRoom(Sharing, RelayUse):
-    folder: str
-    title: str | None = None
-    agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
-    # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
-    # on this computer (a helper's private worker), never for a page.
-    local: bool = False
-    # Who in the channel sees and may enter a shared room; left out, everyone in the organization.
+class Placed(Sharing):
+    # Who in the channel sees and may enter a shared room; left out, everyone in the organization
+    # (a continued room keeps what it had).
     audience: RoomVisibility | None = None
     # The organization a private room is listed under on this computer.
     organization: str | None = Field(default=None, max_length=64, pattern=r"^[a-z]+_[A-Za-z0-9]+$")
@@ -90,6 +81,19 @@ class StartRoom(Sharing, RelayUse):
         if self.organization is not None and self.channel is not None:
             raise ValueError("a shared room is listed by its channel")
         return self
+
+
+class Resume(Placed, RelayUse):
+    pass
+
+
+class StartRoom(Placed, RelayUse):
+    folder: str
+    title: str | None = None
+    agent: Choice | None = None  # the provider and model; a key is never sent, the daemon has it
+    # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
+    # on this computer (a helper's private worker), never for a page.
+    local: bool = False
 
     @model_validator(mode="after")
     def _local_stays_private(self) -> Self:
@@ -235,10 +239,11 @@ class Daemon:
 
     async def status(self, _: Request) -> Response:
         linked = linked_account(self._accounts)
-        # `audience`: this daemon takes `audience` and `organization` when it starts a room. An
-        # older one ignores them, which would open a room meant to be restricted.
+        # `audience`: this daemon takes `audience` and `organization` when it starts a room;
+        # `continues`: when it continues a saved session or another agent's too. An older one
+        # ignores them, which would open a room meant to be restricted.
         body = {"daemon": True, "version": __version__, "linked": linked is not None}
-        return JSONResponse({**body, "audience": True})
+        return JSONResponse({**body, "audience": True, "continues": True})
 
     async def account(self, request: Request) -> Response:
         if is_local(request.scope):
@@ -486,6 +491,8 @@ class Daemon:
             name=name,
             here=is_local(request.scope),
             channel=asked.channel,
+            audience=asked.audience,
+            organization=asked.organization,
             relay_on_request=asked.relay_on_request,
         )
         return JSONResponse(room, 201 if started else 200)
@@ -503,13 +510,17 @@ class Daemon:
         return JSONResponse({"sessions": found})
 
     async def open_import(self, request: Request) -> Response:
-        """Continue one of them as a Plural session in the folder it worked in."""
+        """Continue one of them as a Plural session in the folder it worked in; a body may share
+        it in a channel, or list it under an organization, as a new room is."""
         _require_local(request)
         name = self.person(request)
-        asked = await _body(request, RelayUse) if await request.body() else RelayUse()
+        asked = await _body(request, Resume) if await request.body() else Resume()
         room, started = await self._operations.open_import(
             str(request.path_params["session"]),
             name=name,
+            channel=asked.channel,
+            audience=asked.audience,
+            organization=asked.organization,
             relay_on_request=asked.relay_on_request,
         )
         return JSONResponse(room, 201 if started else 200)
