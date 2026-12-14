@@ -28,7 +28,7 @@ class Socket:
 async def opening(tmp_path: Any, entitlement: Any) -> dict[str, Any]:
     signer = TokenSigner(load_or_create_host_key(tmp_path / "host_key"))
     link = RelayLink(
-        url="wss://relay.example", seal=HostSeal("r_1", signer), entitlement=entitlement
+        url="wss://relay.localhost", seal=HostSeal("r_1", signer), entitlement=entitlement
     )
     socket = Socket()
     await link._session(socket, Inbox())  # pyright: ignore[reportPrivateUsage, reportArgumentType]

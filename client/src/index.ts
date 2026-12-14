@@ -18,6 +18,7 @@ export * from "./preview";
 export * from "./projection";
 export * from "./protocol";
 export * from "./reduce";
+export * from "./relay";
 export * from "./quote";
 export * from "./trim";
 export * from "./remote";

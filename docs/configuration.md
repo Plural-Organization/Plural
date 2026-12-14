@@ -18,7 +18,7 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | `PLURAL_DATA_DIR` | `~/.plural` | Event logs, host key, attachments, client preferences |
 | `PLURAL_BIND_HOST` | `127.0.0.1` | Address a `--local` room listens on |
 | `PLURAL_PORT` | `7777` | Port a `--local` room listens on |
-| `PLURAL_RELAY_URL` | `wss://relay.plrl.host` | For development and tests only: a local relay to use instead of ours. `--local` keeps a room off any relay |
+| `PLURAL_RELAY_URL` | `wss://relay.plrl.host` | For development and tests only: a relay on this computer (`localhost`, `*.localhost`, `*.localtest.me`) to use instead of ours; any other is refused. `--local` keeps a room off any relay |
 | `PLURAL_ADMISSION` | `approve` | `approve`: the host lets in everyone who uses the room link; `open`: anyone with it goes in at once |
 | `PLURAL_JOIN_TIMEOUT_S` | `120` | Seconds before an unanswered request to join lapses |
 | `PLURAL_MAX_PENDING_JOINS` | `5` | People who may wait to be let in at once |

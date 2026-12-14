@@ -1,7 +1,7 @@
 // Reading what someone pasted to join a session. People share Plural links three ways: the room's
 // own address (wss://…), the web app's address with the room in #join=, or the command line
 // `plural join <link>`. All three come down to one JoinLink.
-import { parseLink, type JoinLink } from "@plural/client";
+import { ForeignRelay, parseLink, type JoinLink } from "@plural/client";
 
 export type Access =
   /** A one-off or reusable pass from an invite: lets the person straight in. */
@@ -89,7 +89,8 @@ export function readLink(raw: string, protocol = ""): ReadLink {
   let link: JoinLink;
   try {
     link = parseLink(text);
-  } catch {
+  } catch (error) {
+    if (error instanceof ForeignRelay) throw error;
     throw new Error("That is not a Plural link. Invite links start with wss:// or https://plrl.host.");
   }
   const host = new URL(link.url.replace(/^ws/, "http")).host;
