@@ -479,7 +479,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const people = useMemo(() => [AGENT_MENTION, ...mentionable(state, projection.meId)], [state.participants, projection.meId]);
   // Every name a message can tag here, this person's own included, so tags show in colour in the timeline.
   const mentionNames = useMemo(() => [...people.map((person) => ({ name: person.label, me: false })), ...(projection.me ? [{ name: label(state, projection.me), me: true }] : [])], [people, projection.me]);
-  const activity = activityOf(projection, feed);
+  // A new object on every render while a run goes on: kept the same while it says the same, so the timeline's memo holds.
+  const latestActivity = activityOf(projection, feed);
+  const activity = useMemo(() => latestActivity, [latestActivity?.kind, latestActivity?.text, latestActivity?.detail]);
   const running = state.run !== null;
   const prefs = usePreferences();
   const shownItems = useMemo(() => (prefs.showTools ? feed.items : feed.items.filter((item) => item.kind !== "tool")), [feed.items, prefs.showTools]);

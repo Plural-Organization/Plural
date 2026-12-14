@@ -106,12 +106,27 @@ export function showFixedCards(list: Card[]): void {
 
 // A streaming agent sends many events a second, and every card change redraws the app around it.
 const FLUSH_MS = 150;
+const ACTIVITY_STEP = 10_000;
 let timer: ReturnType<typeof setTimeout> | null = null;
+
+// Each card's serialized form at the last flush: a card that did not change keeps its object, and when none changed
+// nobody is woken. Every token of a streaming agent ends up here, and the whole app listens.
+let written = new Map<string, string>();
 
 function flush(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
-  cards = fixed ?? targets.map(cardOf);
+  const previous = new Map(cards.map((card) => [card.room, card]));
+  const texts = new Map<string, string>();
+  const next = (fixed ?? targets.map(cardOf)).map((card) => {
+    const text = JSON.stringify(card);
+    texts.set(card.room, text);
+    const before = previous.get(card.room);
+    return before !== undefined && written.get(card.room) === text ? before : card;
+  });
+  written = texts;
+  if (next.length === cards.length && next.every((card, index) => card === cards[index])) return;
+  cards = next;
   listeners.forEach((listener) => listener());
 }
 
@@ -195,10 +210,11 @@ function ensureWatcher(target: Target): void {
       for await (const event of client.events()) {
         if (!alive) return;
         follow(watcher, event);
+        // Typing, a cursor or a selection changes no card: only other events are worked out again.
         if (event.type !== "participant.typing" && event.type !== "participant.cursor" && event.type !== "participant.selected") {
           touched.set(target.room, Date.now());
+          changed();
         }
-        changed();
       }
     } catch {
       // The room refused the watcher (a host restarting, a newer version, a pass not valid yet).
@@ -245,7 +261,8 @@ function cardOf(target: Target): Card {
     questions: [],
     joins: [],
     isHost: target.kind === "hosted",
-    lastActivity: Math.max(target.updatedAt, touched.get(target.room) ?? 0),
+    // To the 10 s: the cards say "a minute ago", and a card that moved on every token would redraw the app on each.
+    lastActivity: Math.max(target.updatedAt, Math.floor((touched.get(target.room) ?? 0) / ACTIVITY_STEP) * ACTIVITY_STEP),
     context: null,
     askedBy: null,
     lastPrompt: null,
