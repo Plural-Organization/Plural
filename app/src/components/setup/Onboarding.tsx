@@ -68,7 +68,7 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
           ))}
         </ol>
         {engineReady && step !== "done" ? (
-          <Button size="xs" variant="ghost-muted" className="no-drag absolute end-4" onClick={onFinish}>
+          <Button size="xs" variant="ghost-muted" className="no-drag absolute end-[calc(100vw-env(titlebar-area-width,100vw)-env(titlebar-area-x,0px)+1rem)]" onClick={onFinish}>
             {t("Skip setup")} <ArrowRightIcon />
           </Button>
         ) : null}
