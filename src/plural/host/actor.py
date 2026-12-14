@@ -998,7 +998,12 @@ class SessionActor:
             else:
                 await self._dispatch(connection, envelope.token, command)
         except ValidationError as error:
-            info = ErrorInfo(code=ErrorCode.INVALID, message=str(error.errors(include_url=False)))
+            # Where and what, never the value: a refused 40 000 character prompt is not sent back.
+            problems = (
+                f"{'.'.join(str(part) for part in problem['loc'])}: {problem['msg']}"
+                for problem in error.errors(include_url=False, include_input=False)
+            )
+            info = ErrorInfo(code=ErrorCode.INVALID, message="; ".join(problems))
             self._publisher.ack(connection, envelope.id, info)
         except (DomainError, ProtocolError) as error:
             self._publisher.ack(connection, envelope.id, error.info())

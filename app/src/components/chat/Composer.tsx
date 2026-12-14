@@ -1,7 +1,7 @@
 // The prompt box: T3 Code's composer surface (https://github.com/pingdotgg/t3code, MIT License)
 // around Plural's input, with / commands and @ mentions from @plural/client.
 import { sendsOnEnter, usePreferences } from "~/state/preferences";
-import { historyView, jump, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
+import { historyView, jump, MAX_PROMPT_CHARS, mentionCompletions, mentionNote, NOT_BROWSING, remember, withQuote, type Mentionable, type ProposalView, type Role, type Step } from "@plural/client";
 import { ArrowUpIcon, FileTextIcon, MicIcon, PaperclipIcon, QuoteIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "~/i18n";
@@ -213,12 +213,20 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
   };
 
   const filesBusy = attachments?.busy ?? false;
-  const canSend = (value.trim() !== "" || quotes.length > 0 || pastes.length > 0 || (attachments?.ready ?? 0) > 0) && disabled === null && !filesBusy && !listening;
+  // What was pasted aside goes after what is typed, so a short ask reads first.
+  const typed = [value.trim(), ...pastes.map((item) => item.text.replace(/\s+$/, ""))].filter((part) => part !== "").join("\n\n");
+  const text = (quotes.reduce((draft, item) => withQuote(draft, item.text), "") + typed).trim();
+  // The host refuses a longer prompt; it is stopped here, before the words could be lost.
+  const tooLong = text.length > MAX_PROMPT_CHARS;
+  const canSend = (value.trim() !== "" || quotes.length > 0 || pastes.length > 0 || (attachments?.ready ?? 0) > 0) && disabled === null && !filesBusy && !listening && !tooLong;
+  // Pasted text past what a prompt holds goes to the agent as a file instead, as Claude does.
+  const pastesToFile = () => {
+    if (attachments === undefined || pastes.length === 0) return;
+    attachments.add([new File([pastes.map((item) => item.text).join("\n\n")], "pasted-text.txt", { type: "text/plain" })]);
+    setPastes([]);
+  };
   const submit = () => {
-    // What was pasted aside goes after what is typed, so a short ask reads first.
-    const typed = [value.trim(), ...pastes.map((item) => item.text.replace(/\s+$/, ""))].filter((part) => part !== "").join("\n\n");
-    const text = (quotes.reduce((draft, item) => withQuote(draft, item.text), "") + typed).trim();
-    if ((text === "" && (attachments?.ready ?? 0) === 0) || disabled !== null || filesBusy || listening) return;
+    if ((text === "" && (attachments?.ready ?? 0) === 0) || disabled !== null || filesBusy || listening || tooLong) return;
     if (!onSubmit(text)) return;
     setQuotes([]);
     setPastes([]);
@@ -441,6 +449,16 @@ export function Composer({ draftKey, role, people, commands, placeholder, disabl
                     );
                   })}
                 </ul>
+              ) : null}
+              {tooLong ? (
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-2 text-xs text-destructive-foreground" role="alert">
+                  <span>{t("Too long to send: {count} of {max} characters", { count: text.length.toLocaleString(), max: MAX_PROMPT_CHARS.toLocaleString() })}</span>
+                  {attachments !== undefined && pastes.length > 0 ? (
+                    <Button size="xs" variant="outline" onClick={pastesToFile}>
+                      {t("Attach as a file")}
+                    </Button>
+                  ) : null}
+                </p>
               ) : null}
               <VoiceStrip voice={voice} onOpenSettings={onOpenSettings} />
               {editing !== null ? <p className="px-4 pt-2.5 text-xs text-muted-foreground">{t("Editing the proposal · Enter sends it to the agent, Esc cancels")}</p> : null}

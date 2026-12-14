@@ -171,6 +171,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
   const files = extras?.filesOf(item.id) ?? (item.files ?? []).map((name, index): FileRef => ({ id: `${item.id}:${index}`, name, size: null, image: false, url: null, missing: false }));
   const fetch = extras?.fetch ?? (() => undefined);
   const [whole, setWhole] = useState(false);
+  const bubble = useRef<HTMLDivElement>(null);
   const editing = mine && item.via == null ? (extras?.editing ?? null) : null;
   const pending = editing?.pending?.promptId === item.id ? editing.pending : null;
   const text = item.full ?? item.text;
@@ -199,9 +200,9 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
   return (
     <div className={cn("group flex flex-col gap-1.5", mine ? "items-end" : "items-start")} data-prompt-id={item.id}>
       {!mine ? (
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <Avatar name={item.name} participant={item.participantId} />
-          <span className="font-medium text-foreground/80">{item.name}</span>
+          <span className="min-w-0 truncate font-medium text-foreground/80" title={item.name}>{item.name}</span>
           {item.role !== "host" ? <span className="text-guest-foreground">{t("guest")}</span> : null}
           {item.viaProposal ? <span>· {t("approved by the host")}</span> : null}
           {item.viaInbox ? <span>· {t("from the host's inbox")}</span> : null}
@@ -219,6 +220,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
             pending && "opacity-70",
           )}
           data-user-message-bubble=""
+          ref={bubble}
         >
           {item.via ? <span className={cn("flex", shownText.trim() !== "" && "mb-1.5")}><CommandChip via={item.via} /></span> : null}
           {shownText.trim() === "" ? null : longMessage(shownText) && !whole ? (
@@ -230,8 +232,16 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
             <MessageText text={shownText} anchor={item.id} names={extras?.names} />
           )}
           {longMessage(shownText) ? (
-            <button type="button" onClick={() => setWhole((now) => !now)} className="mt-1 text-xs font-medium text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
-              {whole ? t("Show less") : t("Show all {count} {count:line|lines}", { count: shownText.split("\n").length })}
+            <button
+              type="button"
+              onClick={() => {
+                // Folding a message read to its end would leave the view far below it, or pin it to the
+                // feed's end: its top comes into view first, then it folds under the reader.
+                if (whole && (bubble.current?.getBoundingClientRect().top ?? 0) < 0) bubble.current?.scrollIntoView({ block: "start" });
+                setWhole(!whole);
+              }}
+              className="mt-1 text-xs font-medium text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+              {whole ? t("Show less") : shownText.split("\n").length > 14 ? t("Show all {count} {count:line|lines}", { count: shownText.split("\n").length }) : t("Show more")}
             </button>
           ) : null}
         </div>

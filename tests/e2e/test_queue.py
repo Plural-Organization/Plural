@@ -4,6 +4,7 @@ import pytest
 
 from plural.client.connection import CommandRejected
 from plural.protocol.commands import (
+    MAX_PROMPT_CHARS,
     ApprovalRespond,
     PromptSubmit,
     QueueCancel,
@@ -131,3 +132,14 @@ async def test_a_prompt_during_an_idle_session_is_never_queued(session: Session)
     guest = await session.guest("Alia")
     await guest.client.send(PromptSubmit(text="hello"))
     assert guest.client.projection.state.queue == ()
+
+
+async def test_a_prompt_past_the_limit_is_refused_without_its_text(session: Session) -> None:
+    owner = await session.owner()
+    text = "x" * (MAX_PROMPT_CHARS + 1)
+    with pytest.raises(CommandRejected) as rejected:
+        # Built without checks, as a client that does not know the limit sends it.
+        await owner.client.send(PromptSubmit.model_construct(text=text))
+    assert rejected.value.error.code is ErrorCode.INVALID
+    assert str(MAX_PROMPT_CHARS) in rejected.value.error.message
+    assert len(rejected.value.error.message) < 300
