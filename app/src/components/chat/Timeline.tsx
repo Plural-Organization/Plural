@@ -357,14 +357,15 @@ function useDisclosure(): Disclosure {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const isOpen = useCallback((id: string, initial = false) => open[id] ?? initial, [open]);
   const toggle = useCallback((id: string, initial = false) => setOpen((current) => ({ ...current, [id]: !(current[id] ?? initial) })), []);
-  return { isOpen, toggle };
+  // One object until something opens or shuts, so the rows memoised on it hold.
+  return useMemo(() => ({ isOpen, toggle }), [isOpen, toggle]);
 }
 
 /** A tool row under `rows`. A failed one starts open, so its error shows without a click, unless
  * `failOpen` is false: a failure the agent went past in an earlier turn waits for the click. */
 function toolRow(item: Item<"tool">, rows: Disclosure, failOpen = true): ReactNode {
   const initial = failOpen && item.status === "failed";
-  return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id, initial)} onToggle={() => rows.toggle(item.id, initial)} />;
+  return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id, initial)} initial={initial} onToggle={rows.toggle} />;
 }
 
 // A failed step shows the end of what it printed, where the error is.
@@ -406,7 +407,7 @@ function ReadOutput({ lines, file }: { lines: { numbers: (string | null)[]; code
   );
 }
 
-const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"tool">; open: boolean; onToggle: () => void }) {
+const ToolRow = memo(function ToolRow({ item, open, initial = false, onToggle }: { item: Item<"tool">; open: boolean; initial?: boolean; onToggle: Disclosure["toggle"] }) {
   const Icon = toolIcon(item.call.name);
   const body = item.status === "running" ? item.live : item.diff ?? item.output;
   // An edit's change, whether the host sent it as a diff or the tool wrote one as its output.
@@ -434,7 +435,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
         type="button"
         disabled={!canOpen}
         aria-expanded={canOpen ? open : undefined}
-        onClick={onToggle}
+        onClick={() => onToggle(item.id, initial)}
         className={cn(
           "group/work flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150",
           "enabled:hover:bg-foreground/4 enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
@@ -522,7 +523,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
  * stays a row of its own. */
 const MIN_FOLDED = 2;
 
-const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: { items: Item<"tool">[]; unfolded: boolean; onUnfold: () => void; rows: Disclosure }) {
+const WorkGroup = memo(function WorkGroup({ id, items, unfolded, onUnfold, rows }: { id: string; items: Item<"tool">[]; unfolded: boolean; onUnfold: Disclosure["toggle"]; rows: Disclosure }) {
   const regionId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const folding = useRef(false);
@@ -551,7 +552,7 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
           aria-controls={regionId}
           onClick={() => {
             folding.current = unfolded;
-            onUnfold();
+            onUnfold(id);
           }}
           className={cn("flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left text-[13px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", unfolded && "text-foreground")}
         >
@@ -570,13 +571,15 @@ const WorkGroup = memo(function WorkGroup({ items, unfolded, onUnfold, rows }: {
       {items.slice(canFold ? foldable : 0).map(row)}
     </div>
   );
-}, (a, b) => a.unfolded === b.unfolded && a.items.length === b.items.length && a.items.every((item, index) => item === b.items[index] && a.rows.isOpen(item.id, item.status === "failed") === b.rows.isOpen(item.id, item.status === "failed")));
+}, (a, b) => a.id === b.id && a.unfolded === b.unfolded && a.items.length === b.items.length && a.items.every((item, index) => item === b.items[index] && a.rows.isOpen(item.id, item.status === "failed") === b.rows.isOpen(item.id, item.status === "failed")));
 
 /** What a finished turn did, in one line that names the files it changed (2 at most) and counts
  * the rest: "Edited Timeline.tsx, work.ts +1 · read 3 files, ran 2 commands · +14 −3". The line
  * wraps instead of cutting, so the files stay readable in a narrow window. The agent's words
  * between its steps fold in with them; a failed step stays out, open on its error. */
-function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem[]; unfolded: boolean; onUnfold: () => void; rows: Disclosure; render: (item: FeedItem) => ReactNode }) {
+// Memoised on its steps one by one: the fold is rebuilt on every render of the timeline, a token
+// of the reply below it included, and what it shows changes only with them.
+const TurnFold = memo(function TurnFold({ id, steps, unfolded, onUnfold, rows, render }: { id: string; steps: FeedItem[]; unfolded: boolean; onUnfold: Disclosure["toggle"]; rows: Disclosure; render: (item: FeedItem) => ReactNode }) {
   const regionId = useId();
   const tools = steps.filter((item): item is Item<"tool"> => item.kind === "tool");
   const work = tools.filter((item) => !breaksWork(item));
@@ -613,7 +616,7 @@ function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem
         type="button"
         aria-expanded={unfolded}
         aria-controls={regionId}
-        onClick={onUnfold}
+        onClick={() => onUnfold(id)}
         className="group/work flex min-h-7 w-full min-w-0 items-start gap-2 rounded-md px-1 py-1 text-left text-[13px] leading-5 text-muted-foreground outline-none transition-colors duration-150 hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex h-5 w-4 shrink-0 items-center justify-center">
@@ -653,7 +656,7 @@ function TurnFold({ steps, unfolded, onUnfold, rows, render }: { steps: FeedItem
       {!unfolded && standing.length > 0 ? <div className="flex min-w-0 flex-col">{standing.map((item) => toolRow(item, rows, item === endedOn))}</div> : null}
     </div>
   );
-}
+}, (a, b) => a.id === b.id && a.unfolded === b.unfolded && a.rows === b.rows && a.render === b.render && a.steps.length === b.steps.length && a.steps.every((item, index) => item === b.steps[index]));
 
 /** A task the agent handed to a teammate's agent, shown as that agent: who it is, what it was
  * asked, its steps while it works on their computer, and its report as its own message. */
@@ -884,7 +887,7 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
     }
     case "tool":
       if (item.call.name === "agent") return <SubAgentRow key={item.id} item={item} />;
-      if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={() => rows.toggle(item.id)} />;
+      if (item.call.name === "ask_user") return <ToolRow key={item.id} item={item} open={rows.isOpen(item.id)} onToggle={rows.toggle} />;
       return <TeammateRow key={item.id} item={item} />;
     case "chat":
       return <ChatRow key={item.id} item={item} onReply={extras?.reply ?? null} names={extras?.names} />;
@@ -956,14 +959,15 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
   const long = items.length > 40;
   const wrap = (key: string, node: ReactNode) => <div key={key} className={long ? "tl-row" : undefined}>{node}</div>;
   // Inside a folded turn a failure waits for a click: the line above already counts it.
-  const render = (item: FeedItem, failOpen = true) => (item.kind === "tool" && !breaksWork(item) ? toolRow(item, tools, failOpen) : row(item, meId, tools, branching, extras));
+  const render = useCallback((item: FeedItem, failOpen = true) => (item.kind === "tool" && !breaksWork(item) ? toolRow(item, tools, failOpen) : row(item, meId, tools, branching, extras)), [meId, tools, branching, extras]);
+  const folded = useCallback((item: FeedItem) => <div key={item.id}>{render(item, false)}</div>, [render]);
   // A turn shown open: consecutive tool calls read as one block of work, tight together.
   const openRows = (list: FeedItem[]): ReactNode[] => {
     const made: ReactNode[] = [];
     let block: Item<"tool">[] = [];
     const close = () => {
       const first = block[0];
-      if (first !== undefined) made.push(wrap(`work:${first.id}`, <WorkGroup items={block} unfolded={groups.isOpen(first.id)} onUnfold={() => groups.toggle(first.id)} rows={tools} />));
+      if (first !== undefined) made.push(wrap(`work:${first.id}`, <WorkGroup id={first.id} items={block} unfolded={groups.isOpen(first.id)} onUnfold={groups.toggle} rows={tools} />));
       block = [];
     };
     for (const item of list) {
@@ -1002,7 +1006,7 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
     const lone = steps.length === 1 && steps[0]!.kind === "tool" ? steps[0]! : null;
     if (steps.length === 0) rows[at] = null;
     else if (lone !== null) rows[at] = wrap(`step:${lone.id}`, render(lone));
-    else rows[at] = wrap(`turn:${id}`, <TurnFold steps={steps} unfolded={groups.isOpen(`turn:${id}`)} onUnfold={() => groups.toggle(`turn:${id}`)} rows={tools} render={(item) => <div key={item.id}>{render(item, false)}</div>} />);
+    else rows[at] = wrap(`turn:${id}`, <TurnFold id={`turn:${id}`} steps={steps} unfolded={groups.isOpen(`turn:${id}`)} onUnfold={groups.toggle} rows={tools} render={folded} />);
     if (reply) {
       const made = row(reply, meId, tools, branching, extras);
       if (made !== null) rows.push(wrap(`row:${reply.id}`, made));
@@ -1012,7 +1016,7 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
   let run: Item<"tool">[] = [];
   const flush = () => {
     const first = run[0];
-    if (first !== undefined) rows.push(wrap(`work:${first.id}`, <WorkGroup items={run} unfolded={groups.isOpen(first.id)} onUnfold={() => groups.toggle(first.id)} rows={tools} />));
+    if (first !== undefined) rows.push(wrap(`work:${first.id}`, <WorkGroup id={first.id} items={run} unfolded={groups.isOpen(first.id)} onUnfold={groups.toggle} rows={tools} />));
     run = [];
   };
   items.forEach((original, index) => {

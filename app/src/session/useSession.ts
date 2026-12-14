@@ -129,6 +129,9 @@ export interface Session extends SessionView {
   close: () => void;
 }
 
+// How long a change waits for a frame before the listeners hear of it anyway (a hidden window).
+const FLUSH_FALLBACK_MS = 100;
+
 export class SessionStore {
   private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
   private readonly asked = new Set<string>();
@@ -433,9 +436,22 @@ export class SessionStore {
   readonly address = (): string | null => this.client?.address ?? null;
 
   private update(changes: Partial<SessionView>): void {
+    // The view is current at once (callers read it back); only the listeners wait for the next frame.
     this.view = { ...this.view, ...changes };
-    this.listeners.forEach((listener) => listener());
+    if (this.flushing !== null) return;
+    // A streaming reply sends many events a frame: one render per frame. A hidden window gets no
+    // frames, so a timer stands in and mission control and the tray still hear of the change.
+    const flush = () => {
+      if (this.flushing === null) return;
+      if (this.flushing.frame !== null) cancelAnimationFrame(this.flushing.frame);
+      clearTimeout(this.flushing.timer);
+      this.flushing = null;
+      this.listeners.forEach((listener) => listener());
+    };
+    this.flushing = { frame: typeof requestAnimationFrame === "function" ? requestAnimationFrame(flush) : null, timer: setTimeout(flush, FLUSH_FALLBACK_MS) };
   }
+
+  private flushing: { frame: number | null; timer: ReturnType<typeof setTimeout> } | null = null;
 
   private fatal = false;
   private viaChannel = false;

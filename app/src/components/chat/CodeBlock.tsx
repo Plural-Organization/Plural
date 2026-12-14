@@ -1,7 +1,7 @@
 // Code as people read it in an editor: its language or file on top, a copy button, colours for its
 // tokens in the app's light and dark theme, and long lines that scroll rather than wrap.
 import { CheckIcon, CopyIcon, FileCodeIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import type { Token } from "~/lib/diff";
 import { cn } from "~/lib/utils";
@@ -78,7 +78,8 @@ interface CodeBlockProps {
   className?: string;
 }
 
-export function CodeBlock({ code, lang = "", file, streaming = false, className }: CodeBlockProps) {
+// Memoised: a streaming reply redraws its markdown per token, and the blocks already written stay as they are.
+export const CodeBlock = memo(function CodeBlock({ code, lang = "", file, streaming = false, className }: CodeBlockProps) {
   const tokens = useHighlight(code, file ?? (lang || null), !streaming);
   const lines = code.split("\n");
   const slash = file === undefined ? -1 : file.lastIndexOf("/");
@@ -109,4 +110,4 @@ export function CodeBlock({ code, lang = "", file, streaming = false, className 
       </pre>
     </div>
   );
-}
+});
