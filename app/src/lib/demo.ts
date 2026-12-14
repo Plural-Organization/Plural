@@ -121,6 +121,7 @@ function cardOf(room: SharedRoom, mine: boolean, owner: string): Card {
     context: rand(),
     askedBy: null,
     lastPrompt: status === "idle" ? "Make the tests pass" : null,
+    run: status === "running" || status === "approval" || status === "question" ? { id: `${room.id}-run`, mine: mine } : null,
   };
 }
 
