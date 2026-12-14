@@ -1,8 +1,11 @@
 // Every session at a glance: what each agent does, and what waits for this person, answerable
 // from the card. Data comes from state/mission.ts.
-import { displayName, type ApprovalView, type JoinRequestView, type Participant, type QuestionView } from "@plural/client";
+import { displayName, type ApprovalView, type JoinRequestView, type Participant, type QuestionView, type SharedRoom } from "@plural/client";
 import { CircleHelpIcon, DoorOpenIcon, FolderIcon, FolderPlusIcon, LinkIcon, MessageSquareIcon, ShieldAlertIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { PersonAvatar } from "./hub/people";
+import { OrgFace } from "./OrgRail";
+import { useHomes } from "~/state/roomHomes";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { agoPhrase, shell } from "~/platform";
@@ -26,7 +29,19 @@ export function MissionControl({
   onClone,
   onJoin,
   onQuickPrompt,
+  hub: shared,
+  channel = null,
+  organizations = [],
+  current = null,
 }: {
+  /** Every organization of this account, to see what waits across all of them. */
+  organizations?: MissionOrg[];
+  /** The organization in view, whose channels `hub` carries. */
+  current?: string | null;
+  /** The organization in view: its channels and rooms, to filter by channel and to show the rooms not joined here (ADR 0040). */
+  hub?: MissionHub;
+  /** The channel to show first; null for all. */
+  channel?: string | null;
   mac: boolean;
   onClose: () => void;
   onOpen: (card: Card) => void;
@@ -36,7 +51,35 @@ export function MissionControl({
   onQuickPrompt: () => void;
 }) {
   const places = useRef(new Map<string, number>());
-  const cards = keepPlaces(useMission(), places.current);
+  const every = keepPlaces(useMission(), places.current);
+  const [filter, setFilter] = useState<string | null>(channel);
+  // Null: every organization. Opened on a channel it starts in that channel's organization.
+  // With one organization there is nothing to pick between: everything is in view.
+  const [scope, setScope] = useState<string | null>(channel === null || organizations.length <= 1 ? null : current);
+  const homes = useHomes();
+  const pickScope = (next: string | null) => {
+    setScope(next);
+    setFilter(null);
+  };
+  const [group, setGroup] = useState<"status" | "person">(() => (localStorage.getItem(GROUPING) === "person" ? "person" : "status"));
+  const pickGroup = (next: "status" | "person") => {
+    setGroup(next);
+    try {
+      localStorage.setItem(GROUPING, next);
+    } catch {
+      // Only the choice is forgotten.
+    }
+  };
+  const listedRoom = new Map((shared?.rooms ?? []).map((room) => [room.id, room]));
+  const inScope = scope === null ? every : every.filter((card) => homes[card.room] === scope);
+  const cards = filter === null ? inScope : inScope.filter((card) => listedRoom.get(card.room)?.channel_id === filter);
+  const orgOf = new Map(organizations.map((item) => [item.id, item]));
+  const channels = shared !== undefined && (scope === null ? organizations.length <= 1 : scope === current) ? shared.channels : [];
+  // The channel's rooms this computer is not in: shown so the whole channel is seen here, opened as from the channel.
+  const outside = filter === null ? [] : (shared?.rooms ?? []).filter((room) => room.channel_id === filter && !every.some((card) => card.room === room.id));
+  const ownerOf = (card: Card): string => listedRoom.get(card.room)?.owner_account_id ?? (card.isHost ? (shared?.me ?? "") : `host:${card.place}`);
+  const people = [...new Set(cards.map(ownerOf))].sort((a, b) => (a === shared?.me ? -1 : b === shared?.me ? 1 : 0));
+  const personName = (owner: string) => (owner === shared?.me ? t("You") : owner.startsWith("host:") ? owner.slice(5) : (shared?.nameOf(owner) ?? ""));
   // Cards come in once, when mission control opens; one that later moves to another lane does not fade in again.
   const [entering, setEntering] = useState(true);
   useEffect(() => {
@@ -94,29 +137,110 @@ export function MissionControl({
           </Button>
         </div>
       </header>
+      {organizations.length > 0 || shared !== undefined ? (
+        <div className="flex shrink-0 flex-col gap-2 border-b px-4 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {organizations.length > 1 ? (
+            <>
+              <Chip on={scope === null} onClick={() => pickScope(null)}>
+                {t("All organizations")}
+                <Waiting count={waitingCount(every)} />
+              </Chip>
+              {organizations.map((item) => (
+                <Chip key={item.id} on={scope === item.id} onClick={() => pickScope(item.id)}>
+                  <span className="-ms-1 flex size-4 items-center justify-center overflow-hidden rounded-[5px] bg-foreground/10 text-[8px] font-semibold">
+                    <OrgFace name={item.name} logo={item.logo} />
+                  </span>
+                  {item.name}
+                  <Waiting count={waitingCount(every.filter((card) => homes[card.room] === item.id))} />
+                </Chip>
+              ))}
+            </>
+          ) : null}
+          <div role="radiogroup" aria-label={t("Group by")} className="ms-auto flex rounded-lg bg-muted p-0.5">
+            {(["status", "person"] as const).map((choice) => (
+              <button key={choice} type="button" role="radio" aria-checked={group === choice} onClick={() => pickGroup(choice)} className={cn("h-6 rounded-md px-2.5 text-xs text-muted-foreground", group === choice && "bg-background text-foreground shadow-xs")}>
+                {choice === "status" ? t("By status") : t("By person")}
+              </button>
+            ))}
+          </div>
+        </div>
+        {channels.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Chip on={filter === null} onClick={() => setFilter(null)}>
+              {t("All channels")}
+            </Chip>
+            {channels.map((item) => (
+              <Chip key={item.id} on={filter === item.id} onClick={() => setFilter(item.id)}>
+                #{item.name}
+              </Chip>
+            ))}
+          </div>
+        ) : null}
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {cards.length === 0 ? (
+        {cards.length === 0 && outside.length === 0 ? (
           <Empty onOpenFolder={onOpenFolder} onClone={onClone} onJoin={onJoin} />
         ) : (
           <div className={cn("mx-auto flex max-w-[90rem] flex-col gap-6 p-4", mac && "pb-6")}>
-            {LANES.map((lane) => {
-              const inLane = cards.filter((card) => lane.statuses.includes(card.status));
-              if (inLane.length === 0) return null;
-              return (
-                <section key={lane.id} aria-labelledby={`lane-${lane.id}`} className="flex flex-col gap-2.5">
-                  <h2 id={`lane-${lane.id}`} className="flex items-center gap-2 px-0.5 text-xs font-medium text-muted-foreground">
-                    <span className={cn("size-1.5 rounded-full", lane.dot)} />
-                    {t(lane.label)}
-                    <span className="tabular-nums text-muted-foreground/70">{inLane.length}</span>
-                  </h2>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-3">
-                    {inLane.map((card) => (
-                      <SessionCard key={card.room} card={card} index={entering ? cards.indexOf(card) : null} onOpen={() => onOpen(card)} />
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
+            {group === "status"
+              ? LANES.map((lane) => {
+                  const inLane = cards.filter((card) => lane.statuses.includes(card.status));
+                  if (inLane.length === 0) return null;
+                  return (
+                    <section key={lane.id} aria-labelledby={`lane-${lane.id}`} className="flex flex-col gap-2.5">
+                      <h2 id={`lane-${lane.id}`} className="flex items-center gap-2 px-0.5 text-xs font-medium text-muted-foreground">
+                        <span className={cn("size-1.5 rounded-full", lane.dot)} />
+                        {t(lane.label)}
+                        <span className="tabular-nums text-muted-foreground/70">{inLane.length}</span>
+                      </h2>
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-3">
+                        {inLane.map((card) => (
+                          <SessionCard key={card.room} card={card} org={scope === null ? orgOf.get(homes[card.room] ?? "") : undefined} index={entering ? cards.indexOf(card) : null} onOpen={() => onOpen(card)} />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })
+              : people.map((owner) => {
+                  const theirs = cards.filter((card) => ownerOf(card) === owner);
+                  return (
+                    <section key={owner} aria-label={personName(owner)} className="flex flex-col gap-2.5">
+                      <h2 className="flex items-center gap-2 px-0.5 text-xs font-medium text-muted-foreground">
+                        {/* A host known only by name (a room outside the organization in view) still gets a face from that name. */}
+                        <PersonAvatar profile={undefined} account={owner} name={personName(owner)} size={18} />
+                        {personName(owner)}
+                        <span className="tabular-nums text-muted-foreground/70">{theirs.length}</span>
+                      </h2>
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-3">
+                        {theirs.map((card) => (
+                          <SessionCard key={card.room} card={card} org={scope === null ? orgOf.get(homes[card.room] ?? "") : undefined} index={entering ? cards.indexOf(card) : null} onOpen={() => onOpen(card)} />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+            {outside.length > 0 && shared !== undefined ? (
+              <section aria-labelledby="lane-outside" className="flex flex-col gap-2.5">
+                <h2 id="lane-outside" className="flex items-center gap-2 px-0.5 text-xs font-medium text-muted-foreground">
+                  {t("Others in this channel")}
+                  <span className="tabular-nums text-muted-foreground/70">{outside.length}</span>
+                </h2>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-2">
+                  {outside.map((room) => (
+                    <button key={room.id} type="button" onClick={() => shared.onOpenRoom(room)} className="flex min-w-0 items-center gap-2.5 rounded-xl bg-card/60 px-3 py-2.5 text-start ring-1 ring-foreground/8 hover:bg-card hover:ring-foreground/14">
+                      <PersonAvatar profile={undefined} account={room.owner_account_id} name={shared.nameOf(room.owner_account_id)} size={22} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{room.title ?? t("New session")}</span>
+                        <span className="block truncate text-2xs text-muted-foreground">{[shared.nameOf(room.owner_account_id), room.status === "running" || room.status === "waiting" ? room.activity || t("Running") : t(room.status)].filter(Boolean).join(" · ")}</span>
+                      </span>
+                      <span className={cn("size-1.5 shrink-0 rounded-full", room.status === "running" || room.status === "waiting" ? "bg-success" : room.status === "offline" ? "bg-muted-foreground/30" : "bg-muted-foreground/60")} />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
           </div>
         )}
       </div>
@@ -151,6 +275,35 @@ function Empty({ onOpenFolder, onClone, onJoin }: { onOpenFolder: () => void; on
   );
 }
 
+const GROUPING = "plural.mission.grouping";
+
+/** What mission control knows of the organization in view. */
+export interface MissionHub {
+  me: string;
+  channels: { id: string; name: string }[];
+  rooms: SharedRoom[];
+  nameOf: (account: string) => string;
+  onOpenRoom: (room: SharedRoom) => void;
+}
+
+export interface MissionOrg {
+  id: string;
+  name: string;
+  logo: string | null;
+}
+
+function Waiting({ count }: { count: number }) {
+  return count > 0 ? <span className="-me-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] font-semibold text-black tabular-nums">{count}</span> : null;
+}
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className={cn("flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs ring-1 ring-border text-muted-foreground hover:text-foreground", on && "bg-accent text-foreground ring-transparent")}>
+      {children}
+    </button>
+  );
+}
+
 /** Cards sit in lanes by what they need: you first, then work in progress, then the rest. */
 const LANES: { id: string; label: string; dot: string; statuses: Status[] }[] = [
   { id: "you", label: "Waiting for you", dot: "bg-warning", statuses: ["approval", "question", "join"] },
@@ -169,7 +322,7 @@ const STATUS: Record<Status, { label: string; dot: string }> = {
   offline: { label: "Offline", dot: "bg-transparent ring-1 ring-inset ring-muted-foreground/50" },
 };
 
-function SessionCard({ card, index, onOpen }: { card: Card; index: number | null; onOpen: () => void }) {
+function SessionCard({ card, org, index, onOpen }: { card: Card; org?: MissionOrg; index: number | null; onOpen: () => void }) {
   const status = card.status === "idle" && card.lastPrompt === null ? { ...STATUS.idle, label: "New" } : STATUS[card.status];
   const needsYou = card.status === "approval" || card.status === "question" || card.status === "join";
   const when = agoPhrase(new Date(card.lastActivity).toISOString());
@@ -190,6 +343,15 @@ function SessionCard({ card, index, onOpen }: { card: Card; index: number | null
       <div className="flex items-center gap-2 text-2xs">
         <span className={cn("size-1.5 shrink-0 rounded-full", status.dot)} />
         <span className={cn("font-medium", needsYou ? "text-foreground" : "text-muted-foreground")}>{t(status.label)}</span>
+        {org !== undefined ? (
+          <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+            <span aria-hidden>·</span>
+            <span className="flex size-3.5 shrink-0 items-center justify-center overflow-hidden rounded-[4px] bg-foreground/10 text-[7px] font-semibold">
+              <OrgFace name={org.name} logo={org.logo} />
+            </span>
+            <span className="truncate">{org.name}</span>
+          </span>
+        ) : null}
         <span className="ms-auto text-muted-foreground tabular-nums">{when}</span>
       </div>
 

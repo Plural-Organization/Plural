@@ -17,7 +17,7 @@ export function OrgFace({ name, logo }: { name: string; logo?: Organization["log
 }
 
 /** The bar at the edge says which one is open. */
-function Tile({ label, selected, onClick, className, children }: { label: string; selected: boolean; onClick: () => void; className?: string; children: React.ReactNode }) {
+function Tile({ label, selected, onClick, className, children, badge = 0 }: { label: string; selected: boolean; onClick: () => void; className?: string; children: React.ReactNode; badge?: number }) {
   return (
     <div className="group/tile relative flex w-full shrink-0 justify-center">
       <span aria-hidden className={cn("absolute start-0 top-1/2 w-1 -translate-y-1/2 rounded-e-full bg-sidebar-foreground transition-all duration-200", selected ? "h-8" : "h-0 group-hover/tile:h-5")} />
@@ -36,11 +36,16 @@ function Tile({ label, selected, onClick, className, children }: { label: string
           {children}
         </button>
       </Tip>
+      {badge > 0 ? (
+        <span aria-hidden className="pointer-events-none absolute -top-1 end-2.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold text-black tabular-nums ring-3 ring-sidebar">
+          {badge > 99 ? "99+" : badge}
+        </span>
+      ) : null}
     </div>
   );
 }
 
-export function OrgRail({ organizations, selected, onSelect, onAdd }: { organizations: OrganizationView[]; selected: string | null; onSelect: (id: string | null) => void; onAdd: () => void }) {
+export function OrgRail({ organizations, selected, onSelect, onAdd, waiting = {} }: { organizations: OrganizationView[]; selected: string | null; onSelect: (id: string | null) => void; onAdd: () => void; /** Sessions waiting for you, by organization. */ waiting?: Record<string, number> }) {
   return (
     <nav aria-label={t("Organizations")} className="drag-region flex min-h-0 w-[4.5rem] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-[4.375rem] [scrollbar-width:none]">
       {/* The tour lights the tiles, not the empty rail under them. */}
@@ -50,7 +55,7 @@ export function OrgRail({ organizations, selected, onSelect, onAdd }: { organiza
       </Tile>
       <span className="h-px w-8 shrink-0 bg-sidebar-border" />
       {organizations.map(({ organization }) => (
-        <Tile key={organization.id} label={organization.name} selected={selected === organization.id} onClick={() => onSelect(organization.id)}>
+        <Tile key={organization.id} label={(waiting[organization.id] ?? 0) > 0 ? `${organization.name} · ${t("{count} waiting for you", { count: String(waiting[organization.id]) })}` : organization.name} selected={selected === organization.id} onClick={() => onSelect(organization.id)} badge={waiting[organization.id] ?? 0}>
           <OrgFace name={organization.name} logo={organization.logo} />
         </Tile>
       ))}

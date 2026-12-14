@@ -5,6 +5,7 @@ import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlu
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
+import { useHomes } from "./state/roomHomes";
 import { useMissionTargets } from "./state/missionBridge";
 import { AppSidebar, type Project } from "./components/AppSidebar";
 import type { HubAsk, Shareable } from "./components/HubDialogs";
@@ -51,7 +52,9 @@ import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
 import { Intro, introSeen } from "./components/Intro";
 import { adoptTour, markTour, TOUR, tourSeen } from "./lib/tour";
-import { DEMO_ACCOUNT, DEMO_ORGANIZATIONS } from "./lib/demo";
+import { DEMO_ACCOUNT, DEMO_BUSY_ORGANIZATIONS, DEMO_ORGANIZATIONS, demoCards, demoHomes, demoJoined, demoOrganization, demoPreview } from "./lib/demo";
+import { showFixedCards } from "./state/mission";
+import { noteHomes } from "./state/roomHomes";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
@@ -67,6 +70,9 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, Dia
 import { Spinner } from "./components/ui/spinner";
 import { familyOf, forgetBranch, parentOf, useBranchNotes, type Lineage } from "./lib/branches";
 import type { VersionSession } from "./lib/versions";
+import { forgetVisit, seenNow, useVisits, visit } from "./state/roomVisits";
+import { roomState, waitsForMe } from "./lib/roomState";
+import { RoomSwitcher, type SwitchRoom } from "./components/RoomSwitcher";
 import { agoPhrase, shell, folderName, reason, type Hosted, type SavedSession, type TrayAction } from "./platform";
 
 const FOLDERS_KEY = "plural.desktop.folders";
@@ -84,7 +90,12 @@ const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((
 const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
 const Tour = lazy(() => import("./components/Tour").then((module) => ({ default: module.Tour })));
 // Dev only: `?tour` opens the workspace and its tour without an engine, to look at the tour in a browser.
-const tourPreview = import.meta.env.DEV && new URLSearchParams(location.search).has("tour");
+// `?demo` does the same with a busy account and no tour (lib/demo.ts).
+const tourPreview = (import.meta.env.DEV && new URLSearchParams(location.search).has("tour")) || demoPreview;
+if (demoPreview) {
+  showFixedCards(demoCards());
+  for (const [organization, rooms] of demoHomes()) noteHomes(organization, rooms);
+}
 
 function DeferredScreen() {
   return (
@@ -192,7 +203,7 @@ export function App() {
   // The walk through the workspace follows the first setup. Someone set up before it existed is not shown it.
   const [walking, setWalking] = useState(() => {
     adoptTour(onboarded());
-    return tourPreview;
+    return tourPreview && !demoPreview;
   });
   const [intro, setIntro] = useState(() => !introSeen());
   const endIntro = useCallback(() => setIntro(false), []);
@@ -213,6 +224,8 @@ export function App() {
   }, []);
   const isJoined = (room: string | null) => room !== null && joinedList.some((item) => item.room === room);
   const [mission, setMission] = useState(false);
+  // The channel mission control was opened for, from a channel's column of sessions.
+  const [missionChannel, setMissionChannel] = useState<string | null>(null);
   const [fullScreen, setFullScreen] = useState(false);
   useEffect(() => shell().onMenu((action, detail) => action === "full-screen" && setFullScreen(detail === true)), []);
   const [quick, setQuick] = useState(false);
@@ -225,6 +238,8 @@ export function App() {
   };
   const leave = (room: string) => {
     leaveJoined(room);
+    // Gone from here: Ctrl+Tab and the recent rooms in ⌘K no longer offer it.
+    forgetVisit(room);
     forgetParked(room);
     setMounted((current) => current.filter((item) => item !== room));
     if (active === room) setActive(null);
@@ -469,10 +484,11 @@ export function App() {
   // without organizations, leaves the app as it was.
   const who = shell().can.hub && setup.account?.linked ? (setup.account.email ?? "signed in") : null;
   const polledOrganizations = useOrganizations(tourPreview ? null : who);
-  const organizations = tourPreview ? DEMO_ORGANIZATIONS : polledOrganizations;
+  const organizations = demoPreview ? DEMO_BUSY_ORGANIZATIONS : tourPreview ? DEMO_ORGANIZATIONS : polledOrganizations;
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
-  const organization = useOrganization(view?.organization.id ?? null);
+  const polledOrganization = useOrganization(demoPreview ? null : (view?.organization.id ?? null));
+  const organization = demoPreview ? demoOrganization(view?.organization.id ?? null) : polledOrganization;
   const pluralOn = usePluralOn(view?.organization.id ?? null);
   const [asking, setAsking] = useState<HubAsk | null>(null);
   // Bumped when the team's first steps are closed, so the start screen drops them.
@@ -584,6 +600,8 @@ export function App() {
     onReveal: () => {
       if (sidebarHidden) toggleSidebar();
     },
+    onRecent: (step) => recentStep(step),
+    onRecentDone: (go) => recentDone(go),
   });
   const way = (room: SharedRoom) => wayIn(room, view?.me.account_id ?? "", hosted, sessions);
   const openShared = (channel: string, room: SharedRoom) => {
@@ -592,6 +610,11 @@ export function App() {
     else if (found.kind === "join") {
       addJoined(found.link, view?.me.name || me?.name || savedName(), channel, room.title ?? undefined);
       openJoined(room.id);
+    } else {
+      // No way in from here (its host is away, or it is private): its channel shows why and offers to ask.
+      setSettings(null);
+      setMission(false);
+      setChatAt({ channel, topic: null });
     }
   };
   const shareRoom = async (channel: string, session: Shareable | null): Promise<boolean> => {
@@ -693,6 +716,10 @@ export function App() {
   const [mounted, setMounted] = useState<string[]>([]);
   useEffect(() => {
     if (active !== null && hosted.some((entry) => entry.room === active)) touch(active);
+    if (active === null) return;
+    // Opened now and seen until left: what it does while on screen is not news after.
+    visit(active);
+    return () => seenNow(active);
   }, [active]);
   // One pass, so a session list that lands late (a branch just started) cannot drop the open one.
   useEffect(() => {
@@ -759,7 +786,61 @@ export function App() {
   // Mission control, the tray and the quick prompt watch every session this app hosts or joined.
   const cards = useMissionTargets({ hosted, joined: joinedList, sessions, me: me?.name ?? "" });
   const waiting = waitingCount(cards);
-  const missionToggle = { open: mission, waiting, onToggle: () => setMission((shown) => !shown) };
+  const homes = useHomes();
+  // What waits for you in each organization, for its tile in the rail.
+  const waitingIn: Record<string, number> = {};
+  for (const card of cards) {
+    const home = homes[card.room];
+    if (home !== undefined && waitsForMe(card)) waitingIn[home] = (waitingIn[home] ?? 0) + 1;
+  }
+  // Getting back to a room from the keyboard (ADR 0040): what it is called, its state, and how to open it now.
+  const visits = useVisits();
+  const roomTarget = (room: string): (SwitchRoom & { go: () => void }) | null => {
+    const listed = organization.data ? (organization.data.channels.flatMap((channel) => (organization.data!.rooms[channel.id] ?? []).map((item) => ({ channel, item }))).find(({ item }) => item.id === room) ?? null) : null;
+    const running = hosted.find((entry) => entry.room === room);
+    const saved = sessions.find((entry) => entry.room === room);
+    const guest = joinedList.find((item) => item.room === room);
+    const go =
+      running !== undefined ? () => void open(running.folder, room)
+      : guest !== undefined ? () => openJoined(room)
+      : listed !== null && way(listed.item).kind !== "away" ? () => openShared(listed.channel.id, listed.item)
+      : saved?.workspace != null ? () => void open(saved.workspace!, room)
+      : null;
+    if (go === null) return null;
+    const title = listed?.item.title ?? (guest ? joinedTitle(guest) : titleOf(room));
+    return { id: room, title: title || t("New session"), hint: listed ? `#${listed.channel.name}` : null, state: roomState(listed?.item, cards.find((card) => card.room === room), visits.seen[room]), go };
+  };
+  const [switching, setSwitching] = useState<{ rooms: (SwitchRoom & { go: () => void })[]; picked: number } | null>(null);
+  const switchingNow = useRef(switching);
+  switchingNow.current = switching;
+  const recentStep = (step: 1 | -1): boolean => {
+    const was = switchingNow.current;
+    if (was !== null) {
+      const next = { ...was, picked: (was.picked + step + was.rooms.length) % was.rooms.length };
+      switchingNow.current = next;
+      setSwitching(next);
+      return true;
+    }
+    // A room that cannot be opened now (its organization still loading, its host away) is passed over, not forgotten.
+    const rooms = visits.recent.flatMap((room) => {
+      const target = roomTarget(room);
+      return target ? [target] : [];
+    }).slice(0, 9);
+    if (rooms.length === 0) return false;
+    // The one on screen is first, so the first step lands on the one before it.
+    const here = rooms[0]!.id === active;
+    const next = { rooms, picked: here ? (step > 0 ? Math.min(1, rooms.length - 1) : rooms.length - 1) : step > 0 ? 0 : rooms.length - 1 };
+    switchingNow.current = next;
+    setSwitching(next);
+    return true;
+  };
+  const recentDone = (go: boolean) => {
+    const was = switchingNow.current;
+    switchingNow.current = null;
+    setSwitching(null);
+    if (go && was !== null) was.rooms[was.picked]?.go();
+  };
+  const missionToggle = { open: mission, waiting, onToggle: () => (setMissionChannel(null), setMission((shown) => !shown)) };
   const openCard = (card: Card) => {
     if (card.kind === "joined") openJoined(card.room);
     else void open(hosted.find((entry) => entry.room === card.room)?.folder ?? "", card.room);
@@ -768,12 +849,13 @@ export function App() {
   missionAction.current = (action, detail) => {
     if (action === "mission") {
       setSettings(null);
+      setMissionChannel(null);
       setMission((shown) => !shown);
     } else if (action === "quick-prompt") {
       setQuick(true);
     } else if (action === "tray") {
       const picked = detail as TrayAction;
-      if (picked.action === "mission") setMission(true);
+      if (picked.action === "mission") (setMissionChannel(null), setMission(true));
       else if (picked.action === "quick") setQuick(true);
       else if (picked.action === "open") {
         const card = cards.find((item) => item.room === picked.room);
@@ -963,7 +1045,7 @@ export function App() {
           >
             <div className="flex min-h-0 flex-1">
               {organizations.data !== null ? (
-                <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={switchOrganization} onAdd={() => setAsking({ kind: "add", join: false })} />
+                <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={switchOrganization} onAdd={() => setAsking({ kind: "add", join: false })} waiting={waitingIn} />
               ) : null}
               {/* The room below is the user card's, which lies over both columns. */}
               <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem] phone:min-w-0 phone:flex-1", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
@@ -973,13 +1055,12 @@ export function App() {
                     organization={organization}
                     // A chat covers the session, so only the chat's row is marked.
                     active={chatAt === null ? active : null}
-                    joined={new Set(joinedList.map((item) => item.room))}
+                    joined={new Set([...joinedList.map((item) => item.room), ...(demoPreview ? demoJoined() : [])])}
                     width={sidebarWidth}
                     onWidth={setSidebarWidth}
-                    wayIn={way}
                     onOpen={openShared}
+                    onOpenCard={openCard}
                     onLeave={leave}
-                    onRemoveRoom={(channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => setProblem(reason(error)))}
                     onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
                     onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
                     own={own}
@@ -1075,6 +1156,23 @@ export function App() {
               onClone={chooseClone}
               onJoin={() => setJoining(true)}
               onQuickPrompt={() => setQuick(true)}
+              channel={missionChannel}
+              organizations={(organizations.data ?? []).map(({ organization: item }) => ({ id: item.id, name: item.name, logo: item.logo }))}
+              current={view?.organization.id ?? null}
+              hub={
+                view !== null && organization.data !== null
+                  ? {
+                      me: view.me.account_id,
+                      channels: organization.data.channels.map((item) => ({ id: item.id, name: item.name })),
+                      rooms: Object.values(organization.data.rooms).flat(),
+                      nameOf: memberName,
+                      onOpenRoom: (room) => {
+                        setMission(false);
+                        openShared(room.channel_id, room);
+                      },
+                    }
+                  : undefined
+              }
             />
             </Suspense>
           ) : null}
@@ -1242,6 +1340,30 @@ export function App() {
                     onEditProfile: () => setEditingProfile(true),
                     plural: pluralOn,
                   }}
+                  rooms={
+                    chatDirect === undefined
+                      ? {
+                          rooms: organization.data?.rooms[chatAt.channel] ?? [],
+                          members: organization.data?.members ?? [],
+                          me: view.me.account_id,
+                          manages: view.me.role === "owner" || view.me.role === "admin",
+                          joined: new Set(joinedList.map((item) => item.room)),
+                          active,
+                          wayIn: way,
+                          onOpen: (room) => openShared(chatAt.channel, room),
+                          onLeave: leave,
+                          onRemoveRoom: (channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => setProblem(reason(error))),
+                          onAsk: setAsking,
+                          onNew: () => newSession(chatAt.channel),
+                          onAll: () => {
+                            setSettings(null);
+                            setMissionChannel(chatAt.channel);
+                            setMission(true);
+                          },
+                          refresh: organization.refresh,
+                        }
+                      : undefined
+                  }
                 />
               </ErrorBoundary>
             </div>
@@ -1383,6 +1505,8 @@ export function App() {
         view={view}
         organized={organization.data}
         wayIn={way}
+        active={active}
+        nameOf={memberName}
         onSession={(folder, room) => void open(folder, room)}
         onJoined={openJoined}
         onRoom={openShared}
@@ -1396,7 +1520,7 @@ export function App() {
         }}
         commands={[
           ...(hosts && view !== null ? [{ label: t("New session"), run: () => newSession(null) }] : []),
-          { label: t("Mission control"), run: () => (setSettings(null), setMission(true)) },
+          { label: t("Mission control"), run: () => (setSettings(null), setMissionChannel(null), setMission(true)) },
           { label: t("Quick prompt"), run: () => setQuick(true) },
           { label: t("Join with a link"), run: () => setJoining(true) },
           ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }, { label: t("Clone from GitHub"), run: chooseClone }] : []),
@@ -1406,6 +1530,7 @@ export function App() {
       />
       {/* The engine names a page's clone by its name only, as it does a folder picked in its dialog. */}
       <CloneDialog open={cloning} onClose={() => setCloning(false)} onCloned={(cloned) => void openPicked(takePicked({ folder: cloned.folder, path: cloned.path ?? cloned.name }))} />
+      {switching !== null ? <RoomSwitcher rooms={switching.rooms} picked={switching.picked} current={active} /> : null}
       <QuickPrompt open={quick} preferred={active} onClose={() => setQuick(false)} onOpen={openCard} />
       <JoinDialog
         open={joining}

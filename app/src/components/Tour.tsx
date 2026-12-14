@@ -5,7 +5,7 @@ import { ArrowLeftIcon, ArrowRightIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { t } from "~/i18n";
-import { place, SHORTCUTS, type Box, type TourStep } from "~/lib/tour";
+import { clip, place, SHORTCUTS, type Box, type TourStep } from "~/lib/tour";
 import { LogoMark } from "./LogoMark";
 import { Button } from "./ui/button";
 
@@ -22,9 +22,19 @@ function find(step: TourStep): HTMLElement | null {
   return null;
 }
 
+/** The element as it is seen: cut to the scrolled or clipped boxes around it and to the window, then padded. */
 function boxOf(element: HTMLElement): Box {
   const rect = element.getBoundingClientRect();
-  return { top: rect.top - PAD, left: rect.left - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 };
+  const clips: Box[] = [{ top: 0, left: 0, width: window.innerWidth, height: window.innerHeight }];
+  for (let parent = element.parentElement; parent !== null && parent !== document.body; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    if (/auto|scroll|hidden|clip/.test(`${style.overflowX} ${style.overflowY}`)) {
+      const edge = parent.getBoundingClientRect();
+      clips.push({ top: edge.top, left: edge.left, width: edge.width, height: edge.height });
+    }
+  }
+  const seen = clip({ top: rect.top, left: rect.left, width: rect.width, height: rect.height }, clips);
+  return { top: seen.top - PAD, left: seen.left - PAD, width: seen.width + PAD * 2, height: seen.height + PAD * 2 };
 }
 
 const same = (a: Box | null, b: Box | null) => a === b || (a !== null && b !== null && a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height);

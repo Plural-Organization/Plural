@@ -1,12 +1,12 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronDownIcon, LockIcon, PencilIcon, PlugIcon, PlusIcon, Settings2Icon, UserPlusIcon } from "lucide-react";
-import type { ChosenPresence, Conversation, OrganizationView, Profile, RoomVisibility, SharedRoom } from "@plural/client";
+import { BookOpenIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon } from "lucide-react";
+import type { ChosenPresence, Conversation, OrganizationView, Profile, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
-import type { Organized, Polled, WayIn } from "~/state/hub";
+import type { Organized, Polled } from "~/state/hub";
 import type { HubAsk } from "./HubDialogs";
-import { ThreadRow, type Thread } from "./AppSidebar";
+import type { Thread } from "./AppSidebar";
 import { ResizeHandle } from "./ResizeHandle";
 import { SettingsButton } from "./SettingsButton";
 import { SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
@@ -15,13 +15,16 @@ import { PersonAvatar, PRESENCE_DOT, PRESENCE_LABEL } from "./hub/people";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { Skeleton } from "./ui/skeleton";
 import { ChannelBlock, useFolded } from "./hub/ChannelBlock";
-import { AskIn, RoomPeople } from "./hub/RoomEntry";
 import { DirectList, NewMessage } from "./hub/DirectMessages";
 import { ConsentAsk } from "./hub/HubConnectors";
 import { OrgBanner } from "./hub/OrgBanner";
-import { hub } from "~/state/hub";
 import { useChat, type OrgChat } from "~/state/chat";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { roomState, waitsForMe, type RoomState } from "~/lib/roomState";
+import { useMission, type Card } from "~/state/mission";
+import { useHomes } from "~/state/roomHomes";
+import { firstSight, useVisits } from "~/state/roomVisits";
+import { SidebarRooms, type SidebarRoom } from "./hub/SidebarRooms";
 import { shell } from "~/platform";
 
 /** Who this person is here, how they show, and the way to their profile and the settings. */
@@ -67,10 +70,9 @@ export function OrgSidebar({
   joined,
   width,
   onWidth,
-  wayIn,
   onOpen,
+  onOpenCard,
   onLeave,
-  onRemoveRoom,
   onNewChannel,
   onInvite,
   own,
@@ -99,11 +101,10 @@ export function OrgSidebar({
   joined: ReadonlySet<string>;
   width: number;
   onWidth: (width: number) => void;
-  wayIn: (room: SharedRoom) => WayIn;
   onOpen: (channel: string, room: SharedRoom) => void;
+  /** Opens a session this computer hosts or joined, as mission control does. */
+  onOpenCard: (card: Card) => void;
   onLeave: (room: string) => void;
-  /** Stops showing a room in its channel: its owner's, or anyone's for an admin. */
-  onRemoveRoom: (channel: string, room: string) => void;
   onNewChannel: () => void;
   onInvite: () => void;
   /** This person's private sessions of this organization, which only this computer knows. */
@@ -141,18 +142,64 @@ export function OrgSidebar({
   const { data, error } = organization;
   const owner = (account: string) => data?.members.find((member) => member.account_id === account)?.name ?? "";
   const fold = useFolded();
-  const [door, setDoor] = useState<{ kind: "ask" | "people"; room: SharedRoom } | null>(null);
-  const [doorProblem, setDoorProblem] = useState<string | null>(null);
-  const [writing, setWriting] = useState(false);
-  const setVisibility = (room: SharedRoom, visibility: RoomVisibility) => {
-    setDoorProblem(null);
-    hub()
-      .updateRoom(room.channel_id, room.id, { visibility })
-      .then(() => {
-        organization.refresh();
-        if (visibility !== "open" && room.visibility === "open") setDoor({ kind: "people", room: { ...room, visibility } });
-      }, (error: unknown) => setDoorProblem(reason(error)));
+  const cards = useMission();
+  const visits = useVisits();
+  const me = view.me.account_id;
+  const cardOf = new Map(cards.map((card) => [card.room, card]));
+  const listed = (data?.channels ?? []).flatMap((channel) => (data?.rooms[channel.id] ?? []).map((room) => ({ channel, room })));
+  const hubRoom = new Map(listed.map((item) => [item.room.id, item]));
+  const stateOf = (room: SharedRoom): RoomState => roomState(room, cardOf.get(room.id), active === room.id ? Date.now() : visits.seen[room.id]);
+  const noteOf = (state: RoomState, card: Card | undefined, room: SharedRoom | undefined): string | null => {
+    if (state === "waiting" && card) return card.approvals.length > 0 ? t("Needs your approval") : card.questions.length > 0 ? t("Has a question") : t("Someone wants to join");
+    if (state === "running") return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : (room?.activity ?? null);
+    if (state === "offline") return t("The host is offline");
+    return null;
   };
+  const ownerOf = (room: SharedRoom | undefined) => (room === undefined || room.owner_account_id === me ? null : { account: room.owner_account_id, name: owner(room.owner_account_id) });
+  const homes = useHomes();
+  // What waits for this person here, from the sessions this computer is in: the hub cannot say whom a room waits for.
+  // Another organization's waits are on its tile in the rail and in mission control; a room never listed anywhere stays.
+  const waiting: SidebarRoom[] = cards
+    .filter((card) => waitsForMe(card) && (homes[card.room] ?? view.organization.id) === view.organization.id)
+    .sort((a, b) => a.lastActivity - b.lastActivity)
+    .map((card) => {
+      const found = hubRoom.get(card.room);
+      return { id: card.room, title: found?.room.title ?? card.title, state: "waiting", note: noteOf("waiting", card, found?.room), owner: ownerOf(found?.room), channel: found?.channel.name ?? null, open: () => (found ? onOpen(found.channel.id, found.room) : onOpenCard(card)) };
+    });
+  // A room that waits is listed once, under "Waiting for you"; it goes back to its place in "In progress" when answered.
+  const waitingIds = new Set(waiting.map((room) => room.id));
+  const since = (room: string) => visits.since[room] ?? Number.MAX_SAFE_INTEGER;
+  const shared = (item: { channel: { id: string; name: string }; room: SharedRoom }, close?: () => void): SidebarRoom => {
+    const state = stateOf(item.room);
+    return { id: item.room.id, title: item.room.title ?? t("New session"), state, note: noteOf(state, cardOf.get(item.room.id), item.room), owner: ownerOf(item.room), channel: item.channel.name, open: () => onOpen(item.channel.id, item.room), close };
+  };
+  const mine: SidebarRoom[] = [
+    ...listed.filter((item) => item.room.owner_account_id === me).map((item) => ({ at: since(item.room.id), made: item.room.created_at, row: shared(item) })),
+    ...own.map((thread) => {
+      const card = cardOf.get(thread.room);
+      const state: RoomState = card ? roomState(undefined, card, active === thread.room ? Date.now() : visits.seen[thread.room]) : thread.running ? "running" : "idle";
+      return {
+        at: since(thread.room),
+        made: thread.updatedAt,
+        row: {
+          id: thread.room, title: thread.title, state, note: noteOf(state, card, undefined), owner: null, channel: null, open: () => onOpenOwn(thread.folder, thread.room), local: true,
+          stop: thread.running ? () => onStop(thread.room) : undefined,
+          // The engine deletes a session only for the app on its computer: a page is always refused.
+          remove: shell().kind === "desktop" ? () => onDelete(thread.room) : undefined,
+        } satisfies SidebarRoom,
+      };
+    }),
+  ]
+    .sort((a, b) => a.at - b.at || a.made.localeCompare(b.made))
+    .map((item) => item.row)
+    .filter((row) => !waitingIds.has(row.id));
+  const others: SidebarRoom[] = listed
+    .filter((item) => item.room.owner_account_id !== me && joined.has(item.room.id) && !waitingIds.has(item.room.id))
+    .sort((a, b) => since(a.room.id) - since(b.room.id) || a.room.created_at.localeCompare(b.room.created_at))
+    .map((item) => shared(item, () => onLeave(item.room.id)));
+  const shown = [...waiting, ...mine, ...others].map((room) => room.id).join(" ");
+  useEffect(() => firstSight(shown === "" ? [] : shown.split(" ")), [shown]);
+  const [writing, setWriting] = useState(false);
   return (
     <aside data-app-sidebar className="relative flex h-full shrink-0 flex-col bg-sidebar text-sidebar-foreground phone:w-full!" style={{ width }}>
       <ResizeHandle side="left" width={width} onWidth={onWidth} />
@@ -201,6 +248,7 @@ export function OrgSidebar({
         {consents.map((consent) => (
           <ConsentAsk key={consent.id} consent={consent} onDone={() => undefined} />
         ))}
+        <SidebarRooms waiting={waiting} mine={mine} others={others} active={active} onMore={mission.onToggle} />
         <div className="flex items-center border-t border-sidebar-border px-2.5 pt-3 pb-1">
           <p className="flex-1 text-xs font-medium text-sidebar-muted-foreground">{t("Channels")}</p>
           {manages ? (
@@ -222,43 +270,22 @@ export function OrgSidebar({
             channel={channel}
             topics={topics[channel.id] ?? []}
             rooms={data.rooms[channel.id]}
-            me={view.me.account_id}
+            me={me}
             manages={manages}
-            active={active}
             chatAt={chatAt}
             unread={unread}
-            joined={joined}
             folded={fold.folded}
             onFold={fold.toggle}
-            ownerName={owner}
-            wayIn={wayIn}
+            stateOf={stateOf}
             onChannel={onChannel}
             onTopic={onTopic}
-            onOpen={onOpen}
-            onLeave={onLeave}
-            onRemoveRoom={onRemoveRoom}
             onNew={onNewSession}
             onShare={onShare}
             onAsk={onAsk}
             onContext={onContext}
             entries={entries}
-            onAskIn={(room) => setDoor({ kind: "ask", room })}
-            onPeople={(room) => setDoor({ kind: "people", room })}
-            onVisibility={setVisibility}
           />
         ))}
-        {own.length > 0 ? (
-          <section aria-labelledby="own-sessions" className="mb-1.5 border-t border-sidebar-border pt-3">
-            <p id="own-sessions" className="flex items-center gap-1.5 px-2.5 pb-1 text-xs font-medium text-sidebar-muted-foreground" title={t("Stays on this computer; the organization never sees it")}>
-              <LockIcon className="size-3" /> {t("Only me")}
-            </p>
-            <div className="flex flex-col gap-px">
-              {own.map((thread) => (
-                <ThreadRow key={thread.room} thread={thread} depth={0} active={active === thread.room} branches={0} open={false} onToggle={() => undefined} onOpen={() => onOpenOwn(thread.folder, thread.room)} onStop={() => onStop(thread.room)} onDelete={() => onDelete(thread.room)} />
-              ))}
-            </div>
-          </section>
-        ) : null}
         <DirectList
           conversations={conversations}
           me={view.me.account_id}
@@ -271,9 +298,6 @@ export function OrgSidebar({
           onNew={() => setWriting(true)}
         />
         {writing ? <NewMessage organization={view.organization.id} members={data?.members ?? []} me={view.me.account_id} onStarted={onStarted} onClose={() => setWriting(false)} /> : null}
-        {doorProblem !== null ? <p role="alert" className="mx-1 mt-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{doorProblem}</p> : null}
-        {door?.kind === "ask" ? <AskIn room={door.room} ownerName={owner(door.room.owner_account_id)} onClose={() => { setDoor(null); organization.refresh(); }} /> : null}
-        {door?.kind === "people" ? <RoomPeople room={door.room} members={data?.members ?? []} entries={entries} me={view.me.account_id} onChanged={organization.refresh} onClose={() => setDoor(null)} /> : null}
         </div>
       </div>
     </aside>
