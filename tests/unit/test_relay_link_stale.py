@@ -40,7 +40,7 @@ def frame(conn: str, kind: str) -> str:
 
 async def session(frames: list[str]) -> list[dict[str, Any]]:
     link = RelayLink(
-        url="wss://relay.example",
+        url="wss://relay.localhost",
         seal=HostSeal("r_1", TokenSigner(Ed25519PrivateKey.generate())),
     )
     socket = Socket(frames)

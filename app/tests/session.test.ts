@@ -91,7 +91,7 @@ async function refused(code: "unauthorized" | "forbidden"): Promise<string> {
     throw new CommandRejected({ code, message: "x" });
   });
   const reasons: string[] = [];
-  new SessionStore(parseLink("wss://relay.example/r_1?join=abc"), "Me", (reason) => reasons.push(reason)).start();
+  new SessionStore(parseLink("wss://relay.plrl.host/r_1?join=abc"), "Me", (reason) => reasons.push(reason)).start();
   await vi.waitFor(() => expect(reasons).toHaveLength(1));
   return reasons[0]!;
 }

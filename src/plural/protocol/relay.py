@@ -1,4 +1,5 @@
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, TypeAdapter
 
@@ -10,6 +11,34 @@ from plural.protocol.models import Model
 # can send the header.
 USER_AGENT = f"plural/{__version__}"
 AGENT_PREFIXES = ("plural/", "plural-client")
+
+# Plural's relay: rooms and computers go through no other. PLURAL_RELAY in client/src/relay.ts must
+# change with it.
+PLURAL_RELAY = "wss://relay.plrl.host"
+# Names that only ever mean this computer, for development and tests against a local relay:
+# docs/development.md names it relay.localtest.me, a public name for 127.0.0.1.
+_HERE = ("localhost", "127.0.0.1", "::1")
+_HERE_SUFFIXES = (".localhost", ".localtest.me")
+
+
+class ForeignRelay(ValueError):
+    """A relay that is not Plural's: nothing is sent there."""
+
+    def __init__(self, host: str) -> None:
+        super().__init__(f"{host} is not Plural's relay; rooms go only through {PLURAL_RELAY}")
+        self.host = host
+
+
+def plural_relay(url: str) -> str:
+    """`url` if it is Plural's relay or on this computer; raises ForeignRelay otherwise."""
+    parts = urlsplit(url.strip())
+    if parts.scheme not in ("ws", "wss") or not parts.hostname:
+        raise ValueError(f"{url} is not a relay address")
+    ours = f"{parts.scheme}://{parts.netloc}" == PLURAL_RELAY
+    if ours or parts.hostname in _HERE or parts.hostname.endswith(_HERE_SUFFIXES):
+        return url
+    raise ForeignRelay(parts.netloc)
+
 
 # The most the relay sends a host or a computer in one message, checked on the serialized frame: a
 # guest's text grows when wrapped (a control character is six bytes in JSON). Hosts read

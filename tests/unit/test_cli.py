@@ -164,13 +164,13 @@ def host_settings(monkeypatch: pytest.MonkeyPatch, arguments: list[str]) -> Host
 def test_host_reads_its_address_settings_from_the_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("PLURAL_RELAY_URL", "wss://relay.example.com")
+    monkeypatch.setenv("PLURAL_RELAY_URL", "ws://relay.localtest.me:8797")
     monkeypatch.setenv("PLURAL_PORT", "9100")
     monkeypatch.setenv("PLURAL_BIND_HOST", "0.0.0.0")
     monkeypatch.setenv("PLURAL_ROOM", "r_env")
     monkeypatch.setenv("PLURAL_HOST_NAME", "ci")
     settings = host_settings(monkeypatch, ["--workspace", str(tmp_path)])
-    assert settings.relay_url == "wss://relay.example.com"
+    assert settings.relay_url == "ws://relay.localtest.me:8797"
     assert settings.port == 9100
     assert settings.bind_host == "0.0.0.0"
     assert settings.room == "r_env"
@@ -178,13 +178,13 @@ def test_host_reads_its_address_settings_from_the_environment(
 
 
 def test_a_flag_wins_over_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("PLURAL_RELAY_URL", "wss://relay.example.com")
+    monkeypatch.setenv("PLURAL_RELAY_URL", "ws://relay.localtest.me:8797")
     monkeypatch.setenv("PLURAL_PORT", "9100")
     settings = host_settings(
         monkeypatch,
-        ["--workspace", str(tmp_path), "--relay", "wss://other.example.com", "--port", "9200"],
+        ["--workspace", str(tmp_path), "--relay", "ws://127.0.0.1:8797", "--port", "9200"],
     )
-    assert settings.relay_url == "wss://other.example.com"
+    assert settings.relay_url == "ws://127.0.0.1:8797"
     assert settings.port == 9200
 
 
@@ -241,9 +241,9 @@ def test_local_overrides_a_relay_from_the_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     clean_address_environment(monkeypatch, tmp_path)
-    monkeypatch.setenv("PLURAL_RELAY_URL", "wss://relay.example.com")
+    monkeypatch.setenv("PLURAL_RELAY_URL", "ws://relay.localtest.me:8797")
     assert host_settings(monkeypatch, ["--workspace", str(tmp_path)]).relay_url == (
-        "wss://relay.example.com"
+        "ws://relay.localtest.me:8797"
     )
     local = host_settings(monkeypatch, ["--workspace", str(tmp_path), "--local"])
     assert local.relay_url is None

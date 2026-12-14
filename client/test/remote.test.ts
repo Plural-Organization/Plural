@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
-import { allowDevelopmentRelay, Channel, connectComputer, ForeignRelay, fromBase64url, machineId, pairingFragment, pairMac, parsePairing, PLURAL_RELAY, sign, toSign, verify, type Transcript } from "../src/remote";
+import { Channel, connectComputer, fromBase64url, machineId, pairingFragment, pairMac, parsePairing, sign, toSign, verify, type Transcript } from "../src/remote";
+import { ForeignRelay, PLURAL_RELAY } from "../src/relay";
 import vectors from "./fixtures/remote-vectors.json";
 
 // The DER around a raw 32-byte private key, as Web Crypto imports it.
@@ -72,12 +73,8 @@ describe("another relay", () => {
     expect(ticket).not.toHaveBeenCalled();
   });
 
-  test("a development build's own relay is the only other one let through", async () => {
-    const local = { ...pairing, relay: "ws://relay.localtest.me:8797" };
-    await expect(parsePairing(pairingFragment(local))).rejects.toBeInstanceOf(ForeignRelay);
-    allowDevelopmentRelay("ws://relay.localtest.me:8797");
-    expect(await parsePairing(pairingFragment(local))).not.toBeNull();
-    await expect(parsePairing(pairingFragment({ ...pairing, relay: "ws://relay.localtest.me:9999" }))).rejects.toBeInstanceOf(ForeignRelay);
+  test("a relay on this computer is the only other one let through, for development", async () => {
+    expect(await parsePairing(pairingFragment({ ...pairing, relay: "ws://relay.localtest.me:8797" }))).not.toBeNull();
     await expect(parsePairing(pairingFragment(pairing))).rejects.toBeInstanceOf(ForeignRelay);
   });
 });

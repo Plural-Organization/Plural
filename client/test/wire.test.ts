@@ -23,7 +23,7 @@ afterEach(() => {
 
 test("a request with no answer drops the link, so the session connects again", async () => {
   vi.stubGlobal("WebSocket", SilentSocket);
-  const wire = await Wire.open("ws://relay/r_1", "r_1", null);
+  const wire = await Wire.open("ws://relay.localhost/r_1", "r_1", null);
   vi.useFakeTimers();
   const sent = wire.request({ type: "chat.send", text: "hi", to: null, mentions: [] }, null);
   const failed = expect(sent).rejects.toThrow("request timed out");
@@ -90,7 +90,7 @@ class HostSocket extends EventTarget {
 async function sealedWire(): Promise<{ wire: Wire; host: HostSocket }> {
   await HostSocket.keys();
   vi.stubGlobal("WebSocket", HostSocket);
-  const wire = await Wire.open("ws://relay/r_1", "r_1", HostSocket.key);
+  const wire = await Wire.open("ws://relay.localhost/r_1", "r_1", HostSocket.key);
   return { wire, host: HostSocket.last };
 }
 
@@ -124,7 +124,7 @@ test("requests made together are sealed and sent in order, and none of them in p
 test("another host gets a greeting and nothing else", async () => {
   await HostSocket.keys();
   vi.stubGlobal("WebSocket", HostSocket);
-  await expect(Wire.open("ws://relay/r_1", "r_1", "k".repeat(43))).rejects.toBeInstanceOf(UnexpectedHost);
+  await expect(Wire.open("ws://relay.localhost/r_1", "r_1", "k".repeat(43))).rejects.toBeInstanceOf(UnexpectedHost);
   expect(HostSocket.last.raw.map((text) => Object.keys(JSON.parse(text)).sort())).toEqual([["ephemeral", "type", "v"]]);
   expect(HostSocket.last.closed).toBe(true);
 });
@@ -149,12 +149,12 @@ test("a host that does not answer the greeting is said to be silent, and the ses
   vi.stubGlobal("WebSocket", SilentSocket);
   await HostSocket.keys();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const opening = expect(Wire.open("ws://relay/r_1", "r_1", HostSocket.key)).rejects.toBeInstanceOf(HostSilent);
+  const opening = expect(Wire.open("ws://relay.localhost/r_1", "r_1", HostSocket.key)).rejects.toBeInstanceOf(HostSilent);
   await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
   await vi.advanceTimersByTimeAsync(15_000);
   await opening;
 
-  const client = new SessionClient(parseLink(`ws://relay/r_1?invite=i&key=${HostSocket.key}`), { name: "Alia", client: { kind: "test", version: "0" } });
+  const client = new SessionClient(parseLink(`ws://relay.localhost/r_1?invite=i&key=${HostSocket.key}`), { name: "Alia", client: { kind: "test", version: "0" } });
   const seen: (string | null)[] = [];
   client.onStatus((status) => seen.push(status, client.refusal));
   void client.events().next();
@@ -168,7 +168,7 @@ test("a browser without the ciphers says so, and tells the relay nothing", async
   await HostSocket.keys();
   vi.stubGlobal("WebSocket", HostSocket);
   vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
-  await expect(Wire.open("ws://relay/r_1", "r_1", HostSocket.key)).rejects.toBeInstanceOf(ChannelUnsupported);
+  await expect(Wire.open("ws://relay.localhost/r_1", "r_1", HostSocket.key)).rejects.toBeInstanceOf(ChannelUnsupported);
   expect(HostSocket.last.raw).toEqual([]);
 });
 
@@ -182,7 +182,7 @@ class PairingSocket extends SilentSocket {
 
 test("a hello waits for the person at the host's computer while it asks about this device", async () => {
   vi.stubGlobal("WebSocket", PairingSocket);
-  const wire = await Wire.open("ws://relay/r_1", "r_1", null);
+  const wire = await Wire.open("ws://relay.localhost/r_1", "r_1", null);
   vi.useFakeTimers();
   const sent = wire.request({ type: "session.hello", client: { kind: "test", version: "0" }, name: "Me" } as never, null);
   const failed = expect(sent).rejects.toThrow("request timed out");
@@ -214,7 +214,7 @@ test("a revoked device with nothing else to come in with ends in the host's word
   await HostSocket.keys();
   vi.stubGlobal("WebSocket", RefusingHost);
   const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"])) as CryptoKeyPair;
-  const client = new SessionClient(parseLink(`ws://relay/r_1?key=${HostSocket.key}`), {
+  const client = new SessionClient(parseLink(`ws://relay.localhost/r_1?key=${HostSocket.key}`), {
     name: "Phone",
     client: { kind: "test", version: "0" },
     device: async () => ({ key: "phone", privateKey: pair.privateKey }),

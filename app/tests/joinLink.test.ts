@@ -22,15 +22,19 @@ describe("unwrap", () => {
 
 describe("readLink", () => {
   test("says how the person gets in", () => {
-    expect(readLink("wss://relay.example/r_1?invite=abc").access).toBe("invite");
-    expect(readLink("wss://relay.example/r_1").access).toBe("room");
-    expect(readLink("wss://relay.example/r_1?token=t").access).toBe("pass");
+    expect(readLink("wss://relay.plrl.host/r_1?invite=abc").access).toBe("invite");
+    expect(readLink("wss://relay.plrl.host/r_1").access).toBe("room");
+    expect(readLink("wss://relay.plrl.host/r_1?token=t").access).toBe("pass");
   });
 
   test("refuses a plain ws link on an https page and allows it elsewhere", () => {
     expect(() => readLink(INVITE, "https:")).toThrow(/blocks plain ws/);
     expect(readLink(INVITE, "http:").reach).toBe("here");
-    expect(readLink("wss://relay.example/r_1?invite=a", "https:").reach).toBe("relay");
+    expect(readLink("wss://relay.plrl.host/r_1?invite=a", "https:").reach).toBe("relay");
+  });
+
+  test("says a room through another relay is not joined", () => {
+    expect(() => readLink("wss://relay.example/r_1?invite=a")).toThrow(/another relay: relay.example/);
   });
 
   test("tells a team invite from a room link", () => {

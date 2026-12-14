@@ -23,6 +23,7 @@ from plural.protocol.relay import (
     RelayHttpReply,
     RelayHttpRequest,
     RelayOpen,
+    plural_relay,
 )
 from plural.security.channel import ChannelError
 
@@ -126,7 +127,8 @@ class RelayLink:
         self._settled = asyncio.Event()
         # Why the relay does not take this host in, when it said.
         self.problem: str | None = None
-        self._url = url.rstrip("/")
+        # Every way a host gets its relay (settings, a takeover, a request) ends here.
+        self._url = plural_relay(url).rstrip("/")
         self._seal = seal
         self._room = seal.room
         self._signer = seal.signer

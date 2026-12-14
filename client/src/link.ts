@@ -1,3 +1,4 @@
+import { checkRelay } from "./relay";
 import { trimEndChar } from "./trim";
 export interface JoinLink {
   url: string;
@@ -21,6 +22,8 @@ export function parseLink(raw: string): JoinLink {
   if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
     throw new Error("link must start with ws:// or wss://");
   }
+  // Every way into a room reads its link here: one through another relay goes nowhere.
+  checkRelay(parsed.href);
   const room = trimEndChar(parsed.pathname, "/").split("/").pop() ?? "";
   if (room === "") {
     throw new Error("link has no room");
