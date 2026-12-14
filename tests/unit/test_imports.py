@@ -14,6 +14,7 @@ from plural.agent_setup import AgentSetup
 from plural.daemon.operations import Operations
 from plural.daemon.rooms import Rooms
 from plural.protocol.events import MessageEnded, ToolEnded, ToolStarted
+from plural.protocol.hub import RoomVisibility
 from plural.protocol.models import ToolRisk
 from plural.storage import imports
 from plural.storage.imports import (
@@ -546,7 +547,9 @@ async def test_another_agents_session_is_continued_where_the_person_chose(tmp_pa
     operations = Operations(state, cast("Rooms", rooms), cast("AgentSetup", NoAgent()))
     operations.home = tmp_path
 
-    await operations.open_import("codex:c1", name="Dev", channel="ch_1", audience="hidden")
+    await operations.open_import(
+        "codex:c1", name="Dev", channel="ch_1", audience=RoomVisibility.HIDDEN
+    )
 
     assert rooms.asked[-1]["channel"] == "ch_1"
     assert rooms.asked[-1]["audience"] == "hidden"
