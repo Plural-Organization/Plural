@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -30,6 +29,7 @@ from plural.agent.providers.base import ToolSchema
 from plural.agent.tools.base import PreparedCall, ToolError, ToolResult
 from plural.agent.tools.truncation import truncate_head
 from plural.protocol.models import McpServerView, McpStatus, SkillScope, ToolRisk
+from plural.security.locks import lock as take_lock
 
 if TYPE_CHECKING:
     from mcp import Client
@@ -218,7 +218,7 @@ def update_approvals(path: Path, key: str, *, approved: bool) -> set[str]:
     """Adds or drops one approval in what is on disk now: other hosts write the same file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(f"{path.name}.lock"), "wb") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        take_lock(lock)
         keys = read_approvals(path)
         if approved:
             keys.add(key)
