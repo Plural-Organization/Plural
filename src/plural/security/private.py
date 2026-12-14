@@ -93,3 +93,10 @@ def close(folder: Path) -> bool:
         return False
     log.info("private.closed", folder=str(folder))
     return True
+
+
+def owner_only(descriptor: int) -> None:
+    """Closes an open file to everyone but its owner. On Windows a file has no mode of its own
+    to set: it takes its rights from its folder, which is the person's alone."""
+    if sys.platform != "win32":
+        os.fchmod(descriptor, 0o600)
