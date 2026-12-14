@@ -52,6 +52,7 @@ import { UsagePopover } from "./chat/UsagePopover";
 import { NewHostDialog, SealBadge } from "./SealBadge";
 import { Composer } from "./chat/Composer";
 import { WatchingBanner } from "./chat/WatchingBanner";
+import { QueuedPrompts, type Queued } from "./chat/QueuedPrompts";
 import { ModelPicker } from "./chat/ModelPicker";
 import { ChatModeBadge } from "./chat/ChatModeBadge";
 import { useDefaultChatMode } from "~/session/useDefaultChatMode";
@@ -398,6 +399,56 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const typing = useTyping(me != null && me.role !== "viewer", send);
   const [quote, setQuote] = useState<{ text: string; key: number } | null>(null);
   const [reply, setReply] = useState<{ name: string; text: string; key: number } | null>(null);
+  // A queued message back in the box: taken back to edit, or thrown away when the run was stopped.
+  const [restore, setRestore] = useState<{ text: string; key: number } | null>(null);
+  const putBack = (text: string) => setRestore((current) => ({ text, key: (current?.key ?? 0) + 1 }));
+  const [queueBusy, setQueueBusy] = useState<string | null>(null);
+  // Prompts this person took off the queue themselves: they are not handed back as lost.
+  const takenOff = useRef(new Set<string>());
+  const takeOff = async (promptId: string, edit: boolean) => {
+    const entry = state.queue.find((queued) => queued.prompt_id === promptId);
+    if (entry === undefined) return;
+    takenOff.current.add(promptId);
+    setQueueBusy(promptId);
+    try {
+      // The host says whether it was still waiting: one the agent already took is not put back.
+      await session.request({ type: "queue.cancel", prompt_id: promptId });
+      if (edit) putBack(entry.text);
+    } catch (error) {
+      takenOff.current.delete(promptId);
+      setFlash(error instanceof Error ? error.message : String(error));
+    } finally {
+      setQueueBusy(null);
+    }
+  };
+  const ownQueued = useRef(new Map<string, string>());
+  useEffect(() => {
+    const now = new Map(state.queue.filter((entry) => entry.author_id === projection.meId).map((entry) => [entry.prompt_id, entry.text]));
+    // Left the queue without reaching the agent and not taken off here: a stop threw it away, so the words come back.
+    const lost = [...ownQueued.current].filter(([id]) => !now.has(id) && !takenOff.current.has(id) && !state.transcript.some((entry) => entry.id === id));
+    if (lost.length > 0) putBack(lost.map(([, text]) => text).join("\n\n"));
+    for (const id of takenOff.current) if (!now.has(id)) takenOff.current.delete(id);
+    ownQueued.current = now;
+  }, [state.queue]);
+  const queued = useMemo<Queued[]>(
+    () =>
+      state.queue.map((entry) => {
+        const held = feed.held[entry.prompt_id];
+        const shown = held?.kind === "user" ? held : null;
+        const mine = entry.author_id === projection.meId;
+        const author = state.participants[entry.author_id];
+        return {
+          id: entry.prompt_id,
+          text: shown?.text ?? entry.text,
+          author: mine ? null : author ? label(state, author) : (shown?.name ?? entry.author_id),
+          via: shown?.via ?? null,
+          // A plugin's prompt or one with files cannot go back into the box whole.
+          canEdit: mine && !shown?.via && (shown?.files?.length ?? 0) === 0,
+          canRemove: mine || isHost,
+        };
+      }),
+    [state.queue, state.participants, feed.held, projection.meId, isHost],
+  );
   useShareSelection(projection.ready && active, connection, session.sendPresence);
   const selectionKey = JSON.stringify([...projection.selections]);
   const selectors: Selector[] = useMemo(
@@ -777,7 +828,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           onTyping={typing.activity}
           quote={quote}
           reply={reply}
-          banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /></>} />}
+          restore={restore}
+          banner={<Requests state={state} isHost={isHost} approver={approver} meId={projection.meId} asks={session.asks} send={send} answer={session.answer} onEdit={editProposal} extra={<>{me?.role === "viewer" ? <WatchingBanner asked={me.id in state.access_requests} online={connection === "online"} send={send} /> : null}{isHost && state.handover !== null ? <HandoverBanner offer={state.handover} send={send} /> : null}{taskBanners}<SpendBanners state={state} isHost={isHost} budget={budget} send={send} onRaise={() => usageAnchor.current?.querySelector<HTMLButtonElement>("button")?.click()} /><QueuedPrompts items={queued} busy={queueBusy} onEdit={(id) => void takeOff(id, true)} onRemove={(id) => void takeOff(id, false)} /></>} />}
           footer={
             <>
   <ModelPicker room={room} agent={state.agent} disabled={!isHost || connection !== "online"} onDone={(text) => setFlash(text)} onSetUp={onOpenSettings} />
@@ -801,7 +853,6 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 </Menu>
               ) : null}
               <ChatModeBadge state={state} isHost={isHost} send={send} />
-              {state.queue.length > 0 ? <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-2xs tabular-nums">{t("{count} queued", { count: String(state.queue.length) })}</span> : null}
               <div ref={usageAnchor} className="ms-auto flex shrink-0">
                 <UsagePopover state={state} meter={meter} isHost={isHost} room={room} budget={budget} onBudget={setBudget} send={send} />
               </div>

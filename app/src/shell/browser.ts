@@ -4,6 +4,7 @@
 import { allowDevelopmentRelay, createDaemon, DaemonError, imageType, fetchHubTransport, fetchTransport, type DaemonRequest, type DaemonTransport, type ForwardedReply } from "@plural/client";
 import type { PluralDesktop, Shell } from "~/platform";
 import { t } from "~/i18n";
+import { copyText } from "~/lib/clipboard";
 import { handheld } from "~/lib/device";
 import { DAEMON_PORT, INSTALL } from "~/lib/install";
 import { accountsClient, AccountError, loginErrorMessage, signInUrl, takeLoginError, type Machine } from "./accounts";
@@ -128,7 +129,10 @@ const bridge: PluralDesktop = {
   gitStash: refused,
   gitApplyStash: refused,
   gitDropStash: refused,
-  copy: (text) => navigator.clipboard.writeText(text),
+  // The Clipboard API can be refused (an embedded page, no permission): the copy falls back to a selection.
+  copy: async (text) => {
+    if (!(await copyText(text))) throw new Error(t("The browser blocked the clipboard"));
+  },
   paste: () => navigator.clipboard.readText().then((text) => text.slice(0, 4096), () => ""),
   reveal: async () => NOT_HERE,
   editors: async () => [],

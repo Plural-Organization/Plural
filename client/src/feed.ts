@@ -53,10 +53,12 @@ export interface Feed {
   approvals: Record<string, ToolCallView>;
   history: boolean;
   counter: number;
+  /** Prompts waiting for the agent, by id: they join `items` when it takes them, so they stand where it did. */
+  held: Record<string, FeedItem>;
 }
 
 export function emptyFeed(): Feed {
-  return { items: [], approvals: {}, history: false, counter: 0 };
+  return { items: [], approvals: {}, history: false, counter: 0, held: {} };
 }
 
 export function withBanner(feed: Feed, banner: Extract<FeedItem, { kind: "banner" }>): Feed {
@@ -260,8 +262,17 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       return note("dim", `${nameOf(event.invoker_id)} ran /${event.command}${event.args ? ` ${event.args}` : ""}`);
     case "command.replied":
       return note(event.ok ? "accent" : "danger", `/${event.command} · ${event.text}`);
-    case "prompt.dequeued":
-      return event.reason === "cancelled" ? note("dim", "a queued prompt was cancelled") : feed;
+    case "prompt.dequeued": {
+      const { [event.prompt_id]: waiting, ...held } = feed.held;
+      if (event.reason !== "delivered") {
+        // The queue above the box showed it; a stop that throws it away says so here.
+        return event.reason === "dropped" ? withNotice({ ...feed, held }, "dim", "a queued prompt was not sent: the run was stopped") : { ...feed, held };
+      }
+      if (feed.items.some((item) => item.id === event.prompt_id)) return { ...feed, held };
+      const entry = state.transcript.find((item) => item.id === event.prompt_id);
+      const item = waiting ?? (entry ? fromEntry(entry, state, feed.counter) : null);
+      return item ? { ...feed, held, items: [...feed.items, item] } : { ...feed, held };
+    }
     case "proposal.created":
       return note("warn", `${nameOf(event.proposal.author_id)} proposes: ${event.proposal.text}`);
     case "proposal.approved":
@@ -270,23 +281,21 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
       return note("danger", `proposal rejected by ${nameOf(event.decided_by)}`);
     case "prompt.accepted": {
       const author = state.participants[event.author_id];
-      return {
-        ...feed,
-        items: [
-          ...feed.items,
-          {
-            kind: "user",
-            id: event.prompt_id,
-            participantId: event.author_id,
-            name: author ? label(state, author) : event.author_id,
-            role: author?.role ?? event.provenance.initiator_role,
-            viaProposal: event.provenance.origin === "proposal",
-            viaInbox: event.provenance.origin === "inbox",
-            ...promptText(event.text, event.via, event.display),
-            files: event.attachments.map((id) => state.attachments[id]?.name ?? "a file"),
-          },
-        ],
+      const item: FeedItem = {
+        kind: "user",
+        id: event.prompt_id,
+        participantId: event.author_id,
+        name: author ? label(state, author) : event.author_id,
+        role: author?.role ?? event.provenance.initiator_role,
+        viaProposal: event.provenance.origin === "proposal",
+        viaInbox: event.provenance.origin === "inbox",
+        ...promptText(event.text, event.via, event.display),
+        files: event.attachments.map((id) => state.attachments[id]?.name ?? "a file"),
       };
+      // While the agent is busy it waits in the queue, not in the conversation.
+      return state.queue.some((queued) => queued.prompt_id === event.prompt_id)
+        ? { ...feed, held: { ...feed.held, [event.prompt_id]: item } }
+        : { ...feed, items: [...feed.items, item] };
     }
     case "run.ended": {
       const settled = {
@@ -498,7 +507,10 @@ function loadHistory(
   // host's log, so the conversation is built again from the snapshot.
   const items: FeedItem[] = feed.history ? feed.items.filter((item) => item.kind === "banner") : [...feed.items];
   let counter = feed.counter;
+  const queued = new Set(state.queue.map((entry) => entry.prompt_id));
   for (const entry of state.transcript) {
+    // An older host keeps a waiting prompt where it was sent: it shows above the box instead.
+    if (queued.has(entry.id)) continue;
     counter += 1;
     const item = fromEntry(entry, state, counter);
     if (item) {

@@ -5,6 +5,7 @@ import { FileCodeIcon } from "lucide-react";
 import { useMemo } from "react";
 import { parseDiff } from "~/lib/diff";
 import { cn } from "~/lib/utils";
+import { CodeLine, CopyButton, useHighlight } from "./CodeBlock";
 
 /** "+3 −1" with a five-block bar, like a code host's change summary. */
 export function DiffStats({ added, removed, className }: { added: number; removed: number; className?: string }) {
@@ -35,8 +36,13 @@ export function DiffView({ text, fallbackPath, className, bodyClassName }: DiffV
   const diff = useMemo(() => parseDiff(text), [text]);
   const path = diff.path ?? fallbackPath ?? "file";
   const slash = path.lastIndexOf("/");
+  // shortcut: old and new lines are coloured as one text, so a string or comment that a hunk opens
+  // or closes can tint a line or two wrongly; ChangesPane colours each side apart, do that if it shows.
+  // A hunk's header stands as an empty line, so the colours line up with the rows.
+  const code = useMemo(() => diff.lines.map((line) => (line.kind === "hunk" ? "" : line.text)).join("\n"), [diff]);
+  const tokens = useHighlight(code, path);
   return (
-    <div className={cn("diff-reveal overflow-hidden rounded-xl bg-code ring-1 ring-foreground/8 ring-inset", className ?? "ms-7 mt-1 mb-2")}>
+    <div className={cn("group/code diff-reveal overflow-hidden rounded-xl bg-code ring-1 ring-foreground/8 ring-inset", className ?? "ms-7 mt-1 mb-2")}>
       <div className="flex min-w-0 items-center gap-2 border-b border-foreground/8 px-3 py-1.5">
         <FileCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate font-mono text-xs">
@@ -44,6 +50,7 @@ export function DiffView({ text, fallbackPath, className, bodyClassName }: DiffV
           <span className="text-foreground">{path.slice(slash + 1)}</span>
         </span>
         <DiffStats added={diff.added} removed={diff.removed} className="ms-auto" />
+        <CopyButton text={text} className="-me-1.5 opacity-70 group-hover/code:opacity-100 focus-visible:opacity-100" />
       </div>
       <div className={cn("overflow-auto", bodyClassName ?? "max-h-96")}>
         <table className="w-full border-collapse font-mono text-xs leading-[1.6]">
@@ -68,7 +75,9 @@ export function DiffView({ text, fallbackPath, className, bodyClassName }: DiffV
                     <span className={cn("me-2 inline-block w-2 select-none", line.kind === "add" ? "text-diff-addition-foreground" : line.kind === "del" ? "text-diff-deletion-foreground" : "text-transparent")}>
                       {line.kind === "add" ? "+" : line.kind === "del" ? "−" : " "}
                     </span>
-                    <span className={cn(line.kind === "add" ? "text-diff-addition-foreground" : line.kind === "del" ? "text-diff-deletion-foreground" : "text-foreground/80")}>{line.text || " "}</span>
+                    <span className={cn(tokens === null ? (line.kind === "add" ? "text-diff-addition-foreground" : line.kind === "del" ? "text-diff-deletion-foreground" : "text-foreground/80") : "text-foreground/90")}>
+                      {line.text === "" ? " " : <CodeLine text={line.text} tokens={tokens?.[index]} />}
+                    </span>
                   </td>
                 </tr>
               ),

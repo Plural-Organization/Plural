@@ -34,3 +34,28 @@ test("names files as links that open beside the chat, only where a session can o
   expect(opened).toContain('title="docs/plan.md"');
   expect(render("See `src/a.ts:3` and [plan](docs/plan.md).")).not.toContain("<button");
 });
+
+test("a code fence names its language, its file, or both, and may sit inside a list", async () => {
+  const { blocks, fenceInfo } = await import("../src/lib/markdown");
+  expect(fenceInfo("ts", "")).toEqual({ lang: "ts" });
+  expect(fenceInfo("ts:src/app.ts", "")).toEqual({ lang: "ts", file: "src/app.ts" });
+  expect(fenceInfo("src/app.py", "")).toEqual({ lang: "py", file: "src/app.py" });
+  expect(fenceInfo("python", 'title="tools/run.py"')).toEqual({ lang: "python", file: "tools/run.py" });
+  expect(fenceInfo("", "")).toEqual({ lang: "" });
+  expect(blocks("1. Run it:\n   ```bash\n   npm test\n   ```\n")).toContainEqual({ kind: "code", lang: "bash", text: "npm test" });
+  expect(blocks("1. one\n   ```\n   x\n   ```\n2. two")).toEqual([
+    { kind: "list", ordered: true, items: ["one"] },
+    { kind: "code", lang: "", text: "x" },
+    { kind: "list", ordered: true, items: ["two"], start: 2 },
+  ]);
+  // Before, a fence with more than a language fell through as a paragraph of backticks.
+  expect(blocks("```ts title=a.ts\nconst a = 1\n```")[0]).toEqual({ kind: "code", lang: "ts", file: "a.ts", text: "const a = 1" });
+});
+
+test("a code block shows its file or language, a copy button, and keeps every line", () => {
+  const html = render("```ts:src/greet.ts\nconst a = 1\n\nconst b = 2\n```");
+  expect(html).toContain("greet.ts");
+  expect(html).toContain('aria-label="Copy"');
+  expect(html.match(/class="block min-h-\[1lh\]"/g)).toHaveLength(3);
+  expect(render("```\nplain\n```")).toContain(">code<");
+});

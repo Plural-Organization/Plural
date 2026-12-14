@@ -30,3 +30,8 @@ test("only the last few drafts are kept", () => {
   expect(readDraft("session:r_0").value).toBe("");
   expect(readDraft("session:r_59").value).toBe("draft 59");
 });
+
+test("text pasted aside as a card is kept with the draft, and alone is still a draft", () => {
+  writeDraft("session:r_1", { value: "", quotes: [], pastes: [{ key: 1, text: "a long log" }] });
+  expect(readDraft("session:r_1").pastes).toEqual([{ key: 1, text: "a long log" }]);
+});

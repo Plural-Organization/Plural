@@ -122,3 +122,19 @@ test("a failure the agent got past folds away; one it ended on stays open", () =
   expect(html).not.toContain("lint broke");
   expect(html).toContain("tests broke"); // the turn ended on it: open
 });
+
+test("a file the agent read keeps its line numbers apart from the code, so a copy is the code alone", async () => {
+  const { readLines } = await import("../src/components/chat/Timeline");
+  expect(readLines("     1  const a = 1\n     2  \n     3  export { a }\n[lines 1-3 of 9; read on with offset=3]")).toEqual({
+    numbers: ["1", "2", "3", null],
+    code: "const a = 1\n\nexport { a }\n[lines 1-3 of 9; read on with offset=3]",
+  });
+  expect(readLines("     7→def f():")).toEqual({ numbers: ["7"], code: "def f():" });
+  expect(readLines("total 3\napp.ts\ncalc.py")).toBeNull();
+});
+
+test("a message sent with a skill names the skill in a chip, not as a raw command", () => {
+  const html = renderToStaticMarkup(<Timeline items={[{ ...prompt("p1", "explain the layout"), via: "skill:caveman" } as FeedItem]} meId="me" activity={null} />);
+  expect(html).toContain(">caveman<");
+  expect(html).not.toContain("/skill:caveman");
+});

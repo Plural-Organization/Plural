@@ -332,7 +332,7 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
         notify("warn", t("Files go with a prompt to the agent. Send them with a plain message."));
         return { clear: text !== "" && submitText(text), withFiles: false };
       }
-      send({ type: "prompt.submit", text: text || t("See the attached files."), delivery: "now", attachments: files });
+      send({ type: "prompt.submit", text: text || t("See the attached files."), delivery: "follow_up", attachments: files });
       return { clear: true, withFiles: true };
     }
     return { clear: submitText(text), withFiles: false };
@@ -359,7 +359,7 @@ export function useSubmit({ session, editing, onEdited, onLeave, flash, onDraw }
     if (text.startsWith("/") && !isSkillCommand(text)) {
       slash(text);
     } else {
-      send({ type: "prompt.submit", text, delivery: "now" });
+      send({ type: "prompt.submit", text, delivery: "follow_up" });
     }
     return true;
   }
