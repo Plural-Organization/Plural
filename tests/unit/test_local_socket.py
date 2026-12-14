@@ -22,7 +22,7 @@ def test_the_socket_is_the_users_alone(short_dir: Path) -> None:
     path = short_dir / "daemon.sock"
     before = os.umask(0o022)
     os.umask(before)
-    sock = listen(path)
+    sock = listen(path).sock
     try:
         assert stat.S_ISSOCK(path.stat().st_mode)
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
@@ -38,7 +38,7 @@ def test_the_socket_is_the_users_alone(short_dir: Path) -> None:
 
 def test_a_directory_that_does_not_exist_is_made_private(short_dir: Path) -> None:
     path = short_dir / "state" / "daemon.sock"
-    sock = listen(path)
+    sock = listen(path).sock
     try:
         assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
     finally:
@@ -49,7 +49,7 @@ def test_a_directory_open_to_others_is_closed_not_refused(short_dir: Path) -> No
     # An older version, a client or a backup left the person's own folder at 0755. That used to
     # leave the daemon with no socket (and the apps starting a daemon every half minute).
     short_dir.chmod(0o755)
-    sock = listen(short_dir / "daemon.sock")
+    sock = listen(short_dir / "daemon.sock").sock
     try:
         assert stat.S_IMODE(short_dir.stat().st_mode) == 0o700
         assert stat.S_ISSOCK((short_dir / "daemon.sock").stat().st_mode)
@@ -79,13 +79,13 @@ def test_a_socket_left_by_a_dead_daemon_is_replaced(short_dir: Path) -> None:
     dead.bind(os.fspath(path))
     dead.close()  # the file stays, nobody listens
     assert path.exists()
-    sock = listen(path)
+    sock = listen(path).sock
     sock.close()
 
 
 def test_a_socket_that_still_answers_is_not_taken(short_dir: Path) -> None:
     path = short_dir / "daemon.sock"
-    first = listen(path)
+    first = listen(path).sock
     try:
         with pytest.raises(LocalSocketError, match="already listens"):
             listen(path)

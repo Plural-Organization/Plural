@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { daemonSocketPath, forward, MAX_REPLY_BYTES, MAX_REQUEST_BYTES, sendTrusted, socketProblem } from "../src/daemon-forward";
+import { daemonSocketPath, DOOR_HEADER, forward, MAX_REPLY_BYTES, MAX_REQUEST_BYTES, readDoor, sendTrusted, socketProblem } from "../src/daemon-forward";
 
 // A socket path is short (104 bytes on a Mac), so the folder is made right under the temporary one.
 let folder = "";
@@ -212,5 +212,57 @@ describe("the main process's own calls", () => {
     await daemon(0o666);
     expect((await sendTrusted({ method: "GET", path: "/v1/rooms" }, { socket })).status).toBe(0);
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe("a door file, where the path holds no socket (Windows)", () => {
+  const SECRET = "s".repeat(43);
+  const windows = { platform: "win32" };
+
+  async function behindDoor(secret = SECRET): Promise<void> {
+    server = createServer((request, response) => {
+      seen.push({ method: request.method ?? "", url: request.url ?? "", body: "", headers: request.headers });
+      // The daemon's own guard: nothing without the secret.
+      if (request.headers[DOOR_HEADER] !== SECRET) {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ error: { code: "no_secret" } }));
+        return;
+      }
+      handler(request, response);
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    writeFileSync(socket, JSON.stringify({ port, secret }));
+  }
+
+  test("a call goes to the port the file names, with its secret", async () => {
+    await behindDoor();
+    const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows });
+    expect(reply).toEqual({ status: 200, body: { rooms: [] } });
+    expect(seen[0]?.headers[DOOR_HEADER]).toBe(SECRET);
+  });
+
+  test("the file is read for each call, so a daemon that started again is found", async () => {
+    await behindDoor("old-secret-of-a-daemon-that-is-gone-000000");
+    expect((await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows })).status).toBe(401);
+    const { port } = server!.address() as { port: number };
+    writeFileSync(socket, JSON.stringify({ port, secret: SECRET }));
+    expect((await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows })).status).toBe(200);
+  });
+
+  test("no file, or one that is not a door, is an engine that is not running", async () => {
+    expect(socketProblem(socket, null, "win32")).toContain("not running");
+    for (const content of ["", "not json", JSON.stringify({ port: 0, secret: SECRET }), JSON.stringify({ port: 8080, secret: "short" }), JSON.stringify({ port: "8080", secret: SECRET })]) {
+      writeFileSync(socket, content);
+      expect(readDoor(socket)).toBeNull();
+      expect(error(await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows }))).toBe("unreachable");
+    }
+  });
+
+  test("a door whose daemon is gone cannot be reached", async () => {
+    await behindDoor();
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
+    server = null;
+    expect(error(await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows, timeoutMs: 2000 }))).toBe("unreachable");
   });
 });
