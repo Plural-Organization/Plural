@@ -45,3 +45,51 @@ test("a welcome again, when the host renews the token, does not repeat the demo 
   expect(feed.items).toHaveLength(before);
   expect(feed.items.filter((item) => item.kind === "notice" && item.text.startsWith("demo agent"))).toHaveLength(1);
 });
+
+test("a prompt sent while the agent works waits out of the conversation and joins it where the agent took it", () => {
+  const projection = new Projection();
+  let feed = emptyFeed();
+  let seq = 0;
+  const play = (event: unknown) => {
+    seq += 1;
+    projection.apply({ seq, id: `e${seq}`, ts: "2026-12-14T12:00:00Z", actor_id: null, event } as never);
+    feed = absorb(feed, event as Event, projection);
+  };
+  const prompt = (id: string, text: string) => ({ type: "prompt.accepted", prompt_id: id, author_id: "p_host", text, delivery: "follow_up", provenance: { origin: "human", initiator_id: "p_host", initiator_role: "host" }, attachments: [] });
+  play(prompt("pm_1", "start"));
+  play({ type: "run.started", run_id: "run_1", prompt_id: "pm_1", provenance: { origin: "human", initiator_id: "p_host", initiator_role: "host" } });
+  play(prompt("pm_2", "then this"));
+  play(prompt("pm_3", "never mind"));
+  expect(projection.state.queue.map((entry) => entry.prompt_id)).toEqual(["pm_2", "pm_3"]);
+  expect(feed.items.map((item) => item.id)).toEqual(["pm_1"]);
+  expect(Object.keys(feed.held)).toEqual(["pm_2", "pm_3"]);
+
+  play({ type: "message.started", run_id: "run_1", message_id: "m_1" });
+  play({ type: "message.ended", run_id: "run_1", message_id: "m_1", text: "done", thinking: false });
+  play({ type: "prompt.dequeued", prompt_id: "pm_3", reason: "cancelled" });
+  play({ type: "prompt.dequeued", prompt_id: "pm_2", reason: "delivered" });
+
+  expect(feed.items.filter((item) => item.kind !== "notice").map((item) => item.id)).toEqual(["pm_1", "m_1", "pm_2"]);
+  expect(feed.held).toEqual({});
+  expect(projection.state.transcript.map((entry) => entry.id)).toEqual(["pm_1", "m_1", "pm_2"]);
+});
+
+test("a stop that throws a queued prompt away says so and leaves no message behind", () => {
+  const projection = new Projection();
+  let feed = emptyFeed();
+  let seq = 0;
+  const play = (event: unknown) => {
+    seq += 1;
+    projection.apply({ seq, id: `e${seq}`, ts: "2026-12-14T12:00:00Z", actor_id: null, event } as never);
+    feed = absorb(feed, event as Event, projection);
+  };
+  const provenance = { origin: "human", initiator_id: "p_host", initiator_role: "host" };
+  play({ type: "prompt.accepted", prompt_id: "pm_1", author_id: "p_host", text: "start", delivery: "follow_up", provenance, attachments: [] });
+  play({ type: "run.started", run_id: "run_1", prompt_id: "pm_1", provenance });
+  play({ type: "prompt.accepted", prompt_id: "pm_2", author_id: "p_host", text: "later", delivery: "follow_up", provenance, attachments: [] });
+  play({ type: "run.ended", run_id: "run_1", reason: "aborted", usage: { prompt_tokens: 0, output_tokens: 0 }, error: null });
+  play({ type: "prompt.dequeued", prompt_id: "pm_2", reason: "dropped" });
+  expect(feed.items.some((item) => item.id === "pm_2")).toBe(false);
+  expect(feed.items.at(-1)).toMatchObject({ kind: "notice", text: "a queued prompt was not sent: the run was stopped" });
+  expect(projection.state.transcript.map((entry) => entry.id)).toEqual(["pm_1"]);
+});

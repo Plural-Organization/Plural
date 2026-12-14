@@ -5,9 +5,9 @@ import { cn } from "~/lib/utils";
 import { Kbd } from "./kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
 
-export function Tip({ label, keys, side = "bottom", align, className, children }: { label: ReactNode; keys?: string | null; side?: "top" | "bottom" | "left" | "right"; align?: "start" | "center" | "end"; className?: string; children: ReactElement }) {
+export function Tip({ label, keys, side = "bottom", align, className, disabled = false, children }: { label: ReactNode; keys?: string | null; side?: "top" | "bottom" | "left" | "right"; align?: "start" | "center" | "end"; className?: string; disabled?: boolean; children: ReactElement }) {
   return (
-    <Tooltip>
+    <Tooltip disabled={disabled}>
       <TooltipTrigger delay={450} render={children} />
       <TooltipPopup side={side} {...(align ? { align } : {})} className={cn("max-w-72", className)}>
         <span className="flex items-center gap-2">

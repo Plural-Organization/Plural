@@ -19,7 +19,7 @@ import {
   type TraceFound,
   type Tone,
 } from "@plural/client";
-import { alertMention, alertNotice } from "../lib/alert";
+import { alertMention, alertNotice, flagTitle } from "../lib/alert";
 import { notify } from "../state/preferences";
 import { clientInfo, shell } from "../platform";
 import { forgetRoom, rememberRoom } from "../lib/saved";
@@ -233,7 +233,10 @@ export class SessionStore {
             if (event.type === "participant.joined" && event.participant.id !== client.projection.meId) {
               alertNotice(`${label(client.projection.state, event.participant)} joined`);
               track("guest_joined", { people: peopleIn(client.projection) });
-            } else if (event.type === "join.requested" || event.type === "access.requested" || event.type === "briefing.requested" || event.type === "approval.requested" || event.type === "proposal.created") {
+            } else if (event.type === "join.requested" || event.type === "approval.requested") {
+              // The agent's sound for what waits is useAgentSounds' (state/agentSounds.ts); the tab still says so.
+              flagTitle("A request needs your attention");
+            } else if (event.type === "access.requested" || event.type === "briefing.requested" || event.type === "proposal.created") {
               alertNotice("A request needs your attention");
             }
           }

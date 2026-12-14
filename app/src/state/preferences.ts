@@ -11,6 +11,8 @@ export type ChatMode = "all" | "mention";
 export interface Preferences {
   /** System alerts when the agent finishes, fails, or waits for an approval, and when the inbox gets something. */
   notify: NotifyWhen;
+  /** A quiet chime when an agent waits for this person, another when it is done. */
+  sounds: boolean;
   /** Sessions listed under each project before "Show more". */
   perProject: number;
   /** Projects start folded in the sidebar. */
@@ -31,6 +33,7 @@ export interface Preferences {
 
 export const DEFAULTS: Preferences = {
   notify: "background",
+  sounds: true,
   perProject: 6,
   foldProjects: false,
   confirmDelete: true,

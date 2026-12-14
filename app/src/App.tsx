@@ -6,6 +6,7 @@ import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
 import { useMissionTargets } from "./state/missionBridge";
+import { useAgentSounds } from "./state/agentSounds";
 import { AppSidebar, type Project } from "./components/AppSidebar";
 import type { HubAsk, Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
@@ -758,6 +759,7 @@ export function App() {
 
   // Mission control, the tray and the quick prompt watch every session this app hosts or joined.
   const cards = useMissionTargets({ hosted, joined: joinedList, sessions, me: me?.name ?? "" });
+  useAgentSounds(cards, active);
   const waiting = waitingCount(cards);
   const missionToggle = { open: mission, waiting, onToggle: () => setMission((shown) => !shown) };
   const openCard = (card: Card) => {

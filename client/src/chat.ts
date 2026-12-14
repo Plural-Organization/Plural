@@ -5,6 +5,8 @@ import { SlashError } from "./slash";
 export const CHAT_USAGE = "usage: /team <message> for the room · @name <message> for one person";
 export const TEAM_COMMANDS = ["team", "to-team", "chat"] as const;
 export const MAX_CHAT_CHARS = 2000;
+/** The longest prompt the host takes, as in protocol/commands.py: past it, text goes as a file. */
+export const MAX_PROMPT_CHARS = 32_000;
 
 /** The agent's handle: in mention mode it answers only messages that tag it. */
 export const AGENT_HANDLE = "plrl";

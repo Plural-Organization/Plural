@@ -75,6 +75,7 @@ from plural.protocol.models import (
     BoardStroke,
     ChatEntry,
     DelegationStatus,
+    DequeueReason,
     EntryKind,
     HandoverView,
     Participant,
@@ -362,9 +363,20 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             return state.model_copy(
                 update={"board": state.board.model_copy(update={"strokes": kept})}
             )
-        case PromptDequeued(prompt_id=prompt_id):
+        case PromptDequeued(prompt_id=prompt_id, reason=reason):
+            if not any(queued.prompt_id == prompt_id for queued in state.queue):
+                return state
             kept = tuple(entry for entry in state.queue if entry.prompt_id != prompt_id)
-            return state.model_copy(update={"queue": kept})
+            # A queued prompt joins the conversation when the agent takes it, after what the
+            # agent did meanwhile; one that never reached it leaves no trace there.
+            entry = next((item for item in state.transcript if item.id == prompt_id), None)
+            others = tuple(item for item in state.transcript if item.id != prompt_id)
+            transcript = (
+                (*others, entry)
+                if reason is DequeueReason.DELIVERED and entry is not None
+                else others
+            )
+            return state.model_copy(update={"queue": kept, "transcript": transcript})
         case RunStarted():
             run = RunView(id=event.run_id, prompt_id=event.prompt_id, provenance=event.provenance)
             return state.model_copy(update={"run": run})

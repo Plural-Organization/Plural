@@ -20,6 +20,7 @@ import {
   XIcon,
   PanelRightOpenIcon,
   ReplyIcon,
+  SparklesIcon,
 } from "lucide-react";
 import { createContext, memo, use, useCallback, useMemo, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
@@ -30,6 +31,7 @@ import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
 import { looksLikeDiff, parseDiff } from "~/lib/diff";
 import { DiffStats, DiffView } from "./DiffView";
+import { CodeLine, CopyButton, useHighlight } from "./CodeBlock";
 import { Critter } from "../details/Crew";
 import { Activity } from "./Activity";
 import { PromptActions, type BranchAction, type VersionStep } from "./PromptActions";
@@ -140,6 +142,18 @@ export function roomAccounts(host: string | null): (participant: string) => stri
   return found;
 }
 
+/** The command a message came from: a skill by its name, a plugin's command as typed. */
+export function CommandChip({ via, className }: { via: string; className?: string }) {
+  const skill = via.startsWith("skill:") ? via.slice("skill:".length) : null;
+  const Icon = skill === null ? SquareTerminalIcon : SparklesIcon;
+  return (
+    <span title={skill === null ? `/${via}` : t("The {name} skill", { name: skill })} className={cn("inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 align-middle text-xs leading-4 font-medium text-foreground/80 ring-1 ring-foreground/10 ring-inset", className)}>
+      <Icon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+      <span className={cn("min-w-0 truncate", skill === null && "font-mono text-[11px]")}>{skill ?? `/${via}`}</span>
+    </span>
+  );
+}
+
 export function Avatar({ name, className, participant }: { name: string; className?: string; participant?: string }) {
   const account = use(RoomAccounts)(participant ?? "");
   const picture = account === null ? null : (use(OrgProfiles)[account]?.avatar ?? null);
@@ -147,10 +161,17 @@ export function Avatar({ name, className, participant }: { name: string; classNa
   return <span className={cn("inline-block size-5 shrink-0 rounded-full shadow-[inset_0_1px_1px_rgb(255_255_255/45%),0_1px_2px_rgb(0_0_0/30%)]", className)} style={orbFor(name)} title={name} aria-hidden />;
 }
 
+/** A message too long to read in passing: past about a screenful it folds. */
+export function longMessage(text: string): boolean {
+  return text.length > 1200 || text.split("\n").length > 14;
+}
+
 const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item: Item<"user">; mine: boolean; branching: Branching | null; extras: MessageExtras | null }) {
   // A host before 0.3.0 names the files but not their ids: they show as cards.
   const files = extras?.filesOf(item.id) ?? (item.files ?? []).map((name, index): FileRef => ({ id: `${item.id}:${index}`, name, size: null, image: false, url: null, missing: false }));
   const fetch = extras?.fetch ?? (() => undefined);
+  const [whole, setWhole] = useState(false);
+  const bubble = useRef<HTMLDivElement>(null);
   const editing = mine && item.via == null ? (extras?.editing ?? null) : null;
   const pending = editing?.pending?.promptId === item.id ? editing.pending : null;
   const text = item.full ?? item.text;
@@ -179,9 +200,9 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
   return (
     <div className={cn("group flex flex-col gap-1.5", mine ? "items-end" : "items-start")} data-prompt-id={item.id}>
       {!mine ? (
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <Avatar name={item.name} participant={item.participantId} />
-          <span className="font-medium text-foreground/80">{item.name}</span>
+          <span className="min-w-0 truncate font-medium text-foreground/80" title={item.name}>{item.name}</span>
           {item.role !== "host" ? <span className="text-guest-foreground">{t("guest")}</span> : null}
           {item.viaProposal ? <span>· {t("approved by the host")}</span> : null}
           {item.viaInbox ? <span>· {t("from the host's inbox")}</span> : null}
@@ -199,9 +220,30 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
             pending && "opacity-70",
           )}
           data-user-message-bubble=""
+          ref={bubble}
         >
-          {item.via ? <span className="me-1 font-mono text-xs text-muted-foreground">/{item.via}</span> : null}
-          {shownText.trim() === "" ? null : <MessageText text={shownText} anchor={item.id} names={extras?.names} />}
+          {item.via ? <span className={cn("flex", shownText.trim() !== "" && "mb-1.5")}><CommandChip via={item.via} /></span> : null}
+          {shownText.trim() === "" ? null : longMessage(shownText) && !whole ? (
+            // A long message (a pasted log, a file) shows its start; the rest is a click away.
+            <div className="max-h-64 overflow-hidden mask-b-from-60%">
+              <MessageText text={shownText} anchor={item.id} names={extras?.names} />
+            </div>
+          ) : (
+            <MessageText text={shownText} anchor={item.id} names={extras?.names} />
+          )}
+          {longMessage(shownText) ? (
+            <button
+              type="button"
+              onClick={() => {
+                // Folding a message read to its end would leave the view far below it, or pin it to the
+                // feed's end: its top comes into view first, then it folds under the reader.
+                if (whole && (bubble.current?.getBoundingClientRect().top ?? 0) < 0) bubble.current?.scrollIntoView({ block: "start" });
+                setWhole(!whole);
+              }}
+              className="mt-1 text-xs font-medium text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+              {whole ? t("Show less") : shownText.split("\n").length > 14 ? t("Show all {count} {count:line|lines}", { count: shownText.split("\n").length }) : t("Show more")}
+            </button>
+          ) : null}
         </div>
       ) : null}
       {pending ? (
@@ -328,6 +370,42 @@ function toolRow(item: Item<"tool">, rows: Disclosure, failOpen = true): ReactNo
 // A failed step shows the end of what it printed, where the error is.
 const TAIL_LINES = 12;
 
+// A file the agent read comes numbered, "     1  code" or "     1→code"; a line without a number is a note.
+const NUMBERED = /^\s*(\d+)(?:→| {2}|\t)(.*)$/;
+
+/** A read file's lines, numbers apart from the code, or null when the output is not one. */
+export function readLines(output: string): { numbers: (string | null)[]; code: string } | null {
+  const lines = output.replace(/\n+$/, "").split("\n");
+  const found = lines.map((line) => NUMBERED.exec(line));
+  if (found.filter((match) => match !== null).length < Math.max(1, lines.length - 2)) return null;
+  return { numbers: found.map((match) => match?.[1] ?? null), code: lines.map((line, index) => found[index]?.[2] ?? line).join("\n") };
+}
+
+/** What a read file showed, coloured, with its line numbers in a gutter the copy leaves out. */
+function ReadOutput({ lines, file }: { lines: { numbers: (string | null)[]; code: string }; file: string }) {
+  const tokens = useHighlight(lines.code, file);
+  return (
+    <table className="border-collapse">
+      <tbody>
+        {lines.code.split("\n").map((line, index) =>
+          lines.numbers[index] === null ? (
+            <tr key={index}>
+              <td colSpan={2} className="pt-1 text-muted-foreground">{line}</td>
+            </tr>
+          ) : (
+            <tr key={index}>
+              <td className="pe-3 text-end align-top text-muted-foreground/70 tabular-nums select-none">{lines.numbers[index]}</td>
+              <td className="whitespace-pre">
+                <CodeLine text={line} tokens={tokens?.[index]} />
+              </td>
+            </tr>
+          ),
+        )}
+      </tbody>
+    </table>
+  );
+}
+
 const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"tool">; open: boolean; onToggle: () => void }) {
   const Icon = toolIcon(item.call.name);
   const body = item.status === "running" ? item.live : item.diff ?? item.output;
@@ -348,6 +426,7 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
   const [whole, setWhole] = useState(false);
   const bodyLines = body.replace(/\n+$/, "").split("\n");
   const tail = failed && !showDiff && !whole && bodyLines.length > TAIL_LINES;
+  const read = useMemo(() => (item.call.name.toLowerCase() === "read" && item.status === "ok" && !showDiff ? readLines(item.output) : null), [item.call.name, item.status, item.output, showDiff]);
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-center gap-0.5">
@@ -419,15 +498,18 @@ const ToolRow = memo(function ToolRow({ item, open, onToggle }: { item: Item<"to
             {t("Show all {count} {count:line|lines}", { count: bodyLines.length })}
           </button>
         ) : null}
-        <pre
-          className={cn(
-            "ms-7 mt-1 mb-2 max-h-80 animate-reveal overflow-auto rounded-lg bg-code px-3 py-2 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset",
-            // A diff keeps its columns; anything else wraps, so an error message reads whole.
-            showDiff ? "whitespace-pre" : "whitespace-pre-wrap wrap-break-word",
-          )}
-        >
-          {showDiff ? <Diff text={item.diff!} /> : tail ? bodyLines.slice(-TAIL_LINES).join("\n") : shown}
-        </pre>
+        <div className="group/code relative ms-7 mt-1 mb-2 animate-reveal">
+          <pre
+            className={cn(
+              "max-h-80 overflow-auto rounded-lg bg-code py-2 ps-3 pe-9 font-mono text-xs leading-relaxed text-foreground/85 ring-1 ring-foreground/8 ring-inset [tab-size:4]",
+              // Code keeps its columns; anything else wraps, so an error message reads whole.
+              showDiff || read ? "whitespace-pre" : "whitespace-pre-wrap wrap-break-word",
+            )}
+          >
+            {showDiff ? <Diff text={item.diff!} /> : read ? <ReadOutput lines={read} file={item.call.subject} /> : tail ? bodyLines.slice(-TAIL_LINES).join("\n") : shown}
+          </pre>
+          <CopyButton text={showDiff ? item.diff! : read ? read.code : shown} className="absolute end-1.5 top-1.5 bg-code opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100" />
+        </div>
         </>
       ) : null}
     </div>

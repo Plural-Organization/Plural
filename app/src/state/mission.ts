@@ -70,6 +70,8 @@ export interface Card {
   askedBy: string | null;
   /** The latest prompt, shown while the session is idle. */
   lastPrompt: string | null;
+  /** The agent's run, if one goes on, and whether this person started it. */
+  run: { id: string; mine: boolean } | null;
 }
 
 /** A borrowed session store (src/session/useSession.ts). */
@@ -240,6 +242,7 @@ function cardOf(target: Target): Card {
     context: null,
     askedBy: null,
     lastPrompt: null,
+    run: null,
   };
   if (projection === null || connection === null) return base;
   if (!projection.ready) return { ...base, status: connection === "offline" ? "offline" : "connecting" };
@@ -268,6 +271,7 @@ function cardOf(target: Target): Card {
     context: state.context && state.context.window > 0 && state.context.tokens > 0 ? state.context.tokens / state.context.window : null,
     lastPrompt: lastPrompt(state.transcript),
     askedBy: asker ? label(state, asker) : null,
+    run: state.run ? { id: state.run.id, mine: state.run.provenance.initiator_id === projection.meId } : null,
   };
 }
 
