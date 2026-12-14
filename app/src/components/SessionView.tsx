@@ -884,6 +884,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {title}
             </h1>
           </Tip>
+          {/* By the title: the editor button's chooser arrow, invisible until hovered, would leave a gap before it at the end. */}
+          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} /> : null}
           {family !== null && onOpenSession ? <BranchesMenu family={family} room={room} onOpen={onOpenSession} /> : null}
           {hosted !== null ? (
             <Tip label={t("Show in Finder")}>
@@ -907,7 +909,6 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               {connection === "offline" ? t("Offline") : t("Connecting…")}
             </Badge>
           ) : null}
-          {connection === "online" && projection.ready ? <SealBadge state={state} hostKey={session.hostKey} meId={projection.meId} /> : null}
         </div>
         <div className="no-drag flex shrink-0 items-center gap-0.5">
           {others.length > 0 ? (
