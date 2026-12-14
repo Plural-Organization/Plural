@@ -188,7 +188,7 @@ export function NewSessionDialog({ organization, organizationName, channels, cha
                   <button type="button" onClick={() => setBrowsing(true)} className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" title={t("Pick another")}>
                     <span className="block truncate text-sm" title={resume.title}>{resume.title}</span>
                     <span className="block truncate text-2xs text-muted-foreground">
-                      {t("Continues {agent} · {time}", { agent: foreignAgent(resume.source).name, time: agoPhrase(resume.updated_at) })}
+                      {t("From {agent} · {time}", { agent: foreignAgent(resume.source).name, time: agoPhrase(resume.updated_at) })}
                     </span>
                   </button>
                   <Button type="button" size="icon-xs" variant="ghost" aria-label={t("Start empty instead")} title={t("Start empty instead")} onClick={() => setResume(null)}>

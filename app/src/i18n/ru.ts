@@ -1792,6 +1792,7 @@ export const ru: Record<string, string> = {
   "{agent} sessions cannot be continued yet": "Сессии {agent} пока нельзя продолжить",
   "{count} conversations on this computer, by folder": "Разговоров на этом компьютере: {count}, по папкам",
   "Pick up a Claude Code, Codex or pi conversation": "Подхватить разговор из Claude Code, Codex или pi",
-  "Continues {agent} · {time}": "Продолжает {agent} · {time}",
+  "From {agent} · {time}": "Из {agent} · {time}",
+  "Plural on this computer is too old to choose who sees a continued session.": "Plural на этом компьютере слишком старый, чтобы выбрать, кто видит продолженную сессию.",
   "Start empty instead": "Начать с чистого листа",
 };
