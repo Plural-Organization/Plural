@@ -96,6 +96,13 @@ const watchers = new Map<string, Watcher>();
 const touched = new Map<string, number>();
 const listeners = new Set<() => void>();
 let cards: Card[] = [];
+// Dev only: the cards of lib/demo.ts in place of live ones.
+let fixed: Card[] | null = null;
+
+export function showFixedCards(list: Card[]): void {
+  fixed = list;
+  flush();
+}
 
 // A streaming agent sends many events a second, and every card change redraws the app around it.
 const FLUSH_MS = 150;
@@ -104,7 +111,7 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 function flush(): void {
   if (timer !== null) clearTimeout(timer);
   timer = null;
-  cards = targets.map(cardOf);
+  cards = fixed ?? targets.map(cardOf);
   listeners.forEach((listener) => listener());
 }
 

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { OrganizationView, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { searchEntries, type Searchable } from "~/lib/search";
+import { useVisits } from "~/state/roomVisits";
 import { folderName } from "~/platform";
 import type { Organized, WayIn } from "~/state/hub";
 import type { Project } from "./AppSidebar";
@@ -39,7 +40,13 @@ export function SearchPalette({
   onRoom,
   onChannel,
   onOrganization,
+  active = null,
+  nameOf,
 }: {
+  /** The room on screen, left out of the recent ones so the first is the one to go back to. */
+  active?: string | null;
+  /** A member's name, to find rooms by whose they are. */
+  nameOf?: (account: string) => string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projects: Project[];
@@ -67,6 +74,7 @@ export function SearchPalette({
   }, [open]);
 
   const channels = view === null ? [] : (organized?.channels ?? []);
+  const owner = (account: string) => (account === view?.me.account_id ? t("You") : (nameOf?.(account) ?? ""));
   const rooms = channels.flatMap((channel) => (organized?.rooms[channel.id] ?? []).map((room) => ({ channel, room })));
   const listed = new Set(rooms.map(({ room }) => room.id));
   const sessions = [
@@ -100,13 +108,15 @@ export function SearchPalette({
         id: room.id,
         group: t("Shared sessions"),
         label: room.title ?? t("New session"),
-        hint: [`#${channel.name}`, room.repo, away ? t("The host is offline") : null].filter(Boolean).join(" · "),
+        hint: [owner(room.owner_account_id), `#${channel.name}`, room.repo, away ? t("The host is offline") : null].filter(Boolean).join(" · "),
+        person: owner(room.owner_account_id) || undefined,
+        channel: channel.name,
         icon: <MessageSquareIcon />,
         disabled: away,
         run: () => onRoom(channel.id, room),
       };
     }),
-    ...channels.map((channel): Entry => ({ id: channel.id, group: t("Channels"), label: channel.name, hint: view?.organization.name, icon: <HashIcon />, run: () => onChannel(channel.id) })),
+    ...channels.map((channel): Entry => ({ id: channel.id, group: t("Channels"), label: channel.name, hint: view?.organization.name, channel: channel.name, icon: <HashIcon />, run: () => onChannel(channel.id) })),
     ...(organizations === null
       ? []
       : [
@@ -115,7 +125,19 @@ export function SearchPalette({
         ]),
     ...commands.map((command): Entry => ({ id: `command:${command.label}`, group: t("Commands"), label: command.label, icon: <CornerDownLeftIcon />, run: command.run })),
   ];
-  const groups = searchEntries(entries, query);
+  // With nothing typed, the rooms opened last come first: ⌘K and Enter goes back to the one before (ADR 0040).
+  const visits = useVisits();
+  const recent =
+    query.trim() === ""
+      ? visits.recent
+          .filter((room) => room !== active)
+          .flatMap((room) => {
+            const found = entries.find((entry) => entry.id === room && !entry.disabled);
+            return found ? [{ ...found, id: `recent:${room}`, group: t("Recent") }] : [];
+          })
+          .slice(0, 6)
+      : [];
+  const groups = searchEntries([...recent, ...entries], query);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -123,7 +145,7 @@ export function SearchPalette({
         <Autocomplete.Root inline open mode="none" items={groups} value={query} onValueChange={setQuery} autoHighlight="always" keepHighlight itemToStringValue={(entry: Entry) => entry.label}>
           <div className="flex items-center gap-2 border-b px-3.5">
             <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
-            <Autocomplete.Input ref={input} aria-label={t("Search")} placeholder={t("Search")} className="h-12 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+            <Autocomplete.Input ref={input} aria-label={t("Search")} placeholder={t("Search, @person, #channel")} className="h-12 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
             <Kbd>esc</Kbd>
           </div>
           <Autocomplete.Empty>

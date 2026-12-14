@@ -1,6 +1,7 @@
 // Adapted from T3 Code (https://github.com/pingdotgg/t3code), MIT License.
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { CheckIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import { useState, type MouseEvent } from "react";
 import type * as React from "react";
 
 import { cn } from "~/lib/utils";
@@ -381,7 +382,35 @@ function MenuSubPopup({
   );
 }
 
+/**
+ * One menu opened two ways: from its trigger, and by a right click on the row it belongs to, where it opens at the
+ * pointer. Spread `root` on <Menu>, pass `anchor` to <MenuPopup>, put `onContextMenu` on the row.
+ */
+function useMenuAt() {
+  const [open, setOpen] = useState(false);
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  return {
+    root: {
+      open,
+      onOpenChange: (next: boolean) => {
+        // Opened from the trigger: it sits by the trigger again. Closing keeps the point, so it does not jump as it fades.
+        if (next) setPoint(null);
+        setOpen(next);
+      },
+    },
+    anchor: point === null ? undefined : { getBoundingClientRect: () => DOMRect.fromRect({ x: point.x, y: point.y, width: 0, height: 0 }) },
+    onContextMenu: (event: MouseEvent) => {
+      event.preventDefault();
+      setPoint({ x: event.clientX, y: event.clientY });
+      setOpen(true);
+    },
+  };
+}
+
+export type MenuAt = ReturnType<typeof useMenuAt>;
+
 export {
+  useMenuAt,
   Menu,
   Menu as DropdownMenu,
   MenuTrigger,

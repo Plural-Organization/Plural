@@ -1,15 +1,20 @@
-// Moving around from the keyboard: the sidebar's rows (`data-nav`) and the organizations.
+// Moving around from the keyboard: the sidebar's rows (`data-nav`), the rooms opened last, and the organizations.
 import { useEffect, useRef } from "react";
 
-export type NavCommand = { to: "row"; step: 1 | -1; unread?: true } | { to: "organization"; step: 1 | -1 } | { to: "organization"; index: number };
+export type NavCommand =
+  | { to: "row"; step: 1 | -1; unread?: true }
+  | { to: "organization"; step: 1 | -1 }
+  | { to: "organization"; index: number }
+  /** Through the rooms opened last while Ctrl is held; letting go opens the one picked (ADR 0040). */
+  | { to: "recent"; step: 1 | -1 };
 
 type Keys = Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "altKey" | "metaKey" | "ctrlKey">;
 
 /** `writing`: the keys are in a field with text in it, where ⇧↑ and ⇧↓ select. */
 export function navCommand(event: Keys, at: { writing: boolean; desktop: boolean }): NavCommand | null {
   const mod = event.metaKey || event.ctrlKey;
-  // A browser never hands Ctrl+Tab to the page, so this one works in the desktop app only.
-  if (event.key === "Tab" && event.ctrlKey && !event.metaKey && !event.altKey) return { to: "organization", step: event.shiftKey ? -1 : 1 };
+  // A browser never hands Ctrl+Tab to the page: it works in the desktop app only. ⌘[ and ⌘] are lib/viewHistory.ts's.
+  if (at.desktop && event.key === "Tab" && event.ctrlKey && !event.metaKey && !event.altKey) return { to: "recent", step: event.shiftKey ? -1 : 1 };
   // In a browser ⌘1–9 stay with its tabs.
   const digit = /^Digit([1-9])$/.exec(event.code);
   if (digit && at.desktop && mod && !event.altKey && !event.shiftKey) return { to: "organization", index: Number(digit[1]) - 1 };
@@ -48,6 +53,10 @@ export function useNavKeys(options: {
   onOrganization: (id: string | null) => void;
   /** Shows the sidebar, so the row being picked is seen. */
   onReveal: () => void;
+  /** A step through the rooms opened last; `done` when Ctrl is let go (open it) or Escape pressed (don't). */
+  /** Says whether there was anything to step through: only then does letting go of Ctrl open the pick. */
+  onRecent?: (step: 1 | -1) => boolean;
+  onRecentDone?: (open: boolean) => void;
 }): void {
   const latest = useRef(options);
   latest.current = options;
@@ -55,7 +64,14 @@ export function useNavKeys(options: {
     // A row is only focused while the modifier is held and opened when it is let go: opening each
     // one passed on the way would start its agent.
     let picked: { row: HTMLElement; held: "Alt" | "Shift"; from: Element | null } | null = null;
+    let stepping = false;
     const down = (event: KeyboardEvent) => {
+      if (stepping && event.key === "Escape") {
+        event.preventDefault();
+        stepping = false;
+        latest.current.onRecentDone?.(false);
+        return;
+      }
       if (picked !== null && event.key === "Escape") {
         event.preventDefault();
         if (picked.from instanceof HTMLElement) picked.from.focus();
@@ -66,6 +82,12 @@ export function useNavKeys(options: {
       const now = latest.current;
       const command = navCommand(event, { writing: writing(event.target), desktop: now.desktop });
       if (command === null) return;
+      if (command.to === "recent") {
+        if (now.onRecent === undefined) return;
+        event.preventDefault();
+        if (now.onRecent(command.step)) stepping = true;
+        return;
+      }
       if (command.to === "organization") {
         const ids = now.organizations;
         const id = "index" in command ? ids[command.index] : ids[wrap(ids.indexOf(now.selected) + command.step, ids.length)];
@@ -90,6 +112,11 @@ export function useNavKeys(options: {
       });
     };
     const up = (event: KeyboardEvent) => {
+      if (stepping && event.key === "Control") {
+        stepping = false;
+        latest.current.onRecentDone?.(true);
+        return;
+      }
       if (picked === null || event.key !== picked.held) return;
       const { row } = picked;
       picked = null;
@@ -97,6 +124,8 @@ export function useNavKeys(options: {
     };
     const cancel = () => {
       picked = null;
+      if (stepping) latest.current.onRecentDone?.(false);
+      stepping = false;
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
