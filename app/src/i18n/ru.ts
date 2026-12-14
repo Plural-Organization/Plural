@@ -53,6 +53,8 @@ export const ru: Record<string, string> = {
   Notifications: "Уведомления",
   Alerts: "Оповещения",
   "A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.": "Системное оповещение, когда агент закончил, упал или ждёт вашего одобрения, и когда коллега вам что-то прислал.",
+  "Agent sounds": "Звуки агента",
+  "A quiet chime when an agent needs you, another when it is done. Quiet for a short run you started and watch.": "Тихий сигнал, когда агенту нужны вы, и другой, когда он закончил. Молчит, если это короткий запуск, который вы сами начали и смотрите.",
   Off: "Выкл.",
   "In the background": "В фоне",
   Always: "Всегда",

@@ -17,7 +17,8 @@ export function unlockAudio(): void {
   }
 }
 
-export function beep(): void {
+/** Plays once the context runs: a browser may hold it until the page had a gesture. */
+function withAudio(play: (sound: AudioContext) => void): void {
   try {
     const sound = audio();
     if (sound.state !== "running") {
@@ -30,6 +31,10 @@ export function beep(): void {
   } catch {
     return;
   }
+}
+
+export function beep(): void {
+  withAudio(play);
 }
 
 function play(sound: AudioContext): void {
@@ -48,6 +53,47 @@ function play(sound: AudioContext): void {
   } catch {
     return;
   }
+}
+
+export type Chime = "attention" | "done";
+
+/** Notes of each chime, Hz and start in seconds: a rising pair asks, a falling third settles. */
+const CHIMES: Record<Chime, { frequency: number; at: number }[]> = {
+  attention: [
+    { frequency: 659.25, at: 0 },
+    { frequency: 987.77, at: 0.11 },
+  ],
+  done: [
+    { frequency: 1046.5, at: 0 },
+    { frequency: 783.99, at: 0.09 },
+    { frequency: 523.25, at: 0.18 },
+  ],
+};
+
+/** A short, quiet chime of the app's own: soft sine notes with a bell-like fade. */
+export function chime(kind: Chime): void {
+  withAudio((sound) => {
+    try {
+      const out = sound.createGain();
+      out.gain.value = 0.07;
+      out.connect(sound.destination);
+      for (const note of CHIMES[kind]) {
+        const start = sound.currentTime + note.at;
+        const oscillator = sound.createOscillator();
+        const gain = sound.createGain();
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(note.frequency, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(1, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.5);
+        oscillator.connect(gain).connect(out);
+        oscillator.start(start);
+        oscillator.stop(start + 0.52);
+      }
+    } catch {
+      return;
+    }
+  });
 }
 
 export function flagTitle(text: string): void {

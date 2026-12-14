@@ -84,6 +84,8 @@ export const kk: Record<string, string> = {
   Notifications: "Хабарламалар",
   Alerts: "Ескертулер",
   "A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.": "Агент аяқтағанда, қателескенде немесе рұқсатыңызды күткенде, сондай-ақ әріптес бірдеңе жібергенде жүйелік ескерту.",
+  "Agent sounds": "Агент дыбыстары",
+  "A quiet chime when an agent needs you, another when it is done. Quiet for a short run you started and watch.": "Агентке сіз керек болғанда — тыныш белгі, ол аяқтағанда — басқасы. Өзіңіз бастаған және қарап отырған қысқа жұмыста үнсіз.",
   Off: "Өшірулі",
   "In the background": "Фонда",
   Always: "Әрқашан",

@@ -482,14 +482,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const wasRunning = useRef(running);
   const knownApprovals = useRef(new Set(Object.keys(state.approvals)));
   useEffect(() => {
-    if (wasRunning.current && !running) notify(title || "Plural", "The agent finished.");
+    if (wasRunning.current && !running) notify(title || "Plural", "The agent finished.", undefined, prefs.sounds);
     wasRunning.current = running;
   }, [running, title]);
   useEffect(() => {
     for (const [id, approval] of Object.entries(state.approvals)) {
       if (knownApprovals.current.has(id)) continue;
       knownApprovals.current.add(id);
-      if (isHost) notify(title || "Plural", `Waiting for your approval: ${approval.call.name} ${approval.call.subject}`.trim());
+      if (isHost) notify(title || "Plural", `Waiting for your approval: ${approval.call.name} ${approval.call.subject}`.trim(), undefined, prefs.sounds);
     }
   }, [state.approvals, isHost, title]);
   // Branching: the host forks the session before a prompt, and the app opens the copy once the room

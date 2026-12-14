@@ -84,6 +84,8 @@ export const zh: Record<string, string> = {
   Notifications: "通知",
   Alerts: "提醒",
   "A system alert when the agent finishes, fails, or waits for your approval, and when a colleague sends you something.": "智能体完成、出错或等待你批准时，以及同事给你发来内容时发出系统提醒。",
+  "Agent sounds": "智能体提示音",
+  "A quiet chime when an agent needs you, another when it is done. Quiet for a short run you started and watch.": "智能体需要你时播放轻柔提示音，完成时播放另一种。你自己发起并正在观看的短任务不会响。",
   Off: "关闭",
   "In the background": "在后台时",
   Always: "始终",

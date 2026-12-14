@@ -2,11 +2,11 @@
 // closed view, and what it refuses. The connection is faked at the client's event stream.
 import { CommandRejected, parseLink, SessionClient, type Event, type Role } from "@plural/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { alertNotice } from "../src/lib/alert.ts";
+import { alertNotice, flagTitle } from "../src/lib/alert.ts";
 import { track } from "../src/lib/analytics.ts";
 import { forgetParked, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
 
-vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn() }));
+vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn(), flagTitle: vi.fn() }));
 vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn() }));
 vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));
 vi.mock("../src/state/mission", () => ({ attachLive: () => () => undefined }));
@@ -45,17 +45,19 @@ async function deliver(role: Role, events: Event[], room = "r_1") {
   return { store, close };
 }
 
-test("the host hears tool approvals, participant proposals, and join requests", async () => {
+test("the host hears participant proposals; approvals and knocks flag the tab, the agent's sound is theirs", async () => {
   const { close } = await deliver("host", requests);
   close();
-  expect(alertNotice).toHaveBeenCalledTimes(3);
-  expect(alertNotice).toHaveBeenCalledWith("A request needs your attention");
+  expect(alertNotice).toHaveBeenCalledExactlyOnceWith("A request needs your attention");
+  expect(flagTitle).toHaveBeenCalledTimes(2);
+  expect(flagTitle).toHaveBeenCalledWith("A request needs your attention");
 });
 
 test.each(["participant", "viewer"] as const)("%s does not hear approval requests they cannot decide", async (role) => {
   const { close } = await deliver(role, requests);
   close();
   expect(alertNotice).not.toHaveBeenCalled();
+  expect(flagTitle).not.toHaveBeenCalled();
 });
 
 test("a guest joining alerts the host, while the host's own join does not", async () => {
