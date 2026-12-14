@@ -3,6 +3,8 @@ import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
 import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
 
+type Continued = Pick<RoomOptions, "channel" | "audience" | "organization" | "relayOnRequest">;
+
 /** The first host that takes a `channel`: an older daemon ignores the field and starts an ordinary private room. */
 export const SHARING_HOST = "0.4.0";
 
@@ -43,12 +45,21 @@ export function createDaemon(transport: DaemonTransport) {
   const session = (id: string): string => `/v1/sessions/${encodeURIComponent(id)}`;
   const bridge = (id: string): string => `/v1/bridges/${encodeURIComponent(id)}`;
 
+  // Where a continued session is shown. An older daemon drops `audience` and `organization` here, and
+  // a channel for another agent's session: refused before anything starts rather than shown wider.
+  async function continuedBody({ channel, audience, organization, relayOnRequest = false }: Continued, imported: boolean): Promise<Record<string, unknown> | undefined> {
+    if (channel !== undefined) await requireSharing();
+    if ((audience !== undefined || organization !== undefined || (imported && channel !== undefined)) && (await status())?.continues !== true) throw new DaemonError(426, "host_too_old", "Plural on this computer is too old to choose who sees a continued session.");
+    const body = { ...(channel === undefined ? {} : { visibility: "shared", channel }), ...(audience === undefined ? {} : { audience }), ...(organization === undefined ? {} : { organization }), ...(relayOnRequest ? { relay_on_request: true } : {}) };
+    return Object.keys(body).length === 0 ? undefined : body;
+  }
+
   async function status(): Promise<DaemonStatus | null> {
     try {
       const reply = await transport.send({ method: "GET", path: "/v1/status" });
-      const body = reply.body as { daemon?: boolean; version?: string; linked?: boolean; audience?: boolean } | undefined;
+      const body = reply.body as { daemon?: boolean; version?: string; linked?: boolean; audience?: boolean; continues?: boolean } | undefined;
       if (reply.status !== 200 || body?.daemon !== true) return null;
-      return { version: body.version ?? "", linked: body.linked === true, ...(body.audience === true ? { audience: true } : {}) };
+      return { version: body.version ?? "", linked: body.linked === true, ...(body.audience === true ? { audience: true } : {}), ...(body.continues === true ? { continues: true } : {}) };
     } catch {
       return null;
     }
@@ -111,18 +122,18 @@ export function createDaemon(transport: DaemonTransport) {
     sessions: () => orNull<{ sessions: SavedSession[] }>("GET", "/v1/sessions").then((found) => found?.sessions ?? null),
 
     /** The same history, in the folder it worked in. With `relayOnRequest` it is off the relay, unless others could reach it when it last ran. */
-    async resumeSession(id: string, { channel, relayOnRequest = false }: Pick<RoomOptions, "channel" | "relayOnRequest"> = {}): Promise<StartedRoom> {
-      if (channel !== undefined) await requireSharing();
-      const body = { ...(channel === undefined ? {} : { visibility: "shared", channel }), ...(relayOnRequest ? { relay_on_request: true } : {}) };
-      return call<StartedRoom>("POST", `${session(id)}/resume`, Object.keys(body).length === 0 ? undefined : body);
+    async resumeSession(id: string, options: Continued = {}): Promise<StartedRoom> {
+      return call<StartedRoom>("POST", `${session(id)}/resume`, await continuedBody(options, false));
     },
 
     /** Other agents' sessions on this computer, newest first, or all of those in one folder (the app's socket only); null from an older daemon. */
     imports: (folder?: string) =>
       orNull<{ sessions: ForeignSession[] }>("GET", folder === undefined ? "/v1/imports" : `/v1/imports?folder=${encodeURIComponent(folder)}`).then((found) => found?.sessions ?? null),
 
-    /** Continues one of them as a Plural session in the folder it worked in. */
-    openImport: (id: string, relayOnRequest = false) => call<StartedRoom>("POST", `/v1/imports/${encodeURIComponent(id)}/open`, relayOnRequest ? { relay_on_request: true } : undefined),
+    /** Continues one of them as a Plural session in the folder it worked in, shown where `options` say, as a new room is. */
+    async openImport(id: string, options: Continued = {}): Promise<StartedRoom> {
+      return call<StartedRoom>("POST", `/v1/imports/${encodeURIComponent(id)}/open`, await continuedBody(options, true));
+    },
 
     /** Removes a saved session and its history (the app's socket only). */
     deleteSession: (id: string) => call<void>("DELETE", session(id)),

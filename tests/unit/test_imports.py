@@ -536,12 +536,30 @@ async def test_two_picks_of_one_session_at_once_make_one_plural_session(tmp_path
     assert sorted([first[1], second[1]]) == [False, True]  # the second was handed the first's room
 
 
+async def test_another_agents_session_is_continued_where_the_person_chose(tmp_path: Path) -> None:
+    workspace = tmp_path / "app"
+    workspace.mkdir()
+    codex(tmp_path, workspace)
+    state = tmp_path / "state"
+    state.mkdir()
+    rooms = SlowRooms()
+    operations = Operations(state, cast("Rooms", rooms), cast("AgentSetup", NoAgent()))
+    operations.home = tmp_path
+
+    await operations.open_import("codex:c1", name="Dev", channel="ch_1", audience="hidden")
+
+    assert rooms.asked[-1]["channel"] == "ch_1"
+    assert rooms.asked[-1]["audience"] == "hidden"
+    assert rooms.asked[-1]["organization"] is None
+
+
 class SlowRooms:
     """Rooms that take a moment to start, as a real host does: long enough for a second click."""
 
     def __init__(self) -> None:
         self.rooms: list[dict[str, object]] = []
         self.started = 0
+        self.asked: list[dict[str, object]] = []
 
     def listing(self) -> list[dict[str, object]]:
         return list(self.rooms)
@@ -552,6 +570,7 @@ class SlowRooms:
     async def start(self, folder: Path, title: str | None, **_: object) -> "Started":
         await asyncio.sleep(0.05)
         self.started += 1
+        self.asked.append(_)
         room: dict[str, object] = {"room": str(_.get("resume")), "folder": folder.name}
         self.rooms.append(room)
         return Started(room)

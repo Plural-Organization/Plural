@@ -134,8 +134,10 @@ export const takesAudience = async (): Promise<boolean> => (await daemon().statu
  */
 export async function startRoom(folder: string, resume: string | null, local = false, channel?: string, place: Pick<RoomOptions, "audience" | "organization"> = {}): Promise<Hosted> {
   const relayOnRequest = desktop() && !local && channel === undefined;
-  if (resume !== null && isForeign(resume)) return toHosted(await daemon().openImport(resume, relayOnRequest), folder);
-  if (resume !== null) return toHosted(await daemon().resumeSession(resume, { ...(channel === undefined ? {} : { channel }), relayOnRequest }), folder);
+  if (resume !== null) {
+    const options = { ...(channel === undefined ? {} : { channel }), ...place, relayOnRequest };
+    return toHosted(await (isForeign(resume) ? daemon().openImport(resume, options) : daemon().resumeSession(resume, options)), folder);
+  }
   const id = ids.get(folder);
   if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
   return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(relayOnRequest ? { relayOnRequest } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);

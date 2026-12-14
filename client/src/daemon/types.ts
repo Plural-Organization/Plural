@@ -3,6 +3,8 @@ export interface DaemonStatus {
   linked: boolean;
   /** Takes `audience` and `organization` when it starts a room; an older daemon ignores both. */
   audience?: boolean;
+  /** Takes them when it continues a saved session or another agent's too; an older daemon ignores them there. */
+  continues?: boolean;
 }
 
 // A folder this computer works in, as the daemon names it: an id to start a room in it again, and its name. A page

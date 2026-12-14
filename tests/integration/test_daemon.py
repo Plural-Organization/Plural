@@ -1148,10 +1148,40 @@ async def test_a_saved_session_is_shared_by_continuing_it_in_a_channel(tmp_path:
         arguments = daemon.host_arguments()[-1]
         assert arguments[arguments.index("--channel") + 1] == "ch_1"
         assert arguments[arguments.index("--title") + 1] == "Login loop"
+        assert "--audience" not in arguments  # it keeps the audience it had
         # A host already running cannot be told to share: nothing is quietly ignored.
         status, reply = await resume("c", shared)
         assert (status, reply["error"]["code"]) == (409, "room_running")
         assert len(daemon.host_arguments()) == 1
+
+
+async def test_a_saved_session_is_continued_with_an_audience_or_under_an_organization(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    state = tmp_path / "state"
+    await keep_session(state, "r_kept1", workspace=project, title="Login loop")
+    await keep_session(state, "r_kept2", workspace=project, title="Signup")
+    async with running_daemon(tmp_path) as daemon:
+        _, status, _ = await daemon.call("GET", "/v1/status")
+        assert status["continues"] is True
+
+        async def resume(nonce: str, room: str, body: dict[str, str]) -> int:
+            ticket = daemon.ticket(nonce=nonce)
+            path = f"/v1/sessions/{room}/resume"
+            code, _, _ = await daemon.call("POST", path, ticket=ticket, body=body)
+            return code
+
+        assert await resume("a", "r_kept1", {"audience": "hidden"}) == 400
+        shared = {"visibility": "shared", "channel": "ch_1", "audience": "hidden"}
+        assert await resume("b", "r_kept1", shared) == 201
+        arguments = daemon.host_arguments()[-1]
+        assert arguments[arguments.index("--audience") + 1] == "hidden"
+        assert await resume("c", "r_kept2", {"organization": "org_1"}) == 201
+        arguments = daemon.host_arguments()[-1]
+        assert arguments[arguments.index("--organization") + 1] == "org_1"
+        assert "--channel" not in arguments
 
 
 async def test_sessions_and_rooms_name_their_project_to_start_another_in(tmp_path: Path) -> None:
