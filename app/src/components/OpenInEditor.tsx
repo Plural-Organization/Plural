@@ -1,6 +1,7 @@
 // "Open in Cursor": a session's folder, or one file of it, in a code editor installed on this computer.
 // The editor used last is the button; the others are behind the arrow. Nothing shows where no editor
 // was found, or in the browser, which cannot start one.
+import { cn } from "~/lib/utils";
 import { ChevronDownIcon, CodeXmlIcon } from "lucide-react";
 import { createContext, use, useEffect, useState } from "react";
 import { t } from "~/i18n";
@@ -17,9 +18,10 @@ export interface Editor {
 }
 
 /** The editor's icon as installed here; a plain code glyph where there is none. */
-function EditorIcon({ editor }: { editor: Editor }) {
-  // Muted until hovered, so a brand-coloured icon does not outshine the title beside it.
-  return editor.icon ? <img src={editor.icon} alt="" aria-hidden className="size-4 shrink-0 opacity-60 grayscale transition-[opacity,filter] group-hover/editor:opacity-100 group-hover/editor:grayscale-0" draggable={false} /> : <CodeXmlIcon />;
+function EditorIcon({ editor, muted = false }: { editor: Editor; muted?: boolean }) {
+  // In the header, muted until hovered so a brand-coloured icon does not outshine the title beside it;
+  // the menu is in a portal, outside that hover group, so its icons are never muted.
+  return editor.icon ? <img src={editor.icon} alt="" aria-hidden className={cn("size-4 shrink-0", muted && "opacity-60 grayscale transition-[opacity,filter] group-hover/editor:opacity-100 group-hover/editor:grayscale-0")} draggable={false} /> : <CodeXmlIcon />;
 }
 
 /** The room of the hosted session on screen, for what is shown beside the chat to open its folder's files in an editor. */
@@ -79,7 +81,7 @@ export function OpenInEditor({ room, file = null, line = null, compact = false, 
     <div className="group/editor no-drag flex shrink-0 items-center">
       <Tip label={file === null ? label : `${label} · ${file}`}>
         <Button size="xs" variant="ghost-muted" className={split ? "rounded-e-none" : undefined} aria-label={label} onClick={() => open(preferred)}>
-          <EditorIcon editor={preferred} />
+          <EditorIcon editor={preferred} muted />
           {compact ? null : <span className="hidden @2xl/chat:inline">{preferred.name}</span>}
         </Button>
       </Tip>
