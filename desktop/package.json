@@ -12,6 +12,7 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "dist:mac": "npm run build && electron-builder --mac --arm64 --x64 --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never",
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
@@ -100,7 +101,42 @@
           "path": "/Applications"
         }
       ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "Plural-Code-${arch}.${ext}",
+      "executableName": "plural-code",
+      "icon": "build/icon.png",
+      "category": "Development",
+      "synopsis": "Shared coding-agent sessions for a team",
+      "maintainer": "Plural team",
+      "extraResources": [
+        {
+          "from": "host/plural",
+          "to": "plural"
+        }
+      ]
+    },
+    "deb": {
+      "packageName": "plural-code",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libasound2"
+      ]
     }
   },
-  "license": "GPL-3.0-only"
+  "license": "GPL-3.0-only",
+  "homepage": "https://plrl.host"
 }

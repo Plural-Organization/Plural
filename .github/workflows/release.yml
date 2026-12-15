@@ -77,6 +77,70 @@ jobs:
             plural-*.tar.gz
             plural-*.tar.gz.sha256
 
+  linux:
+    # The app for Linux, around the host the `hosts` job froze for the same architecture.
+    # No AppImage for arm64: the runtime electron-builder puts in one asks for `libz.so`, a file
+    # only a development package installs, so it does not start on an ordinary system.
+    needs: hosts
+    # It runs `npm ci` and what the packages bring: it may read the repository and nothing more.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-22.04, targets: AppImage deb }
+          - { arch: arm64, runner: ubuntu-22.04-arm, targets: deb }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-linux-${{ matrix.arch }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Put the frozen host into the app
+        run: |
+          sha256sum -c plural-linux-${{ matrix.arch }}.tar.xz.sha256
+          mkdir -p desktop/host
+          tar -xf plural-linux-${{ matrix.arch }}.tar.xz -C desktop/host
+      - name: Build the app
+        run: |
+          npm run build --workspace desktop
+          cd desktop
+          npx electron-builder --linux ${{ matrix.targets }} --${{ matrix.arch }} --publish never
+      - name: The app carries an engine that runs
+        run: |
+          unpacked=$(find desktop/release -maxdepth 1 -type d -name 'linux*unpacked' | head -n 1)
+          test -n "$unpacked"
+          "$unpacked/resources/plural/plural" --frozen-selftest
+      - name: The package installs and the app starts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+          sudo apt-get install -y ./desktop/release/Plural-Code-*.deb
+          /opt/Plural/resources/plural/plural --frozen-selftest
+          # Up for fifteen seconds without quitting is a start; a window that never opens exits at once.
+          xvfb-run -a timeout 15 plural-code > start.log 2>&1 && code=0 || code=$?
+          cat start.log
+          test "$code" -eq 124
+      - name: Checksums
+        run: |
+          cd desktop/release
+          for file in Plural-Code-*.AppImage Plural-Code-*.deb; do
+            test -e "$file" && sha256sum "$file" > "$file.sha256"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-linux-${{ matrix.arch }}
+          path: |
+            desktop/release/Plural-Code-*.AppImage
+            desktop/release/Plural-Code-*.deb
+            desktop/release/Plural-Code-*.sha256
+
   mac:
     # One runner per architecture freezes the host and builds the app that carries it: macOS runners
     # are the ones GitHub is short of, so a release asks for two of them, not four. The newest macOS
@@ -162,7 +226,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    needs: [publish, hosts, mac]
+    needs: [publish, hosts, mac, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write

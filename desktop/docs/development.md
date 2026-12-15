@@ -91,13 +91,27 @@ electron-builder writes `Plural-Code-arm64.dmg` and `Plural-Code-x64.dmg`, with 
 
 Without `swiftc`, the build skips the speech helper with a warning; voice then needs a Whisper key.
 
+### Linux
+
+```sh
+scripts/build-host.sh desktop/host   # on Linux, of the architecture the app is for
+npm run dist:linux
+```
+
+This writes a `.deb` and an AppImage to `release/`, with the host under `resources/plural`. electron-builder names the architecture as each format does: `Plural-Code-amd64.deb` and `Plural-Code-x86_64.AppImage` for x64, `Plural-Code-arm64.deb` for arm64.
+
+- `deb.depends` is electron-builder's own list with `libgbm1` and `libasound2` added: Electron does not start without them, and a server or a small desktop install has neither.
+- A release builds no AppImage for arm64. The runtime electron-builder 26 puts in one is linked against `libz.so`, which only `zlib1g-dev` installs, so it fails to start on an ordinary system; the x64 runtime asks for `libz.so.1` and is fine. `readelf -d Plural-Code-arm64.AppImage` shows it.
+- The `.deb`'s install script makes the sandbox work where an AppImage cannot (Ubuntu 24.04 and newer): it sets the setuid bit on `chrome-sandbox` where user namespaces are off, and installs an AppArmor profile where they are restricted.
+- The window's own buttons sit at the top right (`titleBarOverlay`), so anything the page puts in that corner has to stay clear of `env(titlebar-area-*)`, as `WindowBar` does.
+
 Notarizing needs a Developer ID certificate, `hardenedRuntime: true` with entitlements for the microphone, and the helper signed with the same identity.
 
 ## Releasing
 
 The app is released with the rest of Plural by `.github/workflows/release.yml`; see the release process in the repository. The tag is `v<version>`, and the version of `desktop/package.json` has to equal it: the app carries the frozen host of the same release, and the daemon that is running is compared with the app's version.
 
-For every tag the workflow freezes the host on a runner of each architecture (`hosts`), then builds the app on a runner of the same architecture with that host inside (`desktop`), runs the host from inside the finished app, and attaches `Plural-Code-arm64.dmg`, `Plural-Code-x64.dmg` and their `.zip` siblings to the GitHub release. The apps are signed ad hoc and not notarized (see above).
+For every tag the workflow freezes the host on a runner of each architecture (`hosts`), then builds the app on a runner of the same architecture with that host inside (`desktop`), runs the host from inside the finished app, and attaches `Plural-Code-arm64.dmg`, `Plural-Code-x64.dmg` and their `.zip` siblings to the GitHub release. The apps are signed ad hoc and not notarized (see above). The `linux` job does the same for Linux with the host the `hosts` job froze: it installs the `.deb` on the runner and starts the app under a virtual display before the packages are attached.
 
 `.github/workflows/ci.yml` runs `npm ci`, `tsc` and `npm run build` for the app on every pull request and push to `main`. It does not package it: that needs the frozen host.
 
