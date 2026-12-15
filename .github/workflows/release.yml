@@ -82,6 +82,9 @@ jobs:
     # No AppImage for arm64: the runtime electron-builder puts in one asks for `libz.so`, a file
     # only a development package installs, so it does not start on an ordinary system.
     needs: hosts
+    # New, and never run before its first tag: a failure here leaves a release without the Linux
+    # app and does not hold back the rest of it.
+    continue-on-error: true
     # It runs `npm ci` and what the packages bring: it may read the repository and nothing more.
     permissions:
       contents: read
