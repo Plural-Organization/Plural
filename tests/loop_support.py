@@ -12,7 +12,7 @@ from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolCtx
 from plural.agent.tools.registry import builtin_tools
-from plural.core.provenance import direct, from_proposal
+from plural.core.provenance import direct, from_proposal, is_guest_originated
 from plural.host.system import UlidGenerator
 from plural.protocol.models import Actor, ActorKind, Provenance, Role, ToolCallView, Usage
 
@@ -51,6 +51,10 @@ class StubGate:
     def turn_limit(self, *, usage: Usage, provenance: Provenance) -> str | None:
         return self.limit
 
+    def team_content(self, provenance: Provenance) -> bool:
+        # As the real gate in its default mode: the host's own runs, not a guest's.
+        return not is_guest_originated(provenance)
+
 
 def turn(text: str, *, guest: bool = False) -> UserTurn:
     provenance = from_proposal("p_alia", Role.PARTICIPANT) if guest else direct("p_host", Role.HOST)
@@ -66,13 +70,14 @@ def make_loop(
     limits: LoopLimits | None = None,
     helper: LLMProvider | None = None,
     hooks: LoopHooks | None = None,
+    context: ContextBuilder | None = None,
 ) -> AgentLoop:
     (tmp_path / "a.txt").write_text("alpha\n")
     return AgentLoop(
         provider=provider,
         tools=builtin_tools(),
         gate=gate,
-        context=ContextBuilder(),
+        context=context or ContextBuilder(),
         tool_ctx=ToolCtx(workspace=Workspace.at(tmp_path), backend=LocalBackend()),
         ids=UlidGenerator(),
         limits=limits,

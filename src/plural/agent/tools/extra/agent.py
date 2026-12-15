@@ -73,6 +73,9 @@ class _SharedGate:
     def turn_limit(self, *, usage: Usage, provenance: Provenance) -> str | None:
         return self._gate.turn_limit(usage=usage, provenance=provenance)
 
+    def team_content(self, provenance: Provenance) -> bool:
+        return self._gate.team_content(provenance)
+
 
 class AgentTool:
     """Hands a task to a sub-agent loop and returns its report."""

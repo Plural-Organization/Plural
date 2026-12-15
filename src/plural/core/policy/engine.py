@@ -141,6 +141,22 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
     return Decision(action=action, reason=reason, suggested_patterns=suggested)
 
 
+def team_content_unasked(policy: Policy, provenance: Provenance) -> bool:
+    """Whether a run reads the team's pages and chat without the host being asked.
+
+    The same rule `evaluate` holds the `TEAM_CONTENT` tools to, for what reaches the model with
+    no tool call at all: the pinned pages and the channel's chat in the system prompt. A guest
+    who asks the agent to repeat its instructions would otherwise be told what the tools ask
+    the host about first."""
+    if not is_guest_originated(provenance):
+        return True
+    # Danger mode lets a guest's turn go unasked, never a colleague's inbox item (ADR 0026).
+    return (
+        effective_mode(policy, provenance) is PermissionMode.DANGER
+        and provenance.origin is not Origin.INBOX
+    )
+
+
 def run_limit(policy: Policy, usage: Usage, provenance: Provenance) -> str | None:
     if policy.guest_run_tokens is None or not is_guest_originated(provenance):
         return None
