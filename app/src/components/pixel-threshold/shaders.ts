@@ -255,6 +255,9 @@ void main() {
   col = vibrance(col, uVibrance);
   col += (hash(uv * 1024.0 + fract(uTime)) - 0.5) * (1.5 / 255.0);
 
-  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  // Changed from the template: black is no ink. A pixel is as solid as its brightest channel,
+  // so the black ground is clear and the page shows through (premultiplied, as the canvas is).
+  col = clamp(col, 0.0, 1.0);
+  gl_FragColor = vec4(col, max(col.r, max(col.g, col.b)));
 }
 `;

@@ -105,9 +105,10 @@ export class PixelThreshold {
     host.appendChild(this.canvas);
 
     const gl = this.canvas.getContext("webgl", {
-      alpha: false,
+      // Changed from the template: the poster has no ground here, so the canvas lets the page show.
+      alpha: true,
       antialias: false,
-      premultipliedAlpha: false,
+      premultipliedAlpha: true,
     });
     if (!gl) return;
     this.gl = gl;
