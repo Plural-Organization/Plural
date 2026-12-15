@@ -23,7 +23,7 @@ function spawnRun(args: string[], input: string | null, timeoutMs: number): Prom
   return new Promise((resolve) => {
     let child: ChildProcess;
     try {
-      child = spawn(command as string, [...prefix, ...args], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1", COLUMNS: "200" } });
+      child = spawn(command as string, [...prefix, ...args], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...process.env, NO_COLOR: "1", COLUMNS: "200" } });
     } catch (error) {
       resolve({ code: -1, out: "", err: String(error) });
       return;
@@ -90,7 +90,7 @@ export class Login {
   start(onEvent: (event: { url?: string; code?: string; email?: string; error?: string }) => void): void {
     this.cancel();
     const [command, ...prefix] = hostCommand();
-    const child = spawn(command as string, [...prefix, "login", "--json", "--no-daemon"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONUNBUFFERED: "1" } });
+    const child = spawn(command as string, [...prefix, "login", "--json", "--no-daemon"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, PYTHONUNBUFFERED: "1" } });
     this.child = child;
     let buffered = "";
     let finished = false;

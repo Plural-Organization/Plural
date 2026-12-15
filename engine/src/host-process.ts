@@ -39,7 +39,7 @@ export function hostCommand(isFile: (path: string) => boolean = fileThere): stri
 
 export function runHostCommand(args: string[], stdio: StdioOptions = "inherit"): ChildProcess {
   const [command, ...prefix] = hostCommand();
-  return spawn(command as string, [...prefix, ...args], { stdio });
+  return spawn(command as string, [...prefix, ...args], { stdio, windowsHide: true });
 }
 
 export function freePort(): Promise<number> {
@@ -58,6 +58,7 @@ export async function startLocalHost(args: string[], readyTimeoutMs = 60_000): P
   const withPort = args.includes("--port") ? args : [...args, "--port", String(await freePort())];
   const child = spawn(command as string, [...prefix, "host", "--json", ...withPort], {
     stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
   });
   let errors = "";
   child.stderr?.on("data", (chunk: Buffer) => {

@@ -71,6 +71,8 @@ export async function ensureDaemon(options: StartOptions = {}): Promise<string |
   try {
     child = (options.spawn ?? spawnProcess)(command as string, [...prefix, "daemon", "--port", String(port), "--socket", socket], {
       detached: true,
+      // On Windows a console program started by an app opens a console window unless told not to.
+      windowsHide: true,
       stdio: ["ignore", output, output],
     });
   } catch (error) {
@@ -245,7 +247,7 @@ export async function replaceStaleDaemon(options: ReplaceOptions): Promise<Repla
 function stopDaemons(command?: string[]): Promise<void> {
   const [program, ...prefix] = command ?? hostCommand();
   return new Promise((resolve) => {
-    const child = spawnProcess(program as string, [...prefix, "stop", "--daemon"], { stdio: "ignore" });
+    const child = spawnProcess(program as string, [...prefix, "stop", "--daemon"], { stdio: "ignore", windowsHide: true });
     const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
     child.once("error", () => resolve());
     child.once("close", () => {

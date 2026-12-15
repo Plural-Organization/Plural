@@ -7,6 +7,7 @@ through its own calls instead.
 
 import os
 import signal
+import subprocess
 import sys
 from typing import Final
 
@@ -56,3 +57,41 @@ def end(pid: int, *, force: bool = False) -> None:
         os.kill(pid, signal.SIGTERM)
         return
     os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+
+
+def has_console_window() -> bool:
+    """Whether this process shows in a console window: a terminal the person started it from.
+    Always true off Windows, where a child never opens a window of its own."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    return bool(ctypes.WinDLL("kernel32").GetConsoleWindow())
+
+
+def windowless(flags: int, *, shown: bool) -> int:
+    """The creation flags for a child: with no console window of our own to share, it gets a
+    console that has no window, so it does not open one on the person's screen."""
+    return flags if shown else flags | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+
+def keep_children_windowless() -> None:
+    """On Windows, when this process runs behind an app (no console window), every program it
+    starts would otherwise open a console window of its own: git, the shell, a coding agent's
+    command, each one a black window over the app. The engine starts programs in many places,
+    through `subprocess` and through asyncio (which uses `subprocess.Popen` there), so the flag is
+    set where they all meet. Run from a terminal, nothing changes: children share that terminal.
+    """
+    if sys.platform != "win32" or has_console_window():
+        return
+    plain = subprocess.Popen.__init__
+    if getattr(plain, "_plural_windowless", False):
+        return
+
+    def quiet(self: "subprocess.Popen[bytes]", *args: object, **kwargs: object) -> None:
+        flags = kwargs.get("creationflags", 0)
+        kwargs["creationflags"] = windowless(flags if isinstance(flags, int) else 0, shown=False)
+        plain(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    quiet._plural_windowless = True  # type: ignore[attr-defined]
+    subprocess.Popen.__init__ = quiet  # type: ignore[method-assign,assignment]

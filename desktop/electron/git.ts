@@ -135,7 +135,7 @@ export function git(cwd: string, args: string[], input?: string, timeout = 30_00
     // A repository's own config may name a program as its file monitor; looking at a repository must not run it.
     // No other command runs a hook, and no remote is reached through a command (`ext::`).
     const hooks = HOOKED.has(args[0] ?? "") ? [] : ["-c", "core.hooksPath=/dev/null"];
-    const child = execFile("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=user", ...hooks, ...args], { cwd, maxBuffer: 32 * 1024 * 1024, timeout, env: { ...process.env, LANGUAGE: "en", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...env } }, (error, stdout, stderr) => {
+    const child = execFile("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=user", ...hooks, ...args], { cwd, maxBuffer: 32 * 1024 * 1024, timeout, windowsHide: true, env: { ...process.env, LANGUAGE: "en", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...env } }, (error, stdout, stderr) => {
       const code = error ? (typeof (error as { code?: unknown }).code === "number" ? ((error as { code: number }).code) : 1) : 0;
       const cut = (error as { code?: unknown } | null)?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
       done({ code, out: String(stdout), err: String(stderr), cut });
