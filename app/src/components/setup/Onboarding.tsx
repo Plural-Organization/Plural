@@ -10,7 +10,7 @@ import { cn } from "~/lib/utils";
 import type { Setup } from "~/state/setup";
 import { shell } from "~/platform";
 import { daemonPrompt, manualSteps } from "~/lib/install";
-import { LogoMark } from "../LogoMark";
+import PixelThresholdCard from "../pixel-threshold/card";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { AccountCard } from "./AccountCard";
@@ -27,8 +27,14 @@ const STEPS: { id: Step; label: string }[] = [
 ];
 
 export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish: () => void; onJoin?: () => void }) {
-  const [step, setStep] = useState<Step>("welcome");
+  const [step, setStepNow] = useState<Step>("welcome");
+  // Which way the last move went, so a step comes in from the side it lies on.
+  const [back, setBack] = useState(false);
   const index = STEPS.findIndex((item) => item.id === step);
+  const setStep = (next: Step) => {
+    setBack(STEPS.findIndex((item) => item.id === next) < index);
+    setStepNow(next);
+  };
   const go = (offset: number) => {
     if (offset > 0) track("onboarding_step_completed", { step });
     setStep(STEPS[Math.min(STEPS.length - 1, Math.max(0, index + offset))]!.id);
@@ -71,10 +77,14 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn("onboarding-body mx-auto flex min-h-full w-full flex-col justify-center px-6 py-8", step === "ai" ? "max-w-4xl" : "max-w-xl")}>
+        {/* Keyed by the step, so each one is mounted anew and comes in with the motion of `.onboarding-step`. */}
+        <div key={step} data-back={back || undefined} className={cn("onboarding-body onboarding-step mx-auto flex min-h-full w-full flex-col justify-center px-6 py-8", step === "ai" ? "max-w-4xl" : "max-w-xl")}>
           {step === "welcome" ? (
             <div className="flex flex-col items-center gap-6 text-center">
-              <LogoMark className="size-20 text-foreground drop-shadow-[0_8px_24px_rgb(0_0_0/45%)]" />
+              {/* The box keeps the poster's own proportions, so nothing moves when it paints. */}
+              <div className="aspect-[1344/620] w-full overflow-hidden rounded-2xl border shadow-[0_16px_48px_rgb(0_0_0/45%)]">
+                <PixelThresholdCard />
+              </div>
               <div className="space-y-3">
                 <h1 className="text-4xl font-semibold tracking-tight text-balance">{t("A workspace for your team and its agents.")}</h1>
                 <p className="mx-auto max-w-md text-base text-muted-foreground text-pretty">{t("Everyone keeps their own agent on their own computer, with their own login. Plural gives the agents the team's context, hands tasks from one to another, and opens live sessions in channels, where every risky step waits for a yes.")}</p>

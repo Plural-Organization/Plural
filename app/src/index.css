@@ -1944,6 +1944,15 @@ body:has(.onboarding-footer) .usage-notice {
 .update-dot { animation: update-pulse 2.4s ease-out infinite; }
 @keyframes update-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 6px transparent; } }
 
+/* A step of setup comes in from the side it lies on: from the right going on, from the left going back. */
+.onboarding-step { animation: onboarding-step-in 0.36s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.onboarding-step[data-back] { animation-name: onboarding-step-back; }
+@keyframes onboarding-step-in { from { opacity: 0; transform: translateX(28px); } }
+@keyframes onboarding-step-back { from { opacity: 0; transform: translateX(-28px); } }
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-step { animation: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tour-dim, .tour-spot, .tour-pop, .tour-center { animation: none; }
   .tour-spot, .tour-pop { transition: none; }
