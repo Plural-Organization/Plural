@@ -3828,6 +3828,10 @@
         "asked_of": {
           "type": "string"
         },
+        "everyone": {
+          "default": false,
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
@@ -3844,7 +3848,8 @@
         "id",
         "asked_of",
         "items",
-        "asked_at"
+        "asked_at",
+        "everyone"
       ],
       "type": "object"
     },

@@ -7,8 +7,15 @@ from typing import Final
 
 from plural.agent.loop.events import AgentEvent, RunEnd, ToolEnd, ToolOutput, ToolStart
 from plural.agent.tools.base import ToolResult
-from plural.agent.tools.extra.people import TEAMMATE_TOOL, Helper, Unanswered
+from plural.agent.tools.extra.people import (
+    TEAMMATE_TOOL,
+    Answered,
+    Helper,
+    Person,
+    Unanswered,
+)
 from plural.host.inbox import (
+    Answers,
     DelegationNeeded,
     DelegationResult,
     Inbox,
@@ -18,6 +25,7 @@ from plural.host.inbox import (
 from plural.protocol.models import (
     DelegationOutcome,
     QuestionItem,
+    Role,
     RunEndReason,
     SessionState,
     ToolCallView,
@@ -55,11 +63,26 @@ class InboxPeople:
                 found.append(Helper(helper.participant_id, person.name, helper.agent))
         return tuple(found)
 
+    def people(self) -> tuple[Person, ...]:
+        """Who the agent may ask now: everyone connected who is not only watching."""
+        return tuple(
+            Person(person.id, person.name, host=person.role is Role.HOST)
+            for person in self._state().participants.values()
+            if person.connected and person.role is not Role.VIEWER
+        )
+
     async def ask(
-        self, items: tuple[QuestionItem, ...], asked_of: str, cancel: asyncio.Event
-    ) -> tuple[str, ...]:
-        reply: asyncio.Future[tuple[str, ...] | None] = asyncio.get_running_loop().create_future()
-        self._inbox.put(QuestionNeeded(items=items, asked_of=asked_of, reply=reply))
+        self,
+        items: tuple[QuestionItem, ...],
+        asked_of: str,
+        cancel: asyncio.Event,
+        *,
+        everyone: bool = False,
+    ) -> Answered:
+        reply: asyncio.Future[Answers | None] = asyncio.get_running_loop().create_future()
+        self._inbox.put(
+            QuestionNeeded(items=items, asked_of=asked_of, reply=reply, everyone=everyone)
+        )
         answers = await self._wait(
             reply, cancel, self._question_wait_s, "nobody answered in 30 minutes"
         )
@@ -68,7 +91,7 @@ class InboxPeople:
                 "the person skipped the question; go on with your best judgment "
                 "and say what you assumed"
             )
-        return answers
+        return Answered(answers.texts, answers.by)
 
     async def delegate(
         self, helper: Helper, task: str, emit: Callable[[str], None], cancel: asyncio.Event

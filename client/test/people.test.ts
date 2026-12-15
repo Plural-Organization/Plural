@@ -12,7 +12,7 @@ function person(id: string, name: string, role: "host" | "participant"): Session
 function room(): SessionState {
   const state = emptyState();
   state.participants = { p_host: person("p_host", "Host", "host"), p_a: person("p_a", "Aigerim", "participant"), p_d: person("p_d", "Dauren", "participant") };
-  state.questions = { q_1: { id: "q_1", asked_of: "p_a", items: [item], asked_at: "2026-11-28T10:00:00Z" } };
+  state.questions = { q_1: { id: "q_1", asked_of: "p_a", items: [item], asked_at: "2026-11-28T10:00:00Z", everyone: false } };
   state.delegations = {
     dg_2: { id: "dg_2", to: "p_a", task: "later", status: "waiting", requested_at: "2026-11-28T10:05:00Z" },
     dg_1: { id: "dg_1", to: "p_a", task: "first", status: "working", requested_at: "2026-11-28T10:01:00Z" },
@@ -27,6 +27,14 @@ describe("people", () => {
     expect(questionsFor(state, "p_a").map((question) => question.id)).toEqual(["q_1"]);
     expect(questionsFor(state, "p_host")).toEqual([]);
     expect(questionsFor(state, "p_d")).toEqual([]);
+  });
+
+  it("a question put to the whole room reaches everyone who works in it, and no viewer", () => {
+    const state = room();
+    state.participants["p_v"] = { ...person("p_v", "Watcher", "participant"), role: "viewer" } as SessionState["participants"][string];
+    state.questions = { q_1: { ...state.questions!["q_1"]!, everyone: true } };
+    for (const id of ["p_a", "p_d", "p_host"]) expect(questionsFor(state, id).map((question) => question.id)).toEqual(["q_1"]);
+    expect(questionsFor(state, "p_v")).toEqual([]);
   });
 
   it("hands the question to the host once the person asked has gone", () => {

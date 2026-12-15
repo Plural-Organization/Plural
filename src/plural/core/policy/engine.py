@@ -1,6 +1,7 @@
 import re
 from typing import Final, Self
 
+from plural.core.policy.destructive import destroys
 from plural.core.policy.rules import DEFAULT_RULES, RuleSet
 from plural.core.provenance import is_guest_originated
 from plural.protocol.models import (
@@ -115,6 +116,15 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         if action is PolicyAction.DENY:
             return Decision(action=action, reason=reason)
         return Decision(action=PolicyAction.ASK, reason="protected file")
+    if invocation.risk is ToolRisk.EXEC and (harm := destroys(invocation.subject)) is not None:
+        # Like a protected file: no mode, rule or trust carries it past the host. No pattern is
+        # offered, so "always" remembers nothing: the next one asks again.
+        if action is PolicyAction.DENY:
+            return Decision(action=action, reason=reason)
+        return Decision(
+            action=PolicyAction.ASK,
+            reason=f"{harm} and cannot be undone",
+        )
     mode = effective_mode(policy, provenance)
     unlocked = invocation.risk in UNLOCKED.get(mode, frozenset())
     if action is PolicyAction.ASK and unlocked:

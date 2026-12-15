@@ -648,6 +648,9 @@ class QuestionView(Model):
     asked_of: str
     items: tuple[QuestionItem, ...] = Field(min_length=1, max_length=QUESTION_ITEMS)
     asked_at: datetime
+    # Put to the whole room: anyone who may prompt answers, and the first answer stands.
+    # `asked_of` is then the person whose prompt the agent is working on.
+    everyone: bool = False
 
 
 class HelperView(Model):

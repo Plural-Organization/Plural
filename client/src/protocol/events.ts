@@ -1439,6 +1439,7 @@ export interface QuestionAsked {
 export interface QuestionView {
   asked_at: string;
   asked_of: string;
+  everyone: boolean;
   id: string;
   /**
    * @minItems 1

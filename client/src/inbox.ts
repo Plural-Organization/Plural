@@ -95,7 +95,11 @@ export function questionsFor(state: SessionState, meId: string | null): Question
   // Only the person whose prompt it is gets the question; the host steps in only when they have gone,
   // so the run does not wait for nobody. Shown to everyone, two people answered over each other.
   return Object.values(state.questions ?? {}).filter(
-    (question) => question.asked_of === meId || (me?.role === "host" && state.participants[question.asked_of]?.connected !== true),
+    (question) =>
+      question.asked_of === meId ||
+      // Put to the whole room: everyone who works in it sees it, and the first answer stands.
+      (question.everyone === true && me !== undefined && me.role !== "viewer") ||
+      (me?.role === "host" && state.participants[question.asked_of]?.connected !== true),
   );
 }
 
