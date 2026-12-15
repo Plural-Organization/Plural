@@ -26,6 +26,7 @@ from plural.protocol.envelope import PROTOCOL_VERSION
 from plural.protocol.hub import RoomVisibility
 from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 from plural.relay.limits import RelayLimits
+from plural.security.processes import keep_children_windowless
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
 
@@ -89,6 +90,8 @@ def _plural(
     ] = False,
 ) -> None:
     """Plural: your team and its agents in one room. Start one with `plural host`."""
+    # Behind the desktop app on Windows, nothing the engine starts may open a console window.
+    keep_children_windowless()
 
 
 class _LazyConsole:
