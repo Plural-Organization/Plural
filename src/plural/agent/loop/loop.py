@@ -17,7 +17,7 @@ from plural.agent.context.compaction import (
     with_files,
 )
 from plural.agent.context.context import ContextBuilder, system_text
-from plural.agent.context.meter import Sections, context_parts, estimate_tokens, signature
+from plural.agent.context.meter import Sections, context_parts, estimate_tokens
 from plural.agent.context.telemetry import RequestDump, hit_rate
 from plural.agent.context.trimming import trimmed
 from plural.agent.loop.events import (
@@ -51,6 +51,7 @@ from plural.agent.loop.messages import (
     to_llm,
 )
 from plural.agent.loop.models import Models
+from plural.agent.loop.repeats import CIRCLING, Repeats
 from plural.agent.loop.tool_runner import ToolRunner
 from plural.agent.prompts import prompt
 from plural.agent.providers.base import (
@@ -95,6 +96,7 @@ log = structlog.get_logger(__name__)
 # How often in a row a run reminds the model that it stopped at a promise; a turn with tool
 # calls starts the count again, so a model that keeps going is never cut off by an old count.
 MAX_NUDGES = 2
+REPEATED = "the same tool calls kept giving the same results"
 NUDGE = (
     "Your last answer had no tool calls, so nothing ran: saying a call was made does not make "
     "it. Put each call you need in tool_calls now, with its name and args. If the work is "
@@ -470,7 +472,7 @@ class AgentLoop:
         self._verify_compaction = False
         recovering = False
         nudges = 0
-        recent: deque[str] = deque(maxlen=self._limits.repeat_limit)
+        repeats = Repeats(self._limits.repeat_limit)
         try:
             for _ in range(self._limits.max_turns):
                 if self._should_compact():
@@ -528,14 +530,20 @@ class AgentLoop:
                         return
                     continue
                 ended: list[ToolResult] = []
+                circling: list[bool] = []
                 async for event in self._run_tools(
-                    assistant.tool_calls, provenance, cancel, recent
+                    assistant.tool_calls, provenance, cancel, repeats, circling
                 ):
                     if isinstance(event, ToolEnd):
                         ended.append(event.result)
                     yield event
                     if isinstance(event, RunEnd):
                         return
+                if circling:
+                    # Said once, after the results it is about, and the run goes on: a model
+                    # told that it is circling usually finds another way.
+                    log.info("agent.circling", calls=[c.name for c in assistant.tool_calls])
+                    self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=CIRCLING))
                 if fresh := self._declare_loaded_tools():
                     yield ToolsLoaded(fresh)
                 # Tools that all ask to terminate hand the turn back without another model call.
@@ -645,16 +653,14 @@ class AgentLoop:
         calls: Sequence[ToolCallRequest],
         provenance: Provenance,
         cancel: asyncio.Event,
-        recent: deque[str],
+        repeats: Repeats,
+        circling: list[bool],
     ) -> AsyncIterator[AgentEvent]:
         """Run a turn's tool calls and record their results. A `RunEnd` is the last event when
-        the run must stop here: the same call repeated too often, or the run was cancelled."""
+        the run must stop here: it went on circling after it was told, or it was cancelled.
+        `circling` gets an item when the calls made a first full circle, for the caller to tell
+        the model."""
         for group in self._runner.groups(calls):
-            for call in group:
-                recent.append(signature(call))
-                if len(recent) == recent.maxlen and len(set(recent)) == 1:
-                    yield RunEnd(RunEndReason.LIMIT, self._usage, "repeated identical tool call")
-                    return
             results: dict[str, ToolResult] = {}
             async for event in self._runner.run_group(group, provenance, cancel):
                 if isinstance(event, ToolEnd):
@@ -670,6 +676,17 @@ class AgentLoop:
             if cancel.is_set():
                 yield RunEnd(RunEndReason.ABORTED, self._usage)
                 return
+            for call in group:
+                if call.id not in results:
+                    continue
+                match repeats.saw(call, results[call.id]):
+                    case "stop":
+                        yield RunEnd(RunEndReason.LIMIT, self._usage, REPEATED)
+                        return
+                    case "warn":
+                        circling.append(True)
+                    case "fine":
+                        pass
 
     def _declare_loaded_tools(self) -> tuple[str, ...]:
         """Tools loaded this turn are declared from the next model call on; their names."""
