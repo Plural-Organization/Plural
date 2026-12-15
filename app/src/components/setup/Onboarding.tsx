@@ -11,13 +11,11 @@ import type { Setup } from "~/state/setup";
 import { shell } from "~/platform";
 import { daemonPrompt, manualSteps } from "~/lib/install";
 import { LogoMark } from "../LogoMark";
-import { ProviderLogo } from "../ProviderLogo";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { AccountCard } from "./AccountCard";
 import { AgentPicker } from "./AgentPicker";
 import { CopyBox } from "./CopyBox";
-import { FeatureGrid } from "../Features";
 
 type Step = "welcome" | "engine" | "account" | "ai" | "done";
 const STEPS: { id: Step; label: string }[] = [
@@ -27,8 +25,6 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "ai", label: "AI" },
   { id: "done", label: "Start" },
 ];
-
-const SHOWCASE = ["claude_code", "codex_cli", "gemini_cli", "copilot_cli", "cursor_cli", "openrouter", "ollama", "deepseek"];
 
 export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish: () => void; onJoin?: () => void }) {
   const [step, setStep] = useState<Step>("welcome");
@@ -61,7 +57,7 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
                 )}
               >
                 {position < index ? <CheckIcon className="size-3" /> : null}
-                {item.label}
+                {t(item.label)}
               </button>
               {position < STEPS.length - 1 ? <span className="h-px w-4 bg-border" /> : null}
             </li>
@@ -75,19 +71,13 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn("onboarding-body mx-auto flex min-h-full w-full flex-col justify-center px-6 py-8", step === "ai" ? "max-w-4xl" : step === "welcome" ? "max-w-3xl" : "max-w-xl")}>
+        <div className={cn("onboarding-body mx-auto flex min-h-full w-full flex-col justify-center px-6 py-8", step === "ai" ? "max-w-4xl" : "max-w-xl")}>
           {step === "welcome" ? (
             <div className="flex flex-col items-center gap-6 text-center">
               <LogoMark className="size-20 text-foreground drop-shadow-[0_8px_24px_rgb(0_0_0/45%)]" />
               <div className="space-y-3">
                 <h1 className="text-4xl font-semibold tracking-tight text-balance">{t("A workspace for your team and its agents.")}</h1>
                 <p className="mx-auto max-w-md text-base text-muted-foreground text-pretty">{t("Everyone keeps their own agent on their own computer, with their own login. Plural gives the agents the team's context, hands tasks from one to another, and opens live sessions in channels, where every risky step waits for a yes.")}</p>
-              </div>
-              <FeatureGrid className="w-full" />
-              <div className="flex gap-2">
-                {SHOWCASE.map((id) => (
-                  <ProviderLogo key={id} id={id} size={36} />
-                ))}
               </div>
               <Button size="lg" className="h-11 rounded-xl px-6" onClick={() => go(1)}>
                 {t("Set up Plural")} <ArrowRightIcon />
@@ -110,7 +100,7 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
                     <CheckIcon />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">Installed and working</p>
+                    <p className="text-sm font-medium">{t("Installed and working")}</p>
                     <p className="truncate font-mono text-2xs text-muted-foreground">{setup.engine?.command}</p>
                   </div>
                 </div>
@@ -130,7 +120,7 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
 
           {step === "ai" ? (
             <Section title="Pick the AI" note="The agent can run on an app you already pay for, an API key, or a model on this computer. You can switch any time.">
-              {setup.catalog ? <AgentPicker catalog={setup.catalog} onChanged={setup.refreshCatalog} /> : <p className="text-sm text-muted-foreground">{setup.catalogError ?? "Loading the providers…"}</p>}
+              {setup.catalog ? <AgentPicker catalog={setup.catalog} onChanged={setup.refreshCatalog} /> : <p className="text-sm text-muted-foreground">{setup.catalogError ?? t("Loading the providers…")}</p>}
             </Section>
           ) : null}
 
@@ -155,16 +145,16 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
       {step !== "welcome" && step !== "done" ? (
         <div className="onboarding-footer flex shrink-0 items-center justify-between border-t px-6 py-3">
           <Button size="sm" variant="ghost-muted" onClick={() => go(-1)}>
-            <ArrowLeftIcon /> Back
+            <ArrowLeftIcon /> {t("Back")}
           </Button>
           <div className="flex items-center gap-2">
             {step === "account" ? (
               <Button size="sm" variant="ghost-muted" onClick={() => go(1)}>
-                Skip
+                {t("Skip")}
               </Button>
             ) : null}
             <Button size="sm" disabled={!canNext} onClick={() => go(1)}>
-              Continue <ArrowRightIcon />
+              {t("Continue")} <ArrowRightIcon />
             </Button>
           </div>
         </div>
@@ -177,8 +167,8 @@ function Section({ title, note, children }: { title: string; note: string; child
   return (
     <div className="flex flex-col gap-5">
       <div className="space-y-1.5">
-        <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
-        <p className="text-sm text-muted-foreground">{note}</p>
+        <h2 className="text-2xl font-semibold tracking-tight">{t(title)}</h2>
+        <p className="text-sm text-muted-foreground">{t(note)}</p>
       </div>
       {children}
     </div>
