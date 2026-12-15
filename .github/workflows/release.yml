@@ -82,6 +82,9 @@ jobs:
     # No AppImage for arm64: the runtime electron-builder puts in one asks for `libz.so`, a file
     # only a development package installs, so it does not start on an ordinary system.
     needs: hosts
+    # It runs `npm ci` and what the packages bring: it may read the repository and nothing more.
+    permissions:
+      contents: read
     strategy:
       fail-fast: true
       matrix:

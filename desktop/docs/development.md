@@ -102,7 +102,7 @@ This writes a `.deb` and an AppImage to `release/`, with the host under `resourc
 
 - `deb.depends` is electron-builder's own list with `libgbm1` and `libasound2` added: Electron does not start without them, and a server or a small desktop install has neither.
 - A release builds no AppImage for arm64. The runtime electron-builder 26 puts in one is linked against `libz.so`, which only `zlib1g-dev` installs, so it fails to start on an ordinary system; the x64 runtime asks for `libz.so.1` and is fine. `readelf -d Plural-Code-arm64.AppImage` shows it.
-- The `.deb` installs `chrome-sandbox` with the setuid bit, so the app runs sandboxed where an AppImage cannot (Ubuntu 24.04 and newer).
+- The `.deb`'s install script makes the sandbox work where an AppImage cannot (Ubuntu 24.04 and newer): it sets the setuid bit on `chrome-sandbox` where user namespaces are off, and installs an AppArmor profile where they are restricted.
 - The window's own buttons sit at the top right (`titleBarOverlay`), so anything the page puts in that corner has to stay clear of `env(titlebar-area-*)`, as `WindowBar` does.
 
 Notarizing needs a Developer ID certificate, `hardenedRuntime: true` with entitlements for the microphone, and the helper signed with the same identity.
