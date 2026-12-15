@@ -133,6 +133,7 @@ async def test_a_skill_the_host_turns_on_is_in_every_prompt_until_turned_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     write_skill(
         tmp_path / "home" / ".agents" / "skills" / "caveman", "caveman", "Talk like caveman."
     )

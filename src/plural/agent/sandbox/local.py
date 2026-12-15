@@ -2,7 +2,6 @@ import asyncio
 import atexit
 import codecs
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -54,14 +53,36 @@ def find_bash(environment: Mapping[str, str] | None = None, *, windows: bool | N
         parts = ("Programs", *GIT_BASH) if root == "LocalAppData" else GIT_BASH
         if folder and (found := Path(folder).joinpath(*parts)).is_file():
             return str(found)
-    on_path = shutil.which("bash.exe", path=environment.get("PATH"))
-    if on_path and "system32" not in on_path.lower():
+    if on_path := _bash_on_path(environment):
         return on_path
     raise NoBash(
         "Plural runs commands in bash, and found none on this computer. Install Git for "
         "Windows (https://git-scm.com/download/win), which brings one, or name a bash.exe in "
         "the PLURAL_BASH environment variable."
     )
+
+
+def _bash_on_path(environment: Mapping[str, str]) -> str | None:
+    """A `bash.exe` in a folder of PATH that is named in full.
+
+    Not `shutil.which`: on Windows that looks in the current folder first, which is the
+    workspace, so a `bash.exe` that came with a repository, or that a guest's run wrote, would
+    be given every command. A folder of PATH that is not named in full is the same door. The
+    two `bash.exe` Windows has of its own start WSL and are passed over."""
+    wsl = {
+        _folder(environment.get("SYSTEMROOT", r"C:\Windows"), "System32"),
+        _folder(environment.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps"),
+    }
+    for folder in environment.get("PATH", "").split(os.pathsep):
+        if not folder or not Path(folder).is_absolute() or _folder(folder) in wsl:
+            continue
+        if (found := Path(folder) / "bash.exe").is_file():
+            return str(found)
+    return None
+
+
+def _folder(*parts: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.join(*parts))) if parts[0] else ""
 
 
 def _shell() -> tuple[str, ...]:

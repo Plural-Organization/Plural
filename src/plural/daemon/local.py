@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from plural.security.private import close, private_dir
+from plural.security.private import close, owner_alone, private_dir, shared_by_nature
 
 SOCKET_NAME: Final = "daemon.sock"
 # sun_path holds 104 bytes on macOS and 108 on Linux, with the terminating zero.
@@ -91,22 +91,57 @@ def _listen_behind_door(path: Path) -> Door:
     One daemon runs for a data directory (its lock sees to that), so a door file found here was
     left by one that is gone, and is replaced. It is written whole under another name and moved
     into place: a reader never finds half of one."""
-    private_dir(path.parent)
+    directory = path.parent
+    private_dir(directory)
+    _require_own_folder(directory)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    name: str | None = None
     try:
+        # Without this another user's program may bind the same port beside the daemon and
+        # take its connections (Windows lets a socket that asks for address reuse do so).
+        if exclusive := getattr(socket, "SO_EXCLUSIVEADDRUSE", None):
+            sock.setsockopt(socket.SOL_SOCKET, exclusive, 1)
         sock.bind(("127.0.0.1", 0))
         sock.listen(socket.SOMAXCONN)
         sock.setblocking(False)
         secret = secrets.token_urlsafe(32)
         door = json.dumps({"port": sock.getsockname()[1], "secret": secret})
-        handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+        handle, name = tempfile.mkstemp(dir=directory, prefix=f".{path.name}.")
+        # Closed to others while it is still empty: the secret is never in a file they can read.
+        if not owner_alone(Path(name)):
+            os.close(handle)
+            raise LocalSocketError(f"cannot keep {path} from other users of this computer")
         with os.fdopen(handle, "w", encoding="utf-8") as file:
             file.write(door)
         os.replace(name, path)
+        name = None
     except OSError as error:
         sock.close()
         raise LocalSocketError(f"cannot listen for apps at {path}: {error}") from error
+    except LocalSocketError:
+        sock.close()
+        raise
+    finally:
+        if name is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(name)
     return Door(sock, secret)
+
+
+def _require_own_folder(directory: Path) -> None:
+    """The door file's folder has to be the person's alone, as the socket's is: someone who can
+    write there can put a door of their own in its place, and the apps would follow it.
+
+    A folder that is shared by its nature is refused instead of being taken over. Any other is
+    given to its owner alone, as an open folder of the person's own is closed on Unix, and the
+    daemon goes on without the door when that cannot be done."""
+    if shared_by_nature(directory):
+        raise LocalSocketError(
+            f"{directory} is shared with other programs: keep Plural's data and its socket in "
+            "a folder of their own"
+        )
+    if not owner_alone(directory.resolve()):
+        raise LocalSocketError(f"cannot keep {directory} from other users of this computer")
 
 
 def release(path: Path) -> None:

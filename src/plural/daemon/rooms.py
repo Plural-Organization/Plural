@@ -66,7 +66,17 @@ def host_command() -> list[str]:
         return configured.split()
     # On Windows the program beside us is `plural.exe`.
     beside = Path(sys.executable).parent / ("plural.exe" if sys.platform == "win32" else "plural")
-    return [str(beside)] if beside.exists() else [shutil.which("plural") or "plural"]
+    if beside.exists():
+        return [str(beside)]
+    # On Windows `which` looks in the current folder before PATH, and a program found there
+    # would be whatever a project brought: only one named in full by PATH is taken.
+    found = shutil.which("plural")
+    if sys.platform != "win32":
+        return [found or "plural"]
+    if found and Path(found).resolve().parent != Path.cwd().resolve():
+        return [found]
+    # A bare name would be looked for in the current folder again when it is started.
+    return [str(beside)]
 
 
 class HostControl:

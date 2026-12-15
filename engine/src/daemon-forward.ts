@@ -1,5 +1,7 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { dataDir } from "./paths";
 import { routeOf } from "./daemon-routes";
@@ -64,6 +66,65 @@ export function socketProblem(path: string, uid: number | null = process.getuid?
   if (uid !== null && info.uid !== uid) return `${path} belongs to another user.`;
   if ((info.mode & 0o077) !== 0) return `${path} is open to other users.`;
   return null;
+}
+
+const PROOF_PATH = "/door/proof";
+const NONCE_HEADER = "x-plural-door-nonce";
+const PROOF_BYTES = 64;
+const PROOF_WAIT_MS = 3000;
+
+/** What only a holder of the door's secret can say about a number. The daemon computes the same. */
+export function doorProof(secret: string, nonce: string): string {
+  return createHmac("sha256", secret).update(`plural-door-proof:${nonce}`).digest("hex");
+}
+
+/**
+ * A connection to the door's port that is known to be the daemon's, or null.
+ *
+ * A door file outlives a daemon that was killed, and another user's program can take the port it names.
+ * So before the secret or anything else is sent, the program behind the port has to prove that it holds
+ * the secret: it is sent a number made here and must answer with what only a holder can compute from it.
+ * The request then goes over the very connection that proved itself.
+ */
+export function provenDoor(door: Door, waitMs = PROOF_WAIT_MS): Promise<Socket | null> {
+  return new Promise((resolve) => {
+    const nonce = randomBytes(24).toString("base64url");
+    const socket = connect({ host: "127.0.0.1", port: door.port });
+    let got = Buffer.alloc(0);
+    let settled = false;
+    const done = (proven: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.removeAllListeners("data");
+      socket.removeAllListeners("error");
+      socket.removeAllListeners("close");
+      if (!proven) socket.destroy();
+      resolve(proven ? socket : null);
+    };
+    const timer = setTimeout(() => done(false), waitMs);
+    socket.on("error", () => done(false));
+    socket.on("close", () => done(false));
+    socket.on("connect", () => {
+      socket.write(`GET ${PROOF_PATH} HTTP/1.1\r\nhost: localhost\r\n${NONCE_HEADER}: ${nonce}\r\nconnection: keep-alive\r\n\r\n`);
+    });
+    socket.on("data", (chunk: Buffer) => {
+      got = Buffer.concat([got, chunk]);
+      // The answer is short and of a known size: more than that is not the daemon.
+      if (got.length > 4096) return done(false);
+      const head = got.indexOf("\r\n\r\n");
+      if (head < 0) return;
+      const lines = got.subarray(0, head).toString("latin1").split("\r\n");
+      const length = lines.find((line) => /^content-length:/i.test(line))?.split(":")[1]?.trim();
+      if (!/^HTTP\/1\.1 200\b/.test(lines[0] ?? "") || length !== String(PROOF_BYTES)) return done(false);
+      const body = got.subarray(head + 4);
+      if (body.length < PROOF_BYTES) return;
+      // Exactly the proof and nothing after it: the connection has to be clean for the request.
+      if (body.length !== PROOF_BYTES) return done(false);
+      const expected = Buffer.from(doorProof(door.secret, nonce), "latin1");
+      done(timingSafeEqual(body, expected));
+    });
+  });
 }
 
 export interface ForwardOptions {
@@ -131,6 +192,8 @@ async function send(parsed: Parsed, options: ForwardOptions, defaultTimeoutMs: n
   // Read for each call: a daemon that started again has another port and another secret.
   const door = platform === "win32" ? readDoor(socket) : null;
   if (platform === "win32" && door === null) return refused("unreachable", "Plural's engine is not running on this computer.");
+  const proven = door === null ? null : await provenDoor(door, Math.min(PROOF_WAIT_MS, options.timeoutMs ?? PROOF_WAIT_MS));
+  if (door !== null && proven === null) return refused("unreachable", "Plural's engine is not running on this computer.");
   return new Promise<ForwardReply>((resolve) => {
     let settled = false;
     const done = (reply: ForwardReply) => {
@@ -141,7 +204,8 @@ async function send(parsed: Parsed, options: ForwardOptions, defaultTimeoutMs: n
     };
     const call = httpRequest(
       {
-        ...(door === null ? { socketPath: socket } : { host: "127.0.0.1", port: door.port }),
+        // The connection that proved itself, and no other: nothing is sent to a port that did not.
+        ...(door === null || proven === null ? { socketPath: socket } : { host: "127.0.0.1", port: door.port, agent: false as const, createConnection: () => proven }),
         path,
         method,
         // The host name means nothing on a socket; the daemon's checks for the web do not apply here.

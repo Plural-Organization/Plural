@@ -41,41 +41,98 @@ def private_dir(path: Path) -> Path:
             folder.mkdir(mode=PRIVATE)
             if sys.platform == "win32":
                 _owner_alone(folder)
-    if sys.platform != "win32" and path.is_dir():
-        close(path)
+    if path.is_dir():
+        if sys.platform == "win32":
+            _close_on_windows(path)
+        else:
+            close(path)
     return path
 
 
-def _owner_alone(folder: Path) -> bool:
-    """Gives a folder on Windows to the person running Plural and to nobody else.
+def shared_by_nature(folder: Path) -> bool:
+    """Whether a folder is one other programs use too, which Plural must never take over: the
+    person's home, a folder above it, the root of a drive."""
+    resolved = folder.resolve()
+    home = Path.home().resolve()
+    return resolved == home or resolved in home.parents or resolved.parent == resolved
 
-    The right is granted first and what the folder took from above is dropped second, so a
-    grant that fails leaves the folder as it was and never one that nobody can open."""
-    icacls = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "icacls.exe"
-    name = os.environ.get("USERNAME", "")
-    domain = os.environ.get("USERDOMAIN", "")
-    if not name:
-        log.warning("private.not_closed", folder=str(folder), error="no user name")
+
+def owner_alone(path: Path) -> bool:
+    """Gives a folder or a file on Windows to the person running Plural and to nobody else.
+    False when it could not be done, for a caller that must not go on with it open. Elsewhere
+    there is nothing to do here: modes do it."""
+    return sys.platform != "win32" or _owner_alone(path)
+
+
+# Folders already seen in this process, so the system's programs are run once for each.
+_seen: set[Path] = set()
+_sid: str | None = None
+
+
+def _system(program: str) -> str:
+    return str(Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / program)
+
+
+def _run(arguments: list[str]) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return subprocess.run(
+            arguments,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _own_sid() -> str | None:
+    """The security id of the account this process runs as, from the system and not from the
+    environment: USERNAME can name someone else (`runas /env`, a service)."""
+    global _sid
+    if _sid is None:
+        done = _run([_system("whoami.exe"), "/user", "/fo", "csv", "/nh"])
+        found = done.stdout.strip().rsplit(",", 1)[-1].strip('"') if done else ""
+        if done is not None and done.returncode == 0 and found.startswith("S-1-"):
+            _sid = found
+    return _sid
+
+
+def _owner_alone(path: Path) -> bool:
+    """Gives a folder or a file on Windows to the account running Plural and to nobody else.
+
+    The right is granted first and what it took from above is dropped second, so a grant that
+    fails leaves it as it was and never something nobody can open."""
+    sid = _own_sid()
+    if sid is None:
+        log.warning("private.not_closed", folder=str(path), error="cannot tell whose it is")
         return False
-    owner = f"{domain}\\{name}" if domain else name
-    for change in (["/grant:r", f"{owner}:(OI)(CI)F"], ["/inheritance:r"]):
-        try:
-            done = subprocess.run(
-                [str(icacls), str(folder), *change],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            log.warning("private.not_closed", folder=str(folder), error=str(error))
-            return False
-        if done.returncode != 0:
-            log.warning("private.not_closed", folder=str(folder), error=done.stdout.strip()[-200:])
+    # What is in a folder takes the right from it; a file has nothing below it to hand it to.
+    right = f"*{sid}:(OI)(CI)F" if path.is_dir() else f"*{sid}:F"
+    for change in (["/grant:r", right], ["/inheritance:r"]):
+        done = _run([_system("icacls.exe"), str(path), *change])
+        if done is None or done.returncode != 0:
+            error = done.stdout.strip()[-200:] if done else "icacls did not run"
+            log.warning("private.not_closed", folder=str(path), error=error)
             return False
     return True
+
+
+def _close_on_windows(folder: Path) -> None:
+    """A folder that was there before Plural, on Windows. Inside the person's home it takes its
+    rights from there and is theirs alone already. Anywhere else (a data directory on another
+    drive, where every user may read by default) it is given to its owner alone, once in the
+    life of this process. One that is shared by its nature is never touched."""
+    resolved = folder.resolve()
+    if resolved in _seen:
+        return
+    _seen.add(resolved)
+    home = Path.home().resolve()
+    if home in resolved.parents or shared_by_nature(resolved):
+        return
+    _owner_alone(resolved)
 
 
 def close(folder: Path) -> bool:

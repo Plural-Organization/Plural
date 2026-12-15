@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -46,13 +47,32 @@ def test_on_windows_a_bash_on_path_is_the_last_place(tmp_path: Path) -> None:
 
 
 def test_on_windows_the_bash_that_starts_wsl_is_not_taken(tmp_path: Path) -> None:
-    wsl = tmp_path / "System32" / "bash.exe"
-    wsl.parent.mkdir()
-    wsl.write_bytes(b"")
-    wsl.chmod(0o755)
+    system = tmp_path / "Windows" / "System32"
+    apps = tmp_path / "Local" / "Microsoft" / "WindowsApps"
+    for folder in (system, apps):
+        folder.mkdir(parents=True)
+        (folder / "bash.exe").write_bytes(b"")
+    environment = {
+        "PATH": os.pathsep.join([str(system), str(apps)]),
+        "SYSTEMROOT": str(tmp_path / "Windows"),
+        "LOCALAPPDATA": str(tmp_path / "Local"),
+    }
 
     with pytest.raises(NoBash, match="Git for Windows"):
-        find_bash({"PATH": str(wsl.parent)}, windows=True)
+        find_bash(environment, windows=True)
+
+
+def test_on_windows_a_bash_in_the_current_folder_is_never_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A repository that brings its own bash.exe, or a guest's run that writes one.
+    (tmp_path / "bash.exe").write_bytes(b"")
+    (tmp_path / "bash.exe").chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+
+    for path in ("", ".", os.pathsep.join(["", "."]), "tools"):
+        with pytest.raises(NoBash):
+            find_bash({"PATH": path}, windows=True)
 
 
 def test_on_windows_without_any_bash_the_error_says_what_to_install() -> None:

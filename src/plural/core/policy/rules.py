@@ -94,6 +94,9 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
             "git diff*[ \"'=]/*": "ask",
             "git diff*[ \"'=]~*": "ask",
             "git diff *../*": "ask",
+            # The same on Windows, where a path outside starts with a drive or holds a backslash.
+            "git diff*[ \"'=]?:*": "ask",
+            "git diff*\\*": "ask",
             "ls": "allow",
             "ls *": "allow",
             "rm -rf*": "deny",

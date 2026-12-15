@@ -10,7 +10,15 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from plural.daemon.channel import LOCAL, Channel, Guarded, is_local
+from plural.daemon.channel import (
+    LOCAL,
+    NONCE_HEADER,
+    PROOF_PATH,
+    Channel,
+    Guarded,
+    door_proof,
+    is_local,
+)
 from plural.daemon.local import (
     DOOR_HEADER,
     _listen_behind_door,  # pyright: ignore[reportPrivateUsage]
@@ -107,3 +115,45 @@ def test_the_door_listens_on_this_computer_only(tmp_path: Path) -> None:
 
     assert door.sock.getsockname()[0] == "127.0.0.1"
     door.sock.close()
+
+
+NONCE = "n" * 32
+
+
+def test_the_daemon_proves_it_holds_the_secret_to_an_app_that_has_sent_nothing_yet() -> None:
+    answer = guarded().get(PROOF_PATH, headers={NONCE_HEADER: NONCE})
+
+    assert answer.status_code == 200
+    assert answer.text == door_proof(SECRET, NONCE.encode())
+    # What a program with another secret would say is something else.
+    assert answer.text != door_proof("another", NONCE.encode())
+    assert SECRET not in answer.text
+
+
+def test_the_proof_of_one_number_says_nothing_about_another() -> None:
+    client = guarded()
+
+    first = client.get(PROOF_PATH, headers={NONCE_HEADER: NONCE}).text
+    second = client.get(PROOF_PATH, headers={NONCE_HEADER: "m" * 32}).text
+
+    assert first != second
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {NONCE_HEADER: "short"}, {NONCE_HEADER: "has spaces " * 4}, {NONCE_HEADER: "x" * 200}],
+)
+def test_a_proof_is_given_only_for_a_number_of_the_right_shape(headers: dict[str, str]) -> None:
+    answer = guarded().get(PROOF_PATH, headers=headers)
+
+    assert (answer.status_code, answer.text) == (400, "")
+
+
+def test_the_proof_is_not_a_way_into_the_app() -> None:
+    client = guarded()
+
+    posted = client.post(PROOF_PATH, headers={NONCE_HEADER: NONCE})
+    beside = client.get(PROOF_PATH + "/../v1/me", headers={NONCE_HEADER: NONCE})
+
+    assert posted.status_code == 400
+    assert beside.status_code == 401

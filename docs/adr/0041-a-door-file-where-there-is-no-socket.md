@@ -21,12 +21,17 @@ Without a local channel the app would have to use the web's port and its tickets
 - **Every request through that port carries the secret** in the `x-plural-door` header. A wrapper in front of the local channel (`daemon/channel.py`, `Guarded`) refuses a request without it, or with it twice, before the app sees the request: 401 for HTTP, close code 4401 for a WebSocket. The answer is the same for a route that exists and one that does not. The comparison takes the same time whatever part of the secret is right.
 - **The folder is still the proof.** The door file lies in the data directory, which is the person's alone (`security/private.py`; Python makes a folder of mode 0700 with an owner-only ACL on Windows, and Plural sets one with `icacls` as well). Reading the file is what connecting to the socket is elsewhere.
 - **The engine reads the door file for each call**, so it follows a daemon that started again without being told.
+- **The daemon proves itself before the app sends anything.** A door file outlives a daemon that was killed (`plural stop` on Windows ends it at once, as does a crash or a restart of the computer), and another user's program can then take the port it names. So for each call the engine first sends a number it just made to `GET /door/proof` and checks the answer, `HMAC-SHA256(secret, "plural-door-proof:" + number)`. This is the one thing the wrapper answers without the secret. The call then goes over the same connection that proved itself, and to no other. A program that does not hold the secret gets neither the secret nor the request.
+- **The port is the daemon's alone while it runs** (`SO_EXCLUSIVEADDRUSE`). Without it Windows lets another program bind the same port, where it could pass the proof on from the real daemon.
+- **The folder and the file are closed, or there is no door.** The door file's folder must not be one that is shared by its nature (the home folder, a folder above it, the root of a drive) and is given to the account running Plural alone, named by its security id from the system and not from the environment. The door file is closed the same way while it is still empty, before the secret is written. If either cannot be done the daemon runs without the door and says why, as it does on Unix when the socket's folder is open.
 
 ## Threat model
 
 | Who | What they can do | What stops them |
 |---|---|---|
 | Another user of the computer | Connect to the port | No secret: 401, and nothing about the app |
+| Another user, after the daemon was killed | Take the port a stale door file names and wait for the app | The app asks for the proof first and sends nothing to a program that cannot give it |
+| Another user, where the data directory is outside the home folder | Read the door file, or put another in its place | The folder and the file are given to their owner alone at start; a folder that cannot be is refused |
 | A web page in the person's browser | Send requests to `127.0.0.1:<port>` | It cannot read the file, so it has no secret. A header it cannot set without a CORS preflight, which the wrapper refuses like any other request |
 | A program of the same user | Read the door file and act as the app | Nothing, by design. The same program can connect to the socket on a Mac. ADR 0022 draws the line at the user, not the program |
 | An administrator, or the system account | Read the folder | Nothing. They are root's equal here |
