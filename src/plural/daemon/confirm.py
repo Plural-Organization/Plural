@@ -56,7 +56,10 @@ class SystemConfirm:
             raise ConfirmUnavailable("another question is already open on this computer")
         async with self._asking:
             process = await asyncio.create_subprocess_exec(
-                *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+                *command,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
             )
             try:
                 out, _ = await asyncio.wait_for(process.communicate(), ANSWER_TIMEOUT_S + 5)

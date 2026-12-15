@@ -165,6 +165,7 @@ class CodexCliProvider(CliProvider):
                 *self._cli,
                 "login",
                 "status",
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
                 env={key: value for key, value in os.environ.items() if key != "OPENAI_API_KEY"},
@@ -186,6 +187,7 @@ class CodexCliProvider(CliProvider):
                 *self._cli,
                 "app-server",
                 "--help",
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )

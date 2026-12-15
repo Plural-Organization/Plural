@@ -50,7 +50,11 @@ def is_daemon(command: str) -> bool:
 def snapshot() -> list[Proc]:
     """Every process of this computer, from `ps`."""
     out = subprocess.run(
-        ["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, check=True
+        ["ps", "-axo", "pid=,ppid=,command="],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     found: list[Proc] = []
     for line in out.splitlines():
