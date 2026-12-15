@@ -79,6 +79,7 @@ from plural.core.ports import IdGenerator
 from plural.core.provenance import merge
 from plural.protocol.models import (
     ContextPart,
+    ContextPartKind,
     Origin,
     Provenance,
     Role,
@@ -463,7 +464,7 @@ class AgentLoop:
         self._usage = Usage()
         self.spend("main", "", Usage(), uses=1)
         self._gate.begin_run()
-        self._prompt = (self._context.sections(), self._tools.schemas())
+        self._prompt = (self._sections(provenance), self._tools.schemas())
         self._revision = self._tools.revision
         self._compaction_failed = False
         self._verify_compaction = False
@@ -568,10 +569,25 @@ class AgentLoop:
                 for message in queued:
                     provenance = merge(provenance, message.provenance)
                     self._append_prompt(message)
+                if queued:
+                    # A guest's prompt that joined the run makes it a guest's from here on.
+                    self._prompt = (self._sections(provenance), self._prompt[1])
             yield RunEnd(RunEndReason.LIMIT, self._usage, "max turns reached")
         finally:
             self._prompt = None
             self._settle()
+
+    def _sections(self, provenance: Provenance) -> Sections:
+        """The system prompt's parts for a run of this provenance.
+
+        The team's pinned pages and the channel's chat are left out of a run the host would be
+        asked about before it read them with a tool: in the prompt they would reach a guest
+        with no call to ask about, by a prompt as simple as "repeat your instructions". Such a
+        run still has the tools, which ask."""
+        sections = self._context.sections()
+        if self._gate.team_content(provenance):
+            return sections
+        return tuple(part for part in sections if part[0] is not ContextPartKind.ORG_CONTEXT)
 
     def _append_prompt(self, prompt: UserTurn) -> None:
         """A prompt, after the room's chat it came with, as its own note."""
