@@ -14,9 +14,9 @@ function room(): SessionState {
   state.participants = { p_host: person("p_host", "Host", "host"), p_a: person("p_a", "Aigerim", "participant"), p_d: person("p_d", "Dauren", "participant") };
   state.questions = { q_1: { id: "q_1", asked_of: "p_a", items: [item], asked_at: "2026-11-28T10:00:00Z" } };
   state.delegations = {
-    dg_2: { id: "dg_2", to: "p_a", task: "later", status: "waiting", requested_at: "2026-11-28T10:05:00Z" },
-    dg_1: { id: "dg_1", to: "p_a", task: "first", status: "working", requested_at: "2026-11-28T10:01:00Z" },
-    dg_3: { id: "dg_3", to: "p_d", task: "theirs", status: "waiting", requested_at: "2026-11-28T10:02:00Z" },
+    dg_2: { id: "dg_2", to: "p_a", task: "later", kind: "task", status: "waiting", requested_at: "2026-11-28T10:05:00Z" },
+    dg_1: { id: "dg_1", to: "p_a", task: "first", kind: "task", status: "working", requested_at: "2026-11-28T10:01:00Z" },
+    dg_3: { id: "dg_3", to: "p_d", task: "theirs", kind: "task", status: "waiting", requested_at: "2026-11-28T10:02:00Z" },
   };
   return state;
 }

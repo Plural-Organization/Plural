@@ -13,6 +13,7 @@ from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     ApprovalView,
     BriefingRequestView,
+    DelegationKind,
     DelegationOutcome,
     PreviewView,
     QuestionItem,
@@ -260,10 +261,12 @@ class QuestionNeeded:
 
 @dataclass(frozen=True, slots=True)
 class DelegationNeeded:
-    """The agent hands a task to a teammate's agent; `reply` gets how it ended."""
+    """The agent hands a task to a teammate's agent, or asks it a question; `reply` gets how it
+    ended."""
 
     participant_id: str
     task: str
+    kind: DelegationKind
     emit: Callable[[str], None]
     reply: "asyncio.Future[DelegationResult]"
 

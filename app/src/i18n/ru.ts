@@ -1869,4 +1869,5 @@ export const ru: Record<string, string> = {
   "{emoji}: {names}": "{emoji}: {names}",
   "and {count} more": "и ещё {count}",
   "Emoji and stickers": "Эмодзи и стикеры",
+  "Answer questions without asking me": "Отвечать на вопросы, не спрашивая меня",
 };

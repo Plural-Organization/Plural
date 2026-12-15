@@ -1834,4 +1834,5 @@ export const zh: Record<string, string> = {
   "{emoji}: {names}": "{emoji}：{names}",
   "and {count} more": "还有 {count} 人",
   "Emoji and stickers": "表情和贴纸",
+  "Answer questions without asking me": "无需询问我即可回答问题",
 };

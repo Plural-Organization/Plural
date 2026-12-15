@@ -1758,6 +1758,9 @@ class SessionActor:
             # The room sees what was typed; the agent gets the skill's instructions too.
             command = command.model_copy(update={"text": text})
             via, display = f"skill:{name}", args or f"{SKILL_COMMAND}{name}"
+        if command.read_only and self._state.run is not None:
+            # Joined to a run that is going, it would make that run read-only too.
+            raise Conflict("a read-only prompt needs a session that is not running")
         if participant.role is Role.HOST or self._state.prompt_mode is PromptMode.OPEN:
             proposals.ensure_attachments(self._state, command.attachments)
             await self._accept(
@@ -1765,13 +1768,18 @@ class SessionActor:
                 text=command.text,
                 delivery=command.delivery,
                 attachments=command.attachments,
-                provenance=direct(participant.id, participant.role),
+                provenance=direct(participant.id, participant.role).model_copy(
+                    update={"read_only": command.read_only}
+                ),
                 via=via,
                 display=display,
                 from_hook=from_hook,
                 client_request_id=command.client_request_id,
             )
             return
+        if command.read_only:
+            # A proposal the host approves runs as any other; the limit would be lost on the way.
+            raise Conflict("a read-only prompt cannot wait as a proposal in this room")
         # A proposal shows the host the whole text it approves, so the short display is dropped.
         created = proposals.submit(
             self._state, proposal_id=self._ids.new("pr_"), author_id=participant.id, command=command
@@ -2992,6 +3000,7 @@ class SessionActor:
                 id=self._ids.new("dg_"),
                 to=needed.participant_id,
                 task=needed.task,
+                kind=needed.kind,
                 requested_at=self._clock.now(),
             )
         )

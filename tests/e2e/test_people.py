@@ -28,7 +28,12 @@ from plural.protocol.events import (
     ToolEnded,
     ToolOutput,
 )
-from plural.protocol.models import ApprovalDecision, DelegationOutcome, GuestAgent
+from plural.protocol.models import (
+    ApprovalDecision,
+    DelegationKind,
+    DelegationOutcome,
+    GuestAgent,
+)
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Watcher, running_session
 
@@ -148,6 +153,74 @@ async def test_a_teammates_agent_takes_a_task_and_reports_back(tmp_path: Path) -
         assert "42 tests passed." in ended.output
         live = [event.chunk for event in owner.events if isinstance(event, ToolOutput)]
         assert any("xcodebuild test" in chunk for chunk in live)
+        await owner.next(RunEnded)
+
+
+async def test_a_question_reaches_the_teammate_marked_as_a_question(tmp_path: Path) -> None:
+    provider = FakeProvider([])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Aigerim")
+        await lend(guest)
+        provider.enqueue(
+            use_tool(
+                "teammate",
+                "c1",
+                person="Aigerim",
+                task="Which table holds refresh tokens?",
+                kind="question",
+            ),
+            reply("It is auth_sessions."),
+        )
+        await owner.client.send(PromptSubmit(text="where are refresh tokens kept"))
+        await approve(owner)
+
+        asked = (await guest.next(DelegationRequested)).delegation
+        assert (asked.kind, asked.task) == (
+            DelegationKind.QUESTION,
+            "Which table holds refresh tokens?",
+        )
+        await guest.client.send(DelegationFinish(delegation_id=asked.id, report="auth_sessions"))
+        ended = await owner.next(ToolEnded)
+        assert ended.ok
+        assert "auth_sessions" in ended.output
+        await owner.next(RunEnded)
+
+
+async def test_a_task_is_a_task_unless_the_agent_says_question(tmp_path: Path) -> None:
+    provider = FakeProvider([])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Aigerim")
+        await lend(guest)
+        provider.enqueue(
+            use_tool("teammate", "c1", person="Aigerim", task="Run the tests"), reply("ok")
+        )
+        await owner.client.send(PromptSubmit(text="check"))
+        await approve(owner)
+        task = (await guest.next(DelegationRequested)).delegation
+        assert task.kind is DelegationKind.TASK
+        await guest.client.send(DelegationFinish(delegation_id=task.id, declined=True))
+        await owner.next(RunEnded)
+
+
+async def test_a_declined_question_says_question(tmp_path: Path) -> None:
+    provider = FakeProvider([])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Aigerim")
+        await lend(guest)
+        provider.enqueue(
+            use_tool("teammate", "c1", person="Aigerim", task="Why?", kind="question"),
+            reply("I will look myself."),
+        )
+        await owner.client.send(PromptSubmit(text="ask her"))
+        await approve(owner)
+        asked = (await guest.next(DelegationRequested)).delegation
+        await guest.client.send(DelegationFinish(delegation_id=asked.id, declined=True))
+        ended = await owner.next(ToolEnded)
+        assert not ended.ok
+        assert "turned the question down" in ended.output
         await owner.next(RunEnded)
 
 

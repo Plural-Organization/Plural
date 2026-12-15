@@ -16,6 +16,7 @@ from plural.host.inbox import (
     QuestionNeeded,
 )
 from plural.protocol.models import (
+    DelegationKind,
     DelegationOutcome,
     QuestionItem,
     RunEndReason,
@@ -71,12 +72,21 @@ class InboxPeople:
         return answers
 
     async def delegate(
-        self, helper: Helper, task: str, emit: Callable[[str], None], cancel: asyncio.Event
+        self,
+        helper: Helper,
+        task: str,
+        emit: Callable[[str], None],
+        cancel: asyncio.Event,
+        kind: DelegationKind = DelegationKind.TASK,
     ) -> str:
         reply: asyncio.Future[DelegationResult] = asyncio.get_running_loop().create_future()
         self._inbox.put(
             DelegationNeeded(
-                participant_id=helper.participant_id, task=task, emit=emit, reply=reply
+                participant_id=helper.participant_id,
+                task=task,
+                kind=kind,
+                emit=emit,
+                reply=reply,
             )
         )
         result = await self._wait(
@@ -86,8 +96,9 @@ class InboxPeople:
             case DelegationOutcome.DONE if result.report:
                 return result.report
             case DelegationOutcome.DECLINED:
+                what = "question" if kind is DelegationKind.QUESTION else "task"
                 raise Unanswered(
-                    f"{helper.name} turned the task down; do it yourself or ask someone else"
+                    f"{helper.name} turned the {what} down; do it yourself or ask someone else"
                 )
             case _:
                 raise Unanswered(

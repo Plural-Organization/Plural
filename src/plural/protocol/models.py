@@ -672,12 +672,22 @@ class DelegationOutcome(StrEnum):
     EXPIRED = "expired"
 
 
+class DelegationKind(StrEnum):
+    """What a teammate's agent is asked for. A task may change things on their computer, under their
+    own approvals; a question is answered by reading only."""
+
+    TASK = "task"
+    QUESTION = "question"
+
+
 class DelegationView(Model):
-    """A task the host's agent handed to a teammate's agent, until it comes back."""
+    """A task the host's agent handed to a teammate's agent, or a question it asked it, until the
+    report comes back."""
 
     id: str
     to: str
     task: str
+    kind: DelegationKind = DelegationKind.TASK
     status: DelegationStatus = DelegationStatus.WAITING
     requested_at: datetime
 

@@ -27,6 +27,7 @@ from plural.protocol.models import (
     QUESTION_ITEMS,
     QUESTION_LABEL,
     QUESTION_OPTIONS,
+    DelegationKind,
     QuestionItem,
     ToolRisk,
 )
@@ -55,7 +56,12 @@ class PeopleDesk(Protocol):
     ) -> tuple[str, ...]: ...
 
     async def delegate(
-        self, helper: Helper, task: str, emit: Callable[[str], None], cancel: asyncio.Event
+        self,
+        helper: Helper,
+        task: str,
+        emit: Callable[[str], None],
+        cancel: asyncio.Event,
+        kind: DelegationKind = DelegationKind.TASK,
     ) -> str: ...
 
 
@@ -128,7 +134,15 @@ class TeammateArgs(ToolArgs):
     task: str = Field(
         min_length=1,
         max_length=MAX_TASK,
-        description="The complete task, with everything their agent needs to know.",
+        description="The complete task or question, with everything their agent needs to know.",
+    )
+    kind: DelegationKind = Field(
+        default=DelegationKind.TASK,
+        description=(
+            "question: their agent only reads (their code, their notes) and answers; it changes "
+            "nothing, and they may let questions through without being asked each time. "
+            "task: their agent may edit and run things on their computer, under their approvals."
+        ),
     )
 
 
@@ -151,11 +165,13 @@ class TeammateTool:
         return ToolSchema(
             name=TEAMMATE_TOOL,
             description=(
-                "Hand a task to the agent a teammate in this room lends. It runs on their "
+                "Ask the agent a teammate in this room lends, or hand it a task. It runs on their "
                 "computer, in their own project folder, with their model and their tools, and "
-                "returns a report; they see the task and can turn it down. Use it to split "
+                "returns a report; they see what you sent and can turn it down. Prefer kind "
+                "question when you only need to know something about their code or their part "
+                "of the system: it is quicker and changes nothing there. Use kind task to split "
                 "independent work, or for work that needs their machine. Give a complete, "
-                "self-contained task: their agent does not see this conversation or your files. "
+                "self-contained text: their agent does not see this conversation or your files. "
                 f"Lent now: {lent}."
             ),
             parameters=parameters,
@@ -173,14 +189,14 @@ class TeammateTool:
             # The task leaves this computer for someone else's, so the host decides.
             risk=ToolRisk.EXEC,
             subject=f"{helper.name}: {' '.join(args.task.split())[:120]}",
-            execute=lambda ctx: self._run(helper, args.task, ctx),
+            execute=lambda ctx: self._run(helper, args, ctx),
         )
 
-    async def _run(self, helper: Helper, task: str, ctx: ToolCtx) -> ToolResult:
+    async def _run(self, helper: Helper, args: TeammateArgs, ctx: ToolCtx) -> ToolResult:
         ctx.emit(f"{helper.name}'s {helper.agent}\n")
         try:
             report = await self._desk.delegate(
-                helper, task, ctx.emit, ctx.cancel or asyncio.Event()
+                helper, args.task, ctx.emit, ctx.cancel or asyncio.Event(), args.kind
             )
         except Unanswered as reason:
             raise ToolError(str(reason)) from None

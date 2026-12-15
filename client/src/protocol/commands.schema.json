@@ -1803,6 +1803,10 @@
           "$ref": "#/$defs/Delivery",
           "default": "now"
         },
+        "read_only": {
+          "default": false,
+          "type": "boolean"
+        },
         "text": {
           "maxLength": 32000,
           "minLength": 1,

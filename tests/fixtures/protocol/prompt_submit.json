@@ -16,6 +16,7 @@
     "text": "run the tests",
     "attachments": [],
     "delivery": "now",
-    "client_request_id": null
+    "client_request_id": null,
+    "read_only": false
   }
 }

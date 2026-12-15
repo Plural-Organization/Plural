@@ -40,6 +40,7 @@ import { useChanges } from "~/session/useChanges";
 import { useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
 import { runTask, setLending, taskPrompt, useLending } from "~/session/lend";
+import { answersItself, questionPrompt } from "~/session/questions";
 import { useSetupContext } from "~/state/context";
 import { TaskBanner, type TaskRun } from "./chat/AgentAsks";
 import { useRequestKeys } from "~/session/useRequestKeys";
@@ -88,7 +89,7 @@ import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
 import { Tip } from "./ui/tip";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "./ui/menu";
+import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "./ui/menu";
 
 export type SessionSource = { kind: "hosted"; hosted: Hosted } | { kind: "joined"; room: string; link: JoinLink };
 
@@ -333,7 +334,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       if (!tasks.some((task) => task.id === id)) controller.abort();
     }
   }, [tasks.map((task) => task.id).join()]);
-  const take = async (taskId: string, text: string) => {
+  const take = async (taskId: string, text: string, question = false) => {
     if (lending === null) {
       await lend();
       return;
@@ -344,12 +345,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     send({ type: "delegation.accept", delegation_id: taskId });
     try {
       const local = await startRoom(lending.folder, null, true);
-      const report = await runTask(parseLink(local.hostLink), name, taskPrompt(text, hostName ?? "The host"), (line) => {
+      const asker = hostName ?? "The host";
+      const report = await runTask(parseLink(local.hostLink), name, question ? questionPrompt(text, asker) : taskPrompt(text, asker), (line) => {
         setRuns((current) => ({ ...current, [taskId]: { lines: [...(current[taskId]?.lines ?? []), line].slice(-20), error: null } }));
         send({ type: "delegation.progress", delegation_id: taskId, line: line.slice(0, 300) });
-      }, controller.signal);
+      }, controller.signal, question);
       send({ type: "delegation.finish", delegation_id: taskId, report: report.slice(0, 60_000) });
-      notify(title || "Plural", "Your agent finished the task and reported back.");
+      notify(title || "Plural", question ? "Your agent answered a question from the room." : "Your agent finished the task and reported back.");
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       setRuns((current) => ({ ...current, [taskId]: { lines: current[taskId]?.lines ?? [], error: text } }));
@@ -358,6 +360,15 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       stoppers.current.delete(taskId);
     }
   };
+  // A question is answered at once where this person said so; each is started here one time.
+  const answered = useRef(new Set<string>());
+  useEffect(() => {
+    for (const task of tasks) {
+      if (task.status !== "waiting" || answered.current.has(task.id) || !answersItself(task.kind, lending)) continue;
+      answered.current.add(task.id);
+      void take(task.id, task.task, true);
+    }
+  }, [tasks.map((task) => `${task.id}:${task.status}`).join(), lending?.answers]);
   const taskBanners =
     tasks.length > 0 ? (
       <>
@@ -369,7 +380,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             folder={lending?.folder ?? null}
             agent={agentLabel}
             run={runs[task.id] ?? null}
-            onTake={() => void take(task.id, task.task)}
+            onTake={() => void take(task.id, task.task, task.kind === "question")}
             onDecline={() => send({ type: "delegation.finish", delegation_id: task.id, declined: true })}
             onStop={() => stoppers.current.get(task.id)?.abort()}
           />
@@ -1067,9 +1078,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                       <HandHelpingIcon /> {t("Lend my agent…")}
                     </MenuItem>
                   ) : (
-                    <MenuItem onClick={stopLending}>
-                      <HandHelpingIcon /> {t("Stop lending my agent")}
-                    </MenuItem>
+                    <>
+                      <MenuCheckboxItem checked={lending.answers === true} onCheckedChange={(on) => setLending(room, { ...lending, answers: on })}>
+                        {t("Answer questions without asking me")}
+                      </MenuCheckboxItem>
+                      <MenuItem onClick={stopLending}>
+                        <HandHelpingIcon /> {t("Stop lending my agent")}
+                      </MenuItem>
+                    </>
                   )}
                 </>
               ) : null}
