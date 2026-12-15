@@ -1801,4 +1801,5 @@ export const zh: Record<string, string> = {
   "Private repository": "私有仓库",
   "Clone": "克隆",
   "Cloning…": "正在克隆…",
+  "Answer questions without asking me": "无需询问我即可回答问题",
 };

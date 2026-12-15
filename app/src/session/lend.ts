@@ -11,6 +11,8 @@ const KEY = "plural.desktop.lending";
 export interface Lending {
   /** The folder tasks from that room run in. */
   folder: string;
+  /** Questions from that room's agent are answered without asking this person each time. A question only reads. */
+  answers?: boolean;
 }
 
 function load(): Record<string, Lending> {
@@ -57,7 +59,7 @@ export function taskPrompt(task: string, from: string): string {
  * Runs one task in this person's own session (`link` is its host link) and returns the last thing
  * the agent wrote. `onLine` gets each step as it starts. Stopping `signal` stops the run.
  */
-export async function runTask(link: JoinLink, name: string, prompt: string, onLine: (line: string) => void, signal: AbortSignal): Promise<string> {
+export async function runTask(link: JoinLink, name: string, prompt: string, onLine: (line: string) => void, signal: AbortSignal, readOnly = false): Promise<string> {
   const client = new SessionClient(link, { name, client: clientInfo(), device: hostDevice });
   let asked = false;
   let promptId: string | null = null;
@@ -72,7 +74,8 @@ export async function runTask(link: JoinLink, name: string, prompt: string, onLi
     for await (const event of client.events()) {
       if (!asked && client.status === "online" && client.projection.meId !== null) {
         asked = true;
-        await client.send({ type: "prompt.submit", text: prompt, delivery: "now" });
+        // A question's run may only read: the engine refuses it any tool that changes or sends.
+        await client.send({ type: "prompt.submit", text: prompt, delivery: "now", ...(readOnly ? { read_only: true } : {}) });
       }
       if (event.type === "prompt.accepted" && event.author_id === client.projection.meId && promptId === null) promptId = event.prompt_id;
       else if (event.type === "run.started" && event.prompt_id === promptId) runId = event.run_id;

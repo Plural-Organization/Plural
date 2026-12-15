@@ -1836,4 +1836,5 @@ export const ru: Record<string, string> = {
   "From {agent} · {time}": "Из {agent} · {time}",
   "Plural on this computer is too old to choose who sees a continued session.": "Plural на этом компьютере слишком старый, чтобы выбрать, кто видит продолженную сессию.",
   "Start empty instead": "Начать с чистого листа",
+  "Answer questions without asking me": "Отвечать на вопросы, не спрашивая меня",
 };

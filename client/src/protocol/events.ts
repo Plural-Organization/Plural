@@ -187,6 +187,14 @@ export type BoardShape = "pen" | "line" | "arrow" | "rect" | "ellipse" | "text" 
  */
 export type CursorSurface = "board" | "preview";
 /**
+ * What a teammate's agent is asked for. A task may change things on their computer, under their
+ * own approvals; a question is answered by reading only.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "DelegationKind".
+ */
+export type DelegationKind = "task" | "question";
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "DelegationStatus".
  */
@@ -1519,13 +1527,19 @@ export interface DelegationRequested {
   type: "delegation.requested";
 }
 /**
- * A task the host's agent handed to a teammate's agent, until it comes back.
+ * A task the host's agent handed to a teammate's agent, or a question it asked it, until the
+ * report comes back.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "DelegationView".
  */
 export interface DelegationView {
   id: string;
+  /**
+   * What a teammate's agent is asked for. A task may change things on their computer, under their
+   * own approvals; a question is answered by reading only.
+   */
+  kind: "task" | "question";
   requested_at: string;
   status: "waiting" | "working";
   task: string;

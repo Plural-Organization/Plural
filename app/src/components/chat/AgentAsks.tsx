@@ -194,6 +194,7 @@ export function TaskBanner({
   const [more, setMore] = useState(false);
   const host = Object.values(state.participants).find((person) => person.role === "host")?.name ?? "The host";
   const working = task.status === "working" && run !== null;
+  const question = task.kind === "question";
   const place = folder ? folder.split("/").pop() : null;
   return (
     <ComposerBanner.Attachment>
@@ -208,7 +209,8 @@ export function TaskBanner({
                 </>
               ) : (
                 <>
-                  <b className="font-medium">{host}</b>'s agent asks your {agent} for a hand
+                  <b className="font-medium">{host}</b>
+                  {question ? <>'s agent asks your {agent} a question</> : <>'s agent asks your {agent} for a hand</>}
                 </>
               )}
             </p>
@@ -237,12 +239,12 @@ export function TaskBanner({
             </div>
           ) : (
             <div className="flex items-center gap-1.5">
-              <span className="text-2xs text-muted-foreground">{folder ? "Runs here, on your computer" : "Lend a folder to take it"}</span>
+              <span className="text-2xs text-muted-foreground">{!folder ? "Lend a folder to take it" : question ? "Your agent only reads here, and changes nothing" : "Runs here, on your computer"}</span>
               <Button size="xs" variant="ghost-muted" className="ms-auto" onClick={onDecline}>
                 {t("Turn down")}
               </Button>
               <Button size="xs" onClick={onTake}>
-                {t("Take it")}
+                {question ? t("Answer") : t("Take it")}
               </Button>
             </div>
           )}

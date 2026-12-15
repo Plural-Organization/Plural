@@ -234,6 +234,7 @@ export interface PromptSubmit {
   attachments?: string[];
   client_request_id?: string | null;
   delivery?: "now" | "steer" | "follow_up";
+  read_only?: boolean;
   text: string;
   type?: "prompt.submit";
 }
