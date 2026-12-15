@@ -3,6 +3,7 @@
 // transition, so the whole screen answers a press of Continue. The pointer rubs dots away.
 import "./fonts.css";
 import { useEffect, useRef } from "react";
+import { isDark, useAppearance } from "~/state/appearance";
 import { DotCut } from "./engine";
 import { FONT_VAR } from "./scenes";
 import { prefersReducedMotion, usePause } from "./runtime/use-pause";
@@ -11,7 +12,10 @@ import { prefersReducedMotion, usePause } from "./runtime/use-pause";
 // whole at the edges, so the field frames the text and is never under it.
 const CLEAR_MIDDLE = "radial-gradient(ellipse 46% 52% at 50% 52%, transparent 0%, transparent 52%, black 100%)";
 
-export function DotBackdrop({ scene, className }: { scene: number; className?: string }) {
+export function DotBackdrop({ scene, className, clear = true }: { scene: number; className?: string; clear?: boolean }) {
+  // The field is drawn for a dark page. On a light one the same picture is turned over: near-black
+  // becomes near-white and the dots a step darker than it, with their hue kept.
+  const dark = isDark(useAppearance());
   const box = useRef<HTMLDivElement>(null);
   const engine = useRef<DotCut | null>(null);
   const wanted = useRef(scene);
@@ -60,5 +64,5 @@ export function DotBackdrop({ scene, className }: { scene: number; className?: s
     if (prefersReducedMotion()) current.renderStill();
   }, [scene]);
 
-  return <div ref={box} aria-hidden className={className} style={{ position: "absolute", inset: 0, zIndex: -1, overflow: "hidden", pointerEvents: "none", maskImage: CLEAR_MIDDLE, WebkitMaskImage: CLEAR_MIDDLE }} />;
+  return <div ref={box} aria-hidden className={className} style={{ position: "absolute", inset: 0, zIndex: clear ? -1 : undefined, overflow: "hidden", pointerEvents: "none", filter: dark ? undefined : "invert(1) hue-rotate(180deg)", ...(clear ? { maskImage: CLEAR_MIDDLE, WebkitMaskImage: CLEAR_MIDDLE } : {}) }} />;
 }

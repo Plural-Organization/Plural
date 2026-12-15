@@ -1,5 +1,6 @@
 // How the app looks, chosen in Settings → Appearance and kept in this window's storage: light or
 // dark, the accent colour, and the wallpaper behind new sessions (one of ours or the person's own).
+import { WALLPAPERS } from "~/lib/wallpapers";
 import { useSyncExternalStore } from "react";
 import { trackSetting } from "~/lib/analytics";
 
@@ -49,7 +50,10 @@ function load(): Appearance {
     const moved = localStorage.getItem(`${KEY}.defaults`) === "2";
     if (!moved) localStorage.setItem(`${KEY}.defaults`, "2");
     const untouched = !moved && saved.wallpaper === "nightfall" && saved.halftone === true;
-    return { ...DEFAULT_APPEARANCE, ...(legacy === "light" || legacy === "dark" ? { mode: legacy } : {}), ...saved, ...(untouched ? { wallpaper: DEFAULT_APPEARANCE.wallpaper, halftone: false } : {}) };
+    // A scene that is no longer offered (the eight painted ones went in 0.4.13) is today's default:
+    // without this its page would have no backdrop at all.
+    const gone = saved.wallpaper !== undefined && saved.wallpaper !== "custom" && !WALLPAPERS.some((item) => item.id === saved.wallpaper);
+    return { ...DEFAULT_APPEARANCE, ...(legacy === "light" || legacy === "dark" ? { mode: legacy } : {}), ...saved, ...(untouched || gone ? { wallpaper: DEFAULT_APPEARANCE.wallpaper, halftone: false } : {}) };
   } catch {
     return DEFAULT_APPEARANCE;
   }
