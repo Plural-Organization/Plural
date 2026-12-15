@@ -77,6 +77,82 @@ jobs:
             plural-*.tar.gz
             plural-*.tar.gz.sha256
 
+  windows:
+    # The host and the app for Windows, x64. New, so a failure here leaves a release without the
+    # Windows files and does not hold back the rest of it.
+    continue-on-error: true
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Freeze the host
+        run: sh scripts/build-host.sh stage
+      - name: Smoke test
+        run: |
+          ./stage/plural/plural.exe --help
+          ./stage/plural/plural.exe doctor
+          ./stage/plural/plural.exe --frozen-selftest
+      - name: Package the host
+        run: |
+          base=plural-windows-x64
+          tar -czf "$base.tar.gz" -C stage plural
+          sha256sum "$base.tar.gz" > "$base.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-windows-x64
+          path: |
+            plural-*.tar.gz
+            plural-*.tar.gz.sha256
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Put the frozen host into the app
+        run: |
+          mkdir -p desktop/host
+          cp -r stage/plural desktop/host/
+      - name: Build the app
+        run: |
+          npm run build --workspace desktop
+          cd desktop
+          npx electron-builder --win nsis --x64 --publish never
+      - name: The app carries an engine that runs
+        run: desktop/release/win-unpacked/resources/plural/plural.exe --frozen-selftest
+      - name: The installer installs and the app starts
+        run: |
+          # A quiet install for this user, then the app is up for fifteen seconds without quitting.
+          ./desktop/release/Plural-Code-x64.exe //S
+          app=""
+          for _ in $(seq 1 60); do
+            app=$(find "$LOCALAPPDATA/Programs" -maxdepth 2 -name "Plural.exe" 2>/dev/null | head -n 1)
+            test -n "$app" && break
+            sleep 2
+          done
+          test -n "$app"
+          "$(dirname "$app")/resources/plural/plural.exe" --frozen-selftest
+          timeout 15 "$app" > start.log 2>&1 && code=0 || code=$?
+          cat start.log
+          test "$code" -eq 124
+      - name: Checksums
+        run: |
+          cd desktop/release
+          sha256sum Plural-Code-x64.exe > Plural-Code-x64.exe.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-x64
+          path: |
+            desktop/release/Plural-Code-x64.exe
+            desktop/release/Plural-Code-x64.exe.sha256
+
   mac:
     # One runner per architecture freezes the host and builds the app that carries it: macOS runners
     # are the ones GitHub is short of, so a release asks for two of them, not four. The newest macOS
@@ -162,7 +238,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    needs: [publish, hosts, mac]
+    needs: [publish, hosts, mac, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

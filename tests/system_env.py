@@ -4,6 +4,8 @@ a bare one so that nothing of the developer's reaches it."""
 import os
 import sys
 
+import pytest
+
 # Windows cannot open a socket without knowing where the system is, and finds programs by PATHEXT.
 _WINDOWS = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "PATH", "TEMP", "TMP")
 _WINDOWS_HOME = ("USERPROFILE", "USERNAME", "LOCALAPPDATA", "APPDATA", "PROGRAMFILES")
@@ -13,4 +15,10 @@ BARE_ENV: dict[str, str] = (
     {name: os.environ[name] for name in (*_WINDOWS, *_WINDOWS_HOME) if name in os.environ}
     if sys.platform == "win32"
     else {"PATH": _UNIX_PATH}
+)
+
+# For a test that checks a Unix file mode, or stands a shell script in for a program: Windows has
+# neither. What such a test guards is checked on Windows by its own tests and the Windows run.
+unix_only = pytest.mark.skipif(
+    sys.platform == "win32", reason="checks Unix file modes or runs a script as a program"
 )

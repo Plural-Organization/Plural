@@ -7,6 +7,7 @@ requirements.txt names are installed into its own .deps folder, apart from the h
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Final
@@ -21,6 +22,8 @@ TIMEOUT_S: Final = 600
 
 def plugin_name(source: str) -> str:
     """The name a source installs under: its last path part, as a plugin name."""
+    # A folder on Windows is written with backslashes.
+    source = source.replace("\\", "/") if sys.platform == "win32" else source
     stem = source.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git").removesuffix(".py")
     stem = stem.removeprefix("plural-plugin-").removeprefix("plural-")
     return re.sub(r"[^a-z0-9_-]+", "-", stem.lower()).strip("-")

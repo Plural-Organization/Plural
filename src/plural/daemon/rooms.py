@@ -61,9 +61,10 @@ def free_port() -> int:
 
 def host_command() -> list[str]:
     """How to run the host: `PLURAL_HOST_CMD`, else the `plural` installed beside us."""
-    configured = os.environ.get("PLURAL_HOST_CMD")
+    configured = (os.environ.get("PLURAL_HOST_CMD") or "").strip()
     if configured:
-        return configured.split()
+        # One program when a file is there, though its path holds a space ("Program Files").
+        return [configured] if Path(configured).is_file() else configured.split()
     # On Windows the program beside us is `plural.exe`.
     beside = Path(sys.executable).parent / ("plural.exe" if sys.platform == "win32" else "plural")
     if beside.exists():

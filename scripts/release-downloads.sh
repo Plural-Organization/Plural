@@ -12,8 +12,9 @@ gh api --paginate "repos/$REPO/releases" --jq '.[] | .tag_name as $tag | .assets
   jq -s --arg key "$POSTHOG_KEY" '
     [ .[]
       | . + (
-          (.name | capture("^(?<program>plural(-host)?)-(?<os>darwin|linux)-(?<arch>arm64|x64)\\.tar\\.(gz|xz)$"))
+          (.name | capture("^(?<program>plural(-host)?)-(?<os>darwin|linux|windows)-(?<arch>arm64|x64)\\.tar\\.(gz|xz)$"))
           // (.name | capture("^Plural-Code-(?<arch>arm64|x64)\\.(dmg|zip)$") | . + {program: "plural-code", os: "darwin"})
+          // (.name | capture("^Plural-Code-(?<arch>arm64|x64)\\.exe$") | . + {program: "plural-code", os: "windows"})
         ) ]
     | group_by([.tag, .program, .os, .arch])
     | {

@@ -2,7 +2,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from tests.system_env import BARE_ENV
+from tests.system_env import BARE_ENV, unix_only
 
 from plural.agent.sandbox import local
 from plural.agent.sandbox.local import LocalBackend
@@ -125,6 +125,7 @@ async def test_bash_reads_no_profile_or_rc_file(tmp_path: Path) -> None:
     assert result.output.strip() == "[]"
 
 
+@unix_only
 def test_the_login_shell_path_is_read_once_and_given_to_bash(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

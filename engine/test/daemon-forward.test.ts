@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonSocketPath, DOOR_HEADER, doorProof, forward, MAX_REPLY_BYTES, MAX_REQUEST_BYTES, readDoor, sendTrusted, socketProblem } from "../src/daemon-forward";
 
+// These stand a Unix socket in for the daemon, or check file modes: Windows has a door file, with its own tests.
+const ON_WINDOWS = process.platform === "win32";
+
 // A socket path is short (104 bytes on a Mac), so the folder is made right under the temporary one.
 let folder = "";
 let socket = "";
@@ -43,14 +46,14 @@ async function daemon(mode = 0o600): Promise<void> {
 
 const error = (reply: { body: unknown }): string => (reply.body as { error: { code: string } }).error.code;
 
-describe("the socket's path", () => {
+describe.skipIf(ON_WINDOWS)("the socket's path", () => {
   test("it is daemon.sock in the data folder, or where PLURAL_DAEMON_SOCKET says", () => {
     expect(daemonSocketPath({ PLURAL_DATA_DIR: "/data/plural" })).toBe("/data/plural/daemon.sock");
     expect(daemonSocketPath({ PLURAL_DATA_DIR: "/data/plural", PLURAL_DAEMON_SOCKET: "/run/p.sock" })).toBe("/run/p.sock");
   });
 });
 
-describe("a call the page may make", () => {
+describe.skipIf(ON_WINDOWS)("a call the page may make", () => {
   test("goes to the daemon and its answer comes back", async () => {
     await daemon();
     const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket });
@@ -105,7 +108,7 @@ describe("a call the page may make", () => {
   });
 });
 
-describe("a call the page may not make never reaches the daemon", () => {
+describe.skipIf(ON_WINDOWS)("a call the page may not make never reaches the daemon", () => {
   test("a route that is not listed, a path that goes round the list, a body that is not JSON", async () => {
     await daemon();
     const refusals = [
@@ -138,7 +141,7 @@ describe("a call the page may not make never reaches the daemon", () => {
   });
 });
 
-describe("the daemon's answer", () => {
+describe.skipIf(ON_WINDOWS)("the daemon's answer", () => {
   test("one that is too large is dropped", async () => {
     await daemon();
     handler = (_request, response) => {
@@ -157,7 +160,7 @@ describe("the daemon's answer", () => {
   });
 });
 
-describe("a socket that is not the user's own", () => {
+describe.skipIf(ON_WINDOWS)("a socket that is not the user's own", () => {
   test("no engine running is said as such", async () => {
     expect(socketProblem(socket)).toContain("not running");
     const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket });
@@ -186,7 +189,7 @@ describe("a socket that is not the user's own", () => {
   });
 });
 
-describe("the main process's own calls", () => {
+describe.skipIf(ON_WINDOWS)("the main process's own calls", () => {
   test("may name a route a page may not, and carry no header", async () => {
     await daemon();
     handler = (_request, response) => {

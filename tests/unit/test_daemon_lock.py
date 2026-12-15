@@ -5,12 +5,14 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 from typer.testing import CliRunner
 
 from plural.cli.main import app
 from plural.daemon.lock import LOCK_NAME, DaemonLock
 
 
+@unix_only
 def test_the_first_daemon_takes_the_lock_and_names_itself(tmp_path: Path) -> None:
     lock = DaemonLock.take(tmp_path)
     assert lock is not None

@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonAnswers, ensureDaemon, forgetFailedStarts, forwardStarting, replaceStaleDaemon, sendStarting } from "../src/daemon-start";
 
+// These stand a Unix socket in for the daemon, or check file modes: Windows has a door file, with its own tests.
+const ON_WINDOWS = process.platform === "win32";
+
 // A stand-in for `plural daemon`: it answers /v1/status on the socket it is told, and writes down
 // how it was called. A socket path is short (104 bytes on a Mac), so the folder is right under the temporary one.
 const FAKE = `
@@ -73,7 +76,7 @@ const calls = (): string[][] =>
     .filter(Boolean)
     .map((line) => JSON.parse(line) as string[]);
 
-describe("making sure the daemon is there", () => {
+describe.skipIf(ON_WINDOWS)("making sure the daemon is there", () => {
   test("it starts one when nothing answers, with the port and the socket it wants", async () => {
     expect(await daemonAnswers(socket)).toBe(false);
     expect(await run()).toBeNull();
@@ -117,7 +120,7 @@ describe("making sure the daemon is there", () => {
   });
 });
 
-describe("a daemon that is up but has no socket", () => {
+describe.skipIf(ON_WINDOWS)("a daemon that is up but has no socket", () => {
   const alive = (pid: number): boolean => {
     try {
       process.kill(pid, 0);
@@ -146,7 +149,7 @@ describe("a daemon that is up but has no socket", () => {
   });
 });
 
-describe("a call that arrives when no daemon is there", () => {
+describe.skipIf(ON_WINDOWS)("a call that arrives when no daemon is there", () => {
   const options = () => ({
     socket,
     command: [process.execPath, script],
@@ -192,7 +195,7 @@ describe("a call that arrives when no daemon is there", () => {
   });
 });
 
-describe("calls that keep coming while the daemon cannot start", () => {
+describe.skipIf(ON_WINDOWS)("calls that keep coming while the daemon cannot start", () => {
   const failing = () => ({
     socket,
     command: [process.execPath, script],
@@ -228,7 +231,7 @@ describe("calls that keep coming while the daemon cannot start", () => {
   });
 });
 
-describe("replacing a daemon that is older than the app's engine", () => {
+describe.skipIf(ON_WINDOWS)("replacing a daemon that is older than the app's engine", () => {
   // The old daemon is a fake that answers with the version it is given; "ending" it kills what the fake started.
   const replace = async (version: string | null, rooms: string, confirm?: (rooms: number | null) => Promise<boolean>) => {
     if (version !== null) expect(await run({ FAKE_VERSION: version, FAKE_ROOMS: rooms })).toBeNull();

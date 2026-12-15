@@ -12,6 +12,7 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "dist:mac": "npm run build && electron-builder --mac --arm64 --x64 --publish never",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never",
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
@@ -100,6 +101,24 @@
           "path": "/Applications"
         }
       ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "Plural-Code-${arch}.${ext}",
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "host/plural",
+          "to": "plural"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Plural"
     }
   },
   "license": "GPL-3.0-only"

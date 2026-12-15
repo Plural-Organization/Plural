@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 from typer.testing import CliRunner
 
 from plural.agent.providers.catalog import preset
@@ -78,6 +79,7 @@ def quiet_computer(monkeypatch: pytest.MonkeyPatch) -> None:
 # --- the store -------------------------------------------------------------------------------
 
 
+@unix_only
 def test_a_key_is_saved_privately_and_read_back(tmp_path: Path) -> None:
     store = AgentStore(tmp_path)
     store.set_key("anthropic", f"  {SECRET}\n")
@@ -399,6 +401,7 @@ def _agent_app(folder: Path, name: str) -> None:
     binary.chmod(0o755)
 
 
+@unix_only
 def test_with_nothing_picked_the_agent_is_the_first_agent_app_installed(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     data = tmp_path / "data"

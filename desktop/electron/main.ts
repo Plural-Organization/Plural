@@ -25,18 +25,22 @@ const DEV_URL = process.env["PLURAL_GUI_DEV_URL"];
 const own = (url: string): boolean => (DEV_URL ? url.startsWith(DEV_URL) : url.startsWith("file://"));
 
 // Opened from the Dock, the app gets launchd's short PATH; the installer puts plural here.
-const extra = [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
-process.env["PATH"] = [...(process.env["PATH"] ?? "").split(":").filter(Boolean), ...extra.filter((dir) => !(process.env["PATH"] ?? "").includes(dir))].join(":");
+// Not on Windows: its PATH is split by semicolons and holds colons, and these folders are not there.
+if (process.platform !== "win32") {
+  const extra = [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  process.env["PATH"] = [...(process.env["PATH"] ?? "").split(":").filter(Boolean), ...extra.filter((dir) => !(process.env["PATH"] ?? "").includes(dir))].join(":");
+}
 // While developing in the Plural repository (this app is its desktop/ folder, or PLURAL_REPO
 // names another checkout), the app uses that checkout's engine, which has the newest protocol;
 // installed, it uses plural from PATH. An engine path left by the app this one updated from
 // may be gone, so it is dropped before anything reads it.
 if (keptHostCommand(process.env["PLURAL_HOST_CMD"], existsSync) === undefined) delete process.env["PLURAL_HOST_CMD"];
-const repoHost = join(process.env["PLURAL_REPO"] ?? join(__dirname, "..", ".."), ".venv", "bin", "plural");
+const onWindows = process.platform === "win32";
+const repoHost = join(process.env["PLURAL_REPO"] ?? join(__dirname, "..", ".."), ".venv", ...(onWindows ? ["Scripts", "plural.exe"] : ["bin", "plural"]));
 if (!process.env["PLURAL_HOST_CMD"] && existsSync(repoHost)) process.env["PLURAL_HOST_CMD"] = repoHost;
 // The installed app carries its own engine (the frozen plural of the same release), so a download is all a person needs.
 // Something the person set, or the checkout above, wins; an app built without one falls back to plural from PATH.
-const bundledHost = join(process.resourcesPath, "plural", "plural");
+const bundledHost = join(process.resourcesPath, "plural", onWindows ? "plural.exe" : "plural");
 if (app.isPackaged && !process.env["PLURAL_HOST_CMD"] && existsSync(bundledHost)) process.env["PLURAL_HOST_CMD"] = bundledHost;
 const usesBundledHost = process.env["PLURAL_HOST_CMD"] === bundledHost;
 // Updating itself (update.ts): only the installed app on a Mac, which knows where its own bundle is.

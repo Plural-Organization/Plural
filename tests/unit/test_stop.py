@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 from typer.testing import CliRunner
 
 from plural.cli import stop as stop_module
@@ -93,6 +94,7 @@ def spawn(code: str) -> subprocess.Popen[bytes]:
     return child
 
 
+@unix_only
 def test_a_process_that_will_not_end_is_killed_after_the_grace() -> None:
     polite = spawn("import time; time.sleep(60)")
     stubborn = spawn(
