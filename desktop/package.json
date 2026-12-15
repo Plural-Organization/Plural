@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "dist:mac": "npm run build && electron-builder --mac --arm64 --x64 --publish never",
     "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never -c.extraMetadata.name=plural-code",
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
@@ -135,6 +136,24 @@
         "libgbm1",
         "libasound2"
       ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "Plural-Code-${arch}.${ext}",
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "host/plural",
+          "to": "plural"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Plural"
     }
   },
   "license": "GPL-3.0-only",

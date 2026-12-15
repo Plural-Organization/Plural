@@ -1,8 +1,16 @@
 import os
 import stat
+import sys
 from pathlib import Path
 
+import pytest
+
 from plural.security.private import close, private_dir
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows has no file modes: a folder's rights are checked in the Windows run itself",
+)
 
 
 def mode(path: Path) -> int:

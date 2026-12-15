@@ -105,6 +105,21 @@ This writes a `.deb` and an AppImage to `release/`, with the host under `resourc
 - The `.deb`'s install script makes the sandbox work where an AppImage cannot (Ubuntu 24.04 and newer): it sets the setuid bit on `chrome-sandbox` where user namespaces are off, and installs an AppArmor profile where they are restricted.
 - The window's own buttons sit at the top right (`titleBarOverlay`), so anything the page puts in that corner has to stay clear of `env(titlebar-area-*)`, as `WindowBar` does.
 
+### Windows
+
+```sh
+sh scripts/build-host.sh desktop/host   # in Git Bash, on Windows: PyInstaller does not cross-compile
+npm run dist:win
+```
+
+This writes `Plural-Code-x64.exe`, an NSIS installer for one user, to `release/`, with the host under `resources\plural\plural.exe`.
+
+- `-c.extraMetadata.name=plural-code` is passed on the command line: the installer names its folder after the package, and `@plural/desktop` would give `Programs\@pluraldesktop`.
+- The host is not stripped on Windows (`scripts/build-host.sh`): stripping breaks the Python DLL.
+- The installer is not signed. Signing needs a certificate, and without one SmartScreen warns.
+- The app reaches its daemon through a door file in place of a socket (ADR 0041).
+- What a test cannot stand in for on Windows (a shell script as a program, a Unix socket as the daemon, file modes) is skipped there with the reason; `tests/system_env.py` has the marker.
+
 Notarizing needs a Developer ID certificate, `hardenedRuntime: true` with entitlements for the microphone, and the helper signed with the same identity.
 
 ## Releasing

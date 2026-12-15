@@ -519,11 +519,9 @@ def _write_reply(message: dict[str, object]) -> None:
 
 
 async def _control_until_stdin_closes(plural_host: "Host", settings: HostSettings) -> None:
-    from plural.host.control import MAX_LINE_BYTES, Control, read_lines
+    from plural.host.control import MAX_LINE_BYTES, Control, read_lines, stream_of
 
-    loop = asyncio.get_running_loop()
-    reader = asyncio.StreamReader(limit=2 * MAX_LINE_BYTES)
-    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)
+    reader = await stream_of(sys.stdin.buffer, limit=2 * MAX_LINE_BYTES)
     control = Control(plural_host, settings, _write_reply)
     await read_lines(reader, control.handle)
 

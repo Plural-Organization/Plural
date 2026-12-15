@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.system_env import BARE_ENV
+
 SECRET = "gsk_Zq9vLw3pT7xN2mB8kR4yH6cD1fJ5sG0aE"
 
 
@@ -25,7 +27,7 @@ def test_a_client_configures_the_host_over_stdin_and_the_key_stays_off_disk(
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        env={"PLURAL_DATA_DIR": str(data), "PATH": "/usr/bin:/bin"},
+        env={"PLURAL_DATA_DIR": str(data), **BARE_ENV},
         text=True,
     )
     assert child.stdout is not None

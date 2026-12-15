@@ -8,6 +8,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { checkForUpdate, downloadUpdate, isNewer, keptHostCommand, SWAP, swapEnvironment } from "../electron/update.ts";
 
+// The swap is a shell script for a Mac: the app updates itself there only.
+const ON_WINDOWS = process.platform === "win32";
+
 const BASE = "https://github.com/Plural-Organization/Plural/releases/download/v0.5.0/";
 const release = (assets: { name: string; browser_download_url: string }[], tag = "v0.5.0") => new Response(JSON.stringify({ tag_name: tag, assets }), { status: 200 });
 
@@ -72,7 +75,7 @@ function swap(withNew: boolean) {
   return { done, app, staging, opened: existsSync(join(dir, "opened")) ? readFileSync(join(dir, "opened"), "utf8").trim() : null };
 }
 
-test("the swap puts the new app in place, removes what is left and opens it", () => {
+test("the swap puts the new app in place, removes what is left and opens it", { skip: ON_WINDOWS }, () => {
   const { done, app, staging, opened } = swap(true);
   assert.equal(done.status, 0);
   assert.equal(readFileSync(join(app, "version"), "utf8"), "new");
@@ -81,7 +84,7 @@ test("the swap puts the new app in place, removes what is left and opens it", ()
   assert.equal(opened, app);
 });
 
-test("a swap that cannot move the new app keeps the old one", () => {
+test("a swap that cannot move the new app keeps the old one", { skip: ON_WINDOWS }, () => {
   const { app, staging, opened } = swap(false);
   assert.equal(readFileSync(join(app, "version"), "utf8"), "old");
   assert.equal(existsSync(`${app}.old`), false);

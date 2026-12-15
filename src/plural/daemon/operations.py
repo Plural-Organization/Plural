@@ -18,6 +18,7 @@ from plural.daemon.rooms import Room, RoomError, Rooms
 from plural.host.control import AgentConfig
 from plural.host.system import UlidGenerator
 from plural.protocol.hub import RoomVisibility
+from plural.security.private import owner_only
 from plural.storage.imports import find as find_foreign
 from plural.storage.imports import find_one, imported, write_session
 from plural.storage.running import running_rooms
@@ -465,7 +466,7 @@ class Operations:
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as file:
                 temporary = file.name
-                os.fchmod(file.fileno(), 0o600)
+                owner_only(file.fileno())
                 json.dump(rooms, file, indent=2)
             os.replace(temporary, path)
             temporary = None

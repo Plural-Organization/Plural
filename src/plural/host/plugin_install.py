@@ -7,11 +7,13 @@ requirements.txt names are installed into its own .deps folder, apart from the h
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Final
 
 from plural.host.plugins import NAME, PACKAGE_DEPS, PACKAGE_ENTRY, PluginError
+from plural.security.programs import find
 
 REQUIREMENTS: Final = "requirements.txt"
 GIT_URL: Final = re.compile(r"^(https?://|git@|ssh://)|\.git$")
@@ -20,6 +22,8 @@ TIMEOUT_S: Final = 600
 
 def plugin_name(source: str) -> str:
     """The name a source installs under: its last path part, as a plugin name."""
+    # A folder on Windows is written with backslashes.
+    source = source.replace("\\", "/") if sys.platform == "win32" else source
     stem = source.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git").removesuffix(".py")
     stem = stem.removeprefix("plural-plugin-").removeprefix("plural-")
     return re.sub(r"[^a-z0-9_-]+", "-", stem.lower()).strip("-")
@@ -61,7 +65,7 @@ def install(source: str, directory: Path, *, name: str | None = None) -> Path:
 
 def install_requirements(folder: Path) -> None:
     """Install the packages folder/requirements.txt names into folder/.deps, with uv."""
-    uv = shutil.which("uv")
+    uv = find("uv")
     if uv is None:
         raise PluginError(
             f"{folder.name} needs packages from {REQUIREMENTS}; install uv to set them up"
@@ -83,7 +87,14 @@ def install_requirements(folder: Path) -> None:
 
 def _run(argv: list[str], what: str) -> None:
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=TIMEOUT_S, check=False)
+        done = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_S,
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise PluginError(f"{what} failed: {error}") from error
     if done.returncode != 0:

@@ -1,9 +1,12 @@
 import os
 from pathlib import Path
 
+from tests.system_env import unix_only
+
 from plural.storage.running import announce, readdress, running_dir, running_rooms, withdraw
 
 
+@unix_only
 def test_a_room_is_listed_while_its_host_lives_and_gone_after(tmp_path: Path) -> None:
     path = announce(tmp_path, room="r_a", host_link="ws://h/r_a?token=t", workspace=Path("/w"))
 

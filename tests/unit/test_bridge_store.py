@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from tests.system_env import unix_only
+
 from plural.bridge.model import Person, Place
 from plural.bridge.store import PAIRING_CHARS, PAIRING_TTL_S, BridgeStore
 
@@ -70,6 +72,7 @@ def test_a_removed_owner_loses_the_session_their_private_chat_followed(tmp_path:
     assert store.places_of("r_a") == [others, group]
 
 
+@unix_only
 def test_many_chats_can_follow_one_room_and_each_follows_one(tmp_path: Path) -> None:
     store = BridgeStore(tmp_path, "telegram")
     group, topic = Place("telegram", "-100"), Place("telegram", "-100", "42")

@@ -23,6 +23,7 @@ from plural.bridge.service import BridgeService
 from plural.daemon.app import create_app
 from plural.daemon.folders import FolderPickerUnavailable, Folders
 from plural.daemon.github import GitHub
+from plural.daemon.local import DOOR_HEADER
 from plural.daemon.rooms import Rooms
 from plural.daemon.serve import DaemonServer
 from plural.daemon.terminal import TerminalUnavailable
@@ -242,11 +243,27 @@ class Daemon:
 
 
 class UnixConnection(http.client.HTTPConnection):
+    """The way an app of this computer takes to the daemon: its socket, or on Windows the port
+    and the secret its door file names (ADR 0041)."""
+
     def __init__(self, path: Path) -> None:
         super().__init__("localhost", timeout=10)
         self._path = path
 
+    def _door(self) -> dict[str, Any]:
+        return json.loads(self._path.read_text(encoding="utf-8"))
+
+    def putrequest(
+        self, method: str, url: str, skip_host: bool = False, skip_accept_encoding: bool = False
+    ) -> None:
+        super().putrequest(method, url, skip_host, skip_accept_encoding)
+        if sys.platform == "win32":
+            self.putheader(DOOR_HEADER, self._door()["secret"])
+
     def connect(self) -> None:
+        if sys.platform == "win32":
+            self.sock = socket.create_connection(("127.0.0.1", self._door()["port"]), timeout=10)
+            return
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(10)
         sock.connect(os.fspath(self._path))

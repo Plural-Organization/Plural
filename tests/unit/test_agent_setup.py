@@ -1,10 +1,12 @@
 import json
 import os
+import shutil
 import stat
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 from typer.testing import CliRunner
 
 from plural.agent.providers.catalog import preset
@@ -77,6 +79,7 @@ def quiet_computer(monkeypatch: pytest.MonkeyPatch) -> None:
 # --- the store -------------------------------------------------------------------------------
 
 
+@unix_only
 def test_a_key_is_saved_privately_and_read_back(tmp_path: Path) -> None:
     store = AgentStore(tmp_path)
     store.set_key("anthropic", f"  {SECRET}\n")
@@ -188,11 +191,12 @@ def test_codex_asks_for_its_own_sign_in(tmp_path: Path, monkeypatch: pytest.Monk
     assert (out.state, out.command) == (State.NEEDS_SIGN_IN, "codex login")
 
 
+@unix_only
 def test_a_local_model_needs_its_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     entry = known("ollama")
-    monkeypatch.setattr(service.shutil, "which", on_path(None))
+    monkeypatch.setattr(shutil, "which", on_path(None))
     assert ready(entry, tmp_path).state is State.NEEDS_INSTALL
-    monkeypatch.setattr(service.shutil, "which", on_path("/usr/bin/ollama"))
+    monkeypatch.setattr(shutil, "which", on_path("/usr/bin/ollama"))
     out = ready(entry, tmp_path)
     assert (out.state, out.command) == (State.NEEDS_SERVER, "ollama serve")
     assert ready(entry, tmp_path, servers=frozenset({"ollama"})).state is State.READY
@@ -398,6 +402,7 @@ def _agent_app(folder: Path, name: str) -> None:
     binary.chmod(0o755)
 
 
+@unix_only
 def test_with_nothing_picked_the_agent_is_the_first_agent_app_installed(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     data = tmp_path / "data"

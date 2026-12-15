@@ -9,6 +9,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.integration.test_daemon import WEB, keep_session, running_daemon
 from tests.integration.test_hub_host import ROOM, serving, sign_in
+from tests.system_env import unix_only
 
 from plural.host.account import AccountStore
 from plural.host.hub import HubClient
@@ -44,6 +45,7 @@ async def test_the_web_port_does_not_become_the_socket_by_asking(tmp_path: Path)
             assert (status, body["error"]["code"]) == (403, "no_origin")
 
 
+@unix_only
 async def test_the_socket_is_private_to_the_user(tmp_path: Path) -> None:
     async with running_daemon(tmp_path, local_socket=True) as daemon:
         assert daemon.socket is not None

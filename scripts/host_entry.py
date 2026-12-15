@@ -39,7 +39,9 @@ def trust_bundled_certificates() -> None:
 
 def use_bundled_monty() -> None:
     """The sandbox runs its code in a `monty` process: in a bundle that is the copy beside us."""
-    bundled = os.path.join(getattr(sys, "_MEIPASS", ""), "monty")
+    # On Windows the copy is `monty.exe`.
+    name = "monty.exe" if sys.platform == "win32" else "monty"
+    bundled = os.path.join(getattr(sys, "_MEIPASS", ""), name)
     if getattr(sys, "frozen", False) and os.path.isfile(bundled):
         os.environ.setdefault("MONTY_BIN", bundled)
 

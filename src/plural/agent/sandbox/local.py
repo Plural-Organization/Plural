@@ -3,6 +3,8 @@ import atexit
 import codecs
 import os
 import signal
+import subprocess
+import sys
 import weakref
 from collections import deque
 from collections.abc import Mapping
@@ -10,16 +12,101 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Final
 
-from plural.agent.sandbox.base import IGNORED_DIRECTORIES, DirEntry, OutputSink, ProcResult
+from plural.agent.sandbox.base import (
+    IGNORED_DIRECTORIES,
+    DirEntry,
+    NoBash,
+    OutputSink,
+    ProcResult,
+)
 
 MAX_CAPTURE_BYTES: Final = 5_000_000
 # No profile or rc file: they could put back what the environment scrub took out. PATH is the
 # host's own.
-SHELL: Final = ("bash", "--noprofile", "--norc", "-c")
+SHELL_FLAGS: Final = ("--noprofile", "--norc", "-c")
+# Where Git for Windows puts its bash, under each folder programs are installed in.
+GIT_BASH: Final = ("Git", "bin", "bash.exe")
+# What a command that was killed ended with: minus the number of SIGKILL, on every system.
+KILLED: Final = -9
 # How long a command's process group has to wind down after SIGTERM before it is killed.
 TERMINATE_GRACE_S: Final = 1.0
 # What a background command may print between two reads before its oldest part is dropped.
 MAX_UNREAD_BYTES: Final = 1_000_000
+
+
+def find_bash(environment: Mapping[str, str] | None = None, *, windows: bool | None = None) -> str:
+    """The bash that runs a command.
+
+    Anywhere but Windows that is the `bash` on PATH. Windows has none of its own, so there it is
+    the one named in PLURAL_BASH, then the one Git for Windows installs, then a `bash.exe` on
+    PATH. The `bash.exe` in System32 is left out: it starts WSL, which sees other files under
+    other names and would run the command in another system.
+    """
+    environment = os.environ if environment is None else environment
+    if not (sys.platform == "win32" if windows is None else windows):
+        return "bash"
+    if named := environment.get("PLURAL_BASH"):
+        return named
+    for root in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData"):
+        folder = environment.get(root)
+        # A per-user install of Git goes under LocalAppData\Programs.
+        parts = ("Programs", *GIT_BASH) if root == "LocalAppData" else GIT_BASH
+        if folder and (found := Path(folder).joinpath(*parts)).is_file():
+            return str(found)
+    if on_path := _bash_on_path(environment):
+        return on_path
+    raise NoBash(
+        "Plural runs commands in bash, and found none on this computer. Install Git for "
+        "Windows (https://git-scm.com/download/win), which brings one, or name a bash.exe in "
+        "the PLURAL_BASH environment variable."
+    )
+
+
+def _bash_on_path(environment: Mapping[str, str]) -> str | None:
+    """A `bash.exe` in a folder of PATH that is named in full.
+
+    Not `shutil.which`: on Windows that looks in the current folder first, which is the
+    workspace, so a `bash.exe` that came with a repository, or that a guest's run wrote, would
+    be given every command. A folder of PATH that is not named in full is the same door. The
+    two `bash.exe` Windows has of its own start WSL and are passed over."""
+    wsl = {
+        _folder(environment.get("SYSTEMROOT", r"C:\Windows"), "System32"),
+        _folder(environment.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps"),
+    }
+    for folder in environment.get("PATH", "").split(os.pathsep):
+        if not folder or not Path(folder).is_absolute() or _folder(folder) in wsl:
+            continue
+        if (found := Path(folder) / "bash.exe").is_file():
+            return str(found)
+    return None
+
+
+def _folder(*parts: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.join(*parts))) if parts[0] else ""
+
+
+def _shell() -> tuple[str, ...]:
+    return (find_bash(), *SHELL_FLAGS)
+
+
+def _kill_tree(pid: int, *, force: bool) -> None:
+    """End a command and everything it started. On Unix the command leads a process group and
+    the group is signalled. Windows has no such group, and its own `taskkill` ends the tree; it
+    is always by force there, since a console program has no polite way to be asked."""
+    if sys.platform == "win32":
+        taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
+        with suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [str(taskkill), "/F", "/T", "/PID", str(pid)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=10,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        return
+    with suppress(ProcessLookupError):
+        os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
 
 
 class _TailCapture:
@@ -94,8 +181,7 @@ class LocalJob:
 
     def kill_now(self) -> None:
         if self._process.returncode is None:
-            with suppress(ProcessLookupError):
-                os.killpg(self._process.pid, signal.SIGKILL)
+            _kill_tree(self._process.pid, force=True)
 
 
 # Background commands lead their own sessions and would outlive Plural: end them when it exits.
@@ -118,7 +204,7 @@ class LocalBackend:
         on_output: OutputSink | None = None,
     ) -> LocalJob:
         process = await asyncio.create_subprocess_exec(
-            *SHELL,
+            *_shell(),
             command,
             cwd=cwd,
             env=dict(env),
@@ -139,7 +225,7 @@ class LocalBackend:
         on_output: OutputSink | None = None,
     ) -> ProcResult:
         process = await asyncio.create_subprocess_exec(
-            *SHELL,
+            *_shell(),
             command,
             cwd=cwd,
             env=dict(env),
@@ -154,7 +240,7 @@ class LocalBackend:
         except TimeoutError:
             await _stop_group(process)
             return ProcResult(
-                exit_code=-signal.SIGKILL,
+                exit_code=KILLED,
                 output=captured.text(),
                 timed_out=True,
                 omitted_bytes=captured.omitted,
@@ -200,13 +286,12 @@ async def _collect(
 async def _stop_group(process: asyncio.subprocess.Process) -> None:
     """End the command and everything it started: SIGTERM to its process group, SIGKILL after a
     short grace. The command leads its own session, so a `bash -c` pipeline dies whole."""
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGTERM)
+    _kill_tree(process.pid, force=False)
     with suppress(TimeoutError):
         await asyncio.wait_for(process.wait(), TERMINATE_GRACE_S)
     # The leader may be gone while a child that ignored SIGTERM is not: always finish the group.
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGKILL)
+    if sys.platform != "win32":
+        _kill_tree(process.pid, force=True)
     await process.wait()
 
 

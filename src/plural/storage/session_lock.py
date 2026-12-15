@@ -4,10 +4,10 @@ Two hosts on one session would write the same log, and a relay gives the room to
 last, so they would take it from each other. The lock is the operating system's: it goes with the
 process that holds it, also when that process dies."""
 
-import fcntl
 import os
 from pathlib import Path
 
+from plural.security.locks import lock
 from plural.security.private import private_dir
 
 
@@ -25,7 +25,7 @@ class SessionLock:
         private_dir(database.parent)
         descriptor = os.open(database.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock(descriptor, wait=False)
         except BlockingIOError as error:
             os.close(descriptor)
             raise SessionBusy(database.stem) from error

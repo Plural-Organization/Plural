@@ -294,7 +294,7 @@ class ClaudeCodeProvider(CliProvider):
 
     async def _start(self, request: LlmRequest) -> _Session:
         command = [
-            self._cli,
+            *self._cli,
             "-p",
             "--safe-mode",
             "--tools",

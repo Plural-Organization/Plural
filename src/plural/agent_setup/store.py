@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
 from plural.agent.providers.catalog import preset as find_preset
+from plural.security.private import owner_only
 
 CREDENTIALS: Final = "credentials.json"
 SETTINGS: Final = "tui.json"
@@ -63,7 +64,7 @@ def _write(path: Path, data: dict[str, Any]) -> None:
     try:
         with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as file:
             temporary = file.name
-            os.fchmod(file.fileno(), 0o600)
+            owner_only(file.fileno())
             file.write(json.dumps(data, indent=2))
             file.write("\n")
         os.replace(temporary, path)

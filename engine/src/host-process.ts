@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { createServer } from "node:net";
 import { ControlLink, type AgentControl } from "./control";
@@ -17,9 +18,23 @@ export interface HostHandle {
 
 export class HostUnavailable extends Error {}
 
-export function hostCommand(): string[] {
-  const configured = process.env["PLURAL_HOST_CMD"];
-  return configured ? configured.split(/\s+/).filter(Boolean) : ["plural"];
+function fileThere(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How to run the host: what PLURAL_HOST_CMD says, else `plural` from PATH. The variable is a program,
+ * or a program and the words before its arguments (`uv run plural`). A path with a space in it is one
+ * program when a file is there: an app installed under "Program Files" or a home folder of two words.
+ */
+export function hostCommand(isFile: (path: string) => boolean = fileThere): string[] {
+  const configured = process.env["PLURAL_HOST_CMD"]?.trim();
+  if (!configured) return ["plural"];
+  return isFile(configured) ? [configured] : configured.split(/\s+/).filter(Boolean);
 }
 
 export function runHostCommand(args: string[], stdio: StdioOptions = "inherit"): ChildProcess {

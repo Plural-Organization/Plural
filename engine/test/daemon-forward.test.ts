@@ -3,7 +3,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { daemonSocketPath, forward, MAX_REPLY_BYTES, MAX_REQUEST_BYTES, sendTrusted, socketProblem } from "../src/daemon-forward";
+import { daemonSocketPath, DOOR_HEADER, doorProof, forward, MAX_REPLY_BYTES, MAX_REQUEST_BYTES, readDoor, sendTrusted, socketProblem } from "../src/daemon-forward";
+
+// These stand a Unix socket in for the daemon, or check file modes: Windows has a door file, with its own tests.
+const ON_WINDOWS = process.platform === "win32";
 
 // A socket path is short (104 bytes on a Mac), so the folder is made right under the temporary one.
 let folder = "";
@@ -43,14 +46,14 @@ async function daemon(mode = 0o600): Promise<void> {
 
 const error = (reply: { body: unknown }): string => (reply.body as { error: { code: string } }).error.code;
 
-describe("the socket's path", () => {
+describe.skipIf(ON_WINDOWS)("the socket's path", () => {
   test("it is daemon.sock in the data folder, or where PLURAL_DAEMON_SOCKET says", () => {
     expect(daemonSocketPath({ PLURAL_DATA_DIR: "/data/plural" })).toBe("/data/plural/daemon.sock");
     expect(daemonSocketPath({ PLURAL_DATA_DIR: "/data/plural", PLURAL_DAEMON_SOCKET: "/run/p.sock" })).toBe("/run/p.sock");
   });
 });
 
-describe("a call the page may make", () => {
+describe.skipIf(ON_WINDOWS)("a call the page may make", () => {
   test("goes to the daemon and its answer comes back", async () => {
     await daemon();
     const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket });
@@ -105,7 +108,7 @@ describe("a call the page may make", () => {
   });
 });
 
-describe("a call the page may not make never reaches the daemon", () => {
+describe.skipIf(ON_WINDOWS)("a call the page may not make never reaches the daemon", () => {
   test("a route that is not listed, a path that goes round the list, a body that is not JSON", async () => {
     await daemon();
     const refusals = [
@@ -138,7 +141,7 @@ describe("a call the page may not make never reaches the daemon", () => {
   });
 });
 
-describe("the daemon's answer", () => {
+describe.skipIf(ON_WINDOWS)("the daemon's answer", () => {
   test("one that is too large is dropped", async () => {
     await daemon();
     handler = (_request, response) => {
@@ -157,7 +160,7 @@ describe("the daemon's answer", () => {
   });
 });
 
-describe("a socket that is not the user's own", () => {
+describe.skipIf(ON_WINDOWS)("a socket that is not the user's own", () => {
   test("no engine running is said as such", async () => {
     expect(socketProblem(socket)).toContain("not running");
     const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket });
@@ -186,7 +189,7 @@ describe("a socket that is not the user's own", () => {
   });
 });
 
-describe("the main process's own calls", () => {
+describe.skipIf(ON_WINDOWS)("the main process's own calls", () => {
   test("may name a route a page may not, and carry no header", async () => {
     await daemon();
     handler = (_request, response) => {
@@ -212,5 +215,86 @@ describe("the main process's own calls", () => {
     await daemon(0o666);
     expect((await sendTrusted({ method: "GET", path: "/v1/rooms" }, { socket })).status).toBe(0);
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe("a door file, where the path holds no socket (Windows)", () => {
+  const SECRET = "s".repeat(43);
+  const windows = { platform: "win32" };
+
+  // What the program behind the port knows; an impostor's differs from what the door file says.
+  let held = SECRET;
+
+  async function behindDoor(secret = SECRET): Promise<void> {
+    held = SECRET;
+    server = createServer((request, response) => {
+      if (request.url === "/door/proof") {
+        response.setHeader("content-type", "text/plain");
+        response.end(doorProof(held, String(request.headers["x-plural-door-nonce"])));
+        return;
+      }
+      seen.push({ method: request.method ?? "", url: request.url ?? "", body: "", headers: request.headers });
+      // The daemon's own guard: nothing without the secret.
+      if (request.headers[DOOR_HEADER] !== SECRET) {
+        response.statusCode = 401;
+        response.end(JSON.stringify({ error: { code: "no_secret" } }));
+        return;
+      }
+      handler(request, response);
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    writeFileSync(socket, JSON.stringify({ port, secret }));
+  }
+
+  test("a call goes to the port the file names, with its secret", async () => {
+    await behindDoor();
+    const reply = await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows });
+    expect(reply).toEqual({ status: 200, body: { rooms: [] } });
+    expect(seen[0]?.headers[DOOR_HEADER]).toBe(SECRET);
+  });
+
+  test("the file is read for each call, so a daemon that started again is found", async () => {
+    // A door left by a daemon that is gone: whoever has the port now does not hold its secret.
+    await behindDoor("old-secret-of-a-daemon-that-is-gone-000000");
+    expect(error(await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows }))).toBe("unreachable");
+    expect(seen).toHaveLength(0);
+    const { port } = server!.address() as { port: number };
+    writeFileSync(socket, JSON.stringify({ port, secret: SECRET }));
+    expect((await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows })).status).toBe(200);
+  });
+
+  test("no file, or one that is not a door, is an engine that is not running", async () => {
+    expect(socketProblem(socket, null, "win32")).toContain("not running");
+    for (const content of ["", "not json", JSON.stringify({ port: 0, secret: SECRET }), JSON.stringify({ port: 8080, secret: "short" }), JSON.stringify({ port: "8080", secret: SECRET })]) {
+      writeFileSync(socket, content);
+      expect(readDoor(socket)).toBeNull();
+      expect(error(await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows }))).toBe("unreachable");
+    }
+  });
+
+  test("a program on the door's port that does not hold the secret is sent nothing", async () => {
+    await behindDoor();
+    held = "another-program-took-the-port-000000000000";
+    const reply = await sendTrusted({ method: "POST", path: "/v1/folders", body: { path: "/home/me/work" } }, { socket, ...windows });
+    expect(error(reply)).toBe("unreachable");
+    // Not the secret, not the request: the proof is asked for first and it failed.
+    expect(seen).toHaveLength(0);
+  });
+
+  test("a call's body arrives over the connection that proved itself", async () => {
+    await behindDoor();
+    handler = (_request, response) => response.end(JSON.stringify({ folder: "f_1" }));
+    const reply = await sendTrusted({ method: "POST", path: "/v1/folders", body: { path: "/home/me/work" } }, { socket, ...windows });
+    expect(reply).toEqual({ status: 200, body: { folder: "f_1" } });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.headers[DOOR_HEADER]).toBe(SECRET);
+  });
+
+  test("a door whose daemon is gone cannot be reached", async () => {
+    await behindDoor();
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
+    server = null;
+    expect(error(await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows, timeoutMs: 2000 }))).toBe("unreachable");
   });
 });
