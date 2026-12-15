@@ -1,10 +1,10 @@
 """Reading the arguments of a tool call a model wrote as JSON text.
 
 A model, a small one most of all, writes JSON that is nearly right: a comma after the last
-item, a line break inside a string, `True` for `true`, a code fence round the object, a closing
-brace left off. Sending the call back costs a model call and often gets the same slip again, so
-these few are mended first. Only the form is mended, never a value: text that stops inside a
-string or part way through an object was cut short, and is left an error.
+item, a line break inside a string, `True` for `true`, a code fence round the object. Sending
+the call back costs a model call and often gets the same slip again, so these few are mended
+first. Only the form of whole text is mended, never a value: text that stops inside a string,
+or with an object or a list still open, may have been cut short, and is left an error.
 """
 
 import json
@@ -60,11 +60,11 @@ def _mend(raw: str) -> str | None:
         out.append(char)
         index += 1
     if open_:
-        # A closing brace left off after a whole value. Text that stops inside an object, at
-        # its opening or after a comma or a colon, was cut short and more was meant to come.
-        if "".join(out).rstrip()[-1:] in ("{", "[", ",", ":"):
-            return None
-        out.extend(reversed(open_))
+        # An object or a list that is never closed is never closed for the model. Text that
+        # ends there may have been cut short, and what is missing cannot be known: a number
+        # with more digits to come, a path that narrowed a search, the rest of a list. Not
+        # every provider says that it cut an answer short, so the text alone has to decide.
+        return None
     return "".join(out)
 
 

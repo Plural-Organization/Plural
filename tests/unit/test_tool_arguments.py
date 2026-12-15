@@ -18,13 +18,6 @@ from plural.agent.providers.cli.answer import parse_answer, tool_call
         ),
         ('```json\n{"path": "a.py"}\n```', {"path": "a.py"}),
         ('```{"path": "a.py"}```', {"path": "a.py"}),
-        (
-            '{"path": "a.py", "edits": [{"old": "x", "new": "y"}',
-            {
-                "path": "a.py",
-                "edits": [{"old": "x", "new": "y"}],
-            },
-        ),
         ('{"command": "echo one\necho two"}', {"command": "echo one\necho two"}),
     ],
 )
@@ -44,6 +37,11 @@ def test_what_a_string_says_is_never_touched() -> None:
         '{"content": "the file was cut sho',  # text that was cut short is not a whole value
         "{",
         '{"pattern": "x",',
+        # Whole values, and still cut short: more digits, a path or more items may have followed.
+        '{"command": "rm -rf build", "timeout": 12',
+        '{"pattern": "KEY"',
+        '{"paths": ["a", "b"',
+        '{"path": "a.py", "edits": [{"old": "x", "new": "y"}',
         '{"path": a.py}',
         "{'path': 'a.py'}",
         "not json at all",
