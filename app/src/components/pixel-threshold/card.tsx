@@ -6,9 +6,8 @@ import './fonts.css';
 import {useEffect, useRef} from 'react';
 import {prefersReducedMotion, usePause} from './runtime/use-pause';
 import {PixelThreshold} from './engine';
-import {COLORWAYS, FONT_CSS, FONT_WEIGHT} from './params';
+import {FONT_CSS, FONT_WEIGHT} from './params';
 
-const [r, g, b] = COLORWAYS[0].ground.map(c => Math.round(c * 255));
 
 export default function PixelThresholdCard({className}: {className?: string}) {
   const box = useRef<HTMLDivElement>(null);
@@ -65,6 +64,6 @@ export default function PixelThresholdCard({className}: {className?: string}) {
     role="img"
     aria-label="A short word printed into a flat colour poster, its edges quantised into hard pixel blocks by a threshold. Every few seconds the grid collapses into big squares and a new word and colourway resolve out of them; the drop shadow swings away from the pointer."
     className={className}
-    style={{position: 'relative', width: '100%', height: '100%', overflow: 'hidden', backgroundColor: `rgb(${r}, ${g}, ${b})`, touchAction: 'pan-y'}}
+    style={{position: 'relative', width: '100%', height: '100%', overflow: 'hidden', touchAction: 'pan-y'}}
   />;
 }

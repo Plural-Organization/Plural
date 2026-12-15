@@ -10,6 +10,7 @@ import { cn } from "~/lib/utils";
 import type { Setup } from "~/state/setup";
 import { shell } from "~/platform";
 import { daemonPrompt, manualSteps } from "~/lib/install";
+import { DotBackdrop } from "../dot-cut/backdrop";
 import PixelThresholdCard from "../pixel-threshold/card";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -48,8 +49,8 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
   const canNext = step !== "engine" || engineReady;
 
   return (
-    <div className="onboarding-stage relative flex h-full flex-col overflow-hidden">
-      <div className="pixel-grid" />
+    <div className="onboarding-stage relative isolate flex h-full flex-col overflow-hidden">
+      <DotBackdrop scene={index} />
       <div className="drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center justify-center">
         <ol className="no-drag flex items-center gap-1.5">
           {STEPS.map((item, position) => (
@@ -82,7 +83,7 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
           {step === "welcome" ? (
             <div className="flex flex-col items-center gap-6 text-center">
               {/* The box keeps the poster's own proportions, so nothing moves when it paints. */}
-              <div className="aspect-[1344/620] w-full overflow-hidden rounded-2xl border shadow-[0_16px_48px_rgb(0_0_0/45%)]">
+              <div className="aspect-[1344/620] w-full">
                 <PixelThresholdCard />
               </div>
               <div className="space-y-3">

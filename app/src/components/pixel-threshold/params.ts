@@ -8,57 +8,14 @@ export type Colorway = {
   fringe: [number, number, number];
 };
 
+// The ground is black in every colourway, and the shader makes black clear (see shaders.ts), so
+// the word stands on the page itself: a white face in a halo of one hue. The black block shadow
+// disappears with the ground.
 export const COLORWAYS: Colorway[] = [
-  {
-    // The app's own accent, so the poster rests in the colour of its buttons.
-    name: "Plural Blue",
-    ground: [0.255, 0.39, 0.93],
-    ink: [0.02, 0.03, 0.08],
-    paper: [1, 1, 1],
-    fringe: [1, 0.85, 0.2],
-  },
-  {
-    name: "Signal Red",
-    ground: [0.922, 0.031, 0.035],
-    ink: [0.02, 0.024, 0.02],
-    paper: [1, 1, 1],
-    fringe: [0.35, 1, 0.9],
-  },
-  {
-    name: "Acid",
-    ground: [0.804, 1, 0.05],
-    ink: [0.04, 0.06, 0.02],
-    paper: [1, 1, 0.96],
-    fringe: [1, 0.2, 0.75],
-  },
-  {
-    name: "Cyanide",
-    ground: [0.04, 0.85, 0.92],
-    ink: [0.01, 0.05, 0.08],
-    paper: [0.96, 1, 1],
-    fringe: [1, 0.35, 0.2],
-  },
-  {
-    name: "Monochrome",
-    ground: [0.9, 0.89, 0.87],
-    ink: [0.04, 0.04, 0.05],
-    paper: [1, 1, 1],
-    fringe: [0.5, 0.55, 0.6],
-  },
-  {
-    name: "Ultraviolet",
-    ground: [0.36, 0.05, 0.85],
-    ink: [0.03, 0.01, 0.08],
-    paper: [0.95, 0.92, 1],
-    fringe: [1, 0.85, 0.2],
-  },
-  {
-    name: "Ember",
-    ground: [1, 0.42, 0.02],
-    ink: [0.08, 0.02, 0.0],
-    paper: [1, 0.97, 0.9],
-    fringe: [0.2, 0.7, 1],
-  },
+  { name: "Plural Blue", ground: [0, 0, 0], ink: [1, 1, 1], paper: [0.255, 0.39, 0.93], fringe: [0.6, 0.75, 1] },
+  { name: "Ultraviolet", ground: [0, 0, 0], ink: [1, 1, 1], paper: [0.5, 0.28, 0.95], fringe: [0.85, 0.7, 1] },
+  { name: "Cyan", ground: [0, 0, 0], ink: [1, 1, 1], paper: [0.1, 0.62, 0.78], fringe: [0.6, 1, 1] },
+  { name: "Mint", ground: [0, 0, 0], ink: [1, 1, 1], paper: [0.1, 0.62, 0.42], fringe: [0.7, 1, 0.85] },
 ];
 
 export interface ThresholdParams {
@@ -87,7 +44,8 @@ export const DEFAULTS: ThresholdParams = {
   keyline: 3,
   keylineOffset: [1, 1],
   italic: true,
-  texture: 0.25,
+  // No printed surface: on a ground that is not there it would draw the box back in.
+  texture: 0,
   magnet: true,
   magnetReach: 1,
   swim: 1,
