@@ -102,6 +102,14 @@ NUDGE = (
     "it. Put each call you need in tool_calls now, with its name and args. If the work is "
     "already done, give your final answer with no tool calls."
 )
+# What a run out of turns is asked for, so that it ends on words and not between two calls.
+WRAP_UP = (
+    "This run has used all the steps it is allowed, so no more tool calls will run. Give your "
+    "final answer now, with no tool calls: what you did, what you found, what is left to do, "
+    "and what the next step would be. Do not say a thing is done or works unless a result "
+    "above shows it."
+)
+OUT_OF_TURNS = "Not executed: the run is out of steps"
 # A short reply that ends on what the model is about to do: "I'll read pages.py next."
 _PROMISE = re.compile(
     r"(?:^|[.!?:\n]\s*)(?:I['’]ll|I will|I am going to|I['’]m going to|Let me|Next,? I|"
@@ -580,6 +588,11 @@ class AgentLoop:
                 if queued:
                     # A guest's prompt that joined the run makes it a guest's from here on.
                     self._prompt = (self._sections(provenance), self._prompt[1])
+            async for event in self._wrap_up(cancel):
+                yield event
+            if cancel.is_set():
+                yield RunEnd(RunEndReason.ABORTED, self._usage)
+                return
             yield RunEnd(RunEndReason.LIMIT, self._usage, "max turns reached")
         finally:
             self._prompt = None
@@ -596,6 +609,32 @@ class AgentLoop:
         if self._gate.team_content(provenance):
             return sections
         return tuple(part for part in sections if part[0] is not ContextPartKind.ORG_CONTEXT)
+
+    async def _wrap_up(self, cancel: asyncio.Event) -> AsyncIterator[AgentEvent]:
+        """One last model call when a run is out of turns, for an account of where it stands.
+
+        Without it the run stops between two tool calls and whoever asked is left with nothing
+        to read. The tools stay declared, so the prompt is the one the provider has cached,
+        but nothing the model calls here is run. A provider that fails now changes nothing:
+        the run ends on its limit either way.
+        """
+        self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=WRAP_UP))
+        turn = _Turn(self._ids.new("m_"))
+        yield MessageStart(turn.message_id)
+        try:
+            async for event in self._model_turn(turn, cancel):
+                yield event
+        except ProviderError as error:
+            log.warning("agent.wrap_up_failed", error=str(error))
+        assistant = turn.assistant()
+        if assistant.text or assistant.tool_calls:
+            self._conversation.append(assistant)
+        yield MessageEnd(turn.message_id, assistant.text, "".join(turn.thinking))
+        for call in assistant.tool_calls:
+            start, end = self._runner.skip(call, OUT_OF_TURNS)
+            self._answer(call, end.result)
+            yield start
+            yield end
 
     def _append_prompt(self, prompt: UserTurn) -> None:
         """A prompt, after the room's chat it came with, as its own note."""
