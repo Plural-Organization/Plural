@@ -1,5 +1,6 @@
 import asyncio
 import os
+import sys
 
 import pytest
 
@@ -23,7 +24,12 @@ class Seen:
             await asyncio.wait_for(self._more.wait_for(lambda: len(self.lines) >= count), 10)
 
 
-@pytest.mark.parametrize("threaded", [False, True])
+# Without the thread only where the loop can watch the pipe itself: on Windows it cannot, which
+# is what the thread is for.
+WAYS = [True] if sys.platform == "win32" else [False, True]
+
+
+@pytest.mark.parametrize("threaded", WAYS)
 async def test_lines_arrive_as_they_are_written_and_the_end_is_seen(threaded: bool) -> None:
     read_end, write_end = os.pipe()
     seen = Seen()

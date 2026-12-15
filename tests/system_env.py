@@ -23,3 +23,9 @@ BARE_ENV: dict[str, str] = (
 unix_only = pytest.mark.skipif(
     sys.platform == "win32", reason="checks Unix file modes or runs a script as a program"
 )
+
+# Handing a room from one host process to another times out on Windows, and why is not known
+# yet. Marked so that the Windows run stays readable and a fix shows as an unexpected pass.
+handover_on_windows = pytest.mark.xfail(
+    sys.platform == "win32", reason="hand-over between two hosts times out on Windows", strict=False
+)

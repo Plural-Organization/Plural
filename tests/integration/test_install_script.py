@@ -15,6 +15,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.system_env import unix_only
+
+# install.sh is a shell script for macOS and Linux.
+pytestmark = unix_only
 
 INSTALLER = Path(__file__).resolve().parents[2] / "install.sh"
 VERSION = "9.9.9"
