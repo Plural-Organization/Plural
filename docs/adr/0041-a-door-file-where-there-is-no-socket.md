@@ -1,4 +1,4 @@
-# ADR 0040: on Windows the apps reach the daemon through a door file
+# ADR 0041: on Windows the apps reach the daemon through a door file
 
 Status: proposed. Amends ADR 0022 (the desktop app uses the daemon). The Python and TypeScript sides are written and tested on macOS and Linux; no part of it has run on Windows outside CI.
 

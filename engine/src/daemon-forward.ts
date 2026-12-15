@@ -32,7 +32,7 @@ export interface Door {
 }
 
 /**
- * On Windows the path holds a door file, not a socket (ADR 0040): the loopback port the daemon listens
+ * On Windows the path holds a door file, not a socket (ADR 0041): the loopback port the daemon listens
  * on for apps and the secret a request has to carry. Null when there is none that can be read.
  */
 export function readDoor(path: string): Door | null {

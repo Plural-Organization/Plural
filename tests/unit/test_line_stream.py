@@ -2,6 +2,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from tests.system_env import BARE_ENV
 
 from plural.agent.sandbox import local
 from plural.agent.sandbox.local import LocalBackend
@@ -19,7 +20,7 @@ class Clock:
 
 def _env(home: Path) -> dict[str, str]:
     # HOME points at an empty directory so nothing of the developer's reaches the output under test.
-    return {"PATH": "/usr/bin:/bin", "HOME": str(home)}
+    return {**BARE_ENV, "HOME": str(home)}
 
 
 def test_complete_lines_are_batched_and_partial_ones_wait() -> None:
@@ -119,7 +120,7 @@ async def test_the_local_backend_keeps_only_a_bounded_output_tail(
 async def test_bash_reads_no_profile_or_rc_file(tmp_path: Path) -> None:
     for name in (".bash_profile", ".bash_login", ".profile", ".bashrc"):
         (tmp_path / name).write_text("export LEAKED=from-profile\n")
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    env = {**BARE_ENV, "HOME": str(tmp_path)}
     result = await LocalBackend().run('echo "[$LEAKED]"', cwd=tmp_path, env=env, timeout=10)
     assert result.output.strip() == "[]"
 

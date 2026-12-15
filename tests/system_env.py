@@ -1,0 +1,16 @@
+"""The least a program needs from the environment to start, for tests that give a child process
+a bare one so that nothing of the developer's reaches it."""
+
+import os
+import sys
+
+# Windows cannot open a socket without knowing where the system is, and finds programs by PATHEXT.
+_WINDOWS = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "PATH", "TEMP", "TMP")
+_WINDOWS_HOME = ("USERPROFILE", "USERNAME", "LOCALAPPDATA", "APPDATA", "PROGRAMFILES")
+_UNIX_PATH = "/usr/bin:/bin"
+
+BARE_ENV: dict[str, str] = (
+    {name: os.environ[name] for name in (*_WINDOWS, *_WINDOWS_HOME) if name in os.environ}
+    if sys.platform == "win32"
+    else {"PATH": _UNIX_PATH}
+)

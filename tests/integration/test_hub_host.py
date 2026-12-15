@@ -18,6 +18,7 @@ import uvicorn
 from pydantic import BaseModel
 from starlette.testclient import TestClient
 from starlette.types import Receive, Scope, Send
+from tests.system_env import BARE_ENV
 
 from plural.fake_hub import create_app
 from plural.fake_hub.local import link_computer as sign_in
@@ -99,7 +100,7 @@ def start_host(tmp_path: Path, *extra: str, **environment: str) -> subprocess.Po
         env={
             "PLURAL_DATA_DIR": str(tmp_path / "data"),
             "PLURAL_MCP_URL": "",
-            "PATH": "/usr/bin:/bin",
+            **BARE_ENV,
             **environment,
         },
         text=True,

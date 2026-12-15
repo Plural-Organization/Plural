@@ -8,6 +8,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from plural.protocol.running import RunningRoom
+from plural.security.processes import alive
 
 FOLDER = "running"
 
@@ -78,20 +79,10 @@ def running_rooms(data_dir: Path) -> list[RunningRoom]:
             entry = RunningRoom.model_validate_json(path.read_text(encoding="utf-8"))
         except (OSError, ValidationError):
             continue
-        if not _alive(entry.pid):
+        if not alive(entry.pid):
             with suppress(OSError):
                 path.unlink()
             continue
         rooms.append(entry)
     rooms.sort(key=lambda entry: entry.started_at, reverse=True)
     return rooms
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True

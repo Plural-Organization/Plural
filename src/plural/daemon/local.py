@@ -4,7 +4,7 @@ The file system is the proof: the directory is the user's own and closed to ever
 socket inside it is mode 0600, so a program that can connect is a program of this user.
 
 Windows has no such socket that both Python and Node can use, so there the same path holds a
-door file instead (ADR 0040): the loopback port the daemon listens on for apps and a secret made
+door file instead (ADR 0041): the loopback port the daemon listens on for apps and a secret made
 when it started. The folder is still the proof. Anyone on the computer can connect to the port,
 but only a program that can read the person's own folder knows the secret, and a request
 without it is refused before it reaches the app."""

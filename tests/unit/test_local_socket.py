@@ -2,6 +2,7 @@ import contextlib
 import os
 import socket
 import stat
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -9,6 +10,11 @@ from pathlib import Path
 import pytest
 
 from plural.daemon.local import MAX_PATH_BYTES, LocalSocketError, listen, release
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows has a door file in place of the socket: see test_local_door.py",
+)
 
 
 @pytest.fixture

@@ -64,7 +64,8 @@ def host_command() -> list[str]:
     configured = os.environ.get("PLURAL_HOST_CMD")
     if configured:
         return configured.split()
-    beside = Path(sys.executable).parent / "plural"
+    # On Windows the program beside us is `plural.exe`.
+    beside = Path(sys.executable).parent / ("plural.exe" if sys.platform == "win32" else "plural")
     return [str(beside)] if beside.exists() else [shutil.which("plural") or "plural"]
 
 

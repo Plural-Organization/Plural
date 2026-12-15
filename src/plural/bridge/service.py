@@ -26,6 +26,7 @@ from plural.bridge.store import BridgeStore
 from plural.protocol.commands import ClientInfo
 from plural.protocol.running import RunningRoom
 from plural.security.locks import lock
+from plural.security.processes import alive
 
 log = structlog.get_logger(__name__)
 
@@ -270,7 +271,8 @@ class BridgeService:
         try:
             saved = json.loads((self._dir / "bridge" / "status.json").read_text(encoding="utf-8"))
             pid = int(saved["pid"])
-            os.kill(pid, 0)
+            if not alive(pid):
+                return {}
             found = saved["providers"].get(provider_id)
             return cast(dict[str, object], found) if isinstance(found, dict) else {}
         except (OSError, ValueError, KeyError, TypeError):

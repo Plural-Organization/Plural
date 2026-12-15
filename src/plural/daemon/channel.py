@@ -30,7 +30,7 @@ class Channel:
 
 
 class Guarded:
-    """Lets through only a request that carries the secret of the door file (ADR 0040).
+    """Lets through only a request that carries the secret of the door file (ADR 0041).
 
     It stands in front of the local channel where that is a loopback port, which anyone on the
     computer can connect to. A request without the secret gets nothing of the app: not its

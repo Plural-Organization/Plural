@@ -1,5 +1,4 @@
 import os
-import signal
 import subprocess
 import time
 from collections.abc import Callable
@@ -9,6 +8,8 @@ from typing import Annotated
 import typer
 from rich.console import Console
 from rich.markup import escape
+
+from plural.security import processes
 
 console = Console()
 
@@ -86,26 +87,16 @@ def select(
     return [item for item in procs if item.pid in chosen]
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 def terminate(
     pids: list[int],
     *,
     grace_s: float = GRACE_S,
-    alive: Callable[[int], bool] = _alive,
+    alive: Callable[[int], bool] = processes.alive,
 ) -> tuple[list[int], list[int]]:
     """Ask them to end, then kill those that do not within `grace_s`. Returns (ended, killed)."""
     for pid in pids:
         try:
-            os.kill(pid, signal.SIGTERM)
+            processes.end(pid)
         except OSError:
             continue
     deadline = time.monotonic() + grace_s
@@ -116,7 +107,7 @@ def terminate(
     killed: list[int] = []
     for pid in left:
         try:
-            os.kill(pid, signal.SIGKILL)
+            processes.end(pid, force=True)
             killed.append(pid)
         except OSError:
             continue
