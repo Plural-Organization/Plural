@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Final
 
 from plural.host.plugins import NAME, PACKAGE_DEPS, PACKAGE_ENTRY, PluginError
+from plural.security.programs import find
 
 REQUIREMENTS: Final = "requirements.txt"
 GIT_URL: Final = re.compile(r"^(https?://|git@|ssh://)|\.git$")
@@ -61,7 +62,7 @@ def install(source: str, directory: Path, *, name: str | None = None) -> Path:
 
 def install_requirements(folder: Path) -> None:
     """Install the packages folder/requirements.txt names into folder/.deps, with uv."""
-    uv = shutil.which("uv")
+    uv = find("uv")
     if uv is None:
         raise PluginError(
             f"{folder.name} needs packages from {REQUIREMENTS}; install uv to set them up"

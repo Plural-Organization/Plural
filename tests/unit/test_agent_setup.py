@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import stat
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -190,9 +191,9 @@ def test_codex_asks_for_its_own_sign_in(tmp_path: Path, monkeypatch: pytest.Monk
 
 def test_a_local_model_needs_its_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     entry = known("ollama")
-    monkeypatch.setattr(service.shutil, "which", on_path(None))
+    monkeypatch.setattr(shutil, "which", on_path(None))
     assert ready(entry, tmp_path).state is State.NEEDS_INSTALL
-    monkeypatch.setattr(service.shutil, "which", on_path("/usr/bin/ollama"))
+    monkeypatch.setattr(shutil, "which", on_path("/usr/bin/ollama"))
     out = ready(entry, tmp_path)
     assert (out.state, out.command) == (State.NEEDS_SERVER, "ollama serve")
     assert ready(entry, tmp_path, servers=frozenset({"ollama"})).state is State.READY

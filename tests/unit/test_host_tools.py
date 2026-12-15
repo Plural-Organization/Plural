@@ -50,7 +50,7 @@ def test_each_cli_adapter_maps_to_its_tool() -> None:
 def test_the_inventory_says_what_is_installed_and_whether_it_can_be_installed_here(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("plural.host.tools.shutil.which", on_path("claude", "npm"))
+    monkeypatch.setattr("shutil.which", on_path("claude", "npm"))
     listed = {entry["id"]: entry for entry in tools.inventory()}
     claude, codex, cursor = listed["claude"], listed["codex"], listed["cursor-agent"]
     assert (claude["id"], claude["installed"], claude["canInstall"]) == ("claude", True, True)
@@ -62,7 +62,7 @@ def test_the_inventory_says_what_is_installed_and_whether_it_can_be_installed_he
         False,
         "curl https://cursor.com/install -fsS | bash",
     )
-    monkeypatch.setattr("plural.host.tools.shutil.which", on_path())
+    monkeypatch.setattr("shutil.which", on_path())
     assert not any(entry["canInstall"] for entry in tools.inventory())
 
 
@@ -70,7 +70,7 @@ async def test_a_successful_install_runs_npm_with_a_fixed_package_and_checks_the
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     commands = fake_process(monkeypatch, 0)
-    monkeypatch.setattr("plural.host.tools.shutil.which", on_path("npm", "claude"))
+    monkeypatch.setattr("shutil.which", on_path("npm", "claude"))
     await tools.install("claude")
     assert commands == [("/usr/bin/npm", "install", "-g", "@anthropic-ai/claude-code")]
 
@@ -79,7 +79,7 @@ async def test_without_npm_the_error_says_what_to_install_and_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     commands = fake_process(monkeypatch, 0)
-    monkeypatch.setattr("plural.host.tools.shutil.which", on_path())
+    monkeypatch.setattr("shutil.which", on_path())
     with pytest.raises(ToolInstallError, match=r"Install Node.js, then run: npm install -g"):
         await tools.install("codex")
     assert commands == []
@@ -89,7 +89,7 @@ async def test_a_failed_install_shows_the_end_of_the_output_and_the_manual_comma
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_process(monkeypatch, 1, b"\n".join(f"line {n}".encode() for n in range(20)))
-    monkeypatch.setattr("plural.host.tools.shutil.which", on_path("npm"))
+    monkeypatch.setattr("shutil.which", on_path("npm"))
     with pytest.raises(ToolInstallError, match=r"npm install -g @openai/codex") as raised:
         await tools.install("codex")
     assert "line 19" in str(raised.value)
@@ -100,7 +100,7 @@ async def test_an_install_that_is_not_on_the_path_afterwards_says_so(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_process(monkeypatch, 0)
-    monkeypatch.setattr("plural.host.tools.shutil.which", on_path("npm"))
+    monkeypatch.setattr("shutil.which", on_path("npm"))
     with pytest.raises(ToolInstallError, match=r"codex is not on the PATH"):
         await tools.install("codex")
 

@@ -1,7 +1,6 @@
 import asyncio
 import json
 import os
-import shutil
 import socket
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -15,6 +14,7 @@ import structlog
 
 from plural.host.control import AgentConfig
 from plural.protocol.hub import RoomVisibility
+from plural.security.programs import find
 
 log = structlog.get_logger(__name__)
 
@@ -70,13 +70,11 @@ def host_command() -> list[str]:
         return [str(beside)]
     # On Windows `which` looks in the current folder before PATH, and a program found there
     # would be whatever a project brought: only one named in full by PATH is taken.
-    found = shutil.which("plural")
+    found = find("plural")
     if sys.platform != "win32":
         return [found or "plural"]
-    if found and Path(found).resolve().parent != Path.cwd().resolve():
-        return [found]
-    # A bare name would be looked for in the current folder again when it is started.
-    return [str(beside)]
+    # A bare name would be looked for in the current folder when it is started.
+    return [found or str(beside)]
 
 
 class HostControl:
