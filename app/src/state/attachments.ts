@@ -32,7 +32,8 @@ async function picture(file: File): Promise<Pending> {
   const bitmap = await createImageBitmap(file);
   let { width, height } = bitmap;
   let blob: Blob = file;
-  if (file.size > MAX_BYTES || Math.max(width, height) > PICTURE_SIDE * 1.5) {
+  // A GIF made smaller would stop moving: it is sent as it is, or not at all.
+  if (file.type !== "image/gif" && (file.size > MAX_BYTES || Math.max(width, height) > PICTURE_SIDE * 1.5)) {
     const scale = Math.min(1, PICTURE_SIDE / Math.max(width, height));
     width = Math.round(width * scale);
     height = Math.round(height * scale);

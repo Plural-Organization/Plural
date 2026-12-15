@@ -2,7 +2,7 @@
 // open topic sits beside it, and the people of the organization down the right edge, by status.
 import { Popover } from "@base-ui/react/popover";
 import { ListSkeleton } from "../ui/skeleton";
-import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, BookOpenIcon, MonitorIcon, PlugIcon, UserIcon, BookPlusIcon, CornerUpLeftIcon, MicIcon, PaperclipIcon, EllipsisIcon, HashIcon, LockIcon, MessagesSquareIcon, PencilIcon, PlusIcon, SendHorizontalIcon, SmileIcon, SmilePlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type OrgMember, type Profile, type Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
@@ -23,7 +23,11 @@ import { BackButton } from "../PhoneBack";
 import { handheld, usePhone, usePhoneBack } from "~/lib/device";
 import { ToEnd, useFollowEnd } from "../chat/FollowEnd";
 import { Mentioned } from "../chat/Mentioned";
+import { chatParts } from "~/lib/chatText";
+import { stickerCode, stickerOf } from "~/lib/stickers";
 import { EmojiPicker, QUICK } from "./EmojiPicker";
+import { Sticker } from "./Sticker";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { nameOf, PersonAvatar, PersonPopover } from "./people";
 import { ChannelRooms, type ChannelRoomsProps } from "./ChannelRooms";
 
@@ -90,7 +94,38 @@ function Body({ text, people, mentions }: { text: string; people: ChatPeople; me
   // @Plural is marked where the message reached it, whether or not it answers now; typed while it was off, it is text.
   const marked = mentions.includes(PLURAL_ACCOUNT) ? [PLURAL, ...people.members] : people.members;
   // A name of several words is marked whole, the same way as in rooms.
-  return <Mentioned text={text} names={marked.map((member) => ({ name: member.name, me: member.account_id === people.me }))} />;
+  const names = marked.map((member) => ({ name: member.name, me: member.account_id === people.me }));
+  const plain = (part: string, key: number) => <Mentioned key={key} text={part} names={names} />;
+  return (
+    <>
+      {chatParts(text).map((part, key) => {
+        switch (part.kind) {
+          case "text":
+            return plain(part.text, key);
+          case "code":
+            return <code key={key} className="rounded-md border bg-muted/60 px-1 py-px font-mono text-[0.86em]">{part.text}</code>;
+          case "block":
+            return <pre key={key} className="my-1 overflow-x-auto rounded-lg border bg-muted/50 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre">{part.text}</pre>;
+          case "bold":
+            return <strong key={key} className="font-semibold">{plain(part.text, 0)}</strong>;
+          case "italic":
+            return <em key={key}>{plain(part.text, 0)}</em>;
+          case "strike":
+            return <s key={key} className="text-muted-foreground">{plain(part.text, 0)}</s>;
+          case "link":
+            // Only http and https reach here; it opens in the browser, never inside the app.
+            return <a key={key} href={part.href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 hover:no-underline">{part.text}</a>;
+        }
+      })}
+    </>
+  );
+}
+
+/** Who put a reaction, by name, with the person reading first when they did. */
+function reactors(accounts: readonly string[], people: ChatPeople): string[] {
+  const mine = accounts.includes(people.me);
+  const others = accounts.filter((account) => account !== people.me).map((account) => nameOf(account, people.members, people.profiles));
+  return mine ? [t("You"), ...others] : others;
 }
 
 interface Actions {
@@ -144,6 +179,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
   const [editing, setEditing] = useState(false);
   const mine = message.author_account_id === people.me;
   const gone = message.deleted_at != null;
+  const sticker = gone ? null : stickerOf(message.body);
   const replied = message.reply_to ? byId.get(message.reply_to) : undefined;
   const grouped = previous !== undefined && !message.reply_to && previous.author_account_id === message.author_account_id && previous.deleted_at == null && new Date(message.created_at).getTime() - new Date(previous.created_at).getTime() < GROUP_MS && sameDay(new Date(previous.created_at), new Date(message.created_at));
   const author = nameOf(message.author_account_id, people.members, people.profiles);
@@ -189,11 +225,13 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
             <p className="text-sm text-muted-foreground italic">{t("Message deleted")}</p>
           ) : (
             <>
-              {message.body ? (
-                <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
+              {sticker ? (
+                <Sticker sticker={sticker} height={84} className="my-1" />
+              ) : message.body ? (
+                <div className="text-sm leading-relaxed break-words whitespace-pre-wrap">
                   <Body text={message.body} people={people} mentions={message.mentions ?? []} />
                   {message.edited_at ? <span className="ms-1 text-2xs text-muted-foreground" title={when(message.edited_at)}>({t("edited")})</span> : null}
-                </p>
+                </div>
               ) : null}
               {message.attachments.length > 0 ? <Attachments items={message.attachments} /> : null}
               {message.grounds && message.grounds.length > 0 ? <Grounds items={message.grounds} /> : null}
@@ -203,17 +241,34 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
             <div className="mt-1 flex flex-wrap gap-1">
               {message.reactions.map((reaction) => {
                 const on = reaction.accounts.includes(people.me);
+                const who = reactors(reaction.accounts, people);
                 return (
-                  <button
-                    key={reaction.emoji}
-                    type="button"
-                    title={reaction.accounts.map((account) => nameOf(account, people.members, people.profiles)).join(", ")}
-                    onClick={() => actions.onReact(message, reaction.emoji, !on)}
-                    className={cn("flex h-6 items-center gap-1 rounded-md border px-1.5 text-xs tabular-nums transition-colors", on ? "border-primary/60 bg-primary/15 text-primary" : "border-transparent bg-muted/70 hover:border-border")}
-                  >
-                    <span>{reaction.emoji}</span>
-                    {reaction.accounts.length}
-                  </button>
+                  <Tooltip key={reaction.emoji}>
+                    <TooltipTrigger
+                      delay={120}
+                      render={
+                        <button
+                          type="button"
+                          aria-label={t("{emoji}: {names}", { emoji: reaction.emoji, names: who.join(", ") })}
+                          onClick={() => actions.onReact(message, reaction.emoji, !on)}
+                          className={cn("flex h-6 items-center gap-1 rounded-md border px-1.5 text-xs tabular-nums transition-colors", on ? "border-primary/60 bg-primary/15 text-primary" : "border-transparent bg-muted/70 hover:border-border")}
+                        >
+                          <span>{reaction.emoji}</span>
+                          {reaction.accounts.length}
+                        </button>
+                      }
+                    />
+                    {/* Who reacted: the people by name, one to a line, under the emoji they chose. */}
+                    <TooltipPopup side="top" className="max-w-56">
+                      <span className="flex flex-col gap-0.5 py-0.5 text-start">
+                        <span className="text-xl leading-none">{reaction.emoji}</span>
+                        {who.slice(0, 12).map((name, at) => (
+                          <span key={at} className="truncate text-xs">{name}</span>
+                        ))}
+                        {who.length > 12 ? <span className="text-xs text-muted-foreground">{t("and {count} more", { count: who.length - 12 })}</span> : null}
+                      </span>
+                    </TooltipPopup>
+                  </Tooltip>
                 );
               })}
               <EmojiPicker onPick={(emoji) => actions.onReact(message, emoji, true)}>
@@ -423,6 +478,18 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
     requestAnimationFrame(() => field.current?.setSelectionRange(at, at));
   };
 
+  /** Puts an emoji where the caret is, and the caret after it. */
+  const insert = (emoji: string) => {
+    const at = Math.min(caret, text.length);
+    setText(`${text.slice(0, at)}${emoji}${text.slice(at)}`);
+    const next = at + emoji.length;
+    setCaret(next);
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(next, next);
+    });
+  };
+
   const send = async (extra: Pending[] = []) => {
     const body = text.trim();
     const files = [...pending, ...extra];
@@ -528,6 +595,11 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
             }}
             className="field-sizing-content max-h-48 min-h-6 min-w-0 flex-1 resize-none bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           />
+          <EmojiPicker onPick={insert} onSticker={(sticker) => void onSend(stickerCode(sticker.id), [], [])}>
+            <Button size="icon-sm" variant="ghost" aria-label={t("Emoji and stickers")} title={t("Emoji and stickers")} disabled={Boolean(disabled)}>
+              <SmileIcon />
+            </Button>
+          </EmojiPicker>
           {text.trim() === "" && pending.length === 0 && !busy ? (
             <Button size="icon-sm" variant="ghost" aria-label={t("Record a voice message")} title={t("Record a voice message")} disabled={Boolean(disabled)} onClick={() => void startRecording()}>
               <MicIcon />
