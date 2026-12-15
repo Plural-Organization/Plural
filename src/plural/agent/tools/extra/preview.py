@@ -70,7 +70,9 @@ def seen(preview: PreviewView) -> str:
         return (
             f"Everyone in the session now sees {preview.url} in the preview, titled "
             f'"{preview.title}". Each person\'s browser loads that site directly; the host and the '
-            "relay do not fetch it."
+            "relay do not fetch it, so whether it loaded is not known here. A site that forbids "
+            "being shown inside another page shows a note in its place, with a button to open "
+            "it in the browser: say that it is pointed there, not that it is open."
         )
     local = f"http://localhost:{preview.port}{preview.path}"
     return (

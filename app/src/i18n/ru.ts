@@ -1846,4 +1846,8 @@ export const ru: Record<string, string> = {
   "Pick the AI": "Выберите ИИ",
   "The agent can run on an app you already pay for, an API key, or a model on this computer. You can switch any time.": "Агент работает через приложение, за которое вы уже платите, через API-ключ или на модели на этом компьютере. Сменить можно в любой момент.",
   "Loading the providers…": "Загружаем провайдеров…",
+  "This site does not let itself be shown here": "Этот сайт не разрешает показывать себя здесь",
+  "It forbids being shown inside another app. Open it in your browser instead.": "Он запрещает показ внутри другого приложения. Откройте его в браузере.",
+  "The site did not load": "Сайт не загрузился",
+  "It did not answer. Check the address, or open it in your browser.": "Он не ответил. Проверьте адрес или откройте его в браузере.",
 };

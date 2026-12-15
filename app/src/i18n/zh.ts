@@ -1811,4 +1811,8 @@ export const zh: Record<string, string> = {
   "Pick the AI": "选择 AI",
   "The agent can run on an app you already pay for, an API key, or a model on this computer. You can switch any time.": "智能体可以使用你已付费的应用、API 密钥，或这台电脑上的模型。随时可以更换。",
   "Loading the providers…": "正在加载提供方…",
+  "This site does not let itself be shown here": "这个网站不允许在这里显示",
+  "It forbids being shown inside another app. Open it in your browser instead.": "它禁止在其他应用内显示。请在浏览器中打开。",
+  "The site did not load": "网站没有加载",
+  "It did not answer. Check the address, or open it in your browser.": "它没有响应。请检查地址，或在浏览器中打开。",
 };
