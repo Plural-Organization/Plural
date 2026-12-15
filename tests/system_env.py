@@ -17,8 +17,9 @@ BARE_ENV: dict[str, str] = (
     else {"PATH": _UNIX_PATH}
 )
 
-# For a test that checks a Unix file mode, or stands a shell script in for a program: Windows has
-# neither. What such a test guards is checked on Windows by its own tests and the Windows run.
+# For a test that checks a Unix file mode, stands a shell script in for a program, or puts a
+# program on PATH by replacing `shutil.which`, which is not how a program is found on Windows.
+# What such a test guards is checked there by Windows' own tests and the Windows run.
 unix_only = pytest.mark.skipif(
     sys.platform == "win32", reason="checks Unix file modes or runs a script as a program"
 )

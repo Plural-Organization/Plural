@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from tests.system_env import unix_only
 
 from plural.host import tools
 from plural.host.bootstrap import Host
@@ -47,6 +48,7 @@ def test_each_cli_adapter_maps_to_its_tool() -> None:
     assert tools.tool_for("fake") is None
 
 
+@unix_only
 def test_the_inventory_says_what_is_installed_and_whether_it_can_be_installed_here(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -66,6 +68,7 @@ def test_the_inventory_says_what_is_installed_and_whether_it_can_be_installed_he
     assert not any(entry["canInstall"] for entry in tools.inventory())
 
 
+@unix_only
 async def test_a_successful_install_runs_npm_with_a_fixed_package_and_checks_the_binary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -75,6 +78,7 @@ async def test_a_successful_install_runs_npm_with_a_fixed_package_and_checks_the
     assert commands == [("/usr/bin/npm", "install", "-g", "@anthropic-ai/claude-code")]
 
 
+@unix_only
 async def test_without_npm_the_error_says_what_to_install_and_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

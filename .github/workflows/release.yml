@@ -124,7 +124,8 @@ jobs:
         run: |
           npm run build --workspace desktop
           cd desktop
-          npx electron-builder --win nsis --x64 --publish never
+          # The installer names its folder after the package: Programs\\plural-code, not @pluraldesktop.
+          npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.name=plural-code
       - name: The app carries an engine that runs
         run: desktop/release/win-unpacked/resources/plural/plural.exe --frozen-selftest
       - name: The installer installs and the app starts

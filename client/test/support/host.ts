@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -46,9 +46,13 @@ function launch(args: string[], env: NodeJS.ProcessEnv, stdin: "ignore" | "pipe"
 
 function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   try {
-    if (child.pid !== undefined) {
-      process.kill(-child.pid, signal);
+    if (child.pid === undefined) return;
+    if (process.platform === "win32") {
+      // No process groups to signal on Windows: its own tool ends the tree, by force either way.
+      spawnSync(join(process.env["SYSTEMROOT"] ?? "C:\\Windows", "System32", "taskkill.exe"), ["/F", "/T", "/PID", String(child.pid)], { stdio: "ignore" });
+      return;
     }
+    process.kill(-child.pid, signal);
   } catch {
     // the group is already gone
   }

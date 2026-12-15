@@ -38,6 +38,16 @@ This is needed once. Only if both fail, remove the quarantine flag in Terminal a
 xattr -dr com.apple.quarantine /Applications/Plural.app
 ```
 
+### Windows
+
+- x64: [Plural-Code-x64.exe](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-x64.exe)
+
+Run the installer; it installs for your user and needs no administrator. The app carries Plural's engine. The installer is not signed yet, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**.
+
+The agent runs its commands in bash, which Windows does not have. Install [Git for Windows](https://git-scm.com/download/win), which brings one, or name a `bash.exe` in the `PLURAL_BASH` environment variable. The bash that starts WSL is not used: it would run commands in another system.
+
+Not on Windows yet: the app does not update itself (run the newer installer), "Open in editor" is missing, and voice needs a Whisper key.
+
 ## Feature tour
 
 ### Start or join a session

@@ -7,6 +7,7 @@ from typing import cast
 import pytest
 from pydantic import SecretStr
 from tests.doubles import FakeProvider, reply
+from tests.system_env import unix_only
 
 from plural.agent.providers.base import LlmEvent, LlmRequest, ProviderError, TextDelta
 from plural.host import control
@@ -43,6 +44,7 @@ def test_an_empty_model_or_url_means_the_default() -> None:
     assert settings.base_url is None
 
 
+@unix_only
 def test_providers_are_built_from_a_config_and_missing_pieces_are_named(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

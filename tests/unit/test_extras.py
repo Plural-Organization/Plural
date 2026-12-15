@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from tests.system_env import unix_only
 
 from plural.host import extras
 from plural.host.bootstrap import Host
@@ -66,6 +67,7 @@ def test_the_adapters_map_to_the_sdk_they_import() -> None:
     assert extras.extra_for("fake") is None
 
 
+@unix_only
 def test_uv_installs_into_the_hosts_own_environment_and_pip_is_the_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

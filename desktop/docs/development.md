@@ -91,6 +91,21 @@ electron-builder writes `Plural-Code-arm64.dmg` and `Plural-Code-x64.dmg`, with 
 
 Without `swiftc`, the build skips the speech helper with a warning; voice then needs a Whisper key.
 
+### Windows
+
+```sh
+sh scripts/build-host.sh desktop/host   # in Git Bash, on Windows: PyInstaller does not cross-compile
+npm run dist:win
+```
+
+This writes `Plural-Code-x64.exe`, an NSIS installer for one user, to `release/`, with the host under `resources\plural\plural.exe`.
+
+- `-c.extraMetadata.name=plural-code` is passed on the command line: the installer names its folder after the package, and `@plural/desktop` would give `Programs\@pluraldesktop`.
+- The host is not stripped on Windows (`scripts/build-host.sh`): stripping breaks the Python DLL.
+- The installer is not signed. Signing needs a certificate, and without one SmartScreen warns.
+- The app reaches its daemon through a door file in place of a socket (ADR 0041).
+- What a test cannot stand in for on Windows (a shell script as a program, a Unix socket as the daemon, file modes) is skipped there with the reason; `tests/system_env.py` has the marker.
+
 Notarizing needs a Developer ID certificate, `hardenedRuntime: true` with entitlements for the microphone, and the helper signed with the same identity.
 
 ## Releasing

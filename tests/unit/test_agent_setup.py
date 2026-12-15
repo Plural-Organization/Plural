@@ -191,6 +191,7 @@ def test_codex_asks_for_its_own_sign_in(tmp_path: Path, monkeypatch: pytest.Monk
     assert (out.state, out.command) == (State.NEEDS_SIGN_IN, "codex login")
 
 
+@unix_only
 def test_a_local_model_needs_its_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     entry = known("ollama")
     monkeypatch.setattr(shutil, "which", on_path(None))
