@@ -8,7 +8,7 @@ import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from 
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
-import { isSignInUrl } from "./links";
+import { isSignInUrl, opensOnRequest } from "./links";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
@@ -421,7 +421,7 @@ ipcMain.handle("plural:image-open", async (_event, name: unknown, data: unknown)
   // The default viewer for a picture: Preview on a Mac.
   return shell.openPath(path);
 });
-ipcMain.handle("plural:open-url", (_event, url: string) => (/^https:\/\/(t\.me|plrl\.host|github\.com|skills\.sh|docs\.plrl\.host)\//.test(url) ? shell.openExternal(url) : undefined));
+ipcMain.handle("plural:open-url", (_event, url: string) => (opensOnRequest(url) ? shell.openExternal(url) : undefined));
 const login = new Login();
 // The installer as it was released with this version of the app, not whatever `main` holds today, installing the
 // engine of the same version.
