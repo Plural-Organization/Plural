@@ -252,6 +252,9 @@ export interface PluralDesktop {
   /** A picture from the chat: saved where the person picks, answering the path or null; or opened in the system viewer. */
   saveImage(name: string, data: Uint8Array): Promise<string | null>;
   openImage(name: string, data: Uint8Array): Promise<string>;
+  /** A page that did not load in a frame of the app, with Chromium's number for why (-27: the site
+   * forbids being shown inside another page). Only the desktop app can tell. */
+  onFrameFailed(listener: (url: string, code: number) => void): () => void;
   /** Menu actions; "tray" comes with what was picked in the menu bar icon's menu. */
   onMenu(listener: (action: string, detail?: unknown) => void): () => void;
   /** Tells the menu bar icon what waits for the person. */

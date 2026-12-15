@@ -1801,4 +1801,8 @@ export const zh: Record<string, string> = {
   "Private repository": "私有仓库",
   "Clone": "克隆",
   "Cloning…": "正在克隆…",
+  "This site does not let itself be shown here": "这个网站不允许在这里显示",
+  "It forbids being shown inside another app. Open it in your browser instead.": "它禁止在其他应用内显示。请在浏览器中打开。",
+  "The site did not load": "网站没有加载",
+  "It did not answer. Check the address, or open it in your browser.": "它没有响应。请检查地址，或在浏览器中打开。",
 };

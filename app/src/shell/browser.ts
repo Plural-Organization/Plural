@@ -141,6 +141,7 @@ const bridge: PluralDesktop = {
     download(name, data, true, type);
     return "";
   },
+  onFrameFailed: nothing,
   onMenu: nothing,
   setTray: () => undefined,
   async openUrl(url) {

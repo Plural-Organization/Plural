@@ -183,6 +183,12 @@ function createWindow(): BrowserWindow {
   window.webContents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame && !/^https?:/.test(event.url) && event.url !== "about:blank" && event.url !== new URL("assets/canvas-frame.html", window.webContents.getURL()).href) event.preventDefault();
   });
+  // A page that does not load in a frame leaves the frame blank and tells the app's page nothing: a
+  // site that forbids being shown inside another page (X-Frame-Options, frame-ancestors) is the usual
+  // case. The page is told the address and the reason's number, so the preview says so.
+  window.webContents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
+    if (!isMainFrame && /^https?:/.test(url) && code !== -3) window.webContents.send("plural:frame-failed", url, code);
+  });
   // Development aid: PLURAL_GUI_CAPTURE=<file.png> saves what the window shows a few seconds in.
   const capture = process.env["PLURAL_GUI_CAPTURE"];
   if (capture) {

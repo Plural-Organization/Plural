@@ -1836,4 +1836,8 @@ export const ru: Record<string, string> = {
   "From {agent} · {time}": "Из {agent} · {time}",
   "Plural on this computer is too old to choose who sees a continued session.": "Plural на этом компьютере слишком старый, чтобы выбрать, кто видит продолженную сессию.",
   "Start empty instead": "Начать с чистого листа",
+  "This site does not let itself be shown here": "Этот сайт не разрешает показывать себя здесь",
+  "It forbids being shown inside another app. Open it in your browser instead.": "Он запрещает показ внутри другого приложения. Откройте его в браузере.",
+  "The site did not load": "Сайт не загрузился",
+  "It did not answer. Check the address, or open it in your browser.": "Он не ответил. Проверьте адрес или откройте его в браузере.",
 };
