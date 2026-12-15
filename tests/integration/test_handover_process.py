@@ -11,7 +11,7 @@ from typing import IO, Any
 
 import pytest
 from tests.e2e.support import CLIENT, RelayServer, Watcher
-from tests.system_env import BARE_ENV, handover_on_windows
+from tests.system_env import BARE_ENV
 
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.daemon.rooms import RoomError, Rooms
@@ -81,7 +81,6 @@ async def relay() -> AsyncGenerator[RelayServer]:
         await server.stop()
 
 
-@handover_on_windows
 async def test_two_host_processes_hand_a_room_over(tmp_path: Path, relay: RelayServer) -> None:
     old = start(tmp_path, "Bob", "--room", ROOM, "--admission", "open", relay=relay.url)
     new: subprocess.Popen[str] | None = None
@@ -141,7 +140,6 @@ async def test_two_host_processes_hand_a_room_over(tmp_path: Path, relay: RelayS
                     child.wait(timeout=10)
 
 
-@handover_on_windows
 async def test_the_daemon_takes_a_room_over_for_the_web_client(
     tmp_path: Path, relay: RelayServer
 ) -> None:
