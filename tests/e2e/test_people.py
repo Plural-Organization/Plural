@@ -93,6 +93,93 @@ async def test_only_the_person_asked_or_the_host_answers(tmp_path: Path) -> None
         assert (await asker.next(QuestionAnswered)).answered_by == owner.client.projection.me_id
 
 
+async def test_the_agent_is_told_who_answered(tmp_path: Path) -> None:
+    provider = FakeProvider([use_tool("ask_user", "c1", questions=QUESTIONS), reply("ok")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        asker = await session.guest("Aigerim")
+        await asker.client.send(PromptSubmit(text="add a cache"))
+        asked = (await asker.next(QuestionAsked)).question
+        await asker.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
+        await owner.next(RunEnded)
+        # Her word, under her name: not "the person", and not the host's.
+        assert "Aigerim answered:" in provider.requests[1].messages[-1].content
+
+
+async def test_the_agent_asks_a_person_it_names(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [use_tool("ask_user", "c1", questions=QUESTIONS, to="dauren"), reply("ok")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        asker = await session.guest("Aigerim")
+        named = await session.guest("Dauren")
+        await asker.client.send(PromptSubmit(text="add a cache"))
+        asked = (await named.next(QuestionAsked)).question
+        assert (asked.asked_of, asked.everyone) == (named.client.projection.me_id, False)
+        # The one who sent the prompt was not asked, so it is not hers to answer.
+        with pytest.raises(CommandRejected):
+            await asker.client.send(QuestionAnswer(question_id=asked.id, answers=("Redis",)))
+        await named.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
+        await owner.next(RunEnded)
+        assert "Dauren answered:" in provider.requests[1].messages[-1].content
+
+
+async def test_a_question_for_everyone_takes_the_first_answer(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [use_tool("ask_user", "c1", questions=QUESTIONS, to="everyone"), reply("ok")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        other = await session.guest("Dauren")
+        await owner.client.send(PromptSubmit(text="add a cache"))
+        asked = (await other.next(QuestionAsked)).question
+        assert asked.everyone
+        await other.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
+        await owner.next(RunEnded)
+        assert "Dauren answered:" in provider.requests[1].messages[-1].content
+        # It is closed: a second answer has nothing to answer.
+        with pytest.raises(CommandRejected):
+            await owner.client.send(QuestionAnswer(question_id=asked.id, answers=("Redis",)))
+
+
+async def test_consent_asked_of_the_host_is_not_the_guests_to_give(tmp_path: Path) -> None:
+    """A guest asks for something to be deleted; the agent asks the host. The guest who asked
+    cannot answer for the host, and the agent is told it was the host who did."""
+    provider = FakeProvider(
+        [use_tool("ask_user", "c1", questions=QUESTIONS, to="host"), reply("ok")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Fil")
+        await guest.client.send(PromptSubmit(text="delete the attachments folder"))
+        asked = (await guest.next(QuestionAsked)).question
+        assert asked.asked_of == owner.client.projection.me_id
+        with pytest.raises(CommandRejected, match="asked someone else"):
+            await guest.client.send(QuestionAnswer(question_id=asked.id, answers=("Redis",)))
+        await owner.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
+        await owner.next(RunEnded)
+        answer = provider.requests[1].messages[-1].content
+        assert "answered:" in answer
+        assert "Fil answered" not in answer
+
+
+async def test_a_name_nobody_in_the_room_has_tells_the_agent_who_is_here(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [use_tool("ask_user", "c1", questions=QUESTIONS, to="Timur"), reply("ok")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await session.guest("Aigerim")
+        await owner.client.send(PromptSubmit(text="add a cache"))
+        ended = await owner.next(ToolEnded)
+        assert not ended.ok
+        assert "Timur is not in the room" in ended.output
+        assert "Aigerim" in ended.output
+        await owner.next(RunEnded)
+        assert not any(isinstance(event, QuestionAsked) for event in owner.events)
+
+
 async def test_a_skipped_question_tells_the_agent_to_use_its_judgment(tmp_path: Path) -> None:
     provider = FakeProvider([use_tool("ask_user", "c1", questions=QUESTIONS), reply("ok")])
     async with running_session(tmp_path, relayed=False, provider=provider) as session:

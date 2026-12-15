@@ -252,11 +252,21 @@ class PluginShow:
 
 @dataclass(frozen=True, slots=True)
 class QuestionNeeded:
-    """The agent asks a person; `reply` gets their answers, or None if they skipped."""
+    """The agent asks a person, or the whole room; `reply` gets the answers and who gave them,
+    or None if they skipped."""
 
     items: tuple[QuestionItem, ...]
     asked_of: str
-    reply: "asyncio.Future[tuple[str, ...] | None]"
+    reply: "asyncio.Future[Answers | None]"
+    everyone: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Answers:
+    """One answer per question, and the name of the person who gave them."""
+
+    texts: tuple[str, ...]
+    by: str
 
 
 @dataclass(frozen=True, slots=True)

@@ -73,6 +73,7 @@ from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, accoun
 from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
     AgentOutput,
+    Answers,
     ApprovalExpired,
     ApprovalNeeded,
     BoardRequest,
@@ -506,7 +507,7 @@ class SessionActor:
         self._questions: dict[str, PluginQuestion] = {}
         self._question_of: dict[str, str] = {}
         # The agent's own questions to people, and tasks it handed to lent agents, by id.
-        self._asking: dict[str, asyncio.Future[tuple[str, ...] | None]] = {}
+        self._asking: dict[str, asyncio.Future[Answers | None]] = {}
         self._tasks: dict[str, DelegationNeeded] = {}
         # Asks from the organization's other rooms: the run answering each, and its last words.
         self._peer_runs: dict[str, PeerRequestView] = {}
@@ -1162,7 +1163,9 @@ class SessionActor:
                 await self._emit(answered, actor_id=participant.id)
                 waiting = self._asking.pop(question_id, None)
                 if waiting is not None and not waiting.done():
-                    waiting.set_result(None if answered.skipped else answered.answers)
+                    waiting.set_result(
+                        None if answered.skipped else Answers(answered.answers, participant.name)
+                    )
             case HelperSet(agent=label):
                 changed = people.lend(self._state, participant, label, self._clock.now())
                 await self._emit(changed, actor_id=participant.id)
@@ -2983,6 +2986,7 @@ class SessionActor:
             asked_of=asked.asked_of,
             items=asked.items,
             asked_at=self._clock.now(),
+            everyone=asked.everyone,
         )
         self._asking[question.id] = asked.reply
         await self._emit(QuestionAsked(question=self._redactor.scrub(question)))

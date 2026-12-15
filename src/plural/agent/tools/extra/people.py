@@ -44,6 +44,26 @@ class Helper:
     agent: str
 
 
+@dataclass(frozen=True, slots=True)
+class Person:
+    participant_id: str
+    name: str
+    host: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Answered:
+    """One answer per question, and the name of whoever gave them."""
+
+    texts: tuple[str, ...]
+    by: str
+
+
+# What `to` says when the question is for the whole room, and when it is for the room's host.
+EVERYONE: Final = "everyone"
+HOST: Final = "host"
+
+
 class Unanswered(Exception):
     """The question or task ended without an answer; the message says why, for the agent."""
 
@@ -51,9 +71,16 @@ class Unanswered(Exception):
 class PeopleDesk(Protocol):
     def helpers(self) -> tuple[Helper, ...]: ...
 
+    def people(self) -> tuple[Person, ...]: ...
+
     async def ask(
-        self, items: tuple[QuestionItem, ...], asked_of: str, cancel: asyncio.Event
-    ) -> tuple[str, ...]: ...
+        self,
+        items: tuple[QuestionItem, ...],
+        asked_of: str,
+        cancel: asyncio.Event,
+        *,
+        everyone: bool = False,
+    ) -> Answered: ...
 
     async def delegate(
         self,
@@ -77,6 +104,19 @@ class AskArgs(ToolArgs):
             "own answer instead, so do not add an 'Other' option."
         ),
     )
+    to: str | None = Field(
+        default=None,
+        max_length=80,
+        description=(
+            "Who answers. Leave it out to ask the person whose request you are working on: that "
+            "is right for almost every question. Give a person's name, as it appears in the "
+            "room, when the decision is theirs and not the requester's (their code, their "
+            f"service, their call). Give '{HOST}' when the consent needed is the host's: the "
+            "session runs on their computer, so anything about their files, their data or "
+            "what may be deleted there is theirs to decide, whoever asked for it. Give "
+            f"'{EVERYONE}' only when anyone in the room can settle it; the first answer stands."
+        ),
+    )
 
 
 class AskUserTool:
@@ -93,7 +133,8 @@ class AskUserTool:
         return ToolSchema(
             name=ASK_TOOL,
             description=(
-                "Ask the person you are working for a question and wait for their answer. Use it "
+                "Ask a person in the room a question and wait for their answer: by default the "
+                "person you are working for, or with `to` a named person or everyone. Use it "
                 "when a decision is theirs to make and you cannot find it out yourself: which "
                 "approach to take, what they meant, which of several real options they prefer. "
                 "Do not use it for things you can learn by reading code or running a command, or "
@@ -116,17 +157,43 @@ class AskUserTool:
     async def _run(self, args: AskArgs, ctx: ToolCtx) -> ToolResult:
         if ctx.provenance is None:
             raise ToolError("there is no one to ask in this run")
+        asked_of, everyone = self._addressee(args.to, ctx.provenance.initiator_id)
         try:
-            answers = await self._desk.ask(
-                args.questions, ctx.provenance.initiator_id, ctx.cancel or asyncio.Event()
+            answered = await self._desk.ask(
+                args.questions, asked_of, ctx.cancel or asyncio.Event(), everyone=everyone
             )
         except Unanswered as reason:
             raise ToolError(str(reason)) from None
         lines = [
             f"{item.question}\n→ {answer}"
-            for item, answer in zip(args.questions, answers, strict=True)
+            for item, answer in zip(args.questions, answered.texts, strict=True)
         ]
-        return ToolResult("The person answered:\n\n" + "\n\n".join(lines))
+        # Named, so the agent knows whose word it has: the host may answer for someone who left.
+        return ToolResult(f"{answered.by} answered:\n\n" + "\n\n".join(lines))
+
+    def _addressee(self, to: str | None, requester: str) -> tuple[str, bool]:
+        """Whose question it is, and whether the whole room may answer it."""
+        wanted = " ".join((to or "").split())
+        if not wanted:
+            return requester, False
+        if wanted.casefold() == EVERYONE:
+            return requester, True
+        people = self._desk.people()
+        if wanted.casefold() == HOST:
+            host = next((person for person in people if person.host), None)
+            if host is None:
+                raise ToolError("the host is not connected now; wait, or do not do it")
+            return host.participant_id, False
+        found = [person for person in people if person.name.casefold() == wanted.casefold()]
+        if len(found) == 1:
+            return found[0].participant_id, False
+        here = ", ".join(person.name for person in people) or "nobody else"
+        if found:
+            raise ToolError(f"more than one person here is called {wanted}; in the room: {here}")
+        raise ToolError(
+            f"{wanted} is not in the room now; in the room: {here}. Leave `to` out to ask the "
+            "person you are working for"
+        )
 
 
 class TeammateArgs(ToolArgs):
