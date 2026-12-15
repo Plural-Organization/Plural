@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
+from plural.agent.providers.arguments import read_arguments
 from plural.agent.providers.base import LlmRequest, ToolCallRequest
 
 
@@ -172,7 +173,7 @@ def parse_answer(raw: str) -> tuple[str, list[tuple[str, dict[str, object]]]] | 
     """
     for candidate in reversed(_objects(raw)):
         try:
-            decoded: object = json.loads(candidate)
+            decoded = read_arguments(candidate)
         except ValueError:
             continue
         if not isinstance(decoded, dict):
@@ -212,7 +213,7 @@ def tool_call(raw: object, prefix: str = "toolu") -> ToolCallRequest:
     args: object = call.get("args", call.get("arguments", {}))
     if isinstance(args, str):
         try:
-            args = cast("object", json.loads(args)) if args.strip() else {}
+            args = read_arguments(args) if args.strip() else {}
         except ValueError as error:
             return ToolCallRequest(
                 id=call_id, name=name, parse_error=f"args are not valid JSON: {error}"
