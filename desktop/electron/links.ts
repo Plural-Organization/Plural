@@ -12,3 +12,13 @@ export function isSignInUrl(url: unknown, accounts = process.env["PLURAL_ACCOUNT
     return false;
   }
 }
+
+const OPENABLE = /^https:\/\/(t\.me|plrl\.host|github\.com|skills\.sh|docs\.plrl\.host)\//;
+
+/**
+ * Whether the app's page may ask for this address to be opened in the browser: Plural's own sites, the few
+ * others its screens link to, and the sign-in page, which "Open the page again" asks for a second time.
+ */
+export function opensOnRequest(url: unknown, accounts?: string): boolean {
+  return typeof url === "string" && (OPENABLE.test(url) || isSignInUrl(url, accounts));
+}
