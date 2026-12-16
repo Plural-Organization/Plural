@@ -27,3 +27,17 @@ test("a page may ask for Plural's sites and the few others its screens link to, 
     assert.equal(opensOnRequest(url), false, String(url));
   }
 });
+
+test("the page the accounts service really sends people to opens for sign-in", () => {
+  // What `plural login --json` prints today. The browser never opened for it, on any system.
+  const printed = "https://www.plrl.host/app?device=9684-HHNW";
+  assert.equal(isSignInUrl(printed), true);
+  assert.equal(opensOnRequest(printed), true);
+  assert.equal(isSignInUrl("https://plrl.host/app?device=9684-HHNW"), true);
+});
+
+test("a page that only looks like Plural's site does not open for sign-in", () => {
+  for (const url of ["http://www.plrl.host/app?device=X", "https://www.plrl.host.evil.test/app", "https://evil.test/app?device=X&u=https://www.plrl.host", "https://wwwxplrl.host/app", "https://app.plrl.host.attacker.io/"]) {
+    assert.equal(isSignInUrl(url), false, url);
+  }
+});
