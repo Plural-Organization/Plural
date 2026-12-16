@@ -80,22 +80,29 @@ def leave_a_console_nobody_reads() -> None:
     terminal (its input, output and errors all go to an app's pipes or to files), the window is a
     black rectangle over the app that shows nothing. The engine lets go of it, and Windows
     closes a console that no program is attached to. From a terminal, where any of the three is
-    the terminal, nothing changes.
+    a console, nothing changes.
 
     The app asks for no window when it starts the engine; this is for whatever starts it
     without asking, and for a system that opens a window all the same.
     """
     if sys.platform != "win32" or not has_console_window():
         return
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.GetConsoleMode.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         try:
-            if stream is not None and stream.isatty():
-                return
-        except ValueError:
-            # A closed stream is not a terminal.
+            handle = msvcrt.get_osfhandle(stream.fileno())
+        except (AttributeError, OSError, ValueError):
+            # No stream, or a closed one: not a console.
             continue
-    import ctypes
-
+        # `isatty` is true for NUL too, which is what an app gives as "no input". Only a real
+        # console has a console mode.
+        if kernel.GetConsoleMode(handle, ctypes.byref(wintypes.DWORD())):
+            return
     ctypes.WinDLL("kernel32").FreeConsole()
 
 
