@@ -39,6 +39,11 @@ export function stickerOf(text: string): Sticker | null {
   return STICKERS.find((sticker) => sticker.id === id) ?? null;
 }
 
+/** A message's text where only words fit (a reply, a notice, a title): a sticker is its word. */
+export function wordsOf(text: string): string {
+  return stickerOf(text)?.word ?? text;
+}
+
 /** How wide the halo is, in cells. */
 export const HALO = 2;
 

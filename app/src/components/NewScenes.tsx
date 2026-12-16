@@ -9,8 +9,8 @@ import { METALS } from "./phase-table/params";
 import { prefersReducedMotion, usePause } from "./phase-table/runtime/use-pause";
 
 /** The dot field with its first scene, whole to the edges: the page washes it from below. */
-export function DotsScene() {
-  return <DotBackdrop scene={0} clear={false} />;
+export function DotsScene({ still }: { still: boolean }) {
+  return <DotBackdrop scene={0} clear={false} still={still} />;
 }
 
 /** The curves in steel on dark, in ink on light. */
@@ -42,10 +42,12 @@ export function PhaseScene({ still }: { still: boolean }) {
       const r = element.getBoundingClientRect();
       built.setPointer(r.width ? (event.clientX - r.left) / r.width : null);
     };
-    window.addEventListener("resize", onResize);
+    // The column changes width with the side panes too, not only with the window.
+    const sized = new ResizeObserver(onResize);
+    sized.observe(element);
     if (!still) window.addEventListener("pointermove", onMove, { passive: true });
     return () => {
-      window.removeEventListener("resize", onResize);
+      sized.disconnect();
       window.removeEventListener("pointermove", onMove);
       window.clearTimeout(timer);
       built.destroy();

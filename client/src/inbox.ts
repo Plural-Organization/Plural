@@ -63,7 +63,9 @@ export function approvalChoices(approval: ApprovalView, approver = false): reado
   if (approval.folder) {
     return FOLDER_CHOICES;
   }
-  return approver ? APPROVER_CHOICES : CALL_CHOICES;
+  if (approver) return APPROVER_CHOICES;
+  // Without a pattern there is nothing to remember: "always" would ask again the next time.
+  return approval.suggested_patterns.length > 0 ? CALL_CHOICES : CALL_CHOICES.filter(({ decision }) => decision !== "always");
 }
 
 /** The answer a key gives to this approval; a key of the other kind of approval gives none. */

@@ -292,7 +292,11 @@ class BashOutputTool(TypedTool[BashOutputArgs]):
             status, failed = f"[exit {code}]", code != 0
         else:
             status, failed = f"[{args.id} is still running]", False
-        return ToolResult(f"{body}\n{status}" if body else status, is_error=failed)
+        return ToolResult(
+            f"{body}\n{status}" if body else status,
+            is_error=failed,
+            waiting=not shell.job.done,
+        )
 
 
 class BashKillArgs(ToolArgs):

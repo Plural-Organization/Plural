@@ -37,6 +37,24 @@ async def test_a_read_only_prompt_reads_and_is_refused_a_write(tmp_path: Path) -
         assert (tmp_path / "ws" / "notes.txt").read_text() == "alpha\nbeta\n"
 
 
+async def test_a_read_only_prompt_does_not_read_outside_the_folder(tmp_path: Path) -> None:
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "notes.txt").write_text("sealed words")
+    provider = FakeProvider(
+        [use_tool("read", "c1", path=str(outside / "notes.txt")), reply("I cannot see it.")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="what is in there?", read_only=True))
+
+        refused = await owner.next(ToolEnded)
+        assert not refused.ok
+        assert "outside the folder this question is about" in refused.output
+        assert "sealed words" not in refused.output
+        await owner.next(RunEnded)
+
+
 async def test_a_read_only_prompt_does_not_join_a_run_that_is_going(tmp_path: Path) -> None:
     provider = FakeProvider([use_tool("write", "c1", path="a.txt", content="x"), reply("done")])
     async with running_session(tmp_path, relayed=False, provider=provider) as session:

@@ -621,10 +621,11 @@ def approval_notice(
                 Choice("✏️ Read and write", f"ap:{short}:{ApprovalDecision.WRITE.value}", Tone.GOOD),
             )
         else:
-            first = (
-                Choice("✅ Allow", f"ap:{short}:{ApprovalDecision.ONCE.value}", Tone.GOOD),
-                Choice("Always", f"ap:{short}:{ApprovalDecision.ALWAYS.value}", Tone.PRIMARY),
-            )
+            first = (Choice("✅ Allow", f"ap:{short}:{ApprovalDecision.ONCE.value}", Tone.GOOD),)
+            if approval.suggested_patterns:
+                # Without a pattern there is nothing to remember: the next one asks again.
+                always = f"ap:{short}:{ApprovalDecision.ALWAYS.value}"
+                first = (*first, Choice("Always", always, Tone.PRIMARY))
         choices = (first, reject) if whole else (reject,)
     return Notice("\n\n".join(lines), choices)
 

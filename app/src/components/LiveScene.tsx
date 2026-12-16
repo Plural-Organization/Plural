@@ -32,7 +32,7 @@ function Ribbons() {
 /** `still` holds the scene in place: behind a chat it is a picture, not a film. */
 export function LiveScene({ kind, still = false }: { kind: LiveKind; still?: boolean }) {
   if (kind === "symbols") return <SymbolsScene still={still} />;
-  if (kind === "dots") return <DotsScene />;
+  if (kind === "dots") return <DotsScene still={still} />;
   if (kind === "phase") return <PhaseScene still={still} />;
   if (kind === "aero") {
     return (

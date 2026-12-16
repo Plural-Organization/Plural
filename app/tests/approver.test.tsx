@@ -16,7 +16,7 @@ const approval = (id: string, initiator: string, folder = false) => ({
   id,
   call: { name: "bash", subject: "npm test", args: {}, risk: "exec" },
   folder: folder ? { folder: "/etc", write: false, broad: false } : null,
-  warnings: [],
+  suggested_patterns: ["npm test*"], warnings: [],
   timeout_at: new Date(Date.now() + 60_000).toISOString(),
   provenance: { initiator_id: initiator, initiator_role: "participant" },
 });

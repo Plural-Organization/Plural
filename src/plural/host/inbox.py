@@ -263,10 +263,12 @@ class QuestionNeeded:
 
 @dataclass(frozen=True, slots=True)
 class Answers:
-    """One answer per question, and the name of the person who gave them."""
+    """One answer per question, and the person who gave them: a guest picks their own name, so
+    whether it was the host is said apart from it."""
 
     texts: tuple[str, ...]
     by: str
+    host: bool
 
 
 @dataclass(frozen=True, slots=True)

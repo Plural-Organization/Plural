@@ -62,6 +62,7 @@ import type { Section as SettingsSection } from "./components/setup/Settings";
 import { Avatar } from "./components/chat/Timeline";
 import { TeamStart, teamStartShown } from "./components/hub/TeamStart";
 import { MyAvatar } from "./components/MyAvatar";
+import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
@@ -535,7 +536,7 @@ export function App() {
       const where = channels.find((channel) => channel.id === message.channel_id)?.name;
       const title = direct ? who : where ? t("{name} mentioned you in #{channel}", { name: who, channel: where }) : t("{name} mentioned you", { name: who });
       beep();
-      notify(title, message.body.slice(0, 200) || "…", () => {
+      notify(title, wordsOf(message.body).slice(0, 200) || "…", () => {
         setSettings(null);
         setMission(false);
         setChatAt({ channel: message.channel_id, topic: message.topic_id ?? null });

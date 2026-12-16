@@ -11,10 +11,12 @@ export type ChatPart =
   | { kind: "strike"; text: string }
   | { kind: "link"; text: string; href: string };
 
-const FENCE = /```([A-Za-z0-9_+-]*)\n?([\s\S]*?)```/g;
-// In order: code, bold, strike, italic, an address. Italic needs a letter or digit at both of its
-// ends, so `2 * 3 * 4` and a path like a_b_c stay as written.
-const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|(?<![\w*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\w*])|(?<![\w_])_([^\s_](?:[^_\n]*[^\s_])?)_(?![\w_])|(https?:\/\/[^\s<>"'`]+)/g;
+// The word after the fence is a language only when it ends its line: in ```npm test``` it is the code.
+const FENCE = /```(?:([A-Za-z0-9_+-]*)\n)?([\s\S]*?)```/g;
+// In order: code, bold, strike, italic, an address. Marks touch what they mark, so `f(**a, **b)`
+// stays as written, and italic stands apart from letters and digits of any script, so
+// `2 * 3 * 4` and a name like a_b_c do too.
+const INLINE = /`([^`\n]+)`|\*\*(?!\s)([^*\n]+)(?<!\s)\*\*|~~(?!\s)([^~\n]+)(?<!\s)~~|(?<![\p{L}\p{N}_*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\p{L}\p{N}_*])|(?<![\p{L}\p{N}_])_([^\s_](?:[^_\n]*[^\s_])?)_(?![\p{L}\p{N}_])|(https?:\/\/[^\s<>"'`]+)/gu;
 // What ends a sentence is not part of the address it follows.
 const TRAILING = /[.,;:!?)\]}'"»]+$/;
 

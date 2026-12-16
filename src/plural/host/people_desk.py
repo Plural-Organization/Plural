@@ -92,7 +92,7 @@ class InboxPeople:
                 "the person skipped the question; go on with your best judgment "
                 "and say what you assumed"
             )
-        return Answered(answers.texts, answers.by)
+        return Answered(answers.texts, answers.by, answers.host)
 
     async def delegate(
         self,

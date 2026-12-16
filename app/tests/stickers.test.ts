@@ -1,6 +1,6 @@
 // A sticker is a message whose whole text is its code, drawn by the app from a word.
 import { expect, test } from "vitest";
-import { printed, stickerCode, stickerOf, STICKERS } from "../src/lib/stickers";
+import { printed, stickerCode, stickerOf, STICKERS, wordsOf } from "../src/lib/stickers";
 
 test("a sticker's code names it and nothing else does", () => {
   expect(stickerOf(stickerCode("lgtm"))?.word).toBe("LGTM");
@@ -30,4 +30,9 @@ test("a letter's cell is the face, the cells around it the halo, the rest the pa
 test("the halo stops at the page's edge and never covers a letter", () => {
   const face = [true, true, false, false];
   expect([...printed(face, 2, 2, 2)]).toEqual([2, 2, 1, 1]);
+});
+
+test("where only words fit a sticker is its word, and a message is itself", () => {
+  expect(wordsOf(stickerCode("lgtm"))).toBe("LGTM");
+  expect(wordsOf("see [[sticker:lgtm]]")).toBe("see [[sticker:lgtm]]");
 });

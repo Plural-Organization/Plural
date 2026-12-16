@@ -24,7 +24,7 @@ import { handheld, usePhone, usePhoneBack } from "~/lib/device";
 import { ToEnd, useFollowEnd } from "../chat/FollowEnd";
 import { Mentioned } from "../chat/Mentioned";
 import { chatParts } from "~/lib/chatText";
-import { stickerCode, stickerOf } from "~/lib/stickers";
+import { stickerCode, stickerOf, wordsOf } from "~/lib/stickers";
 import { EmojiPicker, QUICK } from "./EmojiPicker";
 import { Sticker } from "./Sticker";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -194,7 +194,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
         <div className="ms-[3.25rem] mb-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground before:absolute before:start-[1.95rem] before:top-2.5 before:h-2 before:w-6 before:rounded-tl-md before:border-s-2 before:border-t-2 before:border-muted-foreground/40">
           <PersonAvatar profile={people.profiles[replied.author_account_id]} account={replied.author_account_id} name={nameOf(replied.author_account_id, people.members, people.profiles)} size={16} />
           <span className="shrink-0 font-medium text-foreground/80">{nameOf(replied.author_account_id, people.members, people.profiles)}</span>
-          <span className="truncate">{replied.deleted_at ? t("Message deleted") : replied.body || (replied.attachments.some((item) => item.kind === "audio") ? t("Voice message") : t("Attachment"))}</span>
+          <span className="truncate">{replied.deleted_at ? t("Message deleted") : wordsOf(replied.body) || (replied.attachments.some((item) => item.kind === "audio") ? t("Voice message") : t("Attachment"))}</span>
         </div>
       ) : null}
       <div className="chat-row flex gap-3">
@@ -319,7 +319,7 @@ function Row({ message, previous, people, byId, topicOf, actions }: { message: C
               </MenuTrigger>
               <MenuPopup align="end" className="min-w-44">
                 {mine ? (
-                  <MenuItem disabled={!message.body} onClick={() => setEditing(true)}>
+                  <MenuItem disabled={!message.body || sticker !== null} onClick={() => setEditing(true)}>
                     <PencilIcon /> {t("Edit message")}
                   </MenuItem>
                 ) : null}
@@ -431,7 +431,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
   const setProblem = (next: string | null) => changeDraft(thread, (draft) => ({ ...draft, problem: next }));
   const [recording, setRecording] = useState<Recording | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const [caret, setCaret] = useState(0);
+  const [caret, setCaret] = useState(text.length);
   const field = useRef<HTMLTextAreaElement>(null);
   const asking = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
   const suggestions = asking ? mentionable(people).filter((member) => member.name.toLowerCase().startsWith(asking[1]!.toLowerCase())).slice(0, 6) : [];
@@ -595,7 +595,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
             }}
             className="field-sizing-content max-h-48 min-h-6 min-w-0 flex-1 resize-none bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           />
-          <EmojiPicker onPick={insert} onSticker={(sticker) => void onSend(stickerCode(sticker.id), [], [])}>
+          <EmojiPicker onPick={insert} onSticker={(sticker) => void onSend(stickerCode(sticker.id), [], []).catch((error: unknown) => setProblem(reason(error)))} returnTo={field}>
             <Button size="icon-sm" variant="ghost" aria-label={t("Emoji and stickers")} title={t("Emoji and stickers")} disabled={Boolean(disabled)}>
               <SmileIcon />
             </Button>
@@ -707,7 +707,7 @@ function ChatPane({ chat, state, channel, topic, people, topicOf, onStartTopic, 
 }
 
 function NewTopicDialog({ from, onCreate, onClose }: { from: ChatMessage | null; onCreate: (title: string, body: string | null) => Promise<void>; onClose: () => void }) {
-  const [title, setTitle] = useState(() => (from ? from.body.split("\n")[0]!.slice(0, 60) : ""));
+  const [title, setTitle] = useState(() => (from ? wordsOf(from.body).split("\n")[0]!.slice(0, 60) : ""));
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -736,7 +736,7 @@ function NewTopicDialog({ from, onCreate, onClose }: { from: ChatMessage | null;
           }}
         >
           <DialogPanel className="flex flex-col gap-3">
-            {from ? <p className="line-clamp-3 rounded-lg border-s-2 border-primary bg-muted/40 px-3 py-2 text-xs whitespace-pre-wrap">{from.body}</p> : null}
+            {from ? <p className="line-clamp-3 rounded-lg border-s-2 border-primary bg-muted/40 px-3 py-2 text-xs whitespace-pre-wrap">{wordsOf(from.body)}</p> : null}
             <label className="flex flex-col gap-1.5 text-xs font-medium">
               {t("Topic name")}
               <Input autoFocus maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} />

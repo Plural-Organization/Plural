@@ -53,10 +53,11 @@ class Person:
 
 @dataclass(frozen=True, slots=True)
 class Answered:
-    """One answer per question, and the name of whoever gave them."""
+    """One answer per question, and whoever gave them: their name, and whether that is the host."""
 
     texts: tuple[str, ...]
     by: str
+    host: bool
 
 
 # What `to` says when the question is for the whole room, and when it is for the room's host.
@@ -169,7 +170,9 @@ class AskUserTool:
             for item, answer in zip(args.questions, answered.texts, strict=True)
         ]
         # Named, so the agent knows whose word it has: the host may answer for someone who left.
-        return ToolResult(f"{answered.by} answered:\n\n" + "\n\n".join(lines))
+        # The role comes first and from the host's own state: a guest may go by the host's name.
+        who = "The host" if answered.host else "A guest"
+        return ToolResult(f"{who}, {answered.by}, answered:\n\n" + "\n\n".join(lines))
 
     def _addressee(self, to: str | None, requester: str) -> tuple[str, bool]:
         """Whose question it is, and whether the whole room may answer it."""

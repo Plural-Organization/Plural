@@ -719,6 +719,8 @@ class AgentLoop:
                 if call.id not in results:
                     continue
                 match repeats.saw(call, results[call.id]):
+                    case "stop" if circling:
+                        pass  # the same turn: the model has not read the warning yet
                     case "stop":
                         yield RunEnd(RunEndReason.LIMIT, self._usage, REPEATED)
                         return
@@ -877,12 +879,21 @@ class AgentLoop:
             raise BriefingFailed(str(error)) from error
         return text
 
-    async def ask(self, question: str, *, history: bool, main: bool, cancel: asyncio.Event) -> str:
-        """Answer one question outside any run, without changing the conversation."""
+    async def ask(
+        self,
+        question: str,
+        *,
+        history: bool,
+        main: bool,
+        provenance: Provenance,
+        cancel: asyncio.Event,
+    ) -> str:
+        """Answer one question outside any run, without changing the conversation. The prompt
+        is the one a run of whoever asks would get."""
         documents = main and self.sees_documents
         past = to_llm(settled(self._conversation), documents=documents) if history else ()
         request = LlmRequest(
-            system=self._context.system(),
+            system=system_text(self._sections(provenance)),
             messages=(*past, LlmMessage(role="user", content=question + ASIDE)),
             tools=self._tools.schemas(),
         )

@@ -205,7 +205,8 @@ async function send(parsed: Parsed, options: ForwardOptions, defaultTimeoutMs: n
     const call = httpRequest(
       {
         // The connection that proved itself, and no other: nothing is sent to a port that did not.
-        ...(door === null || proven === null ? { socketPath: socket } : { host: "127.0.0.1", port: door.port, agent: false as const, createConnection: () => proven }),
+        // No `agent` here, not even `false`: Node would make one, and it opens a connection of its own.
+        ...(door === null || proven === null ? { socketPath: socket } : { host: "127.0.0.1", port: door.port, createConnection: () => proven }),
         path,
         method,
         // The host name means nothing on a socket; the daemon's checks for the web do not apply here.

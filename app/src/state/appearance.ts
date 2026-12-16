@@ -52,7 +52,7 @@ function load(): Appearance {
     const untouched = !moved && saved.wallpaper === "nightfall" && saved.halftone === true;
     // A scene that is no longer offered (the eight painted ones went in 0.4.13) is today's default:
     // without this its page would have no backdrop at all.
-    const gone = saved.wallpaper !== undefined && saved.wallpaper !== "custom" && !WALLPAPERS.some((item) => item.id === saved.wallpaper);
+    const gone = saved.wallpaper !== undefined && saved.wallpaper !== "custom" && saved.wallpaper !== "none" && !WALLPAPERS.some((item) => item.id === saved.wallpaper);
     return { ...DEFAULT_APPEARANCE, ...(legacy === "light" || legacy === "dark" ? { mode: legacy } : {}), ...saved, ...(untouched || gone ? { wallpaper: DEFAULT_APPEARANCE.wallpaper, halftone: false } : {}) };
   } catch {
     return DEFAULT_APPEARANCE;

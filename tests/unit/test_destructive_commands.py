@@ -54,6 +54,39 @@ DESTROYS = [
     "Remove-Item -Recurse -Force build",
     "truncate -s 0 app.log",
     "rm -rf 'unclosed",
+    # Behind a wrapper whose options take a value.
+    "sudo -u root rm -rf /srv",
+    "/usr/bin/sudo rm -rf build",
+    "timeout 60 rm -rf ~",
+    "timeout -k 5 60 rm -rf build",
+    "nice -n 10 rm -rf build",
+    "env -u FOO rm -rf build",
+    "ls | xargs -n 1 rm -rf",
+    "ls | xargs -I {} rm -rf {}",
+    # Inside another shell, a substitution or a block.
+    'bash -c "rm -rf ~"',
+    "bash -lc 'cd x && rm -rf .'",
+    "sh -c 'git reset --hard'",
+    "eval 'rm -rf build'",
+    'echo "$(rm -rf build)"',
+    "echo `rm -rf build`",
+    "rm -rf $(pwd)",
+    "(cd x; rm -rf .)",
+    "{ rm -rf build; }",
+    "! rm -rf build",
+    "if true; then ls; else rm -rf build; fi",
+    "ls # don't\nrm -rf build\n# can't",
+    "git push --force-with-lease=main origin main",
+    "git push -d origin feature",
+    "git checkout src/",
+    "git restore src/",
+    "git restore --staged --worktree .",
+    "git branch --delete --force feature",
+    "find . -execdir rm {} +",
+    "docker compose down -v",
+    "echo 'drop table users' | psql",
+    "psql <<EOF\nDROP TABLE users;\nEOF",
+    "python db.py --run 'DROP TABLE users'",
 ]
 
 HARMLESS = [
@@ -82,6 +115,21 @@ HARMLESS = [
     "psql -c 'select * from users where deleted_from is null'",
     "mkdir -p build",
     "cp -r a b",
+    # The words are only spoken of, not run.
+    'git commit -m "fix: stop using (rm -rf x)"',
+    "git commit -m 'drop table users from the docs'",
+    'grep -E "foo|rm -rf" src',
+    'grep -rn "DROP TABLE" migrations',
+    "echo 'a; rm -rf b'",
+    # It only unstages, lists or names a branch.
+    "git restore --staged .",
+    "git clean -nfd",
+    "git checkout main --",
+    "docker compose down",
+    "bash build.sh",
+    "sh -c 'npm run build'",
+    "timeout 60 pytest -q",
+    "npm test 2>&1 | tail -5",
 ]
 
 

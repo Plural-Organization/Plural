@@ -1164,7 +1164,11 @@ class SessionActor:
                 waiting = self._asking.pop(question_id, None)
                 if waiting is not None and not waiting.done():
                     waiting.set_result(
-                        None if answered.skipped else Answers(answered.answers, participant.name)
+                        None
+                        if answered.skipped
+                        else Answers(
+                            answered.answers, participant.name, host=participant.role is Role.HOST
+                        )
                     )
             case HelperSet(agent=label):
                 changed = people.lend(self._state, participant, label, self._clock.now())
@@ -2295,7 +2299,7 @@ class SessionActor:
             role=participant.role,
             workspace=self._require_plugins().workspace,
             inbox=self._inbox,
-            asker=self._plugin_ask,
+            asker=partial(self._plugin_ask, direct(participant.id, participant.role)),
             switcher=self._require_plugins().switch_model,
             sessions=_PluginSessions(self, participant.id),
         )
@@ -2364,9 +2368,13 @@ class SessionActor:
         self._lines_at[plugin] = now
         await self._emit(PluginLineSet(plugin=plugin, text=line), actor_id=self._host.id)
 
-    async def _plugin_ask(self, question: str, history: bool, main: bool) -> str:
+    async def _plugin_ask(
+        self, provenance: Provenance, question: str, history: bool, main: bool
+    ) -> str:
         try:
-            answer = await self._agent.ask(question, history=history, main=main)
+            answer = await self._agent.ask(
+                question, history=history, main=main, provenance=provenance
+            )
         except AskFailed as error:
             raise PluginError(f"the model could not answer: {error}") from None
         return self._redactor.redact(answer)

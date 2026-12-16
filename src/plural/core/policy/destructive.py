@@ -5,27 +5,68 @@ them should carry `rm -rf .` or `git clean -fdx` past the host. This module only
 command is of that kind, and why; `evaluate` then asks the host whatever else holds.
 
 It reads the command the way a shell splits it, piece by piece, so `cd build && rm -rf .` and
-`sudo rm -fr ~` are seen for what they run. It errs towards asking: a question costs a click,
-a wrong pass costs a folder.
+`sudo -u root rm -fr ~` are seen for what they run, and a commit message that only speaks of
+`rm -rf` is not. It errs towards asking: a question costs a click, a wrong pass costs a folder.
 """
 
 import re
 import shlex
 from typing import Final
 
-# Where one command ends and the next begins.
+# Where one command ends and the next begins, for text whose quotes do not close.
 _SPLIT: Final = re.compile(r"&&|\|\||[;|&\n]|\$\(|`|\(")
-# Words that only say how the next command runs.
-_WRAPPERS: Final = frozenset(
-    {"sudo", "doas", "command", "exec", "nohup", "time", "nice", "env", "xargs", "then", "do"}
-)
+_TIMEOUT: Final = frozenset({"-s", "-k", "--signal", "--kill-after"})
+# Words that only say how the next command runs, each with its options that take a value: in
+# `sudo -u root rm`, root is not the command.
+_WRAPPERS: Final[dict[str, frozenset[str]]] = {
+    "sudo": frozenset(
+        {"-u", "-g", "-h", "-p", "-C", "-T", "-R", "-D", "-U", "-r", "-t"}
+        | {"--user", "--group", "--host", "--prompt", "--chdir", "--chroot"}
+    ),
+    "doas": frozenset({"-u", "-C"}),
+    "nice": frozenset({"-n", "--adjustment"}),
+    "env": frozenset({"-u", "-C", "--unset", "--chdir"}),
+    "xargs": frozenset(
+        {"-n", "-I", "-J", "-L", "-P", "-R", "-S", "-a", "-d", "-E", "-s"}
+        | {"--max-args", "--max-procs", "--max-lines", "--arg-file", "--delimiter"}
+    ),
+    "timeout": _TIMEOUT,
+    "gtimeout": _TIMEOUT,
+    "time": frozenset({"-f", "-o"}),
+    "exec": frozenset({"-a"}),
+    "caffeinate": frozenset({"-t", "-w"}),
+    "stdbuf": frozenset({"-i", "-o", "-e"}),
+    "command": frozenset(),
+    "builtin": frozenset(),
+    "nohup": frozenset(),
+    "setsid": frozenset(),
+    "if": frozenset(),
+    "elif": frozenset(),
+    "then": frozenset(),
+    "else": frozenset(),
+    "while": frozenset(),
+    "until": frozenset(),
+    "do": frozenset(),
+    "{": frozenset(),
+    "!": frozenset(),
+}
+_SHELLS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 _ASSIGNMENT: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _SQL: Final = re.compile(
     r"\b(drop\s+(database|schema|table)|truncate\s+table|delete\s+from\s+\w+\s*(;|$|['\"]))",
     re.IGNORECASE,
 )
+_DATABASE: Final = re.compile(
+    r"\b(psql|mysql|mariadb|sqlite3?|duckdb|sqlcmd|cockroach|clickhouse(-client)?)\b"
+)
+# Programs that only search or print the text they are given: SQL in it is not run.
+_READERS: Final = frozenset(
+    {"grep", "egrep", "fgrep", "rg", "ag", "ack", "git", "gh", "echo", "printf", "cat"}
+)
 # Targets that are a whole tree of the person's: the disk, the home folder, the folder itself.
 _WHOLE: Final = re.compile(r"^(/|~|\.|\.\.|\$HOME|\$\{HOME\}|\$PWD|[A-Za-z]:[\\/]?)[\\/]?\*?$")
+# `git clean -nfd` only lists what would go.
+_DRY_CLEAN: Final = re.compile(r"-[dfiqxX]*n[dfinqxX]*|--dry-run")
 
 DELETES: Final = "it deletes files for good"
 DISCARDS: Final = "it throws away work that was not saved anywhere else"
@@ -33,24 +74,86 @@ REWRITES: Final = "it rewrites what others already have"
 WIPES: Final = "it wipes data outside the files of this project"
 
 
+def _pieces(command: str) -> list[str]:
+    """The commands in a line, split where the shell splits it: not inside quotes, but inside
+    `$(…)` and backticks, which run in double quotes too."""
+    pieces: list[str] = []
+    piece = ""
+    quote = ""
+    at = 0
+    while at < len(command):
+        char = command[at]
+        if quote == "'":
+            quote = "" if char == "'" else quote
+        elif char == "\\":
+            piece += command[at : at + 2]
+            at += 2
+            continue
+        elif char == "`" or command.startswith("$(", at):
+            inside, at = _substitution(command, at)
+            pieces.extend(_pieces(inside))
+            piece += "_"  # something stands here: `rm -rf $(pwd)` still has a target
+            continue
+        elif char == '"':
+            quote = "" if quote else char
+        elif quote:
+            pass
+        elif char == "'":
+            quote = char
+        elif char == "#" and (not piece or piece[-1].isspace()):
+            # A comment: an apostrophe in it opens no quote.
+            newline = command.find("\n", at)
+            at = len(command) if newline == -1 else newline
+            continue
+        elif char in ";|&\n()":
+            pieces.append(piece)
+            piece = ""
+            at += 1
+            continue
+        piece += char
+        at += 1
+    if quote:
+        # An unclosed quote: read it loosely instead of letting it through unread.
+        return _SPLIT.split(command)
+    return [*pieces, piece]
+
+
+def _substitution(command: str, at: int) -> tuple[str, int]:
+    """What the `$(…)` or backticks at `at` run, and where the text after them starts."""
+    if command[at] == "`":
+        end = command.find("`", at + 1)
+        end = len(command) if end == -1 else end
+        return command[at + 1 : end], end + 1
+    depth = 0
+    for index in range(at + 1, len(command)):
+        depth += {"(": 1, ")": -1}.get(command[index], 0)
+        if depth == 0:
+            return command[at + 2 : index], index + 1
+    return command[at + 2 :], len(command)
+
+
+def _name(word: str) -> str:
+    return word.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].lower().removesuffix(".exe")
+
+
 def _words(piece: str) -> list[str]:
     try:
         words = shlex.split(piece, posix=True)
     except ValueError:
-        # An unclosed quote: read it loosely instead of letting it through unread.
         words = piece.replace('"', " ").replace("'", " ").split()
-    while words and (words[0] in _WRAPPERS or _ASSIGNMENT.match(words[0])):
-        words = words[1:]
-        # `sudo -u root rm`, `xargs -0 rm`: the wrapper's own options are not the command.
+    while words and (_name(words[0]) in _WRAPPERS or _ASSIGNMENT.match(words[0])):
+        wrapper, words = _name(words[0]), words[1:]
         while words and words[0].startswith("-"):
-            words = words[1:]
+            words = words[2:] if words[0] in _WRAPPERS.get(wrapper, ()) else words[1:]
+        if wrapper in {"timeout", "gtimeout"}:
+            words = words[1:]  # how long
     return words
 
 
 def _flag(words: list[str], short: str, *long: str) -> bool:
     """A short option (alone or in a cluster like -fr) or one of the long ones."""
     for word in words:
-        if word in long:
+        if word.split("=", 1)[0] in long:
             return True
         if word.startswith("-") and not word.startswith("--") and any(c in word for c in short):
             return True
@@ -75,21 +178,27 @@ def _git(args: list[str]) -> str | None:
         return None
     verb, tail = rest[0], rest[1:]
     if verb == "clean" and _flag(tail, "f", "--force"):
-        return DELETES
+        return None if any(_DRY_CLEAN.fullmatch(word) for word in tail) else DELETES
     if verb == "reset" and "--hard" in tail:
         return DISCARDS
-    if verb in {"checkout", "restore"} and any(word in {".", "--", ":/", "*"} for word in tail):
+    if verb == "restore" and _flag(tail, "S", "--staged") and not _flag(tail, "W", "--worktree"):
+        return None  # it only unstages
+    if verb in {"checkout", "restore"} and (
+        "--" in tail[:-1] or any(word in {".", ":/", "*"} or word.endswith("/") for word in tail)
+    ):
         return DISCARDS
     if verb == "checkout" and _flag(tail, "f", "--force"):
         return DISCARDS
     if verb == "stash" and tail[:1] in (["drop"], ["clear"]):
         return DISCARDS
     if verb == "push" and (
-        _flag(tail, "f", "--force", "--force-with-lease", "--mirror", "--delete")
+        _flag(tail, "fd", "--force", "--force-with-lease", "--mirror", "--delete")
         or any(word.startswith(("+", ":")) for word in tail if not word.startswith("-"))
     ):
         return REWRITES
-    if verb == "branch" and _flag(tail, "D"):
+    if verb == "branch" and (
+        _flag(tail, "D") or (_flag(tail, "d", "--delete") and _flag(tail, "f", "--force"))
+    ):
         return DISCARDS
     if verb in {"filter-branch", "filter-repo"} or (verb == "reflog" and tail[:1] == ["expire"]):
         return REWRITES
@@ -99,16 +208,23 @@ def _git(args: list[str]) -> str | None:
 def _piece(words: list[str]) -> str | None:
     if not words:
         return None
-    name = words[0].rsplit("/", 1)[-1].rsplit("\\", 1)[-1].lower().removesuffix(".exe")
+    name = _name(words[0])
     args = words[1:]
     lowered = [word.lower() for word in args]
+    if name == "eval":
+        return destroys(" ".join(args))
+    if name in _SHELLS and _flag(args, "c"):
+        # `bash -lc "…"`: what it runs is the first word that is not an option.
+        return destroys(next((word for word in args if not word.startswith("-")), ""))
     if name in {"rm", "unlink"}:
         return _rm(args)
     if name in {"rmdir", "rd", "del", "erase"} and any(word in {"/s", "/q"} for word in lowered):
         return DELETES
     if name in {"remove-item", "ri"} and any(word.startswith("-r") for word in lowered):
         return DELETES
-    if name == "find" and ("-delete" in args or ("-exec" in args and "rm" in args)):
+    if name == "find" and (
+        "-delete" in args or ("rm" in args and not {"-exec", "-execdir", "-ok"}.isdisjoint(args))
+    ):
         return DELETES
     if name == "git":
         return _git(args)
@@ -124,6 +240,10 @@ def _piece(words: list[str]) -> str | None:
         "prune" in lowered or lowered[:2] in (["volume", "rm"], ["system", "reset"])
     ):
         return WIPES
+    if name in {"docker", "podman", "docker-compose"} and (
+        "down" in lowered and not {"-v", "--volumes"}.isdisjoint(lowered)
+    ):
+        return WIPES
     if name == "kubectl" and lowered[:1] == ["delete"]:
         return WIPES
     if name in {"terraform", "tofu", "pulumi"} and "destroy" in lowered:
@@ -135,11 +255,14 @@ def _piece(words: list[str]) -> str | None:
 
 def destroys(command: str) -> str | None:
     """Why this command needs a person's yes whatever the mode, or None when it does not."""
-    if _SQL.search(command):
+    if _SQL.search(command) and _DATABASE.search(command):
         return WIPES
     # `> file` over something that exists is left alone: every build writes files that way.
-    for piece in _SPLIT.split(command):
-        found = _piece(_words(piece.strip().strip(")")))
+    for piece in _pieces(command):
+        words = _words(piece)
+        found = _piece(words)
         if found is not None:
             return found
+        if words and _SQL.search(piece) and _name(words[0]) not in _READERS:
+            return WIPES
     return None

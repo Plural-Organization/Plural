@@ -52,3 +52,14 @@ test("sums, paths and names with underscores stay as written", () => {
 test("only http and https addresses are links", () => {
   expect(chatParts("javascript:alert(1) file:///etc/passwd")).toEqual([{ kind: "text", text: "javascript:alert(1) file:///etc/passwd" }]);
 });
+
+test("code fenced on one line keeps its first word", () => {
+  expect(chatParts("```npm install```")).toEqual([{ kind: "block", lang: "", text: "npm install" }]);
+  expect(chatParts("```hello```")).toEqual([{ kind: "block", lang: "", text: "hello" }]);
+});
+
+test("marks inside words of any script and around spaces stay as written", () => {
+  for (const text of ["привет_мир_да", "数据_表_名", "f(**a, **b)", "~~/x and ~~/y"]) {
+    expect(chatParts(text)).toEqual([{ kind: "text", text }]);
+  }
+});

@@ -103,7 +103,7 @@ async def test_the_agent_is_told_who_answered(tmp_path: Path) -> None:
         await asker.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
         await owner.next(RunEnded)
         # Her word, under her name: not "the person", and not the host's.
-        assert "Aigerim answered:" in provider.requests[1].messages[-1].content
+        assert "A guest, Aigerim, answered:" in provider.requests[1].messages[-1].content
 
 
 async def test_the_agent_asks_a_person_it_names(tmp_path: Path) -> None:
@@ -122,7 +122,7 @@ async def test_the_agent_asks_a_person_it_names(tmp_path: Path) -> None:
             await asker.client.send(QuestionAnswer(question_id=asked.id, answers=("Redis",)))
         await named.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
         await owner.next(RunEnded)
-        assert "Dauren answered:" in provider.requests[1].messages[-1].content
+        assert "A guest, Dauren, answered:" in provider.requests[1].messages[-1].content
 
 
 async def test_a_question_for_everyone_takes_the_first_answer(tmp_path: Path) -> None:
@@ -137,7 +137,7 @@ async def test_a_question_for_everyone_takes_the_first_answer(tmp_path: Path) ->
         assert asked.everyone
         await other.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
         await owner.next(RunEnded)
-        assert "Dauren answered:" in provider.requests[1].messages[-1].content
+        assert "A guest, Dauren, answered:" in provider.requests[1].messages[-1].content
         # It is closed: a second answer has nothing to answer.
         with pytest.raises(CommandRejected):
             await owner.client.send(QuestionAnswer(question_id=asked.id, answers=("Redis",)))
@@ -160,8 +160,8 @@ async def test_consent_asked_of_the_host_is_not_the_guests_to_give(tmp_path: Pat
         await owner.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
         await owner.next(RunEnded)
         answer = provider.requests[1].messages[-1].content
-        assert "answered:" in answer
-        assert "Fil answered" not in answer
+        assert "The host, " in answer
+        assert "A guest" not in answer
 
 
 async def test_a_name_nobody_in_the_room_has_tells_the_agent_who_is_here(tmp_path: Path) -> None:

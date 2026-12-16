@@ -291,6 +291,14 @@ describe("a door file, where the path holds no socket (Windows)", () => {
     expect(seen[0]?.headers[DOOR_HEADER]).toBe(SECRET);
   });
 
+  test("the secret goes over no connection but the proven one", async () => {
+    await behindDoor();
+    let connections = 0;
+    server!.on("connection", () => (connections += 1));
+    expect((await forward({ method: "GET", path: "/v1/rooms" }, { socket, ...windows })).status).toBe(200);
+    expect(connections).toBe(1);
+  });
+
   test("a door whose daemon is gone cannot be reached", async () => {
     await behindDoor();
     await new Promise<void>((resolve) => server!.close(() => resolve()));

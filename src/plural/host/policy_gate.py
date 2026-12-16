@@ -134,7 +134,10 @@ class HostPolicyGate:
             provenance=provenance,
             timeout_at=self._clock.now() + self._timeout,
             suggested_patterns=decision.suggested_patterns,
-            warnings=() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",),
+            warnings=(
+                *((f"Asked in every mode: {decision.reason}.",) if decision.destructive else ()),
+                *(() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",)),
+            ),
         )
         waiter = self._registry.open(approval.id)
         self._inbox.put(ApprovalNeeded(approval))

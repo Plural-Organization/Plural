@@ -77,7 +77,14 @@ export async function runTask(link: JoinLink, name: string, prompt: string, onLi
         // A question's run may only read: the engine refuses it any tool that changes or sends.
         await client.send({ type: "prompt.submit", text: prompt, delivery: "now", ...(readOnly ? { read_only: true } : {}) });
       }
-      if (event.type === "prompt.accepted" && event.author_id === client.projection.meId && promptId === null) promptId = event.prompt_id;
+      if (event.type === "prompt.accepted" && event.author_id === client.projection.meId && promptId === null) {
+        promptId = event.prompt_id;
+        // An engine from before 0.4.13 drops `read_only` without a word and would run the question with every tool.
+        if (readOnly && event.provenance.read_only !== true) {
+          await client.send({ type: "run.abort" }).catch(() => undefined);
+          throw new Error("the Plural that runs there is too old to answer by reading only; it has to be restarted after its update");
+        }
+      }
       else if (event.type === "run.started" && event.prompt_id === promptId) runId = event.run_id;
       else if (event.type === "tool.started" && event.run_id === runId) onLine(`${event.call.name} ${event.call.subject}`.trim());
       else if (event.type === "approval.requested") onLine(`waits for your approval: ${event.approval.call.name} ${event.approval.call.subject}`.trim());

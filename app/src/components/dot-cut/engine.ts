@@ -75,6 +75,7 @@ export class DotCut {
   private prevPalette = 0;
   private prevScene = 0;
 
+  private moved = false;
   private pointer: { x: number; y: number } | null = null;
   private raf = 0;
   private last = 0;
@@ -155,7 +156,7 @@ export class DotCut {
     for (let i = 0; i < n; i++) this.rnd[i] = hash(i * 1.37 + 0.5);
 
     this.applyScene(SCENES[this.sceneIdx], true);
-    if (!this.running) this.draw(0);
+    if (!this.raf) this.draw(0);
   }
 
   setParams(p: Partial<DotCutParams>) {
@@ -165,7 +166,10 @@ export class DotCut {
   }
 
   setPointer(p: { x: number; y: number } | null) {
+    if (p === null && this.pointer === null) return;
     this.pointer = p;
+    this.moved = true;
+    this.wake();
   }
 
   /** Change to the scene of this number, by that scene's own transition. Added for the setup
@@ -181,6 +185,7 @@ export class DotCut {
     this.phaseT = 0;
     this.styleT = 0;
     this.applyScene(SCENES[next]!, false);
+    this.wake();
   }
 
   advance() {
@@ -313,13 +318,22 @@ export class DotCut {
   start() {
     if (this.running || !this.ok || this.disposed) return;
     this.running = true;
+    this.wake();
+  }
+
+  /** Draw until nothing changes any more. A field at rest is the same picture each frame, so the
+   * loop sleeps until the scene or the pointer moves. */
+  private wake() {
+    if (!this.running || this.raf) return;
     this.last = performance.now();
     const tick = (now: number) => {
+      this.raf = 0;
       if (!this.running) return;
       const dt = Math.min((now - this.last) / 1000, 1 / 30);
       this.last = now;
+      this.moved = false;
       this.draw(dt);
-      this.raf = requestAnimationFrame(tick);
+      if (this.phase === "morph" || this.paletteMix < 1 || this.moved) this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
   }

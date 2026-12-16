@@ -31,7 +31,7 @@ const GROUP_NAMES: Record<string, string> = {
 const CELL = "flex size-8 items-center justify-center rounded-lg text-lg outline-none hover:bg-accent focus-visible:bg-accent";
 
 /** A short list of emoji in a grid: the status picker's own set. */
-export function EmojiPicker({ onPick, children, emojis, columns = 6, side = "top", onSticker }: { onPick: (emoji: string) => void; children: React.ReactElement; emojis?: readonly string[]; columns?: number; side?: "top" | "bottom"; /** Offers the stickers beside the emoji, and is told the one picked. */ onSticker?: (sticker: StickerData) => void }) {
+export function EmojiPicker({ onPick, children, emojis, columns = 6, side = "top", onSticker, returnTo }: { onPick: (emoji: string) => void; children: React.ReactElement; emojis?: readonly string[]; columns?: number; side?: "top" | "bottom"; /** Offers the stickers beside the emoji, and is told the one picked. */ onSticker?: (sticker: StickerData) => void; /** Where the caret goes when it closes; the button that opened it otherwise. */ returnTo?: React.RefObject<HTMLElement | null> }) {
   const [open, setOpen] = useState(false);
   const pick = (emoji: string) => {
     setOpen(false);
@@ -51,7 +51,7 @@ export function EmojiPicker({ onPick, children, emojis, columns = 6, side = "top
               ))}
             </Popover.Popup>
           ) : (
-            <Popover.Popup className="dropdown-glass w-[19.5rem] rounded-xl shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none">
+            <Popover.Popup {...(returnTo ? { finalFocus: returnTo } : {})} className="dropdown-glass w-[19.5rem] rounded-xl shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] outline-none">
               {open ? (
                 <Everything
                   onPick={pick}

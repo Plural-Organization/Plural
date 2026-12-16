@@ -49,6 +49,7 @@ class Decision(Model):
     action: PolicyAction
     reason: str
     suggested_patterns: tuple[str, ...] = ()
+    destructive: bool = False  # asked because of what the command does, whatever the mode
 
 
 class Policy(Model):
@@ -116,7 +117,8 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         if action is PolicyAction.DENY:
             return Decision(action=action, reason=reason)
         return Decision(action=PolicyAction.ASK, reason="protected file")
-    if invocation.risk is ToolRisk.EXEC and (harm := destroys(invocation.subject)) is not None:
+    # Only bash runs its subject: a sub-agent's or a teammate's task is prose that may speak of it.
+    if invocation.name == "bash" and (harm := destroys(invocation.subject)) is not None:
         # Like a protected file: no mode, rule or trust carries it past the host. No pattern is
         # offered, so "always" remembers nothing: the next one asks again.
         if action is PolicyAction.DENY:
@@ -124,6 +126,7 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         return Decision(
             action=PolicyAction.ASK,
             reason=f"{harm} and cannot be undone",
+            destructive=True,
         )
     mode = effective_mode(policy, provenance)
     unlocked = invocation.risk in UNLOCKED.get(mode, frozenset())

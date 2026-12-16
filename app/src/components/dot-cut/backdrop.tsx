@@ -12,7 +12,7 @@ import { prefersReducedMotion, usePause } from "./runtime/use-pause";
 // whole at the edges, so the field frames the text and is never under it.
 const CLEAR_MIDDLE = "radial-gradient(ellipse 46% 52% at 50% 52%, transparent 0%, transparent 52%, black 100%)";
 
-export function DotBackdrop({ scene, className, clear = true }: { scene: number; className?: string; clear?: boolean }) {
+export function DotBackdrop({ scene, className, clear = true, still = false }: { scene: number; className?: string; clear?: boolean; /** The pointer moves nothing: behind a chat it is a picture. */ still?: boolean }) {
   // The field is drawn for a dark page. On a light one the same picture is turned over: near-black
   // becomes near-white and the dots a step darker than it, with their hue kept.
   const dark = isDark(useAppearance());
@@ -37,7 +37,7 @@ export function DotBackdrop({ scene, className, clear = true }: { scene: number;
       else if (running.current) built.start();
     }
     // The field lies under the page, so the pointer is followed on the window, not on the field.
-    const fine = window.matchMedia("(pointer: fine)").matches;
+    const fine = window.matchMedia("(pointer: fine)").matches && !still;
     const onMove = (event: PointerEvent) => {
       if (prefersReducedMotion()) return;
       const r = host.getBoundingClientRect();
@@ -54,7 +54,7 @@ export function DotBackdrop({ scene, className, clear = true }: { scene: number;
       built.destroy();
       engine.current = null;
     };
-  }, [running]);
+  }, [running, still]);
 
   useEffect(() => {
     wanted.current = scene;

@@ -11,7 +11,7 @@ const ASKING = (id: string, initiator: string, folder = false): ApprovalView =>
     call: { id: "c1", name: "bash", risk: "exec", subject: "make test", args: {}, protected: false },
     provenance: { initiator_id: initiator, initiator_role: "participant", origin: "direct", read_only: false, handoff: false, mixed: false },
     timeout_at: "2026-11-26T00:05:00Z",
-    suggested_patterns: [],
+    suggested_patterns: ["npm run*"],
     warnings: [],
     folder: folder ? { folder: "/etc", write: false, broad: false } : null,
   }) as ApprovalView;

@@ -1,6 +1,6 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, shell, systemPreferences, webFrameMain } from "electron";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
@@ -190,8 +190,10 @@ function createWindow(): BrowserWindow {
   // A page that does not load in a frame leaves the frame blank and tells the app's page nothing: a
   // site that forbids being shown inside another page (X-Frame-Options, frame-ancestors) is the usual
   // case. The page is told the address and the reason's number, so the preview says so.
-  window.webContents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
-    if (!isMainFrame && /^https?:/.test(url) && code !== -3) window.webContents.send("plural:frame-failed", url, code);
+  window.webContents.on("did-fail-load", (_event, code, _description, url, isMainFrame, processId, routingId) => {
+    // Only a frame of the app's own page: one inside the previewed site (an ad, a widget) is that site's business.
+    const own = webFrameMain.fromId(processId, routingId)?.parent === window.webContents.mainFrame;
+    if (own && !isMainFrame && /^https?:/.test(url) && code !== -3) window.webContents.send("plural:frame-failed", url, code);
   });
   // Development aid: PLURAL_GUI_CAPTURE=<file.png> saves what the window shows a few seconds in.
   const capture = process.env["PLURAL_GUI_CAPTURE"];

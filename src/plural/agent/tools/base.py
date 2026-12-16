@@ -58,6 +58,8 @@ class ToolResult:
     is_error: bool = False
     diff: str | None = None
     terminate: bool = False
+    # Nothing new yet from something still going on: asking again is waiting, not a circle.
+    waiting: bool = False
 
 
 class FileLocks:

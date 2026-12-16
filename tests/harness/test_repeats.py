@@ -7,7 +7,7 @@ from plural.agent.loop.events import RunEnd, ToolEnd
 from plural.agent.loop.loop import REPEATED
 from plural.agent.loop.messages import HARNESS_SOURCE, NotesTurn
 from plural.agent.loop.repeats import CIRCLING, Repeats
-from plural.agent.providers.base import ToolCallRequest
+from plural.agent.providers.base import Stop, ToolCallReady, ToolCallRequest
 from plural.agent.tools.base import ToolResult
 from plural.protocol.models import RunEndReason
 
@@ -119,3 +119,36 @@ async def test_a_run_that_leaves_the_circle_is_not_ended(tmp_path: Path) -> None
     last = events[-1]
     assert isinstance(last, RunEnd)
     assert last.reason is RunEndReason.STOP
+
+
+async def test_waiting_for_a_command_that_prints_nothing_is_not_a_circle(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [use_tool("bash", command="sleep 30", run_in_background=True)]
+        + [use_tool("bash_output", id="bg_1")] * 6
+        + [reply("still going")]
+    )
+
+    events = await collect(make_loop(tmp_path, provider, StubGate()), turn("run it"))
+
+    last = events[-1]
+    assert isinstance(last, RunEnd)
+    assert last.reason is RunEndReason.STOP
+    ended = [event.result for event in events if isinstance(event, ToolEnd)]
+    assert all(result.waiting for result in ended[1:])
+
+
+async def test_the_same_calls_in_one_turn_are_warned_about_before_the_run_ends(
+    tmp_path: Path,
+) -> None:
+    many = [
+        ToolCallReady(call=ToolCallRequest(id=f"c{n}", name="ls", args={"path": "."}))
+        for n in range(5)
+    ]
+    provider = FakeProvider([(*many, Stop(reason="tool_use")), reply("I was stuck on ls.")])
+
+    events = await collect(make_loop(tmp_path, provider, StubGate()), turn("look around"))
+
+    last = events[-1]
+    assert isinstance(last, RunEnd)
+    assert last.reason is RunEndReason.STOP
+    assert CIRCLING in str(provider.requests[1].messages[-1].content)

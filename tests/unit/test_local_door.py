@@ -125,6 +125,8 @@ def test_the_daemon_proves_it_holds_the_secret_to_an_app_that_has_sent_nothing_y
 
     assert answer.status_code == 200
     assert answer.text == door_proof(SECRET, NONCE.encode())
+    # The app takes an answer of this size only, so the size has to be said.
+    assert answer.headers["content-length"] == str(len(answer.text))
     # What a program with another secret would say is something else.
     assert answer.text != door_proof("another", NONCE.encode())
     assert SECRET not in answer.text

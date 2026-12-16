@@ -23,7 +23,14 @@ let loading: Promise<EmojiGroup[]> | null = null;
 
 /** The groups in the order people expect: faces first, flags last. */
 export function loadEmoji(): Promise<EmojiGroup[]> {
-  loading ??= import("@emoji-mart/data").then((module) => groupsOf((module.default ?? module) as unknown as Raw));
+  loading ??= import("@emoji-mart/data").then(
+    (module) => groupsOf((module.default ?? module) as unknown as Raw),
+    (error: unknown) => {
+      // Not kept: the next time a picker opens it is asked for again.
+      loading = null;
+      throw error;
+    },
+  );
   return loading;
 }
 

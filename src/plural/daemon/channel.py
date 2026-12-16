@@ -92,7 +92,12 @@ class Guarded:
             {
                 "type": "http.response.start",
                 "status": 200 if good else 400,
-                "headers": [(b"content-type", b"text/plain"), (b"cache-control", b"no-store")],
+                "headers": [
+                    (b"content-type", b"text/plain"),
+                    (b"cache-control", b"no-store"),
+                    # The app takes an answer of a known size only; without it the server chunks.
+                    (b"content-length", str(len(body)).encode()),
+                ],
             }
         )
         await send({"type": "http.response.body", "body": body})
