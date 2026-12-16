@@ -5274,7 +5274,8 @@
               "ls*"
             ],
             "warnings": [],
-            "folder": null
+            "folder": null,
+            "host_only": false
           }
         }
       },
@@ -5360,7 +5361,8 @@
               "ls*"
             ],
             "warnings": [],
-            "folder": null
+            "folder": null,
+            "host_only": false
           }
         },
         "questions": {},
@@ -10015,7 +10017,8 @@
               "ls*"
             ],
             "warnings": [],
-            "folder": null
+            "folder": null,
+            "host_only": false
           }
         }
       },
@@ -10101,7 +10104,8 @@
               "ls*"
             ],
             "warnings": [],
-            "folder": null
+            "folder": null,
+            "host_only": false
           }
         },
         "questions": {
