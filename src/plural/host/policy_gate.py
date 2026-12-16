@@ -134,6 +134,7 @@ class HostPolicyGate:
             provenance=provenance,
             timeout_at=self._clock.now() + self._timeout,
             suggested_patterns=decision.suggested_patterns,
+            host_only=decision.destructive,
             warnings=(
                 *((f"Asked in every mode: {decision.reason}.",) if decision.destructive else ()),
                 *(() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",)),

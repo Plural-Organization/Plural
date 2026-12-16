@@ -1401,6 +1401,7 @@ export interface ApprovalRequested {
 export interface ApprovalView {
   call: ToolCallView;
   folder: FolderAccess | null;
+  host_only: boolean;
   id: string;
   provenance: Provenance;
   suggested_patterns: string[];

@@ -13,6 +13,7 @@ const ASKING = (id: string, initiator: string, folder = false): ApprovalView =>
     timeout_at: "2026-11-26T00:05:00Z",
     suggested_patterns: ["npm run*"],
     warnings: [],
+    host_only: false,
     folder: folder ? { folder: "/etc", write: false, broad: false } : null,
   }) as ApprovalView;
 
@@ -44,6 +45,11 @@ describe("approvers", () => {
       approvals: { a1: ASKING("a1", "p_alia"), a2: ASKING("a2", "p_bek"), a3: ASKING("a3", "p_alia", true) },
     });
     expect(approverRequests(state, "p_bek").map((item) => item.id)).toEqual(["a1"]);
+  });
+
+  test("a command that cannot be undone is not an approver's to answer", () => {
+    const state = room({ approvers: ["p_bek"], approvals: { a1: { ...ASKING("a1", "p_alia"), host_only: true } } });
+    expect(approverRequests(state, "p_bek")).toEqual([]);
   });
 
   test("an approver answers once or refuses, and has no key for a rule", () => {

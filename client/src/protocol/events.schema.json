@@ -281,6 +281,10 @@
           ],
           "default": null
         },
+        "host_only": {
+          "default": false,
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
@@ -313,7 +317,8 @@
         "timeout_at",
         "suggested_patterns",
         "warnings",
-        "folder"
+        "folder",
+        "host_only"
       ],
       "type": "object"
     },

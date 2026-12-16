@@ -263,6 +263,8 @@ class ApprovalView(Model):
     suggested_patterns: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
     folder: FolderAccess | None = None
+    # It cannot be undone, so an approver the host named does not answer it (ADR 0018).
+    host_only: bool = False
 
 
 class PolicyRuleView(Model):

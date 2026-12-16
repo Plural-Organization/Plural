@@ -27,6 +27,8 @@ def authorize_response(
         raise Forbidden("a run more than one guest prompted is answered by the host")
     if approval.folder is not None:
         raise Forbidden("a folder outside the session is answered by the host")
+    if approval.host_only:
+        raise Forbidden("a command that cannot be undone is answered by the host")
     if decision not in APPROVER_ANSWERS:
         raise Forbidden("an approver answers once or reject; rules are the host's")
 

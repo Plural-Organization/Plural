@@ -79,10 +79,10 @@ export function isApprover(state: SessionState, meId: string | null): boolean {
   return me !== undefined && me.role === "participant" && state.approvers.includes(me.id);
 }
 
-/** The calls an approver may answer: someone else's, and never a folder outside the session. */
+/** The calls an approver may answer: someone else's, never a folder outside the session or a command that cannot be undone. */
 export function approverRequests(state: SessionState, meId: string | null): InboxRequest[] {
   return Object.values(state.approvals)
-    .filter((approval) => !approval.folder && approval.provenance.initiator_id !== meId)
+    .filter((approval) => !approval.folder && !approval.host_only && approval.provenance.initiator_id !== meId)
     .map((approval): InboxRequest => ({ kind: "approval", id: approval.id, approval }));
 }
 
