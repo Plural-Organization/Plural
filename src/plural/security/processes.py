@@ -75,6 +75,30 @@ def windowless(flags: int, *, shown: bool) -> int:
     return flags if shown else flags | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
 
+def leave_a_console_nobody_reads() -> None:
+    """On Windows, when the engine was given a console window although nothing of it is a
+    terminal (its input, output and errors all go to an app's pipes or to files), the window is a
+    black rectangle over the app that shows nothing. The engine lets go of it, and Windows
+    closes a console that no program is attached to. From a terminal, where any of the three is
+    the terminal, nothing changes.
+
+    The app asks for no window when it starts the engine; this is for whatever starts it
+    without asking, and for a system that opens a window all the same.
+    """
+    if sys.platform != "win32" or not has_console_window():
+        return
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            if stream is not None and stream.isatty():
+                return
+        except ValueError:
+            # A closed stream is not a terminal.
+            continue
+    import ctypes
+
+    ctypes.WinDLL("kernel32").FreeConsole()
+
+
 def keep_children_windowless() -> None:
     """On Windows, when this process runs behind an app (no console window), every program it
     starts would otherwise open a console window of its own: git, the shell, a coding agent's

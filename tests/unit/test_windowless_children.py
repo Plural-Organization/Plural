@@ -54,3 +54,31 @@ def test_on_windows_a_windowless_engine_starts_its_children_windowless(
     wrapped = subprocess.Popen.__init__
     processes.keep_children_windowless()
     assert subprocess.Popen.__init__ is wrapped
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="off Windows there is no console to leave")
+def test_off_windows_no_console_is_left() -> None:
+    processes.leave_a_console_nobody_reads()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="console windows are a Windows matter")
+def test_on_windows_an_engine_behind_pipes_shows_no_console_window(tmp_path: object) -> None:
+    """Started with a console of its own and every stream a pipe, as an app would start it
+    without asking for no window: after it lets go, it has no console window."""
+    code = (
+        "import ctypes, sys\n"
+        "from plural.security import processes\n"
+        "before = bool(ctypes.WinDLL('kernel32').GetConsoleWindow())\n"
+        "processes.leave_a_console_nobody_reads()\n"
+        "after = bool(ctypes.WinDLL('kernel32').GetConsoleWindow())\n"
+        "print(before, after)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        creationflags=subprocess.CREATE_NEW_CONSOLE,  # type: ignore[attr-defined]
+        check=True,
+    )
+    assert done.stdout.split() == ["True", "False"]
