@@ -1,0 +1,85 @@
+name: linux-recon
+# Builds the AppImage from this branch and checks what happens to the engine when the app quits. Not for merging.
+on:
+  push:
+    branches: [chore/linux-recon]
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Freeze the host
+        run: |
+          sh scripts/build-host.sh stage
+          ./stage/plural/plural --frozen-selftest
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the AppImage
+        run: |
+          mkdir -p desktop/host
+          cp -r stage/plural desktop/host/
+          npm run build --workspace desktop
+          cd desktop
+          npx electron-builder --linux AppImage --x64 --publish never
+          ls -la release
+      - name: The engine after the app quits
+        run: |
+          set -x
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libfuse2
+          image=$(ls desktop/release/Plural-Code-*.AppImage | head -n 1)
+          chmod +x "$image"
+          Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+          export DISPLAY=:99
+          sleep 2
+
+          "$image" --no-sandbox > first.log 2>&1 &
+          runtime=$!
+          for _ in $(seq 1 30); do pgrep -f " daemon --port" >/dev/null && break; sleep 2; done
+          echo "--- after the first start"
+          mount | grep -E "\.mount_" || echo "no AppImage mount"
+          ps -eo pid,ppid,args | grep -E "plural|\.mount_" | grep -v grep || true
+          daemon=$(pgrep -f " daemon --port" | head -n 1)
+          if [ -z "$daemon" ]; then echo "the app did not start a daemon"; cat first.log; exit 1; fi
+          exe=$(readlink "/proc/$daemon/exe")
+          echo "daemon $daemon runs $exe"
+          port=$(tr '\0' ' ' < "/proc/$daemon/cmdline" | sed -E 's/.*--port ([0-9]+).*/\1/')
+          curl -s "http://127.0.0.1:$port/v1/status"; echo
+
+          main=$(pgrep -P "$runtime" | head -n 1)
+          echo "quitting the app: runtime $runtime, main $main"
+          kill -TERM "$main"
+          for _ in $(seq 1 30); do kill -0 "$runtime" 2>/dev/null || break; sleep 1; done
+          sleep 3
+          echo "--- after the app quit"
+          kill -0 "$runtime" 2>/dev/null && echo "the AppImage runtime still runs" || echo "the AppImage runtime ended"
+          mount | grep -E "\.mount_" || echo "no AppImage mount"
+          kill -0 "$daemon" 2>/dev/null && echo "DAEMON ALIVE" || echo "DAEMON GONE"
+          curl -s -m 5 "http://127.0.0.1:$port/v1/status" && echo || echo "STATUS DOES NOT ANSWER"
+          # rooms.py starts a session's host from the folder of the daemon's own executable.
+          beside="$(dirname "$exe")/plural"
+          test -x "$beside" && echo "HOST PROGRAM REACHABLE: $beside" || echo "HOST PROGRAM GONE: $beside"
+          test -x "$beside" && "$beside" --frozen-selftest && echo "HOST PROGRAM RUNS" || echo "HOST PROGRAM DOES NOT RUN"
+
+          echo "--- a second start"
+          "$image" --no-sandbox > second.log 2>&1 &
+          second=$!
+          sleep 25
+          kill -0 "$second" 2>/dev/null && echo "SECOND START UP" || echo "SECOND START EXITED"
+          mount | grep -E "\.mount_" || echo "no AppImage mount"
+          ps -eo pid,ppid,args | grep -E "plural|\.mount_" | grep -v grep || true
+          echo "--- first.log"; tail -n 60 first.log
+          echo "--- second.log"; tail -n 60 second.log
+          pkill -TERM -P "$second" || true
