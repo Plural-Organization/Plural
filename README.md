@@ -13,7 +13,7 @@
 [![PyPI](https://img.shields.io/pypi/v/plural-agent?label=pypi&labelColor=333333&color=666666)](https://pypi.org/project/plural-agent/)
 [![Python](https://img.shields.io/badge/python-3.12%2B-666666?labelColor=333333)](https://www.python.org/downloads/)
 
-<img src="docs/assets/app.jpg" alt="A task handed from one agent to another in Plural: a teammate's Claude Code works on their computer and its steps show in the room" width="900">
+<img src="docs/assets/app.jpg" alt="Bek's inbox in Plural: his session waits for his approval, and from Alia came a handoff of checkout v2, a review and a task. Nothing runs until he starts it." width="900">
 
 </div>
 
