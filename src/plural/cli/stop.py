@@ -1,9 +1,11 @@
+import json
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Any, cast
 
 import typer
 from rich.console import Console
@@ -26,13 +28,21 @@ class Proc:
 
 
 def _base(token: str) -> str:
-    return token.rsplit("/", 1)[-1]
+    return token.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].removesuffix(".exe")
+
+
+def _tokens(command: str) -> list[str]:
+    """The words of a command line. Windows quotes a program path with spaces in it:
+    `"C:\\Program Files\\Plural\\plural.exe" daemon`."""
+    if command.startswith('"') and (end := command.find('"', 1)) > 0:
+        return [command[1:end], *command[end + 1 :].split()]
+    return command.split()
 
 
 def is_plural(command: str) -> bool:
     """Whether a command line is one of Plural's programs: `plural`, `plural-host`, and the daemon
     started from source. Other services (the accounts server) are not."""
-    tokens = command.split()
+    tokens = _tokens(command)
     if not tokens:
         return False
     head = _base(tokens[0])
@@ -48,7 +58,18 @@ def is_daemon(command: str) -> bool:
 
 
 def snapshot() -> list[Proc]:
-    """Every process of this computer, from `ps`."""
+    """Every process of this computer, from `ps` (on Windows, which has none, from CIM)."""
+    if sys.platform == "win32":
+        return from_cim(
+            subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", _CIM],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout
+        )
     out = subprocess.run(
         ["ps", "-axo", "pid=,ppid=,command="],
         stdin=subprocess.DEVNULL,
@@ -62,6 +83,23 @@ def snapshot() -> list[Proc]:
         if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
             found.append(Proc(int(parts[0]), int(parts[1]), parts[2]))
     return found
+
+
+_CIM = (
+    "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine"
+    " | ConvertTo-Json -Compress"
+)
+
+
+def from_cim(text: str) -> list[Proc]:
+    """The processes `Get-CimInstance Win32_Process` listed, as JSON (one is an object, not a
+    list). A process the user may not read has no command line."""
+    listed: Any = json.loads(text or "[]")
+    rows = cast("list[dict[str, Any]]", listed if isinstance(listed, list) else [listed])
+    return [
+        Proc(int(row["ProcessId"]), int(row["ParentProcessId"]), row.get("CommandLine") or "")
+        for row in rows
+    ]
 
 
 def select(
@@ -129,7 +167,7 @@ def stop_daemon() -> int:
     """Ends this data directory's daemon and the rooms it started, quietly. How many went."""
     try:
         found = select(snapshot(), daemon_only=True, me=os.getpid(), daemon=_own_daemon())
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, ValueError, subprocess.CalledProcessError):
         return 0
     terminate([item.pid for item in found])
     return len(found)
@@ -150,7 +188,7 @@ def stop(
     try:
         own = _own_daemon() if daemon_only else None
         found = select(snapshot(), daemon_only=daemon_only, me=os.getpid(), daemon=own)
-    except (OSError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         console.print(f"[red]Could not list processes: {escape(str(error))}[/red]")
         raise typer.Exit(1) from error
     if not found:

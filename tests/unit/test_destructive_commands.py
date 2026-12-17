@@ -11,6 +11,21 @@ from plural.protocol.models import PermissionMode, PolicyAction, Role, ToolRisk
 HOST = direct("p_host", Role.HOST)
 
 DESTROYS = [
+    "cmd /c rd /s /q build",
+    "cmd //c rd /s /q .",
+    "cmd.exe /C del /s /q dist",
+    "powershell -Command Remove-Item -Recurse -Force build",
+    "pwsh -c 'Remove-Item -Recurse x'",
+    'powershell -NoProfile -Command "Get-Date; Remove-Item -Recurse -Force ."',
+    "bash -o pipefail -c 'rm -rf x'",
+    "watch -n 5 rm -rf x",
+    "ionice -c 3 rm -rf x",
+    "busybox rm -rf x",
+    "git switch -f main",
+    "git switch --discard-changes main",
+    "git worktree remove --force ../wt",
+    "rsync -a --delete empty/ ./",
+    "npx rimraf dist",
     "rm -fr build",
     "rm -r -f build",
     "rm -R src",
@@ -90,6 +105,14 @@ DESTROYS = [
 ]
 
 HARMLESS = [
+    "cmd /c dir",
+    "powershell -Command Get-ChildItem",
+    "git switch main",
+    "git switch -c feature",
+    "git worktree remove ../wt",
+    "rsync -a src/ dst/",
+    "bash -o pipefail -c 'ls | wc -l'",
+    "watch -n 5 git status",
     "rm notes.txt",
     "rm -f build/output.o",
     "git status",

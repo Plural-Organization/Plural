@@ -3191,8 +3191,11 @@ class SessionActor:
             self._inbox.put(BriefingReady(ask, "", as_of, "this host cannot write briefings"))
             return
         try:
+            asker = self._state.participants.get(ask.participant_id)
+            # Gone since asking: no one the team's pages may reach unasked.
+            role = asker.role if asker is not None else Role.VIEWER
             written = await self._briefing.write(
-                ask.participant_id,
+                direct(ask.participant_id, role),
                 ask.focus,
                 ask.update,
                 as_of=as_of,

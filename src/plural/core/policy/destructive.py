@@ -36,6 +36,12 @@ _WRAPPERS: Final[dict[str, frozenset[str]]] = {
     "exec": frozenset({"-a"}),
     "caffeinate": frozenset({"-t", "-w"}),
     "stdbuf": frozenset({"-i", "-o", "-e"}),
+    "ionice": frozenset({"-c", "-n", "-p", "-P", "-u", "--class", "--classdata"}),
+    "watch": frozenset({"-n", "--interval"}),
+    "busybox": frozenset(),
+    "npx": frozenset({"-p", "--package"}),
+    "pnpx": frozenset({"-p", "--package"}),
+    "bunx": frozenset({"-p", "--package"}),
     "command": frozenset(),
     "builtin": frozenset(),
     "nohup": frozenset(),
@@ -51,6 +57,8 @@ _WRAPPERS: Final[dict[str, frozenset[str]]] = {
     "!": frozenset(),
 }
 _SHELLS: Final = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+# A shell's options that take a value: in `bash -o pipefail -c "…"`, pipefail is not the script.
+_SHELL_VALUES: Final = frozenset({"-o", "+o", "-O", "+O"})
 _ASSIGNMENT: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _SQL: Final = re.compile(
     r"\b(drop\s+(database|schema|table)|truncate\s+table|delete\s+from\s+\w+\s*(;|$|['\"]))",
@@ -187,7 +195,9 @@ def _git(args: list[str]) -> str | None:
         "--" in tail[:-1] or any(word in {".", ":/", "*"} or word.endswith("/") for word in tail)
     ):
         return DISCARDS
-    if verb == "checkout" and _flag(tail, "f", "--force"):
+    if verb in {"checkout", "switch"} and _flag(tail, "f", "--force", "--discard-changes"):
+        return DISCARDS
+    if verb == "worktree" and tail[:1] == ["remove"] and _flag(tail[1:], "f", "--force"):
         return DISCARDS
     if verb == "stash" and tail[:1] in (["drop"], ["clear"]):
         return DISCARDS
@@ -205,6 +215,27 @@ def _git(args: list[str]) -> str | None:
     return None
 
 
+def _script(args: list[str]) -> str:
+    """The script a shell is given with `-c`: the first word that is neither an option nor an
+    option's value."""
+    rest = iter(args)
+    for word in rest:
+        if word in _SHELL_VALUES:
+            next(rest, None)
+        elif not word.startswith(("-", "+")):
+            return word
+    return ""
+
+
+def _after(lowered: list[str], args: list[str], switches: set[str]) -> str | None:
+    """What `cmd /c` or `powershell -Command` runs: the words after the switch, or None without
+    one."""
+    for index, word in enumerate(lowered):
+        if word in switches:
+            return " ".join(args[index + 1 :])
+    return None
+
+
 def _piece(words: list[str]) -> str | None:
     if not words:
         return None
@@ -215,9 +246,20 @@ def _piece(words: list[str]) -> str | None:
         return destroys(" ".join(args))
     if name in _SHELLS and _flag(args, "c"):
         # `bash -lc "…"`: what it runs is the first word that is not an option.
-        return destroys(next((word for word in args if not word.startswith("-")), ""))
+        return destroys(_script(args))
+    if name == "cmd" and (rest := _after(lowered, args, {"/c", "/k", "//c", "//k"})) is not None:
+        return destroys(rest)
+    if (
+        name in {"powershell", "pwsh"}
+        and (rest := _after(lowered, args, {"-c", "-command", "/c", "/command"})) is not None
+    ):
+        return destroys(rest)
     if name in {"rm", "unlink"}:
         return _rm(args)
+    if name == "rimraf":
+        return DELETES
+    if name == "rsync" and any(word.startswith("--del") for word in args):
+        return DELETES
     if name in {"rmdir", "rd", "del", "erase"} and any(word in {"/s", "/q"} for word in lowered):
         return DELETES
     if name in {"remove-item", "ri"} and any(word.startswith("-r") for word in lowered):

@@ -139,3 +139,20 @@ def test_nothing_running_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
     result = CliRunner().invoke(app, ["stop"])
     assert result.exit_code == 0
     assert "Nothing of Plural is running" in result.output
+
+
+def test_a_windows_command_line_is_read_as_plural() -> None:
+    assert is_plural('"C:\\Program Files\\Plural\\resources\\plural\\plural.exe" daemon --port 1')
+    assert is_daemon('"C:\\Program Files\\Plural\\resources\\plural\\plural.exe" daemon --port 1')
+    assert is_plural("C:\\Users\\a\\plural.exe host")
+    assert not is_plural('"C:\\Program Files\\Git\\bin\\bash.exe" -c plural')
+
+
+def test_the_windows_process_list_is_read_from_cim() -> None:
+    text = (
+        '[{"ProcessId":4,"ParentProcessId":0,"CommandLine":null},'
+        '{"ProcessId":10,"ParentProcessId":4,"CommandLine":"plural.exe daemon"}]'
+    )
+    assert stop_module.from_cim(text) == [Proc(4, 0, ""), Proc(10, 4, "plural.exe daemon")]
+    one = '{"ProcessId":10,"ParentProcessId":4,"CommandLine":"x"}'
+    assert stop_module.from_cim(one) == [Proc(10, 4, "x")]

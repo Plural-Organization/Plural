@@ -124,8 +124,10 @@ class AgentRun:
     def add_notes(self, turn: NotesTurn) -> None:
         self._loop.add_notes(turn)
 
-    async def brief(self, instruction: str, *, cancel: asyncio.Event) -> str:
-        return await self._loop.brief(instruction, cancel=cancel)
+    async def brief(
+        self, instruction: str, *, provenance: Provenance, cancel: asyncio.Event
+    ) -> str:
+        return await self._loop.brief(instruction, provenance=provenance, cancel=cancel)
 
     async def ask(self, question: str, *, history: bool, main: bool, provenance: Provenance) -> str:
         return await self._loop.ask(

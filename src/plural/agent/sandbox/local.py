@@ -286,7 +286,8 @@ async def _collect(
 async def _stop_group(process: asyncio.subprocess.Process) -> None:
     """End the command and everything it started: SIGTERM to its process group, SIGKILL after a
     short grace. The command leads its own session, so a `bash -c` pipeline dies whole."""
-    _kill_tree(process.pid, force=False)
+    # In a thread: on Windows `taskkill` may take seconds, and the host's loop serves everyone.
+    await asyncio.to_thread(_kill_tree, process.pid, force=False)
     with suppress(TimeoutError):
         await asyncio.wait_for(process.wait(), TERMINATE_GRACE_S)
     # The leader may be gone while a child that ignored SIGTERM is not: always finish the group.

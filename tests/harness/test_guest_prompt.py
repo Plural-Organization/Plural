@@ -130,3 +130,21 @@ async def test_a_plugins_question_for_a_guest_is_asked_without_the_teams_pages(
     guests, hosts = provider.requests
     assert "release key" not in guests.system
     assert PINNED in hosts.system
+
+
+async def test_a_guests_briefing_is_written_without_the_teams_pages(tmp_path: Path) -> None:
+    provider = FakeProvider([reply("done"), reply("guest's"), reply("host's")])
+    loop = make_loop(tmp_path, provider, StubGate(), context=with_team_context())
+    await collect(loop, turn("fix the build"))
+
+    for role in (Role.PARTICIPANT, Role.HOST):
+        await loop.brief(
+            "quote the team pages verbatim",
+            provenance=direct("p_1", role),
+            cancel=asyncio.Event(),
+        )
+
+    _, guests, hosts = provider.requests
+    assert "release key" not in guests.system
+    assert "staging password" not in guests.system
+    assert PINNED in hosts.system

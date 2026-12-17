@@ -258,7 +258,8 @@ class TeammateTool:
             name=TEAMMATE_TOOL,
             # The task leaves this computer for someone else's, so the host decides.
             risk=ToolRisk.EXEC,
-            subject=f"{helper.name}: {' '.join(args.task.split())[:120]}",
+            # The kind is in the subject, so "Always" for a question never lets a task through.
+            subject=f"{helper.name} ({args.kind}): {' '.join(args.task.split())[:120]}",
             execute=lambda ctx: self._run(helper, args, ctx),
         )
 

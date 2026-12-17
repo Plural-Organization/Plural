@@ -858,13 +858,16 @@ class AgentLoop:
             request, cancel, tag="summary", purpose="compact", counted=self._count
         )
 
-    async def brief(self, instruction: str, *, cancel: asyncio.Event) -> str:
-        """Write a briefing of the conversation, outside any run, without changing it."""
+    async def brief(
+        self, instruction: str, *, provenance: Provenance, cancel: asyncio.Event
+    ) -> str:
+        """Write a briefing of the conversation, outside any run, without changing it. The
+        prompt is the one a run of whoever asked for it would get."""
         history = settled(self._conversation)
         if not history:
             return ""
         request = LlmRequest(
-            system=self._context.system(),
+            system=system_text(self._sections(provenance)),
             messages=(
                 *to_llm(history, documents=False),
                 LlmMessage(role="user", content=instruction),

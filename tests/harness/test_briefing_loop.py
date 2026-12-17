@@ -8,8 +8,10 @@ from tests.loop_support import StubGate, collect, make_loop, turn
 from plural.agent.context.briefing import briefing_prompt
 from plural.agent.loop.loop import BriefingFailed
 from plural.agent.loop.messages import NotesTurn, notes_message
-from plural.core.provenance import is_guest_originated
+from plural.core.provenance import direct, is_guest_originated
 from plural.protocol.models import Role
+
+HOST = direct("p_host", Role.HOST)
 
 
 def notes(text: str = "alia fixed the login with a retry") -> NotesTurn:
@@ -24,7 +26,7 @@ async def test_a_briefing_is_written_from_the_conversation_and_changes_nothing(
     await collect(loop, turn("fix login"))
     before = list(loop.conversation)
 
-    text = await loop.brief(briefing_prompt(None, None), cancel=asyncio.Event())
+    text = await loop.brief(briefing_prompt(None, None), provenance=HOST, cancel=asyncio.Event())
 
     assert text == "Goal: fix login"
     assert list(loop.conversation) == before
@@ -38,7 +40,7 @@ async def test_the_fast_model_writes_the_briefing_when_there_is_one(tmp_path: Pa
     fast = FakeProvider([reply("<briefing>cheap</briefing>")])
     loop = make_loop(tmp_path, main, StubGate(), helper=fast)
     await collect(loop, turn("fix login"))
-    assert await loop.brief("write it", cancel=asyncio.Event()) == "cheap"
+    assert await loop.brief("write it", provenance=HOST, cancel=asyncio.Event()) == "cheap"
     assert len(main.requests) == 1
 
 
@@ -47,18 +49,18 @@ async def test_the_main_model_takes_over_and_a_failure_is_reported(tmp_path: Pat
     fast = FakeProvider([reply("")])
     loop = make_loop(tmp_path, main, StubGate(), helper=fast)
     await collect(loop, turn("fix login"))
-    assert await loop.brief("write it", cancel=asyncio.Event()) == "main wrote it"
+    assert await loop.brief("write it", provenance=HOST, cancel=asyncio.Event()) == "main wrote it"
 
     broken = FakeProvider([reply("fixed"), use_tool("ls", "c1", path=".")])
     other = make_loop(tmp_path, broken, StubGate())
     await collect(other, turn("fix login"))
     with pytest.raises(BriefingFailed):
-        await other.brief("write it", cancel=asyncio.Event())
+        await other.brief("write it", provenance=HOST, cancel=asyncio.Event())
 
 
 async def test_a_briefing_of_an_empty_conversation_is_empty(tmp_path: Path) -> None:
     loop = make_loop(tmp_path, FakeProvider([]), StubGate())
-    assert await loop.brief("write it", cancel=asyncio.Event()) == ""
+    assert await loop.brief("write it", provenance=HOST, cancel=asyncio.Event()) == ""
 
 
 async def test_a_briefing_is_counted_apart_from_the_run_and_from_compaction(
@@ -67,7 +69,7 @@ async def test_a_briefing_is_counted_apart_from_the_run_and_from_compaction(
     provider = FakeProvider([reply("fixed"), reply("<briefing>x</briefing>")])
     loop = make_loop(tmp_path, provider, StubGate())
     await collect(loop, turn("fix login"))
-    await loop.brief("write it", cancel=asyncio.Event())
+    await loop.brief("write it", provenance=HOST, cancel=asyncio.Event())
     assert [(line.role, line.who) for line in loop.take_spending() if line.who == "briefing"] == [
         ("main", "briefing")
     ]
@@ -164,7 +166,7 @@ async def test_a_briefing_asked_in_the_middle_of_a_tool_round_leaves_the_open_ro
         ]
     )
 
-    await loop.brief("write it", cancel=asyncio.Event())
+    await loop.brief("write it", provenance=HOST, cancel=asyncio.Event())
 
     sent = provider.requests[0].messages
     assert [message.role for message in sent] == ["user", "assistant", "tool", "user"]
