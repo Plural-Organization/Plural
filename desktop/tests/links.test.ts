@@ -20,10 +20,10 @@ test("the sign-in page opens again when the app's page asks for it", () => {
 });
 
 test("a page may ask for Plural's sites and the few others its screens link to, and nothing else", () => {
-  for (const url of ["https://plrl.host/app", "https://docs.plrl.host/x", "https://github.com/Plural-Organization/Plural", "https://t.me/plural", "https://skills.sh/a"]) {
+  for (const url of ["https://plrl.host/app", "https://docs.plrl.host/x", "https://github.com/Plural-Organization/Plural", "https://t.me/plural", "https://skills.sh/a", "https://buy.polar.sh/polar_c_x", "https://polar.sh/plural/portal?customer_session_token=x", "https://sandbox.polar.sh/checkout/x"]) {
     assert.equal(opensOnRequest(url), true, url);
   }
-  for (const url of ["https://accounts.plrl.host.evil.test/link", "https://evil.test/?https://plrl.host/", "http://plrl.host/", "file:///etc/passwd", "javascript:alert(1)", "https://github.com.evil.test/", "", null, 42]) {
+  for (const url of ["https://accounts.plrl.host.evil.test/link", "https://evil.test/?https://plrl.host/", "http://plrl.host/", "file:///etc/passwd", "javascript:alert(1)", "https://github.com.evil.test/", "https://polar.sh.evil.test/", "https://evil.polar.sh/", "", null, 42]) {
     assert.equal(opensOnRequest(url), false, String(url));
   }
 });

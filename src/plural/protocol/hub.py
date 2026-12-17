@@ -131,6 +131,58 @@ class OrganizationView(Model):
     me: OrgMember
 
 
+class BillingInterval(StrEnum):
+    MONTH = "month"
+    YEAR = "year"
+
+
+class AccessSource(StrEnum):
+    """Why an organization has the limits it has (ADR 0042)."""
+
+    FREE = "free"
+    TRIAL = "trial"
+    SUBSCRIPTION = "subscription"
+    # Given by Plural's own people, with no payment.
+    GRANT = "grant"
+
+
+class SubscriptionStatus(StrEnum):
+    ACTIVE = "active"
+    # The last payment failed; access goes on for a few days while it is tried again.
+    PAST_DUE = "past_due"
+
+
+class OrgSubscription(Model):
+    status: SubscriptionStatus
+    interval: BillingInterval
+    # Places paid for. The hub keeps them equal to the number of contributors.
+    units: int = Field(ge=1)
+    current_period_end: AwareDatetime
+    cancel_at_period_end: bool = False
+
+
+class OrgBilling(Model):
+    """What an organization pays for, shown to its owner and admins."""
+
+    # Whether this hub takes payments at all.
+    available: bool
+    source: AccessSource
+    # When that access ends by itself; null when nothing ends it.
+    until: AwareDatetime | None = None
+    contributors: int = Field(ge=0)
+    subscription: OrgSubscription | None = None
+
+
+class CheckoutCreate(HubWrite):
+    interval: BillingInterval
+
+
+class BillingLink(Model):
+    """A page of the payment provider, opened in a browser."""
+
+    url: str = Field(pattern=r"^https://", max_length=4096)
+
+
 class OrganizationCreate(HubWrite):
     name: DisplayName
 
@@ -1460,6 +1512,9 @@ class HubContract(BaseModel):
     organization_create: OrganizationCreate
     organization_page: OrganizationPage
     organization_update: OrganizationUpdate
+    org_billing: OrgBilling
+    checkout_create: CheckoutCreate
+    billing_link: BillingLink
     member: OrgMember
     member_update: MemberUpdate
     member_page: OrgMemberPage

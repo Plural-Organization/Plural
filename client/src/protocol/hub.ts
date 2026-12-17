@@ -12,6 +12,11 @@
 export type GroundKind = "message" | "context" | "connector" | "room" | "person";
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "BillingInterval".
+ */
+export type BillingInterval = "month" | "year";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "JsonValue".
  */
 export type JsonValue = unknown;
@@ -73,6 +78,18 @@ export type InviteRole = "admin" | "member";
  */
 export type AssistantProvider = "anthropic" | "openai";
 /**
+ * Why an organization has the limits it has (ADR 0042).
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "AccessSource".
+ */
+export type AccessSource = "free" | "trial" | "subscription" | "grant";
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "SubscriptionStatus".
+ */
+export type SubscriptionStatus = "active" | "past_due";
+/**
  * This interface was referenced by `HubSchema`'s JSON-Schema
  * via the `definition` "OrgPlan".
  */
@@ -115,12 +132,14 @@ export interface HubSchema {
   attachment: Attachment;
   attachment_data: AttachmentData;
   attachment_upload: AttachmentUpload;
+  billing_link: BillingLink;
   channel: Channel;
   channel_connectors: ChannelConnectors;
   channel_create: ChannelCreate;
   channel_page: ChannelPage;
   channel_update: ChannelUpdate;
   chat_message: ChatMessage;
+  checkout_create: CheckoutCreate;
   connector: Connector;
   connector_call: ConnectorCall;
   connector_call_page: ConnectorCallPage;
@@ -166,6 +185,7 @@ export interface HubSchema {
   message_page: MessagePage;
   org_assistant: OrgAssistant;
   org_assistant_update: OrgAssistantUpdate;
+  org_billing: OrgBilling;
   org_profile_update: OrgProfileUpdate;
   organization: Organization;
   organization_create: OrganizationCreate;
@@ -240,6 +260,15 @@ export interface AttachmentUpload {
   name: string;
   waveform?: number[] | null;
   width?: number | null;
+}
+/**
+ * A page of the payment provider, opened in a browser.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "BillingLink".
+ */
+export interface BillingLink {
+  url: string;
 }
 /**
  * This interface was referenced by `HubSchema`'s JSON-Schema
@@ -548,6 +577,13 @@ export interface Reaction {
    */
   accounts: string[];
   emoji: string;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "CheckoutCreate".
+ */
+export interface CheckoutCreate {
+  interval: BillingInterval;
 }
 /**
  * A service the organization's agents reach through the hub: an MCP server at an address,
@@ -1978,6 +2014,30 @@ export interface OrgAssistantUpdate {
   enabled?: boolean | null;
   model?: string | null;
   provider?: AssistantProvider | null;
+}
+/**
+ * What an organization pays for, shown to its owner and admins.
+ *
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgBilling".
+ */
+export interface OrgBilling {
+  available: boolean;
+  contributors: number;
+  source: AccessSource;
+  subscription: OrgSubscription | null;
+  until: string | null;
+}
+/**
+ * This interface was referenced by `HubSchema`'s JSON-Schema
+ * via the `definition` "OrgSubscription".
+ */
+export interface OrgSubscription {
+  cancel_at_period_end: boolean;
+  current_period_end: string;
+  interval: BillingInterval;
+  status: SubscriptionStatus;
+  units: number;
 }
 /**
  * How a person shows in one organization. Only the fields sent change; all but `name`

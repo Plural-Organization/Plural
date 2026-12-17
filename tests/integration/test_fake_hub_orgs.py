@@ -334,3 +334,17 @@ def test_a_new_organization_starts_with_general() -> None:
     org = hub.org("a_own")
     channels = hub.send("a_own", "GET", f"/v1/orgs/{org}/channels").json()["items"]
     assert [c["name"] for c in channels] == ["general"]
+
+
+def test_a_hub_without_payments_says_which_limits_apply_and_sells_nothing() -> None:
+    hub = Hub()
+    org = hub.org("a_own")
+    hub.add("a_own", org, "a_mem")
+    path = f"/v1/orgs/{org}/billing"
+    found = hub.send("a_own", "GET", path).json()
+    assert (found["available"], found["subscription"]) == (False, None)
+    assert found["source"] in ("free", "trial")
+    assert hub.send("a_mem", "GET", path).status_code == 403
+    reply = hub.send("a_own", "POST", f"{path}/checkout", {"interval": "month"})
+    assert (reply.status_code, reply.json()["error"]["code"]) == (503, "billing_off")
+    assert hub.send("a_mem", "POST", f"{path}/portal").status_code == 403
