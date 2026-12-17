@@ -82,9 +82,6 @@ jobs:
     # No AppImage for arm64: the runtime electron-builder puts in one asks for `libz.so`, a file
     # only a development package installs, so it does not start on an ordinary system.
     needs: hosts
-    # New, and never run before its first tag: a failure here leaves a release without the Linux
-    # app and does not hold back the rest of it.
-    continue-on-error: true
     timeout-minutes: 30
     # It runs `npm ci` and what the packages bring: it may read the repository and nothing more.
     permissions:
@@ -146,9 +143,7 @@ jobs:
             desktop/release/Plural-Code-*.sha256
 
   windows:
-    # The host and the app for Windows, x64. New, so a failure here leaves a release without the
-    # Windows files and does not hold back the rest of it.
-    continue-on-error: true
+    # The host and the app for Windows, x64.
     timeout-minutes: 45
     runs-on: windows-latest
     permissions:
@@ -309,8 +304,6 @@ jobs:
 
   github-release:
     needs: [publish, hosts, mac, linux, windows]
-    # Linux and Windows may fail: the release goes out without their files.
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.hosts.result == 'success' && needs.mac.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
