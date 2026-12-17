@@ -329,6 +329,13 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
             status, refused = await daemon.local("GET", f"{context}?status=deleted")
             assert (status, refused["error"]["code"]) == (400, "bad_request")
 
+            billing = f"/v1/hub/orgs/{org}/billing"
+            status, plan = await daemon.local("GET", billing)
+            assert (status, plan["available"]) == (200, False)
+            for page, body in (("checkout", {"interval": "month"}), ("portal", {})):
+                status, refused = await daemon.local("POST", f"{billing}/{page}", body)
+                assert (status, refused["error"]["code"]) == (503, "billing_off")
+
             # Only what a person does in the app: nothing else, however it is spelled.
             for method, path in (
                 ("GET", "/v1/hub/entitlement/key"),

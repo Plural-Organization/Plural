@@ -125,11 +125,14 @@ function Ask({ title, description, fields = [], submit, danger = false, blocked 
   );
 }
 
-function Invite({ organization, full, limit, onClose }: {
+function Invite({ organization, full, limit, paid, onPlan, onClose }: {
   organization: string;
   /** The plan has no place for one more person who shares. */
   full: boolean;
   limit: number | null;
+  /** On the Team plan, where one more person who shares may be one more to pay for. */
+  paid: boolean;
+  onPlan: () => void;
   onClose: () => void;
 }) {
   const [code, setCode] = useState<string | null>(null);
@@ -151,7 +154,8 @@ function Invite({ organization, full, limit, onClose }: {
               <input type="checkbox" className="size-4 accent-primary" checked={billingRole === "contributor"} disabled={full} onChange={(event) => setWanted(event.target.checked)} />
               {t("Can share sessions")}
             </label>
-            {full && limit !== null ? <p className="text-xs text-muted-foreground">{t("All {limit} places for people who share are taken. They can still watch and ask to write.", { limit })}</p> : null}
+            {full && limit !== null ? <p className="text-xs text-muted-foreground">{t("All {limit} places for people who share are taken. They can still watch and ask to write.", { limit })} <button type="button" className="underline" onClick={onPlan}>{t("See the plan")}</button></p> : null}
+            {paid && billingRole === "contributor" ? <p className="text-xs text-muted-foreground">{t("If the organization has a subscription, each person who shares is added to it.")}</p> : null}
           </div>
         }
       />
@@ -295,7 +299,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     );
   }
   if (ask.kind === "invite") {
-    return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} onClose={close} />;
+    return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} paid={view.organization.plan === "team_pro"} onPlan={() => onAsk({ kind: "settings", section: "plan" })} onClose={close} />;
   }
   if (ask.kind === "members") {
     return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onInvite={() => onAsk({ kind: "invite", organization: view.organization.id })} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;

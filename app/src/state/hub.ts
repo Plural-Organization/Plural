@@ -2,7 +2,7 @@
 // asks again while it is looked at; the last answers are kept for the page's life, so going back to
 // something shows it at once while it is asked again. Nothing is written to disk.
 import { useCallback, useEffect, useState } from "react";
-import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgMember, type SharedRoom } from "@plural/client";
+import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom } from "@plural/client";
 import { shell, type Hosted, type SavedSession } from "~/platform";
 import { signingKey } from "~/shell/keystore";
 import { noteHomes } from "./roomHomes";
@@ -138,6 +138,11 @@ async function loadOrganization(id: string): Promise<Organized> {
 
 export function useOrganization(id: string | null): Polled<Organized> {
   return usePolled("organization", id, () => loadOrganization(id!));
+}
+
+/** The plan and what is paid for; the hub tells only an owner or admin. */
+export function useBilling(organization: string | null): Polled<OrgBilling> {
+  return usePolled("billing", organization, () => hub().billing(organization!));
 }
 
 export type MemberAction = "share" | "unshare" | "admin" | "member" | "owner" | "remove" | "leave" | "agent_writes" | "agent_proposes";

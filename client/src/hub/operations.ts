@@ -1,4 +1,6 @@
 import type {
+  BillingInterval,
+  BillingLink,
   BillingRole,
   Channel,
   Attachment,
@@ -34,6 +36,7 @@ import type {
   InviteSummary,
   OrganizationInvite,
   OrganizationView,
+  OrgBilling,
   OrgMember,
   OrgRole,
   Conversation,
@@ -284,6 +287,28 @@ export function createHub(transport: HubTransport) {
     /** Deletes the organization for good, with everything in it. Only its owner may. */
     deleteOrganization(organization: string): Promise<void> {
       return answer(transport, { method: "DELETE", path: `/v1/orgs/${part(organization)}` });
+    },
+
+    /** The plan and what is paid for. Only an owner or admin may ask. */
+    billing(organization: string): Promise<OrgBilling> {
+      return answer(transport, { method: "GET", path: `/v1/orgs/${part(organization)}/billing` });
+    },
+
+    /** The page where the owner pays for the plan. */
+    startCheckout(organization: string, interval: BillingInterval): Promise<BillingLink> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/orgs/${part(organization)}/billing/checkout`,
+        body: { interval },
+      });
+    },
+
+    /** The page with the owner's card, invoices and cancelling. */
+    billingPortal(organization: string): Promise<BillingLink> {
+      return answer(transport, {
+        method: "POST",
+        path: `/v1/orgs/${part(organization)}/billing/portal`,
+      });
     },
 
     members(organization: string): Promise<OrgMember[]> {
