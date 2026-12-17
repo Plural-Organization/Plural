@@ -26,6 +26,21 @@ describe("room visits", () => {
     expect(currentVisits().recent).toEqual(["b"]);
   });
 
+  it("marks a room finished when its agent stops working, and only then", async () => {
+    const { currentVisits, noteWork } = await import("../src/state/roomVisits");
+    // First met idle: it finished before this computer knew, which is not news.
+    noteWork([["a", false], ["b", true]], 100);
+    expect(currentVisits().finished).toEqual({});
+    // Unknown (host offline) is no finish, and the room is still at work after it.
+    noteWork([["b", null]], 200);
+    expect(currentVisits().finished).toEqual({});
+    noteWork([["b", false]], 300);
+    expect(currentVisits().finished).toEqual({ b: 300 });
+    // Staying idle does not move it.
+    noteWork([["b", false]], 400);
+    expect(currentVisits().finished).toEqual({ b: 300 });
+  });
+
   it("reads back what was kept", async () => {
     const first = await import("../src/state/roomVisits");
     first.visit("x", 10);

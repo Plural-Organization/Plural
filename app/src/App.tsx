@@ -72,8 +72,8 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, Dia
 import { Spinner } from "./components/ui/spinner";
 import { familyOf, forgetBranch, parentOf, useBranchNotes, type Lineage } from "./lib/branches";
 import type { VersionSession } from "./lib/versions";
-import { forgetVisit, seenNow, useVisits, visit } from "./state/roomVisits";
-import { roomState, waitsForMe } from "./lib/roomState";
+import { forgetVisit, noteWork, seenNow, useVisits, visit } from "./state/roomVisits";
+import { roomState, waitsForMe, workObserved } from "./lib/roomState";
 import { RoomSwitcher, type SwitchRoom } from "./components/RoomSwitcher";
 import { agoPhrase, shell, folderName, reason, type Hosted, type SavedSession, type TrayAction } from "./platform";
 
@@ -798,6 +798,13 @@ export function App() {
   }
   // Getting back to a room from the keyboard (ADR 0040): what it is called, its state, and how to open it now.
   const visits = useVisits();
+  // A room "finished, not seen" is one whose agent stopped working after it was last open here; the
+  // sessions this computer is in and the hub's rooms are watched for that moment.
+  useEffect(() => {
+    const listed = new Map(Object.values(organization.data?.rooms ?? {}).flat().map((item) => [item.id, item]));
+    const cardOf = new Map(cards.map((card) => [card.room, card]));
+    noteWork([...new Set([...listed.keys(), ...cardOf.keys()])].map((room) => [room, workObserved(listed.get(room), cardOf.get(room))] as const));
+  }, [cards, organization.data]);
   const roomTarget = (room: string): (SwitchRoom & { go: () => void }) | null => {
     const listed = organization.data ? (organization.data.channels.flatMap((channel) => (organization.data!.rooms[channel.id] ?? []).map((item) => ({ channel, item }))).find(({ item }) => item.id === room) ?? null) : null;
     const running = hosted.find((entry) => entry.room === room);
@@ -811,7 +818,7 @@ export function App() {
       : null;
     if (go === null) return null;
     const title = listed?.item.title ?? (guest ? joinedTitle(guest) : titleOf(room));
-    return { id: room, title: title || t("New session"), hint: listed ? `#${listed.channel.name}` : null, state: roomState(listed?.item, cards.find((card) => card.room === room), visits.seen[room]), go };
+    return { id: room, title: title || t("New session"), hint: listed ? `#${listed.channel.name}` : null, state: roomState(listed?.item, cards.find((card) => card.room === room), visits.seen[room], visits.finished[room]), go };
   };
   const [switching, setSwitching] = useState<{ rooms: (SwitchRoom & { go: () => void })[]; picked: number } | null>(null);
   const switchingNow = useRef(switching);

@@ -60,7 +60,7 @@ export function ChannelRooms({ channel, rooms, members, profiles, me, manages, j
   const [restShown, setRestShown] = useState(false);
   const [moreOf, setMoreOf] = useState<ReadonlySet<string>>(new Set());
   const cardOf = new Map(cards.map((card) => [card.room, card]));
-  const stateOf = (room: SharedRoom) => roomState(room, cardOf.get(room.id), active === room.id ? Date.now() : visits.seen[room.id]);
+  const stateOf = (room: SharedRoom) => roomState(room, cardOf.get(room.id), active === room.id ? Date.now() : visits.seen[room.id], visits.finished[room.id]);
   const nameOf = (account: string) => (account === me ? t("You") : (members.find((member) => member.account_id === account)?.name ?? ""));
 
   const byPerson = new Map<string, Person>();

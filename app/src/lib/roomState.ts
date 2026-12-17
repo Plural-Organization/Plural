@@ -37,23 +37,43 @@ export function changedAt(room: SharedRoom | undefined, card: Card | undefined):
 }
 
 /**
- * `seenAt`: when this person last had it open here, or when this computer first saw it; undefined
- * when neither, which never reads as finished-and-unseen.
+ * Whether the agent in a room is at work: true, false, or null when neither the card nor the hub can
+ * say (the host is offline, the card is still connecting with nothing from the hub).
  */
-export function roomState(room: SharedRoom | undefined, card: Card | undefined, seenAt: number | undefined): RoomState {
-  if (waitsForMe(card)) return "waiting";
+export function busy(room: SharedRoom | undefined, card: Card | undefined): boolean | null {
   // A card that is not connected says nothing about the room; the hub may still know.
   const connected = card !== undefined && card.status !== "offline" && card.status !== "connecting";
-  if (connected) {
-    if (card.status === "running" || card.doing !== null) return "running";
-  } else if (room !== undefined) {
-    // The hub's "waiting" is someone else's question: the agent is held at work, not free.
-    if (room.status === "running" || room.status === "waiting") return "running";
-    if (room.status === "offline" || room.status === "archived") return "offline";
-  } else if (card?.status !== "connecting") {
-    return "offline";
-  }
-  if (seenAt !== undefined && changedAt(room, card) > seenAt) return "done";
+  if (connected) return card.status === "running" || card.doing !== null;
+  if (room === undefined) return card?.status === "connecting" ? false : null;
+  // The hub's "waiting" is someone else's question: the agent is held at work, not free.
+  if (room.status === "running" || room.status === "waiting") return true;
+  if (room.status === "offline" || room.status === "archived") return null;
+  return false;
+}
+
+/**
+ * Whether the agent is at work, for telling when it stops (roomVisits.noteWork): one source per room.
+ * A room this computer is in is told by its card alone; while the card reconnects it says nothing, so
+ * a hub record from mid-run read in that gap cannot make leaving a room look like a finish.
+ */
+export function workObserved(room: SharedRoom | undefined, card: Card | undefined): boolean | null {
+  if (card === undefined) return busy(room, undefined);
+  if (card.status === "offline" || card.status === "connecting") return null;
+  return busy(undefined, card);
+}
+
+/**
+ * `seenAt`: when this person last had it open here, or when this computer first saw it; undefined
+ * when neither, which never reads as finished-and-unseen. `finishedAt`: when this computer last saw
+ * the agent stop working (roomVisits). Only that counts as news: the hub's `updated_at` moves with
+ * every heartbeat of the host and with people coming and going, and is not.
+ */
+export function roomState(room: SharedRoom | undefined, card: Card | undefined, seenAt: number | undefined, finishedAt?: number): RoomState {
+  if (waitsForMe(card)) return "waiting";
+  const working = busy(room, card);
+  if (working === true) return "running";
+  if (working === null) return "offline";
+  if (seenAt !== undefined && finishedAt !== undefined && finishedAt > seenAt) return "done";
   return "idle";
 }
 
