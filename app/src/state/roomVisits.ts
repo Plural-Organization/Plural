@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 const RECENT = "plural.rooms.recent";
 const SEEN = "plural.rooms.seen";
 const SINCE = "plural.rooms.since";
+const FINISHED = "plural.rooms.finished";
 const KEEP = 20;
 // Rooms not looked at for this long are forgotten, so the record does not grow forever.
 const FORGET_MS = 30 * 24 * 60 * 60_000;
@@ -15,6 +16,8 @@ interface Visits {
   seen: Record<string, number>;
   /** When this computer first showed each room: what keeps the "in progress" list in one order. */
   since: Record<string, number>;
+  /** When this computer last saw the agent in each room stop working: what makes a room "finished, not seen". */
+  finished: Record<string, number>;
 }
 
 function numbers(value: unknown): Record<string, number> {
@@ -28,9 +31,10 @@ function read(): Visits {
       recent: Array.isArray(recent) ? recent.filter((room): room is string => typeof room === "string").slice(0, KEEP) : [],
       seen: numbers(JSON.parse(localStorage.getItem(SEEN) ?? "{}")),
       since: numbers(JSON.parse(localStorage.getItem(SINCE) ?? "{}")),
+      finished: numbers(JSON.parse(localStorage.getItem(FINISHED) ?? "{}")),
     };
   } catch {
-    return { recent: [], seen: {}, since: {} };
+    return { recent: [], seen: {}, since: {}, finished: {} };
   }
 }
 
@@ -43,17 +47,19 @@ function save(next: Visits): void {
     localStorage.setItem(RECENT, JSON.stringify(next.recent));
     localStorage.setItem(SEEN, JSON.stringify(next.seen));
     localStorage.setItem(SINCE, JSON.stringify(next.since));
+    localStorage.setItem(FINISHED, JSON.stringify(next.finished));
   } catch {
     // A full or blocked storage only forgets the visits.
   }
   listeners.forEach((listener) => listener());
 }
 
-// Rooms not seen for a while are dropped from both maps, so neither grows without end.
+// Rooms not seen for a while are dropped from every map, so none grows without end.
 function pruned(seen: Record<string, number>, since: Record<string, number>, now: number) {
   const cutoff = now - FORGET_MS;
   const kept = Object.fromEntries(Object.entries(seen).filter(([, at]) => at > cutoff));
-  return { seen: kept, since: Object.fromEntries(Object.entries(since).filter(([room]) => room in kept)) };
+  const within = (map: Record<string, number>) => Object.fromEntries(Object.entries(map).filter(([room]) => room in kept));
+  return { seen: kept, since: within(since), finished: within(visits.finished) };
 }
 
 /** This person opened `room`: it goes first in the recent ones and counts as seen now. */
@@ -77,6 +83,25 @@ export function firstSight(rooms: readonly string[], now = Date.now()): void {
     seen: { ...visits.seen, ...Object.fromEntries(unseen.map((room) => [room, now])) },
     since: { ...visits.since, ...Object.fromEntries(unknown.map((room) => [room, now])) },
   });
+}
+
+// Whether each room was at work when last looked at, this run of the app only: a room first met idle
+// finished before this computer knew of it, which is not news.
+const working = new Map<string, boolean>();
+
+/**
+ * What each room's agent is doing now (true at work, false not, null unknown). A room that was at
+ * work and is not any more finished now. Unknown changes nothing, so a host going offline and coming
+ * back is not a finish.
+ */
+export function noteWork(rooms: readonly (readonly [string, boolean | null])[], now = Date.now()): void {
+  const done: string[] = [];
+  for (const [room, busy] of rooms) {
+    if (busy === null) continue;
+    if (working.get(room) === true && !busy) done.push(room);
+    working.set(room, busy);
+  }
+  if (done.length > 0) save({ ...visits, finished: { ...visits.finished, ...Object.fromEntries(done.map((room) => [room, now])) } });
 }
 
 /** Drops a room from the recent ones, as when this person can no longer go in. */

@@ -148,7 +148,7 @@ export function OrgSidebar({
   const cardOf = new Map(cards.map((card) => [card.room, card]));
   const listed = (data?.channels ?? []).flatMap((channel) => (data?.rooms[channel.id] ?? []).map((room) => ({ channel, room })));
   const hubRoom = new Map(listed.map((item) => [item.room.id, item]));
-  const stateOf = (room: SharedRoom): RoomState => roomState(room, cardOf.get(room.id), active === room.id ? Date.now() : visits.seen[room.id]);
+  const stateOf = (room: SharedRoom): RoomState => roomState(room, cardOf.get(room.id), active === room.id ? Date.now() : visits.seen[room.id], visits.finished[room.id]);
   const noteOf = (state: RoomState, card: Card | undefined, room: SharedRoom | undefined): string | null => {
     if (state === "waiting" && card) return card.approvals.length > 0 ? t("Needs your approval") : card.questions.length > 0 ? t("Has a question") : t("Someone wants to join");
     if (state === "running") return card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : (room?.activity ?? null);
@@ -177,7 +177,7 @@ export function OrgSidebar({
     ...listed.filter((item) => item.room.owner_account_id === me).map((item) => ({ at: since(item.room.id), made: item.room.created_at, row: shared(item) })),
     ...own.map((thread) => {
       const card = cardOf.get(thread.room);
-      const state: RoomState = card ? roomState(undefined, card, active === thread.room ? Date.now() : visits.seen[thread.room]) : thread.running ? "running" : "idle";
+      const state: RoomState = card ? roomState(undefined, card, active === thread.room ? Date.now() : visits.seen[thread.room], visits.finished[thread.room]) : thread.running ? "running" : "idle";
       return {
         at: since(thread.room),
         made: thread.updatedAt,
