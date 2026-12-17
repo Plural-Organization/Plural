@@ -9,7 +9,11 @@ permissions:
 
 jobs:
   appimage:
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -38,7 +42,7 @@ jobs:
         run: |
           set -x
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libfuse2
+          sudo apt-get install -y -qq xvfb libfuse2 || sudo apt-get install -y -qq xvfb libfuse2t64
           image=$(ls desktop/release/Plural-Code-*.AppImage | head -n 1)
           chmod +x "$image"
           Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
@@ -56,10 +60,11 @@ jobs:
           exe=$(readlink "/proc/$daemon/exe")
           echo "daemon $daemon runs $exe"
           port=$(tr '\0' ' ' < "/proc/$daemon/cmdline" | sed -E 's/.*--port ([0-9]+).*/\1/')
-          curl -s "http://127.0.0.1:$port/v1/status"; echo
+          for _ in $(seq 1 30); do curl -s -m 2 "http://127.0.0.1:$port/v1/status" && break; sleep 1; done; echo
 
-          main=$(pgrep -P "$runtime" | head -n 1)
-          echo "quitting the app: runtime $runtime, main $main"
+          # The AppImage runtime forks the FUSE server and execs the app in its own pid.
+          main=$runtime
+          echo "quitting the app: main $main"
           kill -TERM "$main"
           for _ in $(seq 1 30); do kill -0 "$runtime" 2>/dev/null || break; sleep 1; done
           sleep 3
@@ -82,4 +87,13 @@ jobs:
           ps -eo pid,ppid,args | grep -E "plural|\.mount_" | grep -v grep || true
           echo "--- first.log"; tail -n 60 first.log
           echo "--- second.log"; tail -n 60 second.log
-          pkill -TERM -P "$second" || true
+          kill -TERM "$second" || true
+          sleep 8
+
+          echo "--- with the sandbox, as a person starts it"
+          "$image" > third.log 2>&1 &
+          third=$!
+          sleep 20
+          kill -0 "$third" 2>/dev/null && echo "SANDBOXED START UP" || echo "SANDBOXED START EXITED"
+          tail -n 30 third.log
+          kill -TERM "$third" || true
