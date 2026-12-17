@@ -200,7 +200,7 @@ export function ChannelRooms({ channel, rooms, members, profiles, me, manages, j
           <button type="button" aria-expanded={restShown} onClick={() => setRestShown((shown) => !shown)} className="flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-start hover:bg-accent/60">
             <span className="flex -space-x-1.5">
               {rest.slice(0, 5).map((member) => (
-                <PersonAvatar key={member.account_id} profile={profiles[member.account_id]} account={member.account_id} name={member.name} size={20} className="ring-2 ring-background" />
+                <PersonAvatar key={member.account_id} profile={profiles[member.account_id]} account={member.account_id} name={member.name} size={20} className="rounded-full ring-2 ring-(--ring-bg)" />
               ))}
             </span>
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t("{count} not active", { count: String(rest.length) })}</span>
