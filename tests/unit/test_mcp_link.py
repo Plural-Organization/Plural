@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+from tests.system_env import unix_only
 from websockets.asyncio.server import ServerConnection, serve
 
 from plural.host.chat_import import label
@@ -99,6 +100,7 @@ async def test_the_host_connects_again_when_the_gateway_drops_it() -> None:
     assert len(fake.hellos) == 2
 
 
+@unix_only
 def test_the_secret_is_made_once_and_kept_private(tmp_path: Path) -> None:
     first = load_or_create_secret(tmp_path / "state")
     assert load_or_create_secret(tmp_path / "state") == first

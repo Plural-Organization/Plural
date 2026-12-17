@@ -29,7 +29,11 @@ def answer(
     question = state.questions.get(question_id)
     if question is None:
         raise NotFound("that question is no longer open")
-    if participant.id != question.asked_of and participant.role is not Role.HOST:
+    if question.everyone:
+        # A viewer watches; the room's question is for the people who work in it.
+        if participant.role is Role.VIEWER:
+            raise Forbidden("a viewer does not answer the agent")
+    elif participant.id != question.asked_of and participant.role is not Role.HOST:
         raise Forbidden("the agent asked someone else")
     if answers is None:
         return QuestionAnswered(question_id=question_id, answered_by=participant.id, skipped=True)

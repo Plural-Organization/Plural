@@ -25,7 +25,9 @@ The host can name an **approver**: a participant who may answer tool-call approv
   - an approver answers a tool call with `once` or `reject` only;
   - an approver never answers an approval that their own prompt started, so nobody approves their own run;
   - `always` and `block` make a rule, and rules are changed only by the host;
-  - a folder outside the session is answered by the host, who is asked every time.
+  - a folder outside the session is answered by the host, who is asked every time;
+  - a command that cannot be undone (`git reset --hard`, `git push --force`) is answered by the host, since 0.4.13:
+    the approval says `host_only`, and an approver is not shown it.
 - The first answer wins, from the host or an approver. The other gets `not_found`, because the approval is
   gone.
 - A person stops being an approver when they lose the right to write or leave the session.

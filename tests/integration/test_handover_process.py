@@ -11,6 +11,7 @@ from typing import IO, Any
 
 import pytest
 from tests.e2e.support import CLIENT, RelayServer, Watcher
+from tests.system_env import BARE_ENV
 
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.daemon.rooms import RoomError, Rooms
@@ -29,7 +30,7 @@ def start(tmp: Path, who: str, *args: str, relay: str) -> subprocess.Popen[str]:
     environment = {
         "PLURAL_DATA_DIR": str(tmp / f"data_{who}"),
         "PLURAL_PROVIDER": "fake",
-        "PATH": "/usr/bin:/bin",
+        **BARE_ENV,
         "HOME": str(tmp),
     }
     return subprocess.Popen(

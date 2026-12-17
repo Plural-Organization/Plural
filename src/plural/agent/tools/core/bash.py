@@ -1,18 +1,26 @@
 import asyncio
 import os
 import subprocess
+import sys
 from dataclasses import dataclass
 from typing import Final
 
 from pydantic import Field
 
-from plural.agent.sandbox.base import Backgrounds, Job
+from plural.agent.sandbox.base import Backgrounds, Job, NoBash
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
 from plural.agent.tools.streaming import LineStream
 from plural.agent.tools.truncation import truncate_tail
 from plural.protocol.models import ToolRisk
 
 SAFE_ENV_KEYS: Final = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "USER", "SHELL", "TMPDIR")
+# What a program on Windows needs to start at all and to find the person's folders: where the
+# system is, which files run, and where home, settings and temporary files are. None is a secret.
+WINDOWS_ENV_KEYS: Final = (
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "USERNAME",
+    "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
+    "PROGRAMFILES(X86)", "TEMP", "TMP", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+)  # fmt: skip
 # How many commands may run on in the background at once; past that a slow command is stopped.
 MAX_BACKGROUND: Final = 8
 
@@ -26,7 +34,10 @@ _reading_login_path: asyncio.Future[str | None] | None = None
 
 
 def login_path(shell: str | None = None, *, timeout: float = LOGIN_PATH_TIMEOUT_S) -> str | None:
-    """The login shell's PATH, or None when it cannot be read in time."""
+    """The login shell's PATH, or None when it cannot be read in time. Windows has no login
+    shell: there the PATH of the host is the person's own already."""
+    if sys.platform == "win32":
+        return None
     shell = shell or os.environ.get("SHELL") or "/bin/sh"
     try:
         done = subprocess.run(
@@ -66,7 +77,8 @@ async def settle_login_path() -> None:
 
 
 def sandbox_env() -> dict[str, str]:
-    env = {key: value for key in SAFE_ENV_KEYS if (value := os.environ.get(key)) is not None}
+    keys = (*SAFE_ENV_KEYS, *WINDOWS_ENV_KEYS) if sys.platform == "win32" else SAFE_ENV_KEYS
+    env = {key: value for key in keys if (value := os.environ.get(key)) is not None}
     if _login_path:
         env["PATH"] = _login_path
     return env
@@ -187,12 +199,15 @@ class BashTool(TypedTool[BashArgs]):
                 f"{MAX_BACKGROUND} commands already run in the background; stop one with bash_kill"
             )
         stream = LineStream(ctx.emit)
-        job = await backend.start(
-            args.command,
-            cwd=ctx.workspace.root,
-            env=sandbox_env(),
-            on_output=None if args.run_in_background else stream.feed,
-        )
+        try:
+            job = await backend.start(
+                args.command,
+                cwd=ctx.workspace.root,
+                env=sandbox_env(),
+                on_output=None if args.run_in_background else stream.feed,
+            )
+        except NoBash as error:
+            raise ToolError(str(error)) from error
         try:
             ended = not args.run_in_background and await job.wait(args.timeout_s)
         except asyncio.CancelledError:
@@ -229,6 +244,8 @@ class BashTool(TypedTool[BashArgs]):
                 timeout=args.timeout_s,
                 on_output=stream.feed,
             )
+        except NoBash as error:
+            raise ToolError(str(error)) from error
         finally:
             stream.flush()
         body = _body(result.output, result.omitted_bytes, ctx)
@@ -275,7 +292,11 @@ class BashOutputTool(TypedTool[BashOutputArgs]):
             status, failed = f"[exit {code}]", code != 0
         else:
             status, failed = f"[{args.id} is still running]", False
-        return ToolResult(f"{body}\n{status}" if body else status, is_error=failed)
+        return ToolResult(
+            f"{body}\n{status}" if body else status,
+            is_error=failed,
+            waiting=not shell.job.done,
+        )
 
 
 class BashKillArgs(ToolArgs):

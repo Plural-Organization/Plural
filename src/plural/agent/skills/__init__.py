@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from plural.agent.prompts import tag
 from plural.protocol.models import SkillHit, SkillScope, SkillView
+from plural.security.private import owner_only
 from plural.security.secrets import is_denied_path
 
 SKILL_FILE: Final = "SKILL.md"
@@ -388,7 +389,7 @@ def _write_pins(path: Path, pins: dict[str, str]) -> None:
             "w", encoding="utf-8", dir=path.parent, delete=False
         ) as file:
             temporary = file.name
-            os.fchmod(file.fileno(), 0o600)
+            owner_only(file.fileno())
             json.dump({"on": dict(sorted(pins.items()))}, file, indent=2)
         os.replace(temporary, path)
         temporary = None

@@ -4,7 +4,6 @@
 read back out: the catalog says only that one is set.
 """
 
-import fcntl
 import json
 import os
 from collections.abc import Generator
@@ -14,6 +13,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError
 
 from plural.bridge.registry import Provider
+from plural.security.locks import lock as take_lock
 
 MAX_VALUE_CHARS = 4096
 
@@ -108,7 +108,7 @@ class BridgeConfig:
         made by the daemon never undoes one made from the command line."""
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with open(self.path.with_suffix(".lock"), "wb") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            take_lock(lock)
             self._saved = self._load()
             yield
 

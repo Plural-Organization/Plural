@@ -2,13 +2,15 @@
 
 import asyncio
 import json
-import shutil
 from dataclasses import dataclass
 from typing import Final, cast
 from urllib.error import URLError
 from urllib.request import urlopen
 
 from pydantic import BaseModel, ConfigDict, ValidationError
+
+from plural.agent.providers.cli.launch import CannotStart, command
+from plural.security.programs import find
 
 CLI_TIMEOUT_S: Final = 10.0
 LOCAL_TIMEOUT_S: Final = 1.0
@@ -33,19 +35,19 @@ _LOCAL: Final[tuple[tuple[str, str, str, str], ...]] = (
 
 async def _run(binary: str, *args: str) -> tuple[int, str] | None:
     """The exit code and output of a CLI, or None if it is missing or does not answer."""
-    path = shutil.which(binary)
+    path = find(binary)
     if path is None:
         return None
     try:
         process = await asyncio.create_subprocess_exec(
-            path,
+            *command(path),
             *args,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
         out, _ = await asyncio.wait_for(process.communicate(), CLI_TIMEOUT_S)
-    except (OSError, TimeoutError):
+    except (OSError, TimeoutError, CannotStart):
         return None
     return process.returncode or 0, out.decode(errors="replace")
 

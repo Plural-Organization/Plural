@@ -263,6 +263,8 @@ class ApprovalView(Model):
     suggested_patterns: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
     folder: FolderAccess | None = None
+    # It cannot be undone, so an approver the host named does not answer it (ADR 0018).
+    host_only: bool = False
 
 
 class PolicyRuleView(Model):
@@ -648,6 +650,9 @@ class QuestionView(Model):
     asked_of: str
     items: tuple[QuestionItem, ...] = Field(min_length=1, max_length=QUESTION_ITEMS)
     asked_at: datetime
+    # Put to the whole room: anyone who may prompt answers, and the first answer stands.
+    # `asked_of` is then the person whose prompt the agent is working on.
+    everyone: bool = False
 
 
 class HelperView(Model):
@@ -672,12 +677,22 @@ class DelegationOutcome(StrEnum):
     EXPIRED = "expired"
 
 
+class DelegationKind(StrEnum):
+    """What a teammate's agent is asked for. A task may change things on their computer, under their
+    own approvals; a question is answered by reading only."""
+
+    TASK = "task"
+    QUESTION = "question"
+
+
 class DelegationView(Model):
-    """A task the host's agent handed to a teammate's agent, until it comes back."""
+    """A task the host's agent handed to a teammate's agent, or a question it asked it, until the
+    report comes back."""
 
     id: str
     to: str
     task: str
+    kind: DelegationKind = DelegationKind.TASK
     status: DelegationStatus = DelegationStatus.WAITING
     requested_at: datetime
 

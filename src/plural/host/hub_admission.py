@@ -26,6 +26,7 @@ from plural.protocol.hub import RoomAccess, RoomAccessRequest, RoomPassClaims
 from plural.security.accounts_key import AccountsKey
 from plural.security.entitlement import InvalidEntitlement
 from plural.security.identity import normalize_url, room_join_message, verify_signature
+from plural.security.private import owner_only
 from plural.security.replay import ReplayGuard
 
 log = structlog.get_logger(__name__)
@@ -142,7 +143,7 @@ class HubAdmission:
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", dir=self._writers.parent, delete=False
         ) as file:
-            os.fchmod(file.fileno(), 0o600)
+            owner_only(file.fileno())
             json.dump({name: people for name, people in sorted(kept.items()) if people}, file)
         os.replace(file.name, self._writers)
 

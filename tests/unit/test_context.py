@@ -1,10 +1,13 @@
 from datetime import date
 from pathlib import Path
 
+from tests.system_env import unix_only
+
 from plural.agent.context.context import ContextBuilder, Environment
 from plural.agent.tools.registry import builtin_tools
 
 
+@unix_only
 def test_system_prompt_describes_the_room_environment_and_project() -> None:
     environment = Environment(
         workspace=Path("/work/app"),

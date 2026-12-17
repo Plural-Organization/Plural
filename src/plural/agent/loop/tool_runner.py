@@ -286,6 +286,12 @@ class ToolRunner:
             return workspace
         if is_denied_path(folder) or is_credential_store(folder):
             return GateResult(allowed=False, reason=f"{folder} is protected")
+        if provenance.read_only:
+            # A question from someone else's room, put here by this host's own app: its answer
+            # goes back there, and nobody watches this room to be asked.
+            return GateResult(
+                allowed=False, reason=f"{folder} is outside the folder this question is about"
+            )
         if not reach.write and not is_guest_originated(provenance):
             return workspace.granting(folder, write=reach.write)
         answer = await self._gate.ask_folder(

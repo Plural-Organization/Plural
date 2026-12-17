@@ -2,6 +2,7 @@
 // opens and again whenever the organization's event stream says the context changed.
 import { useCallback, useEffect, useState } from "react";
 import type { ChatMessage, ContextEntry, ContextHit, ContextRevision, ContextStatus } from "@plural/client";
+import { wordsOf } from "~/lib/stickers";
 import { hub } from "./hub";
 
 export type ContextScope = { organization: string } | { channel: string };
@@ -132,8 +133,9 @@ export const idempotency = once;
 
 /** A message as a page: its first line names it, and its pictures and files come along. */
 export function pageFrom(message: ChatMessage): { title: string; body: string } {
-  const first = message.body.split("\n").find((line) => line.trim() !== "")?.trim() ?? "";
+  const text = wordsOf(message.body);
+  const first = text.split("\n").find((line) => line.trim() !== "")?.trim() ?? "";
   const title = first.replace(/^#+\s*/, "").replace(/[*_`~]/g, "").slice(0, 80);
   const files = message.attachments.map((item) => (item.kind === "image" ? `![${item.name}](plural-attachment:${item.id})` : `[📎 ${item.name}](plural-attachment:${item.id})`));
-  return { title, body: [message.body.trim(), ...files].filter((part) => part !== "").join("\n\n") };
+  return { title, body: [text.trim(), ...files].filter((part) => part !== "").join("\n\n") };
 }

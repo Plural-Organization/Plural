@@ -192,7 +192,7 @@ class PromptCliProvider(CliProvider):
     ) -> AsyncIterator[LlmEvent]:
         try:
             process = await asyncio.create_subprocess_exec(
-                self._cli,
+                *self._cli,
                 *call.argv,
                 cwd=run_dir,
                 stdin=asyncio.subprocess.PIPE

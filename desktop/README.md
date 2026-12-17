@@ -38,6 +38,30 @@ This is needed once. Only if both fail, remove the quarantine flag in Terminal a
 xattr -dr com.apple.quarantine /Applications/Plural.app
 ```
 
+### Linux
+
+- x64, Debian and Ubuntu: [Plural-Code-amd64.deb](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-amd64.deb)
+- arm64, Debian and Ubuntu: [Plural-Code-arm64.deb](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-arm64.deb)
+- x64, any distribution: [Plural-Code-x86_64.AppImage](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-x86_64.AppImage)
+
+```sh
+sudo apt install ./Plural-Code-amd64.deb   # then start Plural from the menu, or run plural-code
+```
+
+The AppImage needs no install: make it executable (`chmod +x`) and run it. On Ubuntu 24.04 and newer an AppImage is not allowed to start its sandbox, so use the `.deb` there.
+
+Not on Linux yet: the app does not update itself (install the newer package over the old one), "Open in editor" is missing, and voice needs a Whisper key, since on-device speech is a macOS service.
+
+### Windows
+
+- x64: [Plural-Code-x64.exe](https://github.com/Plural-Organization/Plural/releases/latest/download/Plural-Code-x64.exe)
+
+Run the installer; it installs for your user and needs no administrator. The app carries Plural's engine. The installer is not signed yet, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**.
+
+The agent runs its commands in bash, which Windows does not have. Install [Git for Windows](https://git-scm.com/download/win), which brings one, or name a `bash.exe` in the `PLURAL_BASH` environment variable. The bash that starts WSL is not used: it would run commands in another system.
+
+Not on Windows yet: the app does not update itself (run the newer installer), "Open in editor" is missing, and voice needs a Whisper key.
+
 ## Feature tour
 
 ### Start or join a session

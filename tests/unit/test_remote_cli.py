@@ -47,6 +47,7 @@ def test_the_whole_home_folder_is_not_a_project(
 ) -> None:
     (tmp_path / "home" / "me").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(tmp_path / "home" / "me"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home" / "me"))
     with pytest.raises(RemoteStoreError, match="home folder"):
         RemoteStore(tmp_path / "data").allow(tmp_path / folder)
 

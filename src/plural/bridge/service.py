@@ -6,7 +6,6 @@ when the network drops and stops for good when the service refuses the credentia
 """
 
 import asyncio
-import fcntl
 import json
 import os
 from collections.abc import Callable
@@ -26,6 +25,8 @@ from plural.bridge.registry import Provider, Registry
 from plural.bridge.store import BridgeStore
 from plural.protocol.commands import ClientInfo
 from plural.protocol.running import RunningRoom
+from plural.security.locks import lock
+from plural.security.processes import alive
 
 log = structlog.get_logger(__name__)
 
@@ -198,7 +199,7 @@ class BridgeService:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             handle = open(path, "wb")  # noqa: SIM115 - held for as long as this process runs
             try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock(handle, wait=False)
             except OSError:
                 handle.close()
                 return False
@@ -270,7 +271,8 @@ class BridgeService:
         try:
             saved = json.loads((self._dir / "bridge" / "status.json").read_text(encoding="utf-8"))
             pid = int(saved["pid"])
-            os.kill(pid, 0)
+            if not alive(pid):
+                return {}
             found = saved["providers"].get(provider_id)
             return cast(dict[str, object], found) if isinstance(found, dict) else {}
         except (OSError, ValueError, KeyError, TypeError):

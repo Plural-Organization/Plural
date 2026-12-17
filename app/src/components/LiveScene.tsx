@@ -3,6 +3,7 @@
 // come from CSS (see .live-* in index.css) and differ for light and dark.
 import type { LiveKind } from "~/lib/wallpapers";
 import { cn } from "~/lib/utils";
+import { DotsScene, PhaseScene } from "./NewScenes";
 import { SymbolsScene } from "./SymbolsScene";
 
 /** Light swooshes across the sky, the way a 2000s desktop drew them. */
@@ -31,6 +32,8 @@ function Ribbons() {
 /** `still` holds the scene in place: behind a chat it is a picture, not a film. */
 export function LiveScene({ kind, still = false }: { kind: LiveKind; still?: boolean }) {
   if (kind === "symbols") return <SymbolsScene still={still} />;
+  if (kind === "dots") return <DotsScene still={still} />;
+  if (kind === "phase") return <PhaseScene still={still} />;
   if (kind === "aero") {
     return (
       <div className={cn("live-scene live-aero absolute inset-0", still && "live-still")}>

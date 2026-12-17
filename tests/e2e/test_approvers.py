@@ -157,3 +157,27 @@ async def test_an_approver_who_loses_the_right_to_write_can_no_longer_answer(roo
     assert await refused(bek.client.send(answer)) is ErrorCode.FORBIDDEN
     await owner.client.send(ApprovalRespond(approval_id=asked.id, decision=ApprovalDecision.REJECT))
     await owner.next(RunEnded)
+
+
+async def test_a_destructive_command_waits_for_the_host_and_not_an_approver(
+    tmp_path: Path,
+) -> None:
+    provider = FakeProvider([use_tool("bash", "c1", command="git reset --hard"), reply("kept")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        alia = await session.guest("Alia")
+        bek = await session.guest("Bek")
+        assert bek.client.projection.me is not None
+        bek_id = bek.client.projection.me.id
+        await owner.client.send(ApproverSet(participant_id=bek_id, enabled=True))
+        await bek.next(ApproverChanged)
+        await alia.client.send(PromptSubmit(text="clean up"))
+
+        asked = (await bek.next(ApprovalRequested)).approval
+        assert asked.host_only
+        once = ApprovalRespond(approval_id=asked.id, decision=ApprovalDecision.ONCE)
+        assert await refused(bek.client.send(once)) is ErrorCode.FORBIDDEN
+
+        no = ApprovalRespond(approval_id=asked.id, decision=ApprovalDecision.REJECT)
+        await owner.client.send(no)
+        await owner.next(RunEnded)

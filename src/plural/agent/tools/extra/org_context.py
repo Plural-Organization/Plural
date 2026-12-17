@@ -322,7 +322,9 @@ class ContextProposeTool(TypedTool[ProposeArgs]):
             "person takes it in or declines it, and records this room as where it came from. "
             "Where an admin lets your owner's agents write a channel's context, it goes in at once."
         ),
-        risk=ToolRisk.READ,
+        # It sends text to the hub, and may put a page in at once: a change, so plan mode and a
+        # run that may only read refuse it, and a guest's run asks the host.
+        risk=ToolRisk.WRITE,
         args_model=ProposeArgs,
         guidelines=(
             "When the people in the room settle a decision, a convention or a fact the next agent "

@@ -1,6 +1,6 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, shell, systemPreferences } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, shell, systemPreferences, webFrameMain } from "electron";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
@@ -8,7 +8,7 @@ import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from 
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
-import { isSignInUrl } from "./links";
+import { isSignInUrl, opensOnRequest } from "./links";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
@@ -25,18 +25,22 @@ const DEV_URL = process.env["PLURAL_GUI_DEV_URL"];
 const own = (url: string): boolean => (DEV_URL ? url.startsWith(DEV_URL) : url.startsWith("file://"));
 
 // Opened from the Dock, the app gets launchd's short PATH; the installer puts plural here.
-const extra = [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
-process.env["PATH"] = [...(process.env["PATH"] ?? "").split(":").filter(Boolean), ...extra.filter((dir) => !(process.env["PATH"] ?? "").includes(dir))].join(":");
+// Not on Windows: its PATH is split by semicolons and holds colons, and these folders are not there.
+if (process.platform !== "win32") {
+  const extra = [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  process.env["PATH"] = [...(process.env["PATH"] ?? "").split(":").filter(Boolean), ...extra.filter((dir) => !(process.env["PATH"] ?? "").includes(dir))].join(":");
+}
 // While developing in the Plural repository (this app is its desktop/ folder, or PLURAL_REPO
 // names another checkout), the app uses that checkout's engine, which has the newest protocol;
 // installed, it uses plural from PATH. An engine path left by the app this one updated from
 // may be gone, so it is dropped before anything reads it.
 if (keptHostCommand(process.env["PLURAL_HOST_CMD"], existsSync) === undefined) delete process.env["PLURAL_HOST_CMD"];
-const repoHost = join(process.env["PLURAL_REPO"] ?? join(__dirname, "..", ".."), ".venv", "bin", "plural");
+const onWindows = process.platform === "win32";
+const repoHost = join(process.env["PLURAL_REPO"] ?? join(__dirname, "..", ".."), ".venv", ...(onWindows ? ["Scripts", "plural.exe"] : ["bin", "plural"]));
 if (!process.env["PLURAL_HOST_CMD"] && existsSync(repoHost)) process.env["PLURAL_HOST_CMD"] = repoHost;
 // The installed app carries its own engine (the frozen plural of the same release), so a download is all a person needs.
 // Something the person set, or the checkout above, wins; an app built without one falls back to plural from PATH.
-const bundledHost = join(process.resourcesPath, "plural", "plural");
+const bundledHost = join(process.resourcesPath, "plural", onWindows ? "plural.exe" : "plural");
 if (app.isPackaged && !process.env["PLURAL_HOST_CMD"] && existsSync(bundledHost)) process.env["PLURAL_HOST_CMD"] = bundledHost;
 const usesBundledHost = process.env["PLURAL_HOST_CMD"] === bundledHost;
 // Updating itself (update.ts): only the installed app on a Mac, which knows where its own bundle is.
@@ -182,6 +186,14 @@ function createWindow(): BrowserWindow {
   // the sandboxed one the site built from the agent's files is written into.
   window.webContents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame && !/^https?:/.test(event.url) && event.url !== "about:blank" && event.url !== new URL("assets/canvas-frame.html", window.webContents.getURL()).href) event.preventDefault();
+  });
+  // A page that does not load in a frame leaves the frame blank and tells the app's page nothing: a
+  // site that forbids being shown inside another page (X-Frame-Options, frame-ancestors) is the usual
+  // case. The page is told the address and the reason's number, so the preview says so.
+  window.webContents.on("did-fail-load", (_event, code, _description, url, isMainFrame, processId, routingId) => {
+    // Only a frame of the app's own page: one inside the previewed site (an ad, a widget) is that site's business.
+    const own = webFrameMain.fromId(processId, routingId)?.parent === window.webContents.mainFrame;
+    if (own && !isMainFrame && /^https?:/.test(url) && code !== -3) window.webContents.send("plural:frame-failed", url, code);
   });
   // Development aid: PLURAL_GUI_CAPTURE=<file.png> saves what the window shows a few seconds in.
   const capture = process.env["PLURAL_GUI_CAPTURE"];
@@ -421,7 +433,7 @@ ipcMain.handle("plural:image-open", async (_event, name: unknown, data: unknown)
   // The default viewer for a picture: Preview on a Mac.
   return shell.openPath(path);
 });
-ipcMain.handle("plural:open-url", (_event, url: string) => (/^https:\/\/(t\.me|plrl\.host|github\.com|skills\.sh|docs\.plrl\.host)\//.test(url) ? shell.openExternal(url) : undefined));
+ipcMain.handle("plural:open-url", (_event, url: string) => (opensOnRequest(url) ? shell.openExternal(url) : undefined));
 const login = new Login();
 // The installer as it was released with this version of the app, not whatever `main` holds today, installing the
 // engine of the same version.

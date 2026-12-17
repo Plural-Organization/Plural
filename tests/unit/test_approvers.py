@@ -83,6 +83,15 @@ def test_an_approver_cannot_make_a_rule(decision: ApprovalDecision) -> None:
         answer(state, BEK, decision)
 
 
+def test_only_the_host_answers_a_command_that_cannot_be_undone() -> None:
+    asking = approval(ALIA).model_copy(update={"host_only": True})
+    state = room(BEK.id, asking=asking)
+    for decision in (ApprovalDecision.ONCE, ApprovalDecision.REJECT):
+        with pytest.raises(Forbidden, match="cannot be undone"):
+            answer(state, BEK, decision)
+    answer(state, HOST, ApprovalDecision.ONCE)
+
+
 def test_an_approver_cannot_approve_their_own_prompt() -> None:
     state = room(BEK.id, asking=approval(BEK))
     with pytest.raises(Forbidden, match="your own"):

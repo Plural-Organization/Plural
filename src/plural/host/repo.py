@@ -19,6 +19,9 @@ async def _git(root: Path, *args: str) -> str | None:
             "-C",
             str(root),
             *args,
+            # Never the host's own input: that is its control channel, and on Windows a child
+            # cannot even be started with it while the host waits to read from it.
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )

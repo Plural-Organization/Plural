@@ -167,9 +167,25 @@ def test_the_organizations_pages_are_read_without_asking_in_every_mode() -> None
     """They had no rule, so each search asked the host, in auto mode too."""
     for mode in PermissionMode:
         policy = Policy().with_mode(mode)
-        for name in ("context_search", "context_read", "context_propose", "channel_read"):
+        for name in ("context_search", "context_read", "channel_read"):
             call = ToolInvocation(name=name, risk=ToolRisk.READ, subject="deploy freeze")
             assert evaluate(policy, call, HOST).action is PolicyAction.ALLOW, (mode, name)
+
+
+def test_suggesting_a_page_is_a_change() -> None:
+    """It sends text to the hub and, where an admin let the owner's agents write, puts a page in
+    at once. The host's own run does it unasked; plan mode and a run that may only read do not."""
+    from plural.agent.tools.extra.org_context import ContextProposeTool
+
+    assert ContextProposeTool.spec.risk is ToolRisk.WRITE
+    call = ToolInvocation(name="context_propose", risk=ToolRisk.WRITE, subject="Deploy freeze")
+    for mode in PermissionMode:
+        decision = evaluate(Policy().with_mode(mode), call, HOST)
+        expected = PolicyAction.DENY if mode is PermissionMode.PLAN else PolicyAction.ALLOW
+        assert decision.action is expected, mode
+    reading = HOST.model_copy(update={"read_only": True})
+    assert evaluate(Policy(), call, reading).action is PolicyAction.DENY
+    assert evaluate(Policy(), call, GUEST).action is PolicyAction.ASK
 
 
 def test_a_guests_run_asks_before_it_reads_the_team() -> None:
@@ -177,7 +193,8 @@ def test_a_guests_run_asks_before_it_reads_the_team() -> None:
     read through the host's agent unless the host says yes, or trusts them."""
     trusting = Policy().with_trusted(frozenset({"p_alia"}))
     for name in ("context_search", "context_read", "context_propose", "channel_read"):
-        call = ToolInvocation(name=name, risk=ToolRisk.READ, subject="deploy freeze")
+        risk = ToolRisk.WRITE if name == "context_propose" else ToolRisk.READ
+        call = ToolInvocation(name=name, risk=risk, subject="deploy freeze")
         for mode in (PermissionMode.DEFAULT, PermissionMode.AUTO):
             decision = evaluate(Policy().with_mode(mode), call, GUEST)
             assert (decision.action, decision.reason) == (

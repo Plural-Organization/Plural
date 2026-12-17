@@ -2,7 +2,6 @@
 which folders they may work in. The daemon and `plural remote` both change it, so every change
 reads, edits and writes under a lock, and every check reads it again."""
 
-import fcntl
 import os
 import secrets
 from collections.abc import Callable, Generator
@@ -12,6 +11,8 @@ from pathlib import Path
 from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
+
+from plural.security.locks import lock
 
 FOLDER: Final = "remote"
 OFFER_TTL: Final = timedelta(minutes=5)
@@ -295,7 +296,7 @@ class RemoteStore:
         self._folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         descriptor = os.open(self._folder / "lock", os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            lock(descriptor)
             yield
         finally:
             os.close(descriptor)

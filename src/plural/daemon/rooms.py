@@ -1,7 +1,6 @@
 import asyncio
 import json
 import os
-import shutil
 import socket
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -15,6 +14,7 @@ import structlog
 
 from plural.host.control import AgentConfig
 from plural.protocol.hub import RoomVisibility
+from plural.security.programs import find
 
 log = structlog.get_logger(__name__)
 
@@ -61,11 +61,21 @@ def free_port() -> int:
 
 def host_command() -> list[str]:
     """How to run the host: `PLURAL_HOST_CMD`, else the `plural` installed beside us."""
-    configured = os.environ.get("PLURAL_HOST_CMD")
+    configured = (os.environ.get("PLURAL_HOST_CMD") or "").strip()
     if configured:
-        return configured.split()
-    beside = Path(sys.executable).parent / "plural"
-    return [str(beside)] if beside.exists() else [shutil.which("plural") or "plural"]
+        # One program when a file is there, though its path holds a space ("Program Files").
+        return [configured] if Path(configured).is_file() else configured.split()
+    # On Windows the program beside us is `plural.exe`.
+    beside = Path(sys.executable).parent / ("plural.exe" if sys.platform == "win32" else "plural")
+    if beside.exists():
+        return [str(beside)]
+    # On Windows `which` looks in the current folder before PATH, and a program found there
+    # would be whatever a project brought: only one named in full by PATH is taken.
+    found = find("plural")
+    if sys.platform != "win32":
+        return [found or "plural"]
+    # A bare name would be looked for in the current folder when it is started.
+    return [found or str(beside)]
 
 
 class HostControl:

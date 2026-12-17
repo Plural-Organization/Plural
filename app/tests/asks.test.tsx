@@ -41,7 +41,7 @@ test("a long option and its description are shown whole, as radio rows", () => {
 test("an approval offers going ahead last, with a lasting no set apart first", () => {
   const html = render({
     ...base,
-    approvals: { a1: { id: "a1", call: { name: "bash", subject: "npm test", args: {}, risk: "exec" }, folder: null, warnings: [], timeout_at: new Date(Date.now() + 60_000).toISOString(), provenance: { initiator_id: "p_me", initiator_role: "host" } } },
+    approvals: { a1: { id: "a1", call: { name: "bash", subject: "npm test", args: {}, risk: "exec" }, folder: null, suggested_patterns: ["npm test*"], warnings: [], timeout_at: new Date(Date.now() + 60_000).toISOString(), provenance: { initiator_id: "p_me", initiator_role: "host" } } },
   });
   const order = ["Block", "For the session", "Reject", "Allow once"].map((label) => html.indexOf(`>${label}<`));
   expect(order.every((at) => at > 0)).toBe(true);

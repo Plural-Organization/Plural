@@ -4,7 +4,14 @@ from pathlib import Path
 from typing import Final
 
 from plural.agent.loop.gate import FolderResult, GateResult
-from plural.core.policy.engine import PLAN_MODE, Policy, ToolInvocation, evaluate, run_limit
+from plural.core.policy.engine import (
+    PLAN_MODE,
+    Policy,
+    ToolInvocation,
+    evaluate,
+    run_limit,
+    team_content_unasked,
+)
 from plural.core.policy.rejections import RejectionLedger
 from plural.core.policy.rules import RuleSet
 from plural.core.ports import Clock, IdGenerator
@@ -70,6 +77,9 @@ class HostPolicyGate:
     def turn_limit(self, *, usage: Usage, provenance: Provenance) -> str | None:
         return run_limit(self._policy, usage, provenance)
 
+    def team_content(self, provenance: Provenance) -> bool:
+        return team_content_unasked(self._policy, provenance)
+
     async def ask_folder(
         self, call: ToolCallView, *, folder: Path, write: bool, provenance: Provenance
     ) -> FolderResult:
@@ -124,7 +134,11 @@ class HostPolicyGate:
             provenance=provenance,
             timeout_at=self._clock.now() + self._timeout,
             suggested_patterns=decision.suggested_patterns,
-            warnings=() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",),
+            host_only=decision.destructive,
+            warnings=(
+                *((f"Asked in every mode: {decision.reason}.",) if decision.destructive else ()),
+                *(() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",)),
+            ),
         )
         waiter = self._registry.open(approval.id)
         self._inbox.put(ApprovalNeeded(approval))

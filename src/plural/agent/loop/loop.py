@@ -17,7 +17,7 @@ from plural.agent.context.compaction import (
     with_files,
 )
 from plural.agent.context.context import ContextBuilder, system_text
-from plural.agent.context.meter import Sections, context_parts, estimate_tokens, signature
+from plural.agent.context.meter import Sections, context_parts, estimate_tokens
 from plural.agent.context.telemetry import RequestDump, hit_rate
 from plural.agent.context.trimming import trimmed
 from plural.agent.loop.events import (
@@ -51,6 +51,7 @@ from plural.agent.loop.messages import (
     to_llm,
 )
 from plural.agent.loop.models import Models
+from plural.agent.loop.repeats import CIRCLING, Repeats
 from plural.agent.loop.tool_runner import ToolRunner
 from plural.agent.prompts import prompt
 from plural.agent.providers.base import (
@@ -79,6 +80,7 @@ from plural.core.ports import IdGenerator
 from plural.core.provenance import merge
 from plural.protocol.models import (
     ContextPart,
+    ContextPartKind,
     Origin,
     Provenance,
     Role,
@@ -94,11 +96,20 @@ log = structlog.get_logger(__name__)
 # How often in a row a run reminds the model that it stopped at a promise; a turn with tool
 # calls starts the count again, so a model that keeps going is never cut off by an old count.
 MAX_NUDGES = 2
+REPEATED = "the same tool calls kept giving the same results"
 NUDGE = (
     "Your last answer had no tool calls, so nothing ran: saying a call was made does not make "
     "it. Put each call you need in tool_calls now, with its name and args. If the work is "
     "already done, give your final answer with no tool calls."
 )
+# What a run out of turns is asked for, so that it ends on words and not between two calls.
+WRAP_UP = (
+    "This run has used all the steps it is allowed, so no more tool calls will run. Give your "
+    "final answer now, with no tool calls: what you did, what you found, what is left to do, "
+    "and what the next step would be. Do not say a thing is done or works unless a result "
+    "above shows it."
+)
+OUT_OF_TURNS = "Not executed: the run is out of steps"
 # A short reply that ends on what the model is about to do: "I'll read pages.py next."
 _PROMISE = re.compile(
     r"(?:^|[.!?:\n]\s*)(?:I['’]ll|I will|I am going to|I['’]m going to|Let me|Next,? I|"
@@ -463,13 +474,13 @@ class AgentLoop:
         self._usage = Usage()
         self.spend("main", "", Usage(), uses=1)
         self._gate.begin_run()
-        self._prompt = (self._context.sections(), self._tools.schemas())
+        self._prompt = (self._sections(provenance), self._tools.schemas())
         self._revision = self._tools.revision
         self._compaction_failed = False
         self._verify_compaction = False
         recovering = False
         nudges = 0
-        recent: deque[str] = deque(maxlen=self._limits.repeat_limit)
+        repeats = Repeats(self._limits.repeat_limit)
         try:
             for _ in range(self._limits.max_turns):
                 if self._should_compact():
@@ -527,14 +538,20 @@ class AgentLoop:
                         return
                     continue
                 ended: list[ToolResult] = []
+                circling: list[bool] = []
                 async for event in self._run_tools(
-                    assistant.tool_calls, provenance, cancel, recent
+                    assistant.tool_calls, provenance, cancel, repeats, circling
                 ):
                     if isinstance(event, ToolEnd):
                         ended.append(event.result)
                     yield event
                     if isinstance(event, RunEnd):
                         return
+                if circling:
+                    # Said once, after the results it is about, and the run goes on: a model
+                    # told that it is circling usually finds another way.
+                    log.info("agent.circling", calls=[c.name for c in assistant.tool_calls])
+                    self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=CIRCLING))
                 if fresh := self._declare_loaded_tools():
                     yield ToolsLoaded(fresh)
                 # Tools that all ask to terminate hand the turn back without another model call.
@@ -568,10 +585,56 @@ class AgentLoop:
                 for message in queued:
                     provenance = merge(provenance, message.provenance)
                     self._append_prompt(message)
+                if queued:
+                    # A guest's prompt that joined the run makes it a guest's from here on.
+                    self._prompt = (self._sections(provenance), self._prompt[1])
+            async for event in self._wrap_up(cancel):
+                yield event
+            if cancel.is_set():
+                yield RunEnd(RunEndReason.ABORTED, self._usage)
+                return
             yield RunEnd(RunEndReason.LIMIT, self._usage, "max turns reached")
         finally:
             self._prompt = None
             self._settle()
+
+    def _sections(self, provenance: Provenance) -> Sections:
+        """The system prompt's parts for a run of this provenance.
+
+        The team's pinned pages and the channel's chat are left out of a run the host would be
+        asked about before it read them with a tool: in the prompt they would reach a guest
+        with no call to ask about, by a prompt as simple as "repeat your instructions". Such a
+        run still has the tools, which ask."""
+        sections = self._context.sections()
+        if self._gate.team_content(provenance):
+            return sections
+        return tuple(part for part in sections if part[0] is not ContextPartKind.ORG_CONTEXT)
+
+    async def _wrap_up(self, cancel: asyncio.Event) -> AsyncIterator[AgentEvent]:
+        """One last model call when a run is out of turns, for an account of where it stands.
+
+        Without it the run stops between two tool calls and whoever asked is left with nothing
+        to read. The tools stay declared, so the prompt is the one the provider has cached,
+        but nothing the model calls here is run. A provider that fails now changes nothing:
+        the run ends on its limit either way.
+        """
+        self._conversation.append(NotesTurn(source=HARNESS_SOURCE, text=WRAP_UP))
+        turn = _Turn(self._ids.new("m_"))
+        yield MessageStart(turn.message_id)
+        try:
+            async for event in self._model_turn(turn, cancel):
+                yield event
+        except ProviderError as error:
+            log.warning("agent.wrap_up_failed", error=str(error))
+        assistant = turn.assistant()
+        if assistant.text or assistant.tool_calls:
+            self._conversation.append(assistant)
+        yield MessageEnd(turn.message_id, assistant.text, "".join(turn.thinking))
+        for call in assistant.tool_calls:
+            start, end = self._runner.skip(call, OUT_OF_TURNS)
+            self._answer(call, end.result)
+            yield start
+            yield end
 
     def _append_prompt(self, prompt: UserTurn) -> None:
         """A prompt, after the room's chat it came with, as its own note."""
@@ -629,16 +692,14 @@ class AgentLoop:
         calls: Sequence[ToolCallRequest],
         provenance: Provenance,
         cancel: asyncio.Event,
-        recent: deque[str],
+        repeats: Repeats,
+        circling: list[bool],
     ) -> AsyncIterator[AgentEvent]:
         """Run a turn's tool calls and record their results. A `RunEnd` is the last event when
-        the run must stop here: the same call repeated too often, or the run was cancelled."""
+        the run must stop here: it went on circling after it was told, or it was cancelled.
+        `circling` gets an item when the calls made a first full circle, for the caller to tell
+        the model."""
         for group in self._runner.groups(calls):
-            for call in group:
-                recent.append(signature(call))
-                if len(recent) == recent.maxlen and len(set(recent)) == 1:
-                    yield RunEnd(RunEndReason.LIMIT, self._usage, "repeated identical tool call")
-                    return
             results: dict[str, ToolResult] = {}
             async for event in self._runner.run_group(group, provenance, cancel):
                 if isinstance(event, ToolEnd):
@@ -654,6 +715,19 @@ class AgentLoop:
             if cancel.is_set():
                 yield RunEnd(RunEndReason.ABORTED, self._usage)
                 return
+            for call in group:
+                if call.id not in results:
+                    continue
+                match repeats.saw(call, results[call.id]):
+                    case "stop" if circling:
+                        pass  # the same turn: the model has not read the warning yet
+                    case "stop":
+                        yield RunEnd(RunEndReason.LIMIT, self._usage, REPEATED)
+                        return
+                    case "warn":
+                        circling.append(True)
+                    case "fine":
+                        pass
 
     def _declare_loaded_tools(self) -> tuple[str, ...]:
         """Tools loaded this turn are declared from the next model call on; their names."""
@@ -784,13 +858,16 @@ class AgentLoop:
             request, cancel, tag="summary", purpose="compact", counted=self._count
         )
 
-    async def brief(self, instruction: str, *, cancel: asyncio.Event) -> str:
-        """Write a briefing of the conversation, outside any run, without changing it."""
+    async def brief(
+        self, instruction: str, *, provenance: Provenance, cancel: asyncio.Event
+    ) -> str:
+        """Write a briefing of the conversation, outside any run, without changing it. The
+        prompt is the one a run of whoever asked for it would get."""
         history = settled(self._conversation)
         if not history:
             return ""
         request = LlmRequest(
-            system=self._context.system(),
+            system=system_text(self._sections(provenance)),
             messages=(
                 *to_llm(history, documents=False),
                 LlmMessage(role="user", content=instruction),
@@ -805,12 +882,21 @@ class AgentLoop:
             raise BriefingFailed(str(error)) from error
         return text
 
-    async def ask(self, question: str, *, history: bool, main: bool, cancel: asyncio.Event) -> str:
-        """Answer one question outside any run, without changing the conversation."""
+    async def ask(
+        self,
+        question: str,
+        *,
+        history: bool,
+        main: bool,
+        provenance: Provenance,
+        cancel: asyncio.Event,
+    ) -> str:
+        """Answer one question outside any run, without changing the conversation. The prompt
+        is the one a run of whoever asks would get."""
         documents = main and self.sees_documents
         past = to_llm(settled(self._conversation), documents=documents) if history else ()
         request = LlmRequest(
-            system=self._context.system(),
+            system=system_text(self._sections(provenance)),
             messages=(*past, LlmMessage(role="user", content=question + ASIDE)),
             tools=self._tools.schemas(),
         )

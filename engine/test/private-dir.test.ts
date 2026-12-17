@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeDir, ensurePrivateDir } from "../src/private-dir";
 
+// These stand a Unix socket in for the daemon, or check file modes: Windows has a door file, with its own tests.
+const ON_WINDOWS = process.platform === "win32";
+
 let root = "";
 const mode = (path: string) => statSync(path).mode & 0o777;
 
@@ -12,7 +15,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-describe("folders of a person's secrets", () => {
+describe.skipIf(ON_WINDOWS)("folders of a person's secrets", () => {
   test("a missing folder is made private, with the folders above it that were missing", () => {
     const target = join(root, ".plural", "state");
     ensurePrivateDir(target);

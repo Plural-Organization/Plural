@@ -2,14 +2,15 @@
 models it offers, and finding its binary."""
 
 import asyncio
-import shutil
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import ClassVar
 
 from plural.agent.providers.base import LlmEvent, LlmRequest, ProviderError
+from plural.agent.providers.cli.launch import CannotStart, command
 from plural.agent.providers.preset import CliAdapter, Preset
+from plural.security.programs import find
 
 
 class CliProvider(ABC):
@@ -36,12 +37,17 @@ class CliProvider(ABC):
     supports_documents: ClassVar[bool] = False
 
     def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
-        path = cli or shutil.which(self.binary)
+        path = cli or find(self.binary)
         if path is None:
             raise ProviderError(
                 f"{self.label} is not installed: {self.install}, then {self.login}."
             )
-        self._cli = path
+        try:
+            # The program and what goes before its arguments: more than one word only for an
+            # npm launcher on Windows, which is started as `node` and its script.
+            self._cli = tuple(command(path))
+        except CannotStart as error:
+            raise ProviderError(f"{self.label} cannot be started: {error}") from error
         self._model = model or (self.models[0] if self.models else "")
         self._workspace = workspace
 

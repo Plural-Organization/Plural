@@ -28,7 +28,12 @@ from plural.protocol.events import (
     ToolEnded,
     ToolOutput,
 )
-from plural.protocol.models import ApprovalDecision, DelegationOutcome, GuestAgent
+from plural.protocol.models import (
+    ApprovalDecision,
+    DelegationKind,
+    DelegationOutcome,
+    GuestAgent,
+)
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Watcher, running_session
 
@@ -86,6 +91,93 @@ async def test_only_the_person_asked_or_the_host_answers(tmp_path: Path) -> None
             await other.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
         await owner.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
         assert (await asker.next(QuestionAnswered)).answered_by == owner.client.projection.me_id
+
+
+async def test_the_agent_is_told_who_answered(tmp_path: Path) -> None:
+    provider = FakeProvider([use_tool("ask_user", "c1", questions=QUESTIONS), reply("ok")])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        asker = await session.guest("Aigerim")
+        await asker.client.send(PromptSubmit(text="add a cache"))
+        asked = (await asker.next(QuestionAsked)).question
+        await asker.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
+        await owner.next(RunEnded)
+        # Her word, under her name: not "the person", and not the host's.
+        assert "A guest, Aigerim, answered:" in provider.requests[1].messages[-1].content
+
+
+async def test_the_agent_asks_a_person_it_names(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [use_tool("ask_user", "c1", questions=QUESTIONS, to="dauren"), reply("ok")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        asker = await session.guest("Aigerim")
+        named = await session.guest("Dauren")
+        await asker.client.send(PromptSubmit(text="add a cache"))
+        asked = (await named.next(QuestionAsked)).question
+        assert (asked.asked_of, asked.everyone) == (named.client.projection.me_id, False)
+        # The one who sent the prompt was not asked, so it is not hers to answer.
+        with pytest.raises(CommandRejected):
+            await asker.client.send(QuestionAnswer(question_id=asked.id, answers=("Redis",)))
+        await named.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
+        await owner.next(RunEnded)
+        assert "A guest, Dauren, answered:" in provider.requests[1].messages[-1].content
+
+
+async def test_a_question_for_everyone_takes_the_first_answer(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [use_tool("ask_user", "c1", questions=QUESTIONS, to="everyone"), reply("ok")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        other = await session.guest("Dauren")
+        await owner.client.send(PromptSubmit(text="add a cache"))
+        asked = (await other.next(QuestionAsked)).question
+        assert asked.everyone
+        await other.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
+        await owner.next(RunEnded)
+        assert "A guest, Dauren, answered:" in provider.requests[1].messages[-1].content
+        # It is closed: a second answer has nothing to answer.
+        with pytest.raises(CommandRejected):
+            await owner.client.send(QuestionAnswer(question_id=asked.id, answers=("Redis",)))
+
+
+async def test_consent_asked_of_the_host_is_not_the_guests_to_give(tmp_path: Path) -> None:
+    """A guest asks for something to be deleted; the agent asks the host. The guest who asked
+    cannot answer for the host, and the agent is told it was the host who did."""
+    provider = FakeProvider(
+        [use_tool("ask_user", "c1", questions=QUESTIONS, to="host"), reply("ok")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Fil")
+        await guest.client.send(PromptSubmit(text="delete the attachments folder"))
+        asked = (await guest.next(QuestionAsked)).question
+        assert asked.asked_of == owner.client.projection.me_id
+        with pytest.raises(CommandRejected, match="asked someone else"):
+            await guest.client.send(QuestionAnswer(question_id=asked.id, answers=("Redis",)))
+        await owner.client.send(QuestionAnswer(question_id=asked.id, answers=("SQLite",)))
+        await owner.next(RunEnded)
+        answer = provider.requests[1].messages[-1].content
+        assert "The host, " in answer
+        assert "A guest" not in answer
+
+
+async def test_a_name_nobody_in_the_room_has_tells_the_agent_who_is_here(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [use_tool("ask_user", "c1", questions=QUESTIONS, to="Timur"), reply("ok")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await session.guest("Aigerim")
+        await owner.client.send(PromptSubmit(text="add a cache"))
+        ended = await owner.next(ToolEnded)
+        assert not ended.ok
+        assert "Timur is not in the room" in ended.output
+        assert "Aigerim" in ended.output
+        await owner.next(RunEnded)
+        assert not any(isinstance(event, QuestionAsked) for event in owner.events)
 
 
 async def test_a_skipped_question_tells_the_agent_to_use_its_judgment(tmp_path: Path) -> None:
@@ -148,6 +240,74 @@ async def test_a_teammates_agent_takes_a_task_and_reports_back(tmp_path: Path) -
         assert "42 tests passed." in ended.output
         live = [event.chunk for event in owner.events if isinstance(event, ToolOutput)]
         assert any("xcodebuild test" in chunk for chunk in live)
+        await owner.next(RunEnded)
+
+
+async def test_a_question_reaches_the_teammate_marked_as_a_question(tmp_path: Path) -> None:
+    provider = FakeProvider([])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Aigerim")
+        await lend(guest)
+        provider.enqueue(
+            use_tool(
+                "teammate",
+                "c1",
+                person="Aigerim",
+                task="Which table holds refresh tokens?",
+                kind="question",
+            ),
+            reply("It is auth_sessions."),
+        )
+        await owner.client.send(PromptSubmit(text="where are refresh tokens kept"))
+        await approve(owner)
+
+        asked = (await guest.next(DelegationRequested)).delegation
+        assert (asked.kind, asked.task) == (
+            DelegationKind.QUESTION,
+            "Which table holds refresh tokens?",
+        )
+        await guest.client.send(DelegationFinish(delegation_id=asked.id, report="auth_sessions"))
+        ended = await owner.next(ToolEnded)
+        assert ended.ok
+        assert "auth_sessions" in ended.output
+        await owner.next(RunEnded)
+
+
+async def test_a_task_is_a_task_unless_the_agent_says_question(tmp_path: Path) -> None:
+    provider = FakeProvider([])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Aigerim")
+        await lend(guest)
+        provider.enqueue(
+            use_tool("teammate", "c1", person="Aigerim", task="Run the tests"), reply("ok")
+        )
+        await owner.client.send(PromptSubmit(text="check"))
+        await approve(owner)
+        task = (await guest.next(DelegationRequested)).delegation
+        assert task.kind is DelegationKind.TASK
+        await guest.client.send(DelegationFinish(delegation_id=task.id, declined=True))
+        await owner.next(RunEnded)
+
+
+async def test_a_declined_question_says_question(tmp_path: Path) -> None:
+    provider = FakeProvider([])
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Aigerim")
+        await lend(guest)
+        provider.enqueue(
+            use_tool("teammate", "c1", person="Aigerim", task="Why?", kind="question"),
+            reply("I will look myself."),
+        )
+        await owner.client.send(PromptSubmit(text="ask her"))
+        await approve(owner)
+        asked = (await guest.next(DelegationRequested)).delegation
+        await guest.client.send(DelegationFinish(delegation_id=asked.id, declined=True))
+        ended = await owner.next(ToolEnded)
+        assert not ended.ok
+        assert "turned the question down" in ended.output
         await owner.next(RunEnded)
 
 

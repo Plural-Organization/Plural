@@ -91,6 +91,9 @@ class PromptSubmit(Model):
     attachments: tuple[str, ...] = ()
     delivery: Delivery = Delivery.NOW
     client_request_id: str | None = Field(default=None, max_length=64)
+    # The run this prompt starts may only read (`Provenance.read_only`): a way to ask for less,
+    # so anyone who may prompt may set it. Refused where the prompt would wait as a proposal.
+    read_only: bool = False
 
 
 class ChatSend(Model):

@@ -8,7 +8,7 @@ from plural.agent.loop.loop import AgentLoop
 from plural.agent.loop.messages import PLUGIN_SOURCE, Message, NotesTurn, UserTurn
 from plural.agent.providers.base import LLMProvider
 from plural.host.inbox import AgentOutput, Inbox
-from plural.protocol.models import RunEndReason, Span
+from plural.protocol.models import Provenance, RunEndReason, Span
 
 log = structlog.get_logger(__name__)
 
@@ -124,11 +124,19 @@ class AgentRun:
     def add_notes(self, turn: NotesTurn) -> None:
         self._loop.add_notes(turn)
 
-    async def brief(self, instruction: str, *, cancel: asyncio.Event) -> str:
-        return await self._loop.brief(instruction, cancel=cancel)
+    async def brief(
+        self, instruction: str, *, provenance: Provenance, cancel: asyncio.Event
+    ) -> str:
+        return await self._loop.brief(instruction, provenance=provenance, cancel=cancel)
 
-    async def ask(self, question: str, *, history: bool, main: bool) -> str:
-        return await self._loop.ask(question, history=history, main=main, cancel=asyncio.Event())
+    async def ask(self, question: str, *, history: bool, main: bool, provenance: Provenance) -> str:
+        return await self._loop.ask(
+            question,
+            history=history,
+            main=main,
+            provenance=provenance,
+            cancel=asyncio.Event(),
+        )
 
     def cancel_pending(self, prompt_id: str) -> bool:
         return self._loop.cancel_pending(prompt_id)

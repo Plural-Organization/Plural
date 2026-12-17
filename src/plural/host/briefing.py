@@ -8,6 +8,7 @@ from plural.host.agent_run import AgentRun
 from plural.host.ledger import ChangeLedger
 from plural.host.repo import git_branch, git_dirty, git_head, repo_facts
 from plural.protocol.commands import MAX_BRIEFING_CHARS
+from plural.protocol.models import Provenance
 
 MAX_FILES = 30
 TRUNCATED = "\n[the briefing was cut here to fit the size limit]"
@@ -72,7 +73,7 @@ class BriefingService:
 
     async def write(
         self,
-        requester: str,
+        requester: Provenance,
         focus: str | None,
         update: bool,
         *,
@@ -80,9 +81,11 @@ class BriefingService:
         when: datetime,
         cancel: asyncio.Event,
     ) -> str:
-        earlier = self._earlier.get(requester) if update else None
+        earlier = self._earlier.get(requester.initiator_id) if update else None
         narrative = self._scrub(
-            await self._agent.brief(briefing_prompt(focus, earlier), cancel=cancel)
+            await self._agent.brief(
+                briefing_prompt(focus, earlier), provenance=requester, cancel=cancel
+            )
         )
         repo = await repo_facts(self._workspace)
         branch, head, dirty = await asyncio.gather(
@@ -95,7 +98,7 @@ class BriefingService:
             dirty=dirty,
             files=self._ledger.files(),
         )
-        self._earlier[requester] = narrative
+        self._earlier[requester.initiator_id] = narrative
         return self._scrub(
             assemble(self._owner, when, as_of, facts, narrative, update=earlier is not None)
         )

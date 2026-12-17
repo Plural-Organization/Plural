@@ -15,6 +15,7 @@ from openai.types.chat import (
 from openai.types.chat.chat_completion_chunk import ChoiceDelta, ChoiceDeltaToolCall
 from pydantic import JsonValue
 
+from plural.agent.providers.arguments import read_arguments
 from plural.agent.providers.base import (
     ContextOverflow,
     Effort,
@@ -56,8 +57,8 @@ class _PendingCall:
     def request(self) -> ToolCallRequest:
         raw = "".join(self.arguments) or "{}"
         try:
-            args = json.loads(raw)
-        except json.JSONDecodeError as error:
+            args = read_arguments(raw)
+        except ValueError as error:
             return ToolCallRequest(id=self.id, name=self.name, parse_error=f"invalid JSON: {error}")
         if not isinstance(args, dict):
             return ToolCallRequest(

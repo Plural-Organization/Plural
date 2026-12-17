@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 
 from plural.bridge.config import BridgeConfig, ConfigError
 from plural.bridge.model import Answer, Incoming, Notice, Person, Place, Pressed
@@ -93,6 +94,7 @@ def test_the_catalog_describes_a_provider_and_never_returns_a_secret(tmp_path: P
     assert "s3cret-value" not in str(bridges.catalog())
 
 
+@unix_only
 def test_the_config_file_is_private_and_a_blank_secret_keeps_the_saved_one(tmp_path: Path) -> None:
     config = BridgeConfig(tmp_path)
     config.save(QUIET, {"token": "keep-me"})

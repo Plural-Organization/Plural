@@ -1,10 +1,11 @@
 import json
+import os
 import re
 from collections.abc import Iterable, Mapping
 from fnmatch import fnmatchcase
 from functools import cache
 from itertools import pairwise
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Final, cast
 
 from pydantic import BaseModel
@@ -115,26 +116,69 @@ CREDENTIAL_STORES: Final = tuple(
         ".config/google-chrome",
         ".config/chromium",
         ".config/BraveSoftware",
+        # Windows keeps the same things under AppData.
+        "_netrc",
+        "AppData/Roaming/GitHub CLI",
+        "AppData/Roaming/gcloud",
+        "AppData/Roaming/op",
+        "AppData/Roaming/npm/etc",
+        "AppData/Roaming/Mozilla",
+        "AppData/Local/Mozilla",
+        "AppData/Local/Google/Chrome/User Data",
+        "AppData/Local/Microsoft/Edge/User Data",
+        "AppData/Local/BraveSoftware",
+        "AppData/Local/Packages",
+        "AppData/Local/1Password",
+        "AppData/Local/Microsoft/Credentials",
+        "AppData/Roaming/Microsoft/Credentials",
+        "AppData/Local/Microsoft/Vault",
+        "AppData/Roaming/Microsoft/Vault",
+        "AppData/Roaming/Microsoft/Protect",
+        "AppData/Roaming/Microsoft/Crypto",
+        "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
     )
 )
+# The two halves of AppData can be moved off the home folder; where they are now is in these.
+_APPDATA_ROOTS: Final = (("APPDATA", "appdata/roaming/"), ("LOCALAPPDATA", "appdata/local/"))
+
+
+def windows_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
+    """The parts of a path as Windows opens them. It drops dots and spaces from the end of a
+    name, so `.envrc ` and `.git.` are `.envrc` and `.git` there, and a check of the name as
+    written would let through a file it is meant to stop."""
+    return tuple(part.rstrip(". ") or part for part in parts)
+
+
+def names_a_stream(parts: tuple[str, ...]) -> bool:
+    """Whether a path on Windows names a stream of a file (`.env::$DATA`), which opens the file
+    under a name no rule knows. The first part may hold a colon: it is the drive."""
+    return any(":" in part for part in parts[1:])
+
+
+def _as_written(path: PurePath) -> tuple[str, ...]:
+    parts = tuple(part.casefold() for part in path.parts)
+    return windows_parts(parts) if isinstance(path, PureWindowsPath) else parts
 
 
 def is_denied_path(path: PurePath) -> bool:
     # Matched without case: macOS opens `.ENV` and `.git/CONFIG` as `.env` and `.git/config`.
-    parts = tuple(part.casefold() for part in path.parts)
+    parts = _as_written(path)
+    if isinstance(path, PureWindowsPath) and names_a_stream(parts):
+        return True
     if DENIED_DIRECTORIES.intersection(parts):
         return True
     name = parts[-1] if parts else ""
     if name.startswith(".env.") and name.rsplit(".", 1)[-1] in SAFE_ENV_SUFFIXES:
         return False
-    posix = path.as_posix().casefold()
+    tidy = PureWindowsPath(*parts) if isinstance(path, PureWindowsPath) else path
+    posix = tidy.as_posix().casefold()
     return any(fnmatchcase(posix, p) or fnmatchcase(name, p) for p in DENIED_PATH_PATTERNS)
 
 
 def is_write_protected(path: PurePath) -> bool:
     """A file that makes another program run things when it changes: the file tools change it
     only after the host approves that change, never for a guest's run."""
-    parts = tuple(part.casefold() for part in path.parts)
+    parts = _as_written(path)
     return bool(
         WRITE_DENIED_DIRECTORIES.intersection(parts)
         or (parts and parts[-1] in WRITE_DENIED_NAMES)
@@ -144,11 +188,40 @@ def is_write_protected(path: PurePath) -> bool:
 
 def is_credential_store(path: Path) -> bool:
     """An absolute path that is, or is inside, a credential store of the home folder."""
+    path = local_disk(path)
     home = _resolved(Path.home())
-    if not path.is_relative_to(home):
-        return False
-    inside = path.relative_to(home).as_posix().casefold()
+    if path.is_relative_to(home):
+        inside = "/".join(_as_written(path.relative_to(home)))
+        if _in_a_store(inside):
+            return True
+    for variable, prefix in _APPDATA_ROOTS:
+        # Only Windows sets these; a half of AppData that was moved is still what it was.
+        if (moved := os.environ.get(variable)) and isinstance(path, PureWindowsPath):
+            root = _resolved(Path(moved))
+            if path.is_relative_to(root):
+                inside = prefix + "/".join(_as_written(path.relative_to(root)))
+                if _in_a_store(inside.rstrip("/")):
+                    return True
+    return False
+
+
+def _in_a_store(inside: str) -> bool:
     return any(inside == store or inside.startswith(f"{store}/") for store in CREDENTIAL_STORES)
+
+
+def local_disk[P: PurePath](path: P, computer: str | None = None) -> P:
+    """A path that names a disk of this computer through its own network name
+    (`\\\\localhost\\C$\\Users\\me`) as the disk itself (`C:\\Users\\me`): the same files under
+    another name, which no rule about the home folder would know."""
+    if not isinstance(path, PureWindowsPath) or not path.drive.startswith("\\\\"):
+        return path
+    host, _, share = path.drive.lstrip("\\").partition("\\")
+    here = {"localhost", "127.0.0.1", "::1", "."}
+    if name := (computer or os.environ.get("COMPUTERNAME")):
+        here.add(name.casefold())
+    if host.casefold() not in here or len(share) != 2 or not share.endswith("$"):
+        return path
+    return type(path)(f"{share[0]}:\\", *path.parts[1:])
 
 
 class Redactor:

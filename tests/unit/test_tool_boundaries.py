@@ -1,7 +1,7 @@
 """What the agent's tools may reach: protected names in any case, files it may read but not
 change, writes outside the workspace, and the home folder's credential stores."""
 
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PureWindowsPath
 
 import pytest
 from tests.doubles import FakeProvider, reply, use_tool
@@ -13,7 +13,12 @@ from plural.core.policy.engine import Policy, ToolInvocation, evaluate
 from plural.core.policy.rules import RuleSet
 from plural.core.provenance import direct, from_proposal
 from plural.protocol.models import PermissionMode, PolicyAction, Role, ToolRisk
-from plural.security.secrets import is_denied_path
+from plural.security.secrets import (
+    is_credential_store,
+    is_denied_path,
+    is_write_protected,
+    local_disk,
+)
 from plural.storage.workspace_files import NotShown, read_in
 
 HOST = direct("p_host", Role.HOST)
@@ -102,6 +107,8 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (home / ".cargo" / "credentials.toml").write_text("token = 'x'\n")
     (home / "notes.txt").write_text("notes\n")
     monkeypatch.setenv("HOME", str(home))
+    # Where Windows looks for the home folder.
+    monkeypatch.setenv("USERPROFILE", str(home))
     return home
 
 
@@ -143,6 +150,10 @@ async def test_the_host_run_does_not_read_a_credential_store(tmp_path: Path, hom
         "git diff -- a ~/.zsh_history",
         "git diff a ../../secret",
         'git diff "/etc/hosts" a',
+        "git diff C:/Users/me/.kube/config a",
+        r"git diff C:\Users\me\.kube\config a",
+        'git diff "D:/keys/id" a',
+        r"git diff a ..\..\secret",
     ],
 )
 def test_git_diff_of_files_outside_the_repository_asks(command: str) -> None:
@@ -204,3 +215,73 @@ async def test_an_ordinary_write_is_not_marked_protected(tmp_path: Path) -> None
     provider = FakeProvider([use_tool("write", path="src/a.py", content="x"), reply("ok")])
     await collect(make_loop(tmp_path, provider, gate), turn("write"))
     assert [call.protected for call in gate.calls] == [False]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"C:\work\.env.",
+        r"C:\work\.env ",
+        r"C:\work\.ENV. .",
+        r"C:\work\.ssh.\id",
+        r"C:\work\.env::$DATA",
+        r"C:\work\.ssh::$INDEX_ALLOCATION\id",
+        r"C:\work\notes.txt:hidden",
+        r"C:\work\key.pem.",
+    ],
+)
+def test_a_name_windows_opens_as_a_protected_one_is_protected(path: str) -> None:
+    assert is_denied_path(PureWindowsPath(path))
+
+
+@pytest.mark.parametrize(
+    "path", [r"C:\work\src\app.py", r"C:\work\.env.example", r"D:\notes\today.txt"]
+)
+def test_an_ordinary_windows_path_is_not_protected(path: str) -> None:
+    assert not is_denied_path(PureWindowsPath(path))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"C:\work\.mcp.json.",
+        r"C:\work\.envrc ",
+        r"C:\work\.vscode.\tasks.json",
+        r"C:\work\.github.\workflows \ci.yml",
+        r"C:\work\.GIT.\hooks\pre-commit",
+    ],
+)
+def test_a_file_that_runs_things_is_write_protected_under_its_windows_names(path: str) -> None:
+    assert is_write_protected(PureWindowsPath(path))
+
+
+def test_a_disk_named_through_this_computers_own_share_is_the_disk() -> None:
+    home = PureWindowsPath(r"C:\Users\me\.kube\config")
+
+    for written in (
+        r"\\localhost\C$\Users\me\.kube\config",
+        r"\\127.0.0.1\c$\Users\me\.kube\config",
+        r"\\MYPC\C$\Users\me\.kube\config",
+    ):
+        assert local_disk(PureWindowsPath(written), computer="mypc") == home
+    # Another computer's disk, or a share that is not a whole disk, is left as it is.
+    elsewhere = PureWindowsPath(r"\\fileserver\C$\Users\me")
+    assert local_disk(elsewhere, computer="mypc") == elsewhere
+    shared = PureWindowsPath(r"\\localhost\projects\app")
+    assert local_disk(shared, computer="mypc") == shared
+
+
+def test_the_windows_stores_of_keys_and_browsers_are_credential_stores(
+    tmp_path: Path, home: Path
+) -> None:
+    for store in (
+        "AppData/Roaming/GitHub CLI/hosts.yml",
+        "AppData/Local/Google/Chrome/User Data/Default/Login Data",
+        "AppData/Local/Microsoft/Edge/User Data/Default/Cookies",
+        "AppData/Roaming/Microsoft/Credentials/ABCD",
+        "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt",
+        "AppData/Roaming/Mozilla/Firefox/Profiles/x/logins.json",
+        "_netrc",
+    ):
+        assert is_credential_store(home / store), store
+    assert not is_credential_store(home / "AppData" / "Local" / "Programs" / "Git" / "bin")

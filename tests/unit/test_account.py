@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 import pytest
+from tests.system_env import unix_only
 from typer.testing import CliRunner
 
 from plural.cli import account as cli_account
@@ -83,6 +84,7 @@ def test_a_code_is_read_however_it_is_typed(typed: str) -> None:
     assert normalize_code(typed) == "K7QF29XD"
 
 
+@unix_only
 async def test_linking_signs_the_code_with_the_host_key_and_keeps_the_certificate(
     store: AccountStore, service: Service
 ) -> None:

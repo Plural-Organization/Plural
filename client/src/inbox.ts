@@ -63,7 +63,9 @@ export function approvalChoices(approval: ApprovalView, approver = false): reado
   if (approval.folder) {
     return FOLDER_CHOICES;
   }
-  return approver ? APPROVER_CHOICES : CALL_CHOICES;
+  if (approver) return APPROVER_CHOICES;
+  // Without a pattern there is nothing to remember: "always" would ask again the next time.
+  return approval.suggested_patterns.length > 0 ? CALL_CHOICES : CALL_CHOICES.filter(({ decision }) => decision !== "always");
 }
 
 /** The answer a key gives to this approval; a key of the other kind of approval gives none. */
@@ -77,10 +79,10 @@ export function isApprover(state: SessionState, meId: string | null): boolean {
   return me !== undefined && me.role === "participant" && state.approvers.includes(me.id);
 }
 
-/** The calls an approver may answer: someone else's, and never a folder outside the session. */
+/** The calls an approver may answer: someone else's, never a folder outside the session or a command that cannot be undone. */
 export function approverRequests(state: SessionState, meId: string | null): InboxRequest[] {
   return Object.values(state.approvals)
-    .filter((approval) => !approval.folder && approval.provenance.initiator_id !== meId)
+    .filter((approval) => !approval.folder && !approval.host_only && approval.provenance.initiator_id !== meId)
     .map((approval): InboxRequest => ({ kind: "approval", id: approval.id, approval }));
 }
 
@@ -95,7 +97,11 @@ export function questionsFor(state: SessionState, meId: string | null): Question
   // Only the person whose prompt it is gets the question; the host steps in only when they have gone,
   // so the run does not wait for nobody. Shown to everyone, two people answered over each other.
   return Object.values(state.questions ?? {}).filter(
-    (question) => question.asked_of === meId || (me?.role === "host" && state.participants[question.asked_of]?.connected !== true),
+    (question) =>
+      question.asked_of === meId ||
+      // Put to the whole room: everyone who works in it sees it, and the first answer stands.
+      (question.everyone === true && me !== undefined && me.role !== "viewer") ||
+      (me?.role === "host" && state.participants[question.asked_of]?.connected !== true),
   );
 }
 

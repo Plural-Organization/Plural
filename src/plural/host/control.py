@@ -1,9 +1,11 @@
 import asyncio
 import json
 import os
+import sys
+import threading
 import time
 from collections.abc import Callable, Coroutine
-from typing import Any, Final, Literal
+from typing import Any, BinaryIO, Final, Literal
 
 import structlog
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
@@ -301,6 +303,46 @@ class Control:
         except (json.JSONDecodeError, ValidationError):
             log.warning("control.invalid")
             return None
+
+
+async def stream_of(
+    source: BinaryIO, *, limit: int, threaded: bool | None = None
+) -> asyncio.StreamReader:
+    """What arrives on the host's standard input, as a stream the loop can wait on.
+
+    Elsewhere the loop watches the pipe itself. On Windows it cannot: the loop there waits only
+    on pipes opened for it, and the one a parent hands a child is not. So a thread reads the
+    pipe and hands each piece to the loop, and its end as the stream's end, which is how the
+    host learns that its parent is gone."""
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader(limit=limit)
+    if not (sys.platform == "win32" if threaded is None else threaded):
+        await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), source)
+        return reader
+    # One read call at a time, so a line is handed on as soon as it arrives.
+    raw = getattr(source, "raw", source)
+
+    def hand(deliver: Callable[..., None], *arguments: bytes) -> bool:
+        try:
+            loop.call_soon_threadsafe(deliver, *arguments)
+        except RuntimeError:  # the loop is closed: the host is going down
+            return False
+        return True
+
+    def pump() -> None:
+        while True:
+            try:
+                piece = raw.read(64 * 1024)
+            except (OSError, ValueError):
+                piece = b""
+            if not piece:
+                hand(reader.feed_eof)
+                return
+            if not hand(reader.feed_data, piece):
+                return
+
+    threading.Thread(target=pump, name="stdin", daemon=True).start()
+    return reader
 
 
 async def read_lines(

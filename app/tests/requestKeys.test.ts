@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { bareKey, requestCommand } from "../src/session/useRequestKeys";
 
 const join = { kind: "join", id: "j1" } as InboxRequest;
-const call = { kind: "approval", id: "a1", approval: { id: "a1", folder: null } } as InboxRequest;
+const call = { kind: "approval", id: "a1", approval: { id: "a1", folder: null, suggested_patterns: ["npm run*"] } } as unknown as InboxRequest;
 const folder = { kind: "approval", id: "a2", approval: { id: "a2", folder: { folder: "/tmp/x" } } } as unknown as InboxRequest;
 
 describe("requestCommand", () => {

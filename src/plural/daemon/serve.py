@@ -11,8 +11,8 @@ import structlog
 import uvicorn
 from starlette.types import ASGIApp
 
-from plural.daemon.channel import LOCAL, WEB, Channel
-from plural.daemon.local import LocalSocketError, listen, release
+from plural.daemon.channel import LOCAL, WEB, Channel, Guarded
+from plural.daemon.local import DOOR_HEADER, Door, LocalSocketError, listen, release
 
 log = structlog.get_logger(__name__)
 
@@ -66,7 +66,7 @@ class DaemonServer:
         )
         self._local: _Socket | None = None
         self._local_task: asyncio.Task[None] | None = None
-        self._sock: socket.socket | None = None
+        self._door: Door | None = None
         self._opened = False
         # Why the socket is not offered, when it is not; the daemon runs without it.
         self.local_error: str | None = None
@@ -88,7 +88,7 @@ class DaemonServer:
             return
         self._opened = True
         try:
-            self._sock = listen(self._path)
+            self._door = listen(self._path)
         except LocalSocketError as error:
             self.local_error = str(error)
             log.warning("daemon.no_local_socket", error=str(error))
@@ -100,17 +100,23 @@ class DaemonServer:
         try:
             await asyncio.wait({web, up}, return_when=asyncio.FIRST_COMPLETED)
             up.cancel()
-            if self._web.started and self._sock is not None:
+            if self._web.started and self._door is not None:
+                local: ASGIApp = Channel(self._app, LOCAL)
+                if self._door.secret is not None:
+                    # A port, not a socket: the secret is what tells this person's apps apart.
+                    local = Guarded(local, DOOR_HEADER, self._door.secret)
                 self._local = _Socket(
-                    uvicorn.Config(Channel(self._app, LOCAL), log_level=self._level, lifespan="off")
+                    uvicorn.Config(
+                        local, log_level=self._level, lifespan="off", proxy_headers=False
+                    )
                 )
-                self._local_task = asyncio.create_task(self._local.serve(sockets=[self._sock]))
+                self._local_task = asyncio.create_task(self._local.serve(sockets=[self._door.sock]))
             await web
         finally:
             up.cancel()
             await self._stop_socket()
-            if self._sock is not None:
-                self._sock.close()
+            if self._door is not None:
+                self._door.sock.close()
                 if self._path is not None:
                     release(self._path)
 

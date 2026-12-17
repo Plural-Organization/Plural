@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.system_env import BARE_ENV
+
 
 def test_machine_mode_host_quits_when_its_parent_closes_stdin(tmp_path: Path) -> None:
     command = [
@@ -15,7 +17,7 @@ def test_machine_mode_host_quits_when_its_parent_closes_stdin(tmp_path: Path) ->
         "--port",
         "0",
     ]
-    environment = {"PLURAL_DATA_DIR": str(tmp_path / "data"), "PATH": "/usr/bin:/bin"}
+    environment = {"PLURAL_DATA_DIR": str(tmp_path / "data"), **BARE_ENV}
     child = subprocess.Popen(
         command,
         stdin=subprocess.PIPE,

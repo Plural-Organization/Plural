@@ -281,6 +281,10 @@
           ],
           "default": null
         },
+        "host_only": {
+          "default": false,
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
@@ -313,7 +317,8 @@
         "timeout_at",
         "suggested_patterns",
         "warnings",
-        "folder"
+        "folder",
+        "host_only"
       ],
       "type": "object"
     },
@@ -1315,6 +1320,14 @@
       ],
       "type": "object"
     },
+    "DelegationKind": {
+      "description": "What a teammate's agent is asked for. A task may change things on their computer, under their\nown approvals; a question is answered by reading only.",
+      "enum": [
+        "task",
+        "question"
+      ],
+      "type": "string"
+    },
     "DelegationOutcome": {
       "enum": [
         "done",
@@ -1350,10 +1363,14 @@
       "type": "string"
     },
     "DelegationView": {
-      "description": "A task the host's agent handed to a teammate's agent, until it comes back.",
+      "description": "A task the host's agent handed to a teammate's agent, or a question it asked it, until the\nreport comes back.",
       "properties": {
         "id": {
           "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DelegationKind",
+          "default": "task"
         },
         "requested_at": {
           "format": "date-time",
@@ -1374,6 +1391,7 @@
         "id",
         "to",
         "task",
+        "kind",
         "status",
         "requested_at"
       ],
@@ -3828,6 +3846,10 @@
         "asked_of": {
           "type": "string"
         },
+        "everyone": {
+          "default": false,
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
@@ -3844,7 +3866,8 @@
         "id",
         "asked_of",
         "items",
-        "asked_at"
+        "asked_at",
+        "everyone"
       ],
       "type": "object"
     },

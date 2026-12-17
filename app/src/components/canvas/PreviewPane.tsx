@@ -15,6 +15,7 @@ import { shell } from "~/platform";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Skeleton } from "../ui/skeleton";
+import { FRAMING_FORBIDDEN, refusalOf } from "~/lib/frameRefusal";
 import { PickButton, PickNote, useFrameShare, type RoomShare } from "./frameShare";
 
 type Device = "phone" | "tablet" | "desktop";
@@ -59,6 +60,11 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
   const [loading, setLoading] = useState(true);
   // Nothing answers on the host's port: the frame would show an empty page, so say so instead.
   const [down, setDown] = useState(false);
+  // A site that did not load in the frame, and Chromium's number for why. Without this the frame
+  // is a blank white page: a site that forbids being framed says nothing to the page around it.
+  const [refused, setRefused] = useState<number | null>(null);
+  const loadingNow = useRef(false);
+  loadingNow.current = loading;
   const [device, setDevice] = useState<Device>(() => {
     try {
       const saved = localStorage.getItem(DEVICE_KEY);
@@ -162,6 +168,18 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
   // A site on the internet gets nothing of the session; the host's page without the relay has no bridge.
   const origin = direct || address === null ? null : new URL(address).origin;
   const share = useFrameShare(frame, room, { page: preview.path, origin, enabled: origin !== null });
+  // What the frame was asked to show is new: whatever the last page did is no longer true of it.
+  useEffect(() => setRefused(null), [address, shown]);
+  // The main process sees a frame fail; a page from the same site as the preview's is this one.
+  useEffect(() => {
+    if (address === null) return;
+    return shell().onFrameFailed((url, code) => {
+      const reason = refusalOf(address, url, code, loadingNow.current);
+      if (reason === null) return;
+      setRefused(reason);
+      setLoading(false);
+    });
+  }, [address]);
   // The host's loader in the page runs this once per page load; the app's scripts run as they are.
   const loaded = () => {
     setLoading(false);
@@ -261,6 +279,21 @@ function Live({ preview, isHost, items, send, openPreview, room, onChange }: Omi
       <div ref={stage} className={cn("relative min-h-0 flex-1 overflow-hidden", wanted !== null && "bg-muted/30")} onPointerLeave={share.leave}>
         {error !== null ? (
           <Notice title={t("The preview did not open")} detail={error} />
+        ) : refused !== null ? (
+          <Notice
+            title={refused === FRAMING_FORBIDDEN ? t("This site does not let itself be shown here") : t("The site did not load")}
+            detail={refused === FRAMING_FORBIDDEN ? t("It forbids being shown inside another app. Open it in your browser instead.") : t("It did not answer. Check the address, or open it in your browser.")}
+            action={
+              <div className="flex gap-1.5">
+                <Button size="xs" variant="outline" disabled={opens === null} onClick={() => opens !== null && window.open(opens, "_blank", "noopener,noreferrer")}>
+                  <ExternalLinkIcon /> {t("Open in browser")}
+                </Button>
+                <Button size="xs" variant="ghost-muted" onClick={() => setReload((value) => value + 1)}>
+                  <RotateCwIcon /> {t("Try again")}
+                </Button>
+              </div>
+            }
+          />
         ) : down ? (
           <Notice
             title={t("Nothing answers on {host} yet", { host })}

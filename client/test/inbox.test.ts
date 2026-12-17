@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { approvalChoices, approvalDecisionFor, defaultApprovalChoice, emptyState, inboxRequests, participantName, type ApprovalView, type SessionState } from "../src";
 
-const call = { id: "ap1", folder: null } as unknown as ApprovalView;
+const call = { id: "ap1", folder: null, suggested_patterns: ["npm run*"] } as unknown as ApprovalView;
 const folder = { id: "ap2", folder: { folder: "/srv", write: false, broad: false } } as unknown as ApprovalView;
 
 test("requests come in one order: joins, access, briefings, approvals, proposals", () => {
@@ -35,4 +35,10 @@ test("a key answers only the kind of approval it belongs to", () => {
 test("enter refuses a folder request until a wider answer is chosen", () => {
   expect(approvalChoices(folder)[defaultApprovalChoice(folder)]?.decision).toBe("reject");
   expect(approvalChoices(call)[defaultApprovalChoice(call)]?.decision).toBe("once");
+});
+
+test("always is offered only where there is something to remember", () => {
+  const destructive = { ...call, suggested_patterns: [] } as ApprovalView;
+  expect(approvalChoices(destructive).map((choice) => choice.decision)).toEqual(["once", "reject", "block"]);
+  expect(approvalDecisionFor(destructive, "a")).toBeUndefined();
 });

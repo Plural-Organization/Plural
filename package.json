@@ -2,5 +2,6 @@
   "name": "plural-monorepo",
   "private": true,
   "workspaces": ["app", "client", "desktop", "engine"],
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22" },
+  "overrides": { "app-builder-lib": { "semver": "7.8.6" } }
 }

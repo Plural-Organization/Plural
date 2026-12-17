@@ -1,6 +1,7 @@
 import re
 from typing import Final, Self
 
+from plural.core.policy.destructive import destroys
 from plural.core.policy.rules import DEFAULT_RULES, RuleSet
 from plural.core.provenance import is_guest_originated
 from plural.protocol.models import (
@@ -48,6 +49,7 @@ class Decision(Model):
     action: PolicyAction
     reason: str
     suggested_patterns: tuple[str, ...] = ()
+    destructive: bool = False  # asked because of what the command does, whatever the mode
 
 
 class Policy(Model):
@@ -115,6 +117,17 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         if action is PolicyAction.DENY:
             return Decision(action=action, reason=reason)
         return Decision(action=PolicyAction.ASK, reason="protected file")
+    # Only bash runs its subject: a sub-agent's or a teammate's task is prose that may speak of it.
+    if invocation.name == "bash" and (harm := destroys(invocation.subject)) is not None:
+        # Like a protected file: no mode, rule or trust carries it past the host. No pattern is
+        # offered, so "always" remembers nothing: the next one asks again.
+        if action is PolicyAction.DENY:
+            return Decision(action=action, reason=reason)
+        return Decision(
+            action=PolicyAction.ASK,
+            reason=f"{harm} and cannot be undone",
+            destructive=True,
+        )
     mode = effective_mode(policy, provenance)
     unlocked = invocation.risk in UNLOCKED.get(mode, frozenset())
     if action is PolicyAction.ASK and unlocked:
@@ -139,6 +152,22 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
             action, reason = PolicyAction.ASK, "compound shell command"
     suggested = suggest_patterns(invocation) if action is PolicyAction.ASK else ()
     return Decision(action=action, reason=reason, suggested_patterns=suggested)
+
+
+def team_content_unasked(policy: Policy, provenance: Provenance) -> bool:
+    """Whether a run reads the team's pages and chat without the host being asked.
+
+    The same rule `evaluate` holds the `TEAM_CONTENT` tools to, for what reaches the model with
+    no tool call at all: the pinned pages and the channel's chat in the system prompt. A guest
+    who asks the agent to repeat its instructions would otherwise be told what the tools ask
+    the host about first."""
+    if not is_guest_originated(provenance):
+        return True
+    # Danger mode lets a guest's turn go unasked, never a colleague's inbox item (ADR 0026).
+    return (
+        effective_mode(policy, provenance) is PermissionMode.DANGER
+        and provenance.origin is not Origin.INBOX
+    )
 
 
 def run_limit(policy: Policy, usage: Usage, provenance: Provenance) -> str | None:

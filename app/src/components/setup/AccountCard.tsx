@@ -90,14 +90,14 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
       <div className="flex flex-col items-center gap-4 rounded-2xl border bg-card p-6 text-center">
         <Spinner size="lg" tone="muted" />
         <div>
-          <p className="text-sm font-medium">Finish in your browser</p>
-          <p className="text-xs text-muted-foreground">Sign in with Google, then type this code on the page.</p>
+          <p className="text-sm font-medium">{t("Finish in your browser")}</p>
+          <p className="text-xs text-muted-foreground">{t("Sign in with Google, then type this code on the page.")}</p>
         </div>
         {waiting.code ? <code className="rounded-xl border bg-code px-4 py-2 font-mono text-2xl font-semibold tracking-[0.25em]">{waiting.code}</code> : null}
         <div className="flex gap-2">
           {waiting.url ? (
             <Button size="sm" variant="outline" onClick={() => void shell().openUrl(waiting.url!)}>
-              <ExternalLinkIcon /> Open the page again
+              <ExternalLinkIcon /> {t("Open the page again")}
             </Button>
           ) : null}
           <Button

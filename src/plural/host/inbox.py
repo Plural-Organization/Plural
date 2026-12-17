@@ -13,6 +13,7 @@ from plural.protocol.hub import RoomQuestion
 from plural.protocol.models import (
     ApprovalView,
     BriefingRequestView,
+    DelegationKind,
     DelegationOutcome,
     PreviewView,
     QuestionItem,
@@ -251,19 +252,33 @@ class PluginShow:
 
 @dataclass(frozen=True, slots=True)
 class QuestionNeeded:
-    """The agent asks a person; `reply` gets their answers, or None if they skipped."""
+    """The agent asks a person, or the whole room; `reply` gets the answers and who gave them,
+    or None if they skipped."""
 
     items: tuple[QuestionItem, ...]
     asked_of: str
-    reply: "asyncio.Future[tuple[str, ...] | None]"
+    reply: "asyncio.Future[Answers | None]"
+    everyone: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Answers:
+    """One answer per question, and the person who gave them: a guest picks their own name, so
+    whether it was the host is said apart from it."""
+
+    texts: tuple[str, ...]
+    by: str
+    host: bool
 
 
 @dataclass(frozen=True, slots=True)
 class DelegationNeeded:
-    """The agent hands a task to a teammate's agent; `reply` gets how it ended."""
+    """The agent hands a task to a teammate's agent, or asks it a question; `reply` gets how it
+    ended."""
 
     participant_id: str
     task: str
+    kind: DelegationKind
     emit: Callable[[str], None]
     reply: "asyncio.Future[DelegationResult]"
 

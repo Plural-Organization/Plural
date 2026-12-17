@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 
 from plural.agent.providers.base import (
     LlmImage,
@@ -20,6 +21,8 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli import claude_code
 from plural.agent.providers.cli.claude_code import ClaudeCodeProvider
+
+pytestmark = unix_only
 
 
 def fake_cli(tmp_path: Path, response: dict[str, object], *, exit_code: int = 0) -> Path:

@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 
 from plural.agent.providers.base import (
     LlmImage,
@@ -26,6 +27,9 @@ from plural.agent.providers.cli.opencode import OpencodeCliProvider
 from plural.agent.providers.cli.prompt_cli import Event
 from plural.agent.providers.cli.qwen import QwenCliProvider
 from plural.agent.providers.preset import CLI_ADAPTERS
+
+pytestmark = unix_only
+
 
 ANSWER = json.dumps(
     {"text": "Reading it.", "tool_calls": [{"name": "read", "args": {"path": "a"}}]}

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from tests.system_env import unix_only
 
 from plural.host import extras
 from plural.host.bootstrap import Host
@@ -66,12 +67,13 @@ def test_the_adapters_map_to_the_sdk_they_import() -> None:
     assert extras.extra_for("fake") is None
 
 
+@unix_only
 def test_uv_installs_into_the_hosts_own_environment_and_pip_is_the_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("plural.host.extras.shutil.which", uv_path)
+    monkeypatch.setattr("shutil.which", uv_path)
     assert extras.install_command(["a"])[:4] == ["/bin/uv", "pip", "install", "--python"]
-    monkeypatch.setattr("plural.host.extras.shutil.which", no_uv)
+    monkeypatch.setattr("shutil.which", no_uv)
     assert extras.install_command(["a"])[1:] == ["-m", "pip", "install", "a"]
 
 

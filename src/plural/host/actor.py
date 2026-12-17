@@ -73,6 +73,7 @@ from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, accoun
 from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
     AgentOutput,
+    Answers,
     ApprovalExpired,
     ApprovalNeeded,
     BoardRequest,
@@ -506,7 +507,7 @@ class SessionActor:
         self._questions: dict[str, PluginQuestion] = {}
         self._question_of: dict[str, str] = {}
         # The agent's own questions to people, and tasks it handed to lent agents, by id.
-        self._asking: dict[str, asyncio.Future[tuple[str, ...] | None]] = {}
+        self._asking: dict[str, asyncio.Future[Answers | None]] = {}
         self._tasks: dict[str, DelegationNeeded] = {}
         # Asks from the organization's other rooms: the run answering each, and its last words.
         self._peer_runs: dict[str, PeerRequestView] = {}
@@ -1162,7 +1163,13 @@ class SessionActor:
                 await self._emit(answered, actor_id=participant.id)
                 waiting = self._asking.pop(question_id, None)
                 if waiting is not None and not waiting.done():
-                    waiting.set_result(None if answered.skipped else answered.answers)
+                    waiting.set_result(
+                        None
+                        if answered.skipped
+                        else Answers(
+                            answered.answers, participant.name, host=participant.role is Role.HOST
+                        )
+                    )
             case HelperSet(agent=label):
                 changed = people.lend(self._state, participant, label, self._clock.now())
                 await self._emit(changed, actor_id=participant.id)
@@ -1758,6 +1765,9 @@ class SessionActor:
             # The room sees what was typed; the agent gets the skill's instructions too.
             command = command.model_copy(update={"text": text})
             via, display = f"skill:{name}", args or f"{SKILL_COMMAND}{name}"
+        if command.read_only and self._state.run is not None:
+            # Joined to a run that is going, it would make that run read-only too.
+            raise Conflict("a read-only prompt needs a session that is not running")
         if participant.role is Role.HOST or self._state.prompt_mode is PromptMode.OPEN:
             proposals.ensure_attachments(self._state, command.attachments)
             await self._accept(
@@ -1765,13 +1775,18 @@ class SessionActor:
                 text=command.text,
                 delivery=command.delivery,
                 attachments=command.attachments,
-                provenance=direct(participant.id, participant.role),
+                provenance=direct(participant.id, participant.role).model_copy(
+                    update={"read_only": command.read_only}
+                ),
                 via=via,
                 display=display,
                 from_hook=from_hook,
                 client_request_id=command.client_request_id,
             )
             return
+        if command.read_only:
+            # A proposal the host approves runs as any other; the limit would be lost on the way.
+            raise Conflict("a read-only prompt cannot wait as a proposal in this room")
         # A proposal shows the host the whole text it approves, so the short display is dropped.
         created = proposals.submit(
             self._state, proposal_id=self._ids.new("pr_"), author_id=participant.id, command=command
@@ -2284,7 +2299,7 @@ class SessionActor:
             role=participant.role,
             workspace=self._require_plugins().workspace,
             inbox=self._inbox,
-            asker=self._plugin_ask,
+            asker=partial(self._plugin_ask, direct(participant.id, participant.role)),
             switcher=self._require_plugins().switch_model,
             sessions=_PluginSessions(self, participant.id),
         )
@@ -2353,9 +2368,13 @@ class SessionActor:
         self._lines_at[plugin] = now
         await self._emit(PluginLineSet(plugin=plugin, text=line), actor_id=self._host.id)
 
-    async def _plugin_ask(self, question: str, history: bool, main: bool) -> str:
+    async def _plugin_ask(
+        self, provenance: Provenance, question: str, history: bool, main: bool
+    ) -> str:
         try:
-            answer = await self._agent.ask(question, history=history, main=main)
+            answer = await self._agent.ask(
+                question, history=history, main=main, provenance=provenance
+            )
         except AskFailed as error:
             raise PluginError(f"the model could not answer: {error}") from None
         return self._redactor.redact(answer)
@@ -2975,6 +2994,7 @@ class SessionActor:
             asked_of=asked.asked_of,
             items=asked.items,
             asked_at=self._clock.now(),
+            everyone=asked.everyone,
         )
         self._asking[question.id] = asked.reply
         await self._emit(QuestionAsked(question=self._redactor.scrub(question)))
@@ -2992,6 +3012,7 @@ class SessionActor:
                 id=self._ids.new("dg_"),
                 to=needed.participant_id,
                 task=needed.task,
+                kind=needed.kind,
                 requested_at=self._clock.now(),
             )
         )
@@ -3170,8 +3191,11 @@ class SessionActor:
             self._inbox.put(BriefingReady(ask, "", as_of, "this host cannot write briefings"))
             return
         try:
+            asker = self._state.participants.get(ask.participant_id)
+            # Gone since asking: no one the team's pages may reach unasked.
+            role = asker.role if asker is not None else Role.VIEWER
             written = await self._briefing.write(
-                ask.participant_id,
+                direct(ask.participant_id, role),
                 ask.focus,
                 ask.update,
                 as_of=as_of,

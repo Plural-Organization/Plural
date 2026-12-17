@@ -1,11 +1,11 @@
 import asyncio
-import shutil
 from dataclasses import dataclass
 from typing import Annotated, Final
 
 from pydantic import AfterValidator
 
 from plural.agent.providers.cli import CLI_PROVIDERS, CliProvider
+from plural.security.programs import find
 
 
 def _known(tool: str) -> str:
@@ -75,12 +75,12 @@ def tool_for(adapter: str) -> Tool | None:
 
 
 def is_installed(tool: Tool) -> bool:
-    return shutil.which(_BY_ID[tool].binary) is not None
+    return find(_BY_ID[tool].binary) is not None
 
 
 def install_command(tool: Tool) -> list[str] | None:
     package = _BY_ID[tool].package
-    npm = shutil.which("npm")
+    npm = find("npm")
     if package is None or npm is None:
         return None
     return [npm, "install", "-g", package]

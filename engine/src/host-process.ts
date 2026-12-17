@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { createServer } from "node:net";
 import { ControlLink, type AgentControl } from "./control";
@@ -17,14 +18,28 @@ export interface HostHandle {
 
 export class HostUnavailable extends Error {}
 
-export function hostCommand(): string[] {
-  const configured = process.env["PLURAL_HOST_CMD"];
-  return configured ? configured.split(/\s+/).filter(Boolean) : ["plural"];
+function fileThere(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How to run the host: what PLURAL_HOST_CMD says, else `plural` from PATH. The variable is a program,
+ * or a program and the words before its arguments (`uv run plural`). A path with a space in it is one
+ * program when a file is there: an app installed under "Program Files" or a home folder of two words.
+ */
+export function hostCommand(isFile: (path: string) => boolean = fileThere): string[] {
+  const configured = process.env["PLURAL_HOST_CMD"]?.trim();
+  if (!configured) return ["plural"];
+  return isFile(configured) ? [configured] : configured.split(/\s+/).filter(Boolean);
 }
 
 export function runHostCommand(args: string[], stdio: StdioOptions = "inherit"): ChildProcess {
   const [command, ...prefix] = hostCommand();
-  return spawn(command as string, [...prefix, ...args], { stdio });
+  return spawn(command as string, [...prefix, ...args], { stdio, windowsHide: true });
 }
 
 export function freePort(): Promise<number> {
@@ -43,6 +58,7 @@ export async function startLocalHost(args: string[], readyTimeoutMs = 60_000): P
   const withPort = args.includes("--port") ? args : [...args, "--port", String(await freePort())];
   const child = spawn(command as string, [...prefix, "host", "--json", ...withPort], {
     stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
   });
   let errors = "";
   child.stderr?.on("data", (chunk: Buffer) => {

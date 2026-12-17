@@ -5274,7 +5274,8 @@
               "ls*"
             ],
             "warnings": [],
-            "folder": null
+            "folder": null,
+            "host_only": false
           }
         }
       },
@@ -5360,7 +5361,8 @@
               "ls*"
             ],
             "warnings": [],
-            "folder": null
+            "folder": null,
+            "host_only": false
           }
         },
         "questions": {},
@@ -5831,7 +5833,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         }
       },
@@ -5915,7 +5918,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {},
@@ -6216,7 +6220,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         }
       },
@@ -6300,7 +6305,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {},
@@ -6496,7 +6502,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -6614,6 +6621,7 @@
             "id": "dg_1",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "waiting",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -6699,7 +6707,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -6714,6 +6723,7 @@
             "id": "dg_1",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "waiting",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -6904,7 +6914,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -6919,6 +6930,7 @@
             "id": "dg_1",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -7112,7 +7124,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -7230,6 +7243,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "waiting",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -7315,7 +7329,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -7330,6 +7345,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "waiting",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -7520,7 +7536,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -7535,6 +7552,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -7725,7 +7743,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -7740,6 +7759,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -7937,7 +7957,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -7952,6 +7973,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -8154,7 +8176,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -8169,6 +8192,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -8366,7 +8390,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -8381,6 +8406,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -8588,7 +8614,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -8603,6 +8630,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -8825,7 +8853,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -8840,6 +8869,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -9063,7 +9093,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -9078,6 +9109,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -9303,7 +9335,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -9318,6 +9351,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -9542,7 +9576,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -9557,6 +9592,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -9786,7 +9822,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -9801,6 +9838,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -9979,7 +10017,8 @@
               "ls*"
             ],
             "warnings": [],
-            "folder": null
+            "folder": null,
+            "host_only": false
           }
         }
       },
@@ -10065,7 +10104,8 @@
               "ls*"
             ],
             "warnings": [],
-            "folder": null
+            "folder": null,
+            "host_only": false
           }
         },
         "questions": {
@@ -10089,7 +10129,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -10104,6 +10145,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -10344,7 +10386,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -10359,6 +10402,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -10612,7 +10656,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -10627,6 +10672,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -10892,7 +10938,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -10907,6 +10954,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -11161,7 +11209,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -11176,6 +11225,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -11427,7 +11477,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -11442,6 +11493,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -11705,7 +11757,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -11720,6 +11773,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -11992,7 +12046,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -12007,6 +12062,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -12283,7 +12339,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -12298,6 +12355,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -12579,7 +12637,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -12594,6 +12653,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -12891,7 +12951,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -12906,6 +12967,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -13198,7 +13260,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -13213,6 +13276,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -13500,7 +13564,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -13515,6 +13580,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -13800,7 +13866,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -13815,6 +13882,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -14093,7 +14161,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -14108,6 +14177,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -14400,7 +14470,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -14415,6 +14486,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -14707,7 +14779,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -14722,6 +14795,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -15000,7 +15074,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -15015,6 +15090,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -15294,7 +15370,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -15309,6 +15386,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -15587,7 +15665,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -15602,6 +15681,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -15885,7 +15965,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -15900,6 +15981,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -16182,7 +16264,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -16197,6 +16280,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }
@@ -16476,7 +16560,8 @@
                 "multi_select": false
               }
             ],
-            "asked_at": "2026-10-26T12:00:00Z"
+            "asked_at": "2026-10-26T12:00:00Z",
+            "everyone": false
           }
         },
         "helpers": {
@@ -16491,6 +16576,7 @@
             "id": "dg_2",
             "to": "p_alia",
             "task": "Run the iOS tests",
+            "kind": "task",
             "status": "working",
             "requested_at": "2026-10-26T12:00:00Z"
           }

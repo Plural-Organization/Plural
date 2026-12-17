@@ -2,10 +2,12 @@ import os
 from pathlib import Path
 
 import pytest
+from tests.system_env import unix_only
 
 from plural.storage.workspace_files import SHOWN_BYTES, NotShown, read_in
 
 
+@unix_only
 def test_a_file_of_the_folder_is_shown(tmp_path: Path) -> None:
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("print(1)\n")

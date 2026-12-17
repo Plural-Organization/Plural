@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.system_env import unix_only
 from typer.testing import CliRunner
 
 from plural import __version__
@@ -39,6 +40,7 @@ def test_copies_come_in_path_order_and_a_linked_copy_counts_once(tmp_path: Path)
     assert copies_of("plural", path) == [first.resolve(), mine.resolve()]
 
 
+@unix_only
 def test_a_missing_or_unrunnable_file_is_not_a_copy(tmp_path: Path) -> None:
     (tmp_path / "empty").mkdir()
     (tmp_path / "text").mkdir()

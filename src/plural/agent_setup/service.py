@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import shutil
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
@@ -26,6 +25,7 @@ from plural.host import extras, tools
 from plural.host.config import HostSettings
 from plural.host.control import AgentConfig, probe, provider_for
 from plural.host.providers import ConfigError
+from plural.security.programs import find
 
 LAST_CHARS: Final = 4
 LAST_CHARS_MIN_KEY: Final = 20
@@ -119,7 +119,7 @@ def readiness_of(
     if adapter == "fake":
         return READY
     if entry.id == "ollama" and "ollama" not in servers:
-        if shutil.which("ollama") is None:
+        if find("ollama") is None:
             return Readiness(
                 state=State.NEEDS_INSTALL,
                 detail="Ollama is not installed",
@@ -146,7 +146,7 @@ def readiness_of(
         return READY
     cli = CLI_PROVIDERS.get(adapter)
     if cli is not None:
-        if shutil.which(cli.binary) is None:
+        if find(cli.binary) is None:
             return Readiness(
                 state=State.NEEDS_INSTALL,
                 detail=f"{cli.label} is not installed",
@@ -218,7 +218,7 @@ class AgentSetup:
             return chosen
         path = self._environ.get("PATH", "")
         for adapter, cli in CLI_PROVIDERS.items():
-            if shutil.which(cli.binary, path=path) is not None:
+            if find(cli.binary, path=path) is not None:
                 return self._store.saved(adapter) or Choice(preset=adapter)
         return Choice(preset=DEFAULT_PRESET)
 

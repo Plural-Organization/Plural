@@ -8,9 +8,10 @@ import asyncio
 import importlib
 import importlib.metadata
 import importlib.util
-import shutil
 import sys
 from typing import Final, Literal
+
+from plural.security.programs import find
 
 Extra = Literal["anthropic", "openai"]
 
@@ -61,7 +62,7 @@ def requirements(extra: Extra) -> list[str]:
 
 
 def install_command(packages: list[str]) -> list[str]:
-    uv = shutil.which("uv")
+    uv = find("uv")
     if uv is not None:
         return [uv, "pip", "install", "--python", sys.executable, *packages]
     return [sys.executable, "-m", "pip", "install", *packages]

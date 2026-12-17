@@ -162,9 +162,10 @@ class CodexCliProvider(CliProvider):
         """Check installation and saved Codex login without making a model request."""
         try:
             process = await asyncio.create_subprocess_exec(
-                self._cli,
+                *self._cli,
                 "login",
                 "status",
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
                 env={key: value for key, value in os.environ.items() if key != "OPENAI_API_KEY"},
@@ -183,9 +184,10 @@ class CodexCliProvider(CliProvider):
             raise ProviderError("Codex CLI is installed but not signed in. Run `codex login`.")
         try:
             process = await asyncio.create_subprocess_exec(
-                self._cli,
+                *self._cli,
                 "app-server",
                 "--help",
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
@@ -208,7 +210,7 @@ class CodexCliProvider(CliProvider):
         await self.check_available()
         try:
             self._process = await asyncio.create_subprocess_exec(
-                self._cli,
+                *self._cli,
                 "app-server",
                 "--listen",
                 "stdio://",
