@@ -20,7 +20,8 @@ export function isSignInUrl(url: unknown, accounts = process.env["PLURAL_ACCOUNT
   }
 }
 
-const OPENABLE = /^https:\/\/(t\.me|plrl\.host|www\.plrl\.host|github\.com|skills\.sh|docs\.plrl\.host)\//;
+// polar.sh: the plan screen's checkout and billing pages (ADR 0042).
+const OPENABLE = /^https:\/\/(t\.me|plrl\.host|www\.plrl\.host|github\.com|skills\.sh|docs\.plrl\.host|polar\.sh|buy\.polar\.sh|sandbox\.polar\.sh)\//;
 
 /**
  * Whether the app's page may ask for this address to be opened in the browser: Plural's own sites, the few
