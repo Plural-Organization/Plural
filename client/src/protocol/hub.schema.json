@@ -1,5 +1,15 @@
 {
   "$defs": {
+    "AccessSource": {
+      "description": "Why an organization has the limits it has (ADR 0042).",
+      "enum": [
+        "free",
+        "trial",
+        "subscription",
+        "grant"
+      ],
+      "type": "string"
+    },
     "AssistantProvider": {
       "enum": [
         "anthropic",
@@ -227,6 +237,27 @@
         "name",
         "mime",
         "data"
+      ],
+      "type": "object"
+    },
+    "BillingInterval": {
+      "enum": [
+        "month",
+        "year"
+      ],
+      "type": "string"
+    },
+    "BillingLink": {
+      "description": "A page of the payment provider, opened in a browser.",
+      "properties": {
+        "url": {
+          "maxLength": 4096,
+          "pattern": "^https://",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
       ],
       "type": "object"
     },
@@ -701,6 +732,18 @@
         "created_at",
         "edited_at",
         "deleted_at"
+      ],
+      "type": "object"
+    },
+    "CheckoutCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "interval": {
+          "$ref": "#/$defs/BillingInterval"
+        }
+      },
+      "required": [
+        "interval"
       ],
       "type": "object"
     },
@@ -3339,6 +3382,52 @@
       },
       "type": "object"
     },
+    "OrgBilling": {
+      "description": "What an organization pays for, shown to its owner and admins.",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "contributors": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/AccessSource"
+        },
+        "subscription": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OrgSubscription"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "available",
+        "source",
+        "until",
+        "contributors",
+        "subscription"
+      ],
+      "type": "object"
+    },
     "OrgEntitlements": {
       "properties": {
         "active_shared_room_limit": {
@@ -3608,6 +3697,36 @@
         "member"
       ],
       "type": "string"
+    },
+    "OrgSubscription": {
+      "properties": {
+        "cancel_at_period_end": {
+          "default": false,
+          "type": "boolean"
+        },
+        "current_period_end": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "interval": {
+          "$ref": "#/$defs/BillingInterval"
+        },
+        "status": {
+          "$ref": "#/$defs/SubscriptionStatus"
+        },
+        "units": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "interval",
+        "units",
+        "current_period_end",
+        "cancel_at_period_end"
+      ],
+      "type": "object"
     },
     "Organization": {
       "properties": {
@@ -5186,6 +5305,13 @@
       ],
       "type": "string"
     },
+    "SubscriptionStatus": {
+      "enum": [
+        "active",
+        "past_due"
+      ],
+      "type": "string"
+    },
     "Topic": {
       "description": "A thread of a channel: its own chat with a title, started on its own or from a message.",
       "properties": {
@@ -5470,6 +5596,9 @@
     "attachment_upload": {
       "$ref": "#/$defs/AttachmentUpload"
     },
+    "billing_link": {
+      "$ref": "#/$defs/BillingLink"
+    },
     "channel": {
       "$ref": "#/$defs/Channel"
     },
@@ -5487,6 +5616,9 @@
     },
     "chat_message": {
       "$ref": "#/$defs/ChatMessage"
+    },
+    "checkout_create": {
+      "$ref": "#/$defs/CheckoutCreate"
     },
     "connector": {
       "$ref": "#/$defs/Connector"
@@ -5623,6 +5755,9 @@
     "org_assistant_update": {
       "$ref": "#/$defs/OrgAssistantUpdate"
     },
+    "org_billing": {
+      "$ref": "#/$defs/OrgBilling"
+    },
     "org_profile_update": {
       "$ref": "#/$defs/OrgProfileUpdate"
     },
@@ -5728,6 +5863,9 @@
     "organization_create",
     "organization_page",
     "organization_update",
+    "org_billing",
+    "checkout_create",
+    "billing_link",
     "member",
     "member_update",
     "member_page",

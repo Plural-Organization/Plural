@@ -25,3 +25,17 @@ test("the hub's calls go through the daemon, and a refusal keeps its code", asyn
     { method: "POST", path: "/v1/hub/orgs", body: { name: "Acme" }, idempotencyKey: "create-once" },
   ]);
 });
+
+test("paying is asked of the organization's own pages", async () => {
+  const sent: DaemonRequest[] = [];
+  const url = "https://polar.test/page";
+  const hub = createHub(daemonHubTransport(forwardTransport(async (request) => (sent.push(request), { status: 200, body: { url } }))));
+  expect(await hub.startCheckout("org_1", "year")).toEqual({ url });
+  expect(await hub.billingPortal("org_1")).toEqual({ url });
+  await hub.billing("org_1");
+  expect(sent.map((request) => [request.method, request.path, request.body])).toEqual([
+    ["POST", "/v1/hub/orgs/org_1/billing/checkout", { interval: "year" }],
+    ["POST", "/v1/hub/orgs/org_1/billing/portal", undefined],
+    ["GET", "/v1/hub/orgs/org_1/billing", undefined],
+  ]);
+});

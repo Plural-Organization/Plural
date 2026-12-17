@@ -20,6 +20,7 @@ from plural.fake_hub.inbox import FakeInbox
 from plural.fake_hub.skills import Skills
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import (
+    AccessSource,
     BillingRole,
     Channel,
     ChannelCreate,
@@ -40,6 +41,7 @@ from plural.protocol.hub import (
     OrganizationPage,
     OrganizationUpdate,
     OrganizationView,
+    OrgBilling,
     OrgEntitlements,
     OrgMember,
     OrgMemberPage,
@@ -405,6 +407,34 @@ class FakeHub:
             update={field: getattr(asked, field) for field in asked.model_fields_set}
         )
         return self._json(self._view(organization_id, account))
+
+    async def billing(self, request: Request) -> Response:
+        """This hub takes no payments: it says which limits apply and why."""
+        account, _, _ = await self._identity(request)
+        organization_id = str(request.path_params["organization"])
+        self._manage(self._member(organization_id, account))
+        organization = self._organization(organization_id)
+        ends = organization.trial_ends_at
+        source = AccessSource.FREE
+        if organization.plan != OrgPlan.TEAM_FREE:
+            source = AccessSource.GRANT
+        elif ends is not None and self.clock() < ends:
+            source = AccessSource.TRIAL
+        return self._json(
+            OrgBilling(
+                available=False,
+                source=source,
+                until=ends if source == AccessSource.TRIAL else None,
+                contributors=self._contributors(organization_id),
+            )
+        )
+
+    async def no_payments(self, request: Request) -> Response:
+        account, _, _ = await self._identity(request)
+        organization_id = str(request.path_params["organization"])
+        if self._member(organization_id, account).role != OrgRole.OWNER:
+            raise FakeHubError(403, "forbidden", "owner role required")
+        raise FakeHubError(503, "billing_off", "payments are not set up on this hub")
 
     async def delete_organization(self, request: Request) -> Response:
         """The organization gone for good: its channels, chat, context, rooms and invites."""
@@ -997,6 +1027,8 @@ class FakeHub:
             Route("/v1/orgs", self.create_organization, methods=["POST"]),
             Route("/v1/orgs/{organization}", self.update_organization, methods=["PATCH"]),
             Route("/v1/orgs/{organization}", self.delete_organization, methods=["DELETE"]),
+            Route("/v1/orgs/{organization}/billing", self.billing, methods=["GET"]),
+            Route("/v1/orgs/{organization}/billing/{page:str}", self.no_payments, methods=["POST"]),
             Route("/v1/orgs/{organization}/members", self.list_members, methods=["GET"]),
             Route(
                 "/v1/orgs/{organization}/members/{account}", self.update_member, methods=["PATCH"]

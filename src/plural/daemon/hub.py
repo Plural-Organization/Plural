@@ -23,6 +23,10 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("POST", "orgs"),
     ("PATCH", "orgs/{id}"),
     ("DELETE", "orgs/{id}"),
+    # The plan: the hub answers with a page of the payment provider to open (ADR 0042).
+    ("GET", "orgs/{id}/billing"),
+    ("POST", "orgs/{id}/billing/checkout"),
+    ("POST", "orgs/{id}/billing/portal"),
     ("GET", "orgs/{id}/members"),
     ("PATCH", "orgs/{id}/members/{id}"),
     ("DELETE", "orgs/{id}/members/{id}"),
