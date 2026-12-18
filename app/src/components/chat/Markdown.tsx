@@ -84,7 +84,7 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
   let code = -1;
   const parsed = blocks(text);
   return (
-    <div className={cn("chat-markdown min-w-0 space-y-4 text-[15px] leading-[1.7] text-foreground/92 wrap-break-word", className)}>
+    <div data-streaming={streaming ? "" : undefined} className={cn("chat-markdown min-w-0 space-y-4 text-[15px] leading-[1.7] text-foreground/92 wrap-break-word", className)}>
       {parsed.map((block, index) => {
         switch (block.kind) {
           case "code": {
@@ -156,7 +156,6 @@ export const Markdown = memo(function Markdown({ text, streaming = false, classN
             );
         }
       })}
-      {streaming ? <span aria-hidden className="inline-block h-4 w-1.5 translate-y-0.5 rounded-sm bg-foreground/60" /> : null}
     </div>
   );
 });

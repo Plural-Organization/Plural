@@ -1,6 +1,6 @@
 // Notices above the prompt box before money or room runs out: the context filling up (at 80%
 // and again at 95%, with a one-click compact for the host) and a session budget passed.
-import type { Command, SessionState } from "@plural/client";
+import { contextShare, type Command, type SessionState } from "@plural/client";
 import { GaugeIcon, WalletIcon } from "lucide-react";
 import { useState } from "react";
 import { t } from "~/i18n";
@@ -21,7 +21,7 @@ export function SpendBanners({ state, isHost, budget, send, onRaise }: SpendBann
   // A dismissed notice stays away until the next threshold.
   const [quiet, setQuiet] = useState<{ context: number; budget: number | null }>({ context: 0, budget: null });
   const context = state.context;
-  const share = context !== null && context.window > 0 ? context.tokens / context.window : 0;
+  const share = context !== null ? contextShare(context) : 0;
   const step = share >= 0.95 ? 2 : share >= 0.8 ? 1 : 0;
   const totals = spend(state.usage);
   const overBudget = budget !== null && totals.anyPriced && totals.cost >= budget && quiet.budget !== budget;

@@ -41,8 +41,10 @@ MODIFIED_FILES: Final = "modified-files"
 
 
 def extract_tagged(text: str, tag: str) -> str:
+    """The text inside `<tag>`, or nothing: an answer without the tag is the model going on with
+    the conversation, a reply to the people in it, not the summary it was asked for."""
     tagged = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.DOTALL)
-    return (tagged.group(1) if tagged else text).strip()
+    return tagged.group(1).strip() if tagged else ""
 
 
 def extract_summary(text: str) -> str:

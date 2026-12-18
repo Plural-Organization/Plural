@@ -17,7 +17,7 @@ describe("/context", () => {
       "context",
       "  read results  30K  15%",
       "  system prompt  2K  1%",
-      "  total 40K of 200K, summarized at 90%",
+      "  total 40K, summarized at 180K, the model holds 200K",
       "  latest request 20% cached, most of it sent at full price",
     ]);
   });

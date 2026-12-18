@@ -7,6 +7,8 @@ import { trackCommand } from "~/lib/analytics";
 import { clientInfo } from "~/platform";
 import { hostDevice } from "~/shell/computers";
 import {
+  compactionPoint,
+  contextShare,
   displayName,
   kindOf,
   label,
@@ -292,7 +294,7 @@ function cardOf(target: Target): Card {
     questions,
     joins,
     isHost,
-    context: state.context && state.context.window > 0 && state.context.tokens > 0 ? state.context.tokens / state.context.window : null,
+    context: state.context && state.context.tokens > 0 && compactionPoint(state.context) > 0 ? contextShare(state.context) : null,
     lastPrompt: lastPrompt(state.transcript),
     askedBy: asker ? label(state, asker) : null,
     run: state.run ? { id: state.run.id, mine: state.run.provenance.initiator_id === projection.meId } : null,
