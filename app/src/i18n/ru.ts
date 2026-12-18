@@ -206,6 +206,7 @@ export const ru: Record<string, string> = {
   "+{count} more": "ещё {count}",
   "Allow reading": "Разрешить чтение",
   "Allow once": "Разрешить один раз",
+  "1 of {n}": "1 из {n}",
   "Reject": "Отклонить",
   "Could not send. Try again.": "Не удалось отправить. Попробуйте ещё раз.",
   "The agent asks": "Агент спрашивает",

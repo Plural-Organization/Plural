@@ -237,6 +237,7 @@ export const zh: Record<string, string> = {
   "+{count} more": "还有 {count} 项",
   "Allow reading": "允许读取",
   "Allow once": "允许一次",
+  "1 of {n}": "第 1 个，共 {n} 个",
   "Reject": "拒绝",
   "Could not send. Try again.": "发送失败，请重试。",
   "The agent asks": "智能体在提问",

@@ -237,6 +237,7 @@ export const kk: Record<string, string> = {
   "+{count} more": "тағы {count}",
   "Allow reading": "Оқуға рұқсат ету",
   "Allow once": "Бір рет рұқсат ету",
+  "1 of {n}": "{n} ішінен 1",
   "Reject": "Қабылдамау",
   "Could not send. Try again.": "Жіберу мүмкін болмады. Қайталап көріңіз.",
   "The agent asks": "Агент сұрайды",
