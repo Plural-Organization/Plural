@@ -1,5 +1,5 @@
 // The organizations down the left edge: one's own private rooms first, then each organization (ADR 0021).
-import { PlusIcon } from "lucide-react";
+import { PlusIcon, TriangleAlertIcon } from "lucide-react";
 import type { Organization, OrganizationView } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -45,7 +45,7 @@ function Tile({ label, selected, onClick, className, children, badge = 0 }: { la
   );
 }
 
-export function OrgRail({ organizations, selected, onSelect, onAdd, waiting = {} }: { organizations: OrganizationView[]; selected: string | null; onSelect: (id: string | null) => void; onAdd: () => void; /** Sessions waiting for you, by organization. */ waiting?: Record<string, number> }) {
+export function OrgRail({ organizations, selected, onSelect, onAdd, waiting = {}, trouble = null, onRetry }: { organizations: OrganizationView[]; selected: string | null; onSelect: (id: string | null) => void; onAdd: () => void; /** Sessions waiting for you, by organization. */ waiting?: Record<string, number>; /** Why the list could not be read; shown as a tile that asks again. */ trouble?: string | null; onRetry?: () => void }) {
   return (
     <nav aria-label={t("Organizations")} className="drag-region flex min-h-0 w-[4.5rem] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-[4.375rem] [scrollbar-width:none]">
       {/* The tour lights the tiles, not the empty rail under them. */}
@@ -59,6 +59,11 @@ export function OrgRail({ organizations, selected, onSelect, onAdd, waiting = {}
           <OrgFace name={organization.name} logo={organization.logo} />
         </Tile>
       ))}
+      {trouble !== null ? (
+        <Tile label={t("Could not load your organizations: {reason}. Press to try again.", { reason: trouble })} selected={false} onClick={() => onRetry?.()} className="bg-warning/15 text-warning hover:bg-warning hover:text-black">
+          <TriangleAlertIcon className="size-5" />
+        </Tile>
+      ) : null}
       <Tile label={t("Create or join an organization")} selected={false} onClick={onAdd}>
         <PlusIcon className="size-5" />
       </Tile>

@@ -9,6 +9,7 @@ export const zh: Record<string, string> = {
   // Organizations, channels and shared rooms
   "Organizations": "组织",
   "My sessions": "我的会话",
+  "Could not load your organizations: {reason}. Press to try again.": "无法加载您的组织：{reason}。点击重试。",
   "Create or join an organization": "创建或加入组织",
   "Channels": "频道",
   "New channel": "新建频道",

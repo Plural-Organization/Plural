@@ -11,6 +11,7 @@ import { useAgentSounds } from "./state/agentSounds";
 import { AppSidebar, type Project } from "./components/AppSidebar";
 import type { HubAsk, Shareable } from "./components/HubDialogs";
 import { OrgFace, OrgRail } from "./components/OrgRail";
+import { railTrouble, showsRail } from "./lib/orgRail";
 import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
 import { BackButton, PhoneBack } from "./components/PhoneBack";
@@ -482,8 +483,8 @@ export function App() {
     setFolderPast(null);
   };
 
-  // Organizations (ADR 0021). The rail shows once the hub has answered: signed out, or a Plural
-  // without organizations, leaves the app as it was.
+  // Organizations (ADR 0021). A linked account always has the rail; when the hub has not given the
+  // list the rail says why and asks again on a press. Signed out leaves the app as it was.
   const who = shell().can.hub && setup.account?.linked ? (setup.account.email ?? "signed in") : null;
   const polledOrganizations = useOrganizations(tourPreview ? null : who);
   const organizations = demoPreview ? DEMO_BUSY_ORGANIZATIONS : tourPreview ? DEMO_ORGANIZATIONS : polledOrganizations;
@@ -977,7 +978,7 @@ export function App() {
   }
 
   const agent = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset) ?? null;
-  const rail = organizations.data !== null;
+  const rail = showsRail(who !== null, organizations.data);
   // Keep the sidebar at its full inner width while its shell collapses. That avoids
   // reflowing every row during the transition and preserves its state while hidden.
   const sidebarShellWidth = phone ? "100%" : `calc(${sidebarWidth}px${rail ? " + 4.5rem" : ""})`;
@@ -1054,8 +1055,8 @@ export function App() {
             style={{ width: sidebarShellWidth }}
           >
             <div className="flex min-h-0 flex-1">
-              {organizations.data !== null ? (
-                <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={switchOrganization} onAdd={() => setAsking({ kind: "add", join: false })} waiting={waitingIn} />
+              {rail ? (
+                <OrgRail organizations={organizations.data ?? []} selected={view?.organization.id ?? null} onSelect={switchOrganization} onAdd={() => setAsking({ kind: "add", join: false })} waiting={waitingIn} trouble={railTrouble(who !== null, organizations.data, organizations.error)} onRetry={organizations.refresh} />
               ) : null}
               {/* The room below is the user card's, which lies over both columns. */}
               <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem] phone:min-w-0 phone:flex-1", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>

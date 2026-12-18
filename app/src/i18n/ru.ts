@@ -9,6 +9,7 @@ export const ru: Record<string, string> = {
   // Organizations, channels and shared rooms
   "Organizations": "Организации",
   "My sessions": "Мои сессии",
+  "Could not load your organizations: {reason}. Press to try again.": "Не удалось загрузить организации: {reason}. Нажмите, чтобы повторить.",
   "Create or join an organization": "Создать организацию или вступить",
   "Channels": "Каналы",
   "New channel": "Новый канал",
