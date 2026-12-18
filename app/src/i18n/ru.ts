@@ -298,7 +298,7 @@ export const ru: Record<string, string> = {
   "Usage and context": "Расход и контекст",
   "{tokens} tokens": "{tokens} токенов",
   "Context": "Контекст",
-  "The agent compacts on its own at {share}%": "Агент сожмёт контекст сам на {share}%",
+  "The agent compacts on its own at {tokens}; the model holds {window}": "Агент сожмёт контекст сам на {tokens}; модель вмещает {window}",
   "Compact now": "Сжать сейчас",
   "Spent in this session": "Потрачено в сессии",
   "about {cost} at API prices": "около {cost} по ценам API",

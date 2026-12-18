@@ -153,7 +153,7 @@ function Body({ plan, state, meter, isHost, room, budget, onBudget, send, totals
             <div className={cn("h-full rounded-full transition-[width] duration-500", meter.level === "danger" ? "bg-destructive" : meter.level === "warn" ? "bg-warning" : "bg-foreground/50")} style={{ width: `${meter.percent}%` }} />
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 text-muted-foreground">
-            <span>{t("The agent compacts on its own at {share}%", { share: Math.round(context.compact_at * 100) })}</span>
+            <span>{t("The agent compacts on its own at {tokens}; the model holds {window}", { tokens: meter.window, window: shortTokens(context.window) })}</span>
             {isHost ? (
               <Button size="xs" variant="outline" onClick={() => send({ type: "context.compact" })}>
                 {t("Compact now")}

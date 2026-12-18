@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { emptyState, Projection, contextMeter, label, ruleLine, status, type Participant } from "../src";
+import { emptyState, Projection, contextMeter, contextShare, label, ruleLine, status, type Participant } from "../src";
 
 const alia: Participant = { id: "p_alia1111", name: "Alia", role: "participant", connected: true, sealed: false };
 const twin: Participant = { id: "p_alia2222", name: "Alia", role: "viewer", connected: true, sealed: false };
@@ -40,5 +40,12 @@ test.each(["Claude Code · claude-sonnet-5-5", "Codex CLI · gpt-6.1-sol"])("OAu
   const state = { ...emptyState(), agent, context: { tokens: 96000, window: 128000, compact_at: 0.75, parts: [], hit: null } };
   expect(contextMeter(state)).toBeNull();
   expect(state.context.tokens).toBe(96000);
-  expect(contextMeter({ ...state, agent: "Anthropic · claude-opus-5-5" })).toEqual({ percent: 75, tokens: "96K", window: "128K", level: "danger" });
+  expect(contextMeter({ ...state, agent: "Anthropic · claude-opus-5-5" })).toEqual({ percent: 100, tokens: "96K", window: "96K", level: "danger" });
+});
+
+test("the context meter measures against the compaction point, not the model's window", () => {
+  const context = { tokens: 139_000, window: 1_000_000, compact_at: 0.16, parts: [], hit: null };
+  const state = { ...emptyState(), agent: "Anthropic · claude-opus-5-5", context };
+  expect(contextShare(context)).toBeCloseTo(0.8675);
+  expect(contextMeter(state)).toEqual({ percent: 87, tokens: "139K", window: "160K", level: "warn" });
 });

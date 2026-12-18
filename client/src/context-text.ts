@@ -1,4 +1,4 @@
-import { shortTokens } from "./presenter";
+import { compactionPoint, shortTokens } from "./presenter";
 import type { ContextView } from "./protocol";
 import { contextLines, missedCache } from "./usage";
 
@@ -9,7 +9,7 @@ export function contextText(context: ContextView | null): string {
   }
   const percent = (share: number): string => `${share > 0 && share < 0.01 ? "<1" : Math.round(share * 100)}%`;
   const lines = contextLines(context).map((line) => `  ${line.label}  ${shortTokens(line.tokens)}  ${percent(line.share)}`);
-  const total = `  total ${shortTokens(context.tokens)} of ${shortTokens(context.window)}, summarized at ${Math.round(context.compact_at * 100)}%`;
+  const total = `  total ${shortTokens(context.tokens)}, summarized at ${shortTokens(compactionPoint(context))}, the model holds ${shortTokens(context.window)}`;
   const hit =
     context.hit === null
       ? []

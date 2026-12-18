@@ -329,7 +329,7 @@ export const zh: Record<string, string> = {
   "Usage and context": "用量和上下文",
   "{tokens} tokens": "{tokens} 个 token",
   "Context": "上下文",
-  "The agent compacts on its own at {share}%": "达到 {share}% 时智能体会自动压缩",
+  "The agent compacts on its own at {tokens}; the model holds {window}": "达到 {tokens} 时智能体会自动压缩；模型可容纳 {window}",
   "Compact now": "立即压缩",
   "Spent in this session": "本会话花费",
   "about {cost} at API prices": "按 API 价格约 {cost}",
