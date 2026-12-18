@@ -1869,4 +1869,7 @@ export const zh: Record<string, string> = {
   "you do not pay for this organization": "此组织不是由你付款：银行卡和账单仅付款人可见",
   "cancel the subscription first": "请先取消订阅",
   "the payment provider did not answer": "支付服务无响应，请重试。",
+  "A quote is left open: close it, or the command reaches the server in pieces.": "引号没有闭合：请补上，否则命令会被拆开传给服务器。",
+  "After a URL only headers go, each as -H \"Name: value\".": "URL 之后只能写请求头，每个写成 -H \"名称: 值\"。",
+  "There are only variables here: add the command to run after them.": "这里只有变量：请在后面加上要运行的命令。",
 };

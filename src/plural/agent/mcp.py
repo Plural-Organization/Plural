@@ -19,7 +19,7 @@ import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, TextIO, cast
 
 import httpx2
 import structlog
@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from plural.agent.providers.base import ToolSchema
 from plural.agent.tools.base import PreparedCall, ToolError, ToolResult
+from plural.agent.tools.core.bash import sandbox_env, settle_login_path
 from plural.agent.tools.truncation import truncate_head
 from plural.protocol.models import McpServerView, McpStatus, SkillScope, ToolRisk
 from plural.security.locks import lock as take_lock
@@ -44,6 +45,10 @@ CONNECT_TIMEOUT_S: Final = 45.0
 CALL_TIMEOUT_S: Final = 120.0
 MAX_TOOL_NAME: Final = 64
 SERVER_NAME: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+# How much of what a server wrote before it stopped is read back to say why it stopped.
+STDERR_TAIL: Final = 4096
+# What the SDK says for any refusal over HTTP that carries no JSON-RPC error of its own.
+HTTP_REFUSED: Final = "Server returned an error response"
 UNSAFE: Final = re.compile(r"[^A-Za-z0-9_-]")
 BROWSER_SERVER: Final = "playwright"
 PLAYWRIGHT_MCP: Final = "@playwright/mcp@0.0.83"
@@ -356,7 +361,6 @@ class McpHub:
         self._logs = logs
         self._on_change = on_change
         self._servers: dict[str, _Server] = {}
-        self._logfiles: list[IO[str]] = []
         # Servers a host plugin brought, by name: they live while it is loaded, never in a file.
         self._attached: set[str] = set()
 
@@ -458,8 +462,6 @@ class McpHub:
         tasks = [server.task for server in self._servers.values() if server.task is not None]
         if tasks:
             await asyncio.wait(tasks, timeout=5)
-        for handle in self._logfiles:
-            handle.close()
 
     async def add(self, name: str, spec: ServerSpec, scope: SkillScope) -> None:
         if not SERVER_NAME.match(name):
@@ -500,6 +502,11 @@ class McpHub:
 
     def attached(self) -> frozenset[str]:
         return frozenset(self._attached)
+
+    def down(self, name: str) -> bool:
+        """Whether a server is missing or did not start: reloading its plugin tries it again."""
+        server = self._servers.get(name)
+        return server is None or server.status is McpStatus.FAILED
 
     async def remove(self, name: str) -> None:
         if name in self._attached:
@@ -652,29 +659,41 @@ class McpHub:
             await asyncio.wait([server.task], timeout=5)
             server.task = None
 
-    def _transport(self, server: _Server) -> Any:
+    def _errlog(self, server: _Server) -> TextIO | None:
+        """Where a launched server's stderr goes, for this start only: a URL has none."""
+        if server.spec.url:
+            return None
+        self._logs.mkdir(parents=True, exist_ok=True)
+        return (self._logs / f"mcp-{server.name}.log").open("a", encoding="utf-8")
+
+    def _transport(self, server: _Server, errlog: TextIO | None) -> Any:
         from mcp.client.stdio import StdioServerParameters, stdio_client
         from mcp.client.streamable_http import streamable_http_client
 
         spec = server.spec
-        if spec.url:
+        if spec.url or errlog is None:
             return streamable_http_client(
-                spec.url,
+                spec.url or "",
                 http_client=httpx2.AsyncClient(headers=spec.headers, timeout=CALL_TIMEOUT_S),
             )
-        self._logs.mkdir(parents=True, exist_ok=True)
-        errlog = (self._logs / f"mcp-{server.name}.log").open("a", encoding="utf-8")
-        self._logfiles.append(errlog)
+        # The login shell's PATH, as the agent's own commands get: opened from the Dock the host
+        # has launchd's short one, without the node or uv that nvm, mise or a profile set up.
+        path = {"PATH": found} if (found := sandbox_env().get("PATH")) else {}
         params = StdioServerParameters(
-            command=spec.command or "", args=spec.args, env=spec.env or None, cwd=self._workspace
+            command=spec.command or "", args=spec.args, env=path | spec.env, cwd=self._workspace
         )
         return stdio_client(params, errlog=errlog)
 
     async def _run(self, server: _Server) -> None:
         client: Client | None = None
+        errlog: TextIO | None = None
+        wrote_from = 0
         try:
             client_class = await asyncio.to_thread(_client_class)
-            client = client_class(self._transport(server))
+            await settle_login_path()
+            errlog = await asyncio.to_thread(self._errlog, server)
+            wrote_from = errlog.tell() if errlog is not None else 0
+            client = client_class(self._transport(server, errlog))
             await asyncio.wait_for(client.__aenter__(), timeout=CONNECT_TIMEOUT_S)
             tools: dict[str, ToolInfo] = {}
             cursor: str | None = None
@@ -704,7 +723,8 @@ class McpHub:
             raise
         except BaseException as error:
             server.status = McpStatus.FAILED
-            server.error = _describe(error)
+            said = await asyncio.to_thread(_last_words, errlog, wrote_from)
+            server.error = _describe(error, url=server.spec.url, said=said)
             log.warning("mcp.server_failed", server=server.name, error=server.error)
             self._on_change()
         finally:
@@ -713,6 +733,8 @@ class McpHub:
             if client is not None:
                 with contextlib.suppress(BaseException):
                     await asyncio.wait_for(client.__aexit__(None, None, None), timeout=5)
+            if errlog is not None:
+                errlog.close()
             # A parked server keeps offering its tools; the next call starts it again.
             if server.status is McpStatus.READY and not server.parked:
                 server.status = McpStatus.OFF
@@ -736,7 +758,22 @@ class McpHub:
             log.warning("mcp.cache_unwritable", path=str(cache), error=str(error))
 
 
-def _describe(failure: BaseException) -> str:
+def _last_words(errlog: TextIO | None, start: int) -> str | None:
+    """The last line a server wrote to stderr in this start, which is usually why it stopped."""
+    if errlog is None:
+        return None
+    try:
+        errlog.flush()
+        with Path(errlog.name).open("rb") as written:
+            size = written.seek(0, os.SEEK_END)
+            written.seek(max(start, size - STDERR_TAIL))
+            lines = written.read().decode("utf-8", "replace").splitlines()
+    except (OSError, ValueError):
+        return None
+    return next((line.strip() for line in reversed(lines) if line.strip()), None)
+
+
+def _describe(failure: BaseException, *, url: str | None = None, said: str | None = None) -> str:
     error: BaseException = failure
     while isinstance(error, BaseExceptionGroup):
         group = cast("BaseExceptionGroup[BaseException]", error)
@@ -748,8 +785,13 @@ def _describe(failure: BaseException) -> str:
     if isinstance(error, FileNotFoundError):
         return f"command not found: {error.filename or error}"
     leaf = cast("BaseException", error)
-    text = str(leaf) or type(leaf).__name__
-    return text.splitlines()[0][:200]
+    text = (str(leaf) or type(leaf).__name__).splitlines()[0]
+    if said:
+        # "Connection closed" alone says nothing: the server's own last line says what broke.
+        text = f"{text}: {said}"
+    elif url and text == HTTP_REFUSED:
+        text = f"{url} did not answer as an MCP server; check the address and the token"
+    return text[:300]
 
 
 def _client_class() -> type[Client]:

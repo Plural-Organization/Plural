@@ -1115,7 +1115,12 @@ class PluginHost:
         """Connect the servers plugins added since the last load and disconnect the ones they
         dropped or changed. It runs in the background, after the previous change finished."""
         mcp = self._mcp
-        if mcp is None or servers == self._servers:
+        if mcp is None:
+            return
+        # A server that did not start, or whose name was taken, is tried again on every load:
+        # a reload is how the person says "what was wrong is fixed".
+        retry = {name for name in servers if mcp.down(name)}
+        if servers == self._servers and not retry:
             return
         previous, self._servers = self._servers, dict(servers)
         waiting = self._syncing
@@ -1124,10 +1129,10 @@ class PluginHost:
             if waiting is not None:
                 await waiting
             for name, spec in previous.items():
-                if servers.get(name) != spec:
+                if servers.get(name) != spec or name in retry:
                     await mcp.detach(name)
             for name, spec in servers.items():
-                if previous.get(name) != spec:
+                if previous.get(name) != spec or name in retry:
                     try:
                         mcp.attach(name, spec)
                     except McpError as error:

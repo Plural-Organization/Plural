@@ -1835,4 +1835,7 @@ export const kk: Record<string, string> = {
   "you do not pay for this organization": "Бұл ұйымға сіз төлемейсіз: карта мен шоттар тек төлеушіге көрінеді",
   "cancel the subscription first": "Алдымен жазылымды тоқтатыңыз",
   "the payment provider did not answer": "Төлем сервисі жауап бермеді. Қайталап көріңіз.",
+  "A quote is left open: close it, or the command reaches the server in pieces.": "Тырнақша жабылмаған: оны жабыңыз, әйтпесе команда серверге бөлшектеліп жетеді.",
+  "After a URL only headers go, each as -H \"Name: value\".": "URL-ден кейін тек тақырыптар жазылады, әрқайсысы -H \"Аты: мәні\" түрінде.",
+  "There are only variables here: add the command to run after them.": "Мұнда тек айнымалылар бар: олардан кейін іске қосылатын команданы қосыңыз.",
 };

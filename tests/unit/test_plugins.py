@@ -696,15 +696,22 @@ async def test_only_the_host_switches_the_model_from_a_command(tmp_path: Path) -
 class FakeHub:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.connected: set[str] = set()
+        self.broken: set[str] = set()
 
     def views(self) -> tuple[object, ...]:
         return ()
 
     def attach(self, name: str, spec: ServerSpec) -> None:
         self.calls.append(("attach", f"{name}:{spec.where()}"))
+        self.connected.add(name)
 
     async def detach(self, name: str) -> None:
         self.calls.append(("detach", name))
+        self.connected.discard(name)
+
+    def down(self, name: str) -> bool:
+        return name in self.broken or name not in self.connected
 
 
 async def test_a_plugin_connects_mcp_servers_while_it_is_loaded(tmp_path: Path) -> None:
@@ -722,6 +729,15 @@ async def test_a_plugin_connects_mcp_servers_while_it_is_loaded(tmp_path: Path) 
     plugins.load()
     await plugins.servers_ready()
     assert len(hub.calls) == 1
+
+    # One that did not start is tried again by a reload, though nothing in the plugin changed.
+    hub.broken.add("tickets")
+    plugins.load()
+    await plugins.servers_ready()
+    assert hub.calls[1:] == [("detach", "tickets"), ("attach", "tickets:tickets-mcp --fast")]
+    hub.broken.clear()
+    del hub.calls[1:]
+
     (directory / "tickets.py").write_text(source.format("--slower"))
     plugins.load()
     await plugins.servers_ready()
