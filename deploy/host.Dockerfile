@@ -2,7 +2,7 @@
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.9.11
 FROM ${UV_IMAGE} AS uv
 
-FROM python:3.12-slim
+FROM python:3.13-slim
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends git openssh-client ca-certificates curl ripgrep \

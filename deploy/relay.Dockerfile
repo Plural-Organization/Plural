@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:0.9.11 /uv /bin/uv
 # The base image lags behind Debian's security fixes by days; take them now.
 RUN apt-get update \
