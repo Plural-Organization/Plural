@@ -28,3 +28,13 @@ Claude Code compacts at a size set per model (`autoCompactWindow`, at least 100k
 - A long session on a large-window model now costs what one on a 200k window does. The price is a summary in place of older turns past 160k, which the eval task `long_notes` measures: decisions spread over ten long notes, where later notes override earlier ones.
 - A summary from the cache costs a cache read of the conversation and the summary's output tokens. The old request cost a full cache write of the written-out history.
 - A compaction in a pause spends tokens even when nobody comes back.
+
+## Amendment (December 2026): 400k, a larger tail, and a tagged summary
+
+At 160k people lost work they still needed: the room compacted about every hour of steady tool use and kept only 20k tokens as they were. Logs also showed a worse fault. A second compaction in a room sometimes stored the model's reply to the room as the summary, because a reply without `<summary>` tags was taken whole. Every earlier summary was lost with it.
+
+- `PLURAL_COMPACT_AT` is now 400000, the size Claude Code is commonly set to compact at, and `PLURAL_COMPACT_KEEP` is 48000.
+- `PLURAL_IDLE_COMPACT_AT` is now 200000, Claude Code's own default for a compaction in a pause.
+- A summary or briefing must be inside its tag. An answer without it fails that attempt, and the separate request, which is given the earlier summary in `<previous_summary>`, writes it instead.
+- Plural starts Claude Code with `DISABLE_AUTO_COMPACT=1`. Plural owns the conversation and its summaries; a compaction inside Claude Code would put the two copies out of step.
+- The context meter measures against the compaction point, not the model's window, so it shows how close the next summary is.

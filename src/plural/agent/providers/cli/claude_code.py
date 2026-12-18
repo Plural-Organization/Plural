@@ -325,9 +325,14 @@ class ClaudeCodeProvider(CliProvider):
                 stderr=asyncio.subprocess.PIPE,
                 limit=16 * 1024 * 1024,
                 env={
-                    key: value
-                    for key, value in os.environ.items()
-                    if key not in {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+                    **{
+                        key: value
+                        for key, value in os.environ.items()
+                        if key not in {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+                    },
+                    # Plural summarizes the conversation itself; one Claude Code summarized under it
+                    # would leave Plural's copy, its meter and its summaries out of step.
+                    "DISABLE_AUTO_COMPACT": "1",
                 },
             )
         except OSError as error:

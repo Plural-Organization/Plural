@@ -57,7 +57,8 @@ def last(events: list[AgentEvent]) -> RunEnd:
 
 def test_summary_is_extracted_from_its_tags() -> None:
     assert extract_summary("noise <summary>\n goals \n</summary> tail") == "goals"
-    assert extract_summary("  plain text ") == "plain text"
+    # A reply without the tag is the model answering the room, never a summary.
+    assert extract_summary("  plain text ") == ""
 
 
 async def test_small_prompts_are_never_compacted(tmp_path: Path) -> None:
@@ -360,6 +361,22 @@ async def test_a_second_compaction_updates_the_first_summary(tmp_path: Path) -> 
     assert asked[0].content == summary_message(earlier)
     assert asked[-1].content == IN_PLACE_PROMPT
     assert event.summary == "newer\n\n<modified-files>\nold.py\n</modified-files>"
+
+
+async def test_a_reply_to_the_room_is_never_taken_for_the_summary(tmp_path: Path) -> None:
+    # Seen in a host's log: asked for a checkpoint, the model answered the room instead, and that
+    # answer replaced every earlier summary.
+    chat = "You opened the old copy. The new speech is in Downloads/speech.pdf."
+    provider = FakeProvider([reply(chat), reply("<summary>newer</summary>"), reply("done")])
+    loop = build(tmp_path, provider)
+    earlier = "older work"
+    loop.restore([SummaryTurn(text=earlier), turn("x" * 2400), AssistantTurn(text="ok")])
+    events = await collect(loop, turn("go on"))
+
+    [event] = compacted(events)
+    [asked] = provider.requests[1].messages
+    assert "<previous_summary>\nolder work\n</previous_summary>" in asked.content
+    assert event.summary == "newer"
 
 
 async def test_a_second_compaction_written_apart_updates_the_first_summary(

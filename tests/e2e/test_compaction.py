@@ -123,7 +123,7 @@ BIG_WINDOW = {"context_window": 1_000_000}
 
 
 def big(*events: LlmEvent) -> tuple[LlmEvent, ...]:
-    return (UsageReport(usage=Usage(input_tokens=150_000)), *events)
+    return (UsageReport(usage=Usage(input_tokens=250_000)), *events)
 
 
 @pytest.fixture
@@ -145,7 +145,7 @@ async def test_a_quiet_room_is_summarized_before_its_cache_lapses(tmp_path: Path
 
         # Nobody writes: shortly before the cache lapses, the room sees it summarized.
         compacting = await guest.next(ContextCompacting, timeout=5)
-        assert compacting.tokens_before >= 150_000
+        assert compacting.tokens_before >= 250_000
         assert (await guest.next(ContextCompacted)).summary == "the repo"
         assert (await guest.next(RunEnded)).error is None
         working, summarizing = provider.requests
