@@ -443,9 +443,15 @@ export function App() {
     setFolders(savedFolders());
     return picked.path;
   };
+  // A folder the engine could not take is said, and nothing is picked: every caller already stops on null.
   const pickFolder = async (): Promise<string | null> => {
-    const picked = await shell().pickFolder();
-    return picked === null ? null : takePicked(picked);
+    try {
+      const picked = await shell().pickFolder();
+      return picked === null ? null : takePicked(picked);
+    } catch (error) {
+      setProblem(reason(error));
+      return null;
+    }
   };
 
   // A private session started with no organization on screen is listed only among one's own.
@@ -677,9 +683,20 @@ export function App() {
     await start(folder, room);
   };
 
+  // Whether the engine stopped it; one it could not stays listed as running, and the person is told why.
+  const ended = async (entry: Hosted): Promise<boolean> => {
+    try {
+      await stopRoom(entry);
+      return true;
+    } catch (error) {
+      setProblem(reason(error));
+      return false;
+    }
+  };
+
   const stop = async (room: string) => {
     const entry = hosted.find((item) => item.room === room);
-    if (entry !== undefined) await stopRoom(entry);
+    if (entry !== undefined && !(await ended(entry))) return;
     setHosted((current) => current.filter((item) => item.room !== room));
     if (active === room) setActive(null);
     void refresh();
@@ -1273,8 +1290,7 @@ export function App() {
                     name={me?.name || "host"}
                     onStop={() => void stop(room)}
                     onRestart={async () => {
-                      await stopRoom(entry);
-                      await start(entry.folder, room);
+                      if (await ended(entry)) await start(entry.folder, room);
                     }}
                     onDelete={() => askDelete(room)}
                     onOpenSettings={() => setSettings("ai")}

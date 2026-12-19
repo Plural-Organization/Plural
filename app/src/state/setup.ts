@@ -1,7 +1,8 @@
 // What this computer has: the engine, the account, the AI providers. Read once, refreshed on ask.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DaemonError, daemonMessage } from "@plural/client";
-import { daemon, shell, type Account, type Catalog, type Engine } from "~/platform";
+import { daemon, reason, shell, type Account, type Catalog, type Engine } from "~/platform";
+import { report, resolve } from "./problems";
 
 export interface Setup {
   loading: boolean;
@@ -73,6 +74,10 @@ export function useSetup(): Setup {
       // The account is its own answer: an engine that is missing or not signed in does not sign the person out.
       if (found.account !== null) setAccount(found.account);
       if (found.engine.installed) await refreshCatalog();
+      resolve("setup");
+    } catch (error) {
+      // Asked on every return to the window: one lasting problem, not one per focus.
+      report(reason(error), { key: "setup", sticky: true });
     } finally {
       clearTimeout(slow);
       asking.current = false;
