@@ -475,10 +475,10 @@
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   /* Something waits for this person: an approval, a question, someone asking in. Not a warning, which
-     stays amber: next to the brand's blue on the wheel, and no state's color (green works, blue is done,
-     fuchsia is a guest). */
-  --attention: var(--color-violet-500);
-  --attention-foreground: var(--color-violet-700);
+     stays amber. No hue of its own: the strongest ink on the page, so color is left to the states
+     (green works, blue is done, fuchsia is a guest) and a wait is told by its weight and its square dot. */
+  --attention: var(--color-zinc-900);
+  --attention-foreground: var(--color-zinc-900);
   --attention-contrast: var(--color-white);
   --update: var(--primary);
   --update-foreground: var(--primary);
@@ -545,8 +545,8 @@
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
-    --attention: var(--color-violet-400);
-    --attention-foreground: var(--color-violet-300);
+    --attention: var(--color-neutral-100);
+    --attention-foreground: var(--color-neutral-100);
     --attention-contrast: var(--color-zinc-950);
     --update-foreground: var(--color-blue-400);
     --sidebar: var(--app-chrome-background);
