@@ -18,11 +18,11 @@ from plural.host.config import HostSettings
 from plural.host.providers import ConfigError, build_provider, provider_secrets, resolve_api_key
 
 ANTHROPIC_FAST: Final = "claude-haiku-5-5"
-OPENAI_FAST: Final = "gpt-5-mini"
+OPENAI_FAST: Final = "gpt-6-luna"
 OPENAI_COMPATIBLE_FAST: Final[Mapping[str, str]] = {
-    "generativelanguage.googleapis.com": "gemini-2.5-flash",
+    "generativelanguage.googleapis.com": "gemini-3.8-flash",
 }
-CHEAP_HINTS: Final = ("haiku", "mini", "flash", "nano", "lite", "small")
+CHEAP_HINTS: Final = ("haiku", "mini", "flash", "nano", "lite", "small", "luna")
 
 
 @dataclass(frozen=True, slots=True)
