@@ -575,6 +575,7 @@ export const ru: Record<string, string> = {
   "Reset the links?": "Сбросить ссылки?",
   "Every link given out stops working: the link to watch, one-use invites and the room link. People already in the session stay; the next copied link is a new one.": "Все выданные ссылки перестанут работать: ссылка для просмотра, одноразовые приглашения и ссылка на сессию. Те, кто уже в сессии, остаются; следующая скопированная ссылка будет новой.",
   "Reset links": "Сбросить ссылки",
+  "Open in the Plural app": "Открыть в приложении Plural",
   "More ways to invite": "Другие способы пригласить",
   "Anyone with the link can watch for 24 hours and ask to write": "По ссылке любой может смотреть 24 часа и попросить право писать",
   "Invite link copied (one use)": "Приглашение скопировано (одноразовое)",

@@ -587,6 +587,7 @@ export const kk: Record<string, string> = {
   "Reset the links?": "Сілтемелерді жаңарту керек пе?",
   "Every link given out stops working: the link to watch, one-use invites and the room link. People already in the session stay; the next copied link is a new one.": "Берілген барлық сілтеме жұмысын тоқтатады: көру сілтемесі, бір реттік шақырулар және сессия сілтемесі. Сессиядағылар қалады; келесі көшірілген сілтеме жаңа болады.",
   "Reset links": "Сілтемелерді жаңарту",
+  "Open in the Plural app": "Plural қолданбасында ашу",
   "More ways to invite": "Шақырудың басқа жолдары",
   "Anyone with the link can watch for 24 hours and ask to write": "Сілтемесі бар кез келген адам 24 сағат көре алады және жазуға рұқсат сұрай алады",
   "Invite link copied (one use)": "Шақыру көшірілді (бір реттік)",

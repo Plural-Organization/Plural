@@ -199,7 +199,7 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, []);
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
-  const [shared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
+  const [shared, setShared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
   const [guest, setGuest] = useState(() => browser && (shared !== "" || joined().length > 0 || savedRooms().length > 0));
   const [touring, setTouring] = useState(() => !tourPreview && !onboarded());
   // The walk through the workspace follows the first setup. Someone set up before it existed is not shown it.
@@ -214,8 +214,21 @@ export function App() {
   const joinedList = useJoined();
   const [joining, setJoining] = useState(shared !== "");
   const clearShared = () => {
-    if (shared !== "") window.history.replaceState(null, "", withoutShared(window.location));
+    if (browser && sharedOnLoad(window.location) !== "") window.history.replaceState(null, "", withoutShared(window.location));
+    setShared("");
   };
+  // A session link a web page opened the app with (`plural://`): offered in the join form like a pasted one.
+  useEffect(
+    () =>
+      shell().onMenu((action, detail) => {
+        if (action !== "open-link" || typeof detail !== "string") return;
+        const link = sharedOnLoad({ search: "", hash: `#${detail}` });
+        if (link === "") return;
+        setShared(link);
+        setJoining(true);
+      }),
+    [],
+  );
   // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself:
   // a room link or a pairing link is read the way a fresh load reads it.
   useEffect(() => {

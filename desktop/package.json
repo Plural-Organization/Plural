@@ -54,6 +54,14 @@
       "onlyLoadAppFromAsar": true,
       "enableEmbeddedAsarIntegrityValidation": true
     },
+    "protocols": [
+      {
+        "name": "Plural",
+        "schemes": [
+          "plural"
+        ]
+      }
+    ],
     "mac": {
       "target": [
         "dmg",

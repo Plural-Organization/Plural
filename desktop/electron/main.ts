@@ -8,7 +8,7 @@ import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from 
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
-import { isSignInUrl, opensOnRequest } from "./links";
+import { isSignInUrl, openedLink, opensOnRequest, SCHEME } from "./links";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
@@ -133,6 +133,33 @@ function toPage(action: string, detail?: unknown): void {
   if (window.webContents.isLoading()) window.webContents.once("did-finish-load", send);
   else send();
 }
+
+// A `plural://` link from a web page: the page says what it opens and asks before anything happens.
+// One that comes before the app is ready waits for the window.
+let linkAtStart: string | null = null;
+function openLink(arg: unknown): void {
+  const asked = openedLink(arg);
+  if (asked === null) return;
+  if (app.isReady()) toPage("open-link", asked);
+  else linkAtStart = asked;
+}
+// Only the installed app takes the scheme: a development build taking it would steal it from the installed one.
+if (app.isPackaged) {
+  // Windows and Linux start a second copy for a link; it hands the link over and leaves.
+  if (!app.requestSingleInstanceLock()) app.exit(0);
+  app.setAsDefaultProtocolClient(SCHEME);
+}
+app.on("second-instance", (_event, argv) => {
+  const link = argv.find((arg) => openedLink(arg) !== null);
+  if (link === undefined) showMain();
+  else openLink(link);
+});
+// macOS hands the link to the running app, before it is ready too when the link started it.
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  openLink(url);
+});
+openLink(process.argv.find((arg) => openedLink(arg) !== null));
 
 app.setName("Plural");
 // The relay serves Plural clients only and knows them by their User-Agent; a browser page cannot
@@ -526,6 +553,7 @@ app.whenReady().then(async () => {
     QUICK,
   );
   if (QUICK && !globalShortcut.register(QUICK, () => toPage("quick-prompt"))) console.warn(`could not register ${QUICK} for the quick prompt`);
+  if (linkAtStart !== null) toPage("open-link", linkAtStart);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) main = createWindow();
   });
