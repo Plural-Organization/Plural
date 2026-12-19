@@ -76,6 +76,7 @@ export function OrgSidebar({
   onNewChannel,
   onInvite,
   own,
+  here,
   onNewSession,
   onOpenOwn,
   onStop,
@@ -109,6 +110,8 @@ export function OrgSidebar({
   onInvite: () => void;
   /** This person's private sessions of this organization, which only this computer knows. */
   own: (Thread & { folder: string })[];
+  /** Every session this computer keeps, shared ones too, and whether it hosts it now. */
+  here: ReadonlyMap<string, boolean>;
   /** A new session, in `channel` when asked from one. */
   onNewSession: (channel: string | null) => void;
   onOpenOwn: (folder: string, room: string) => void;
@@ -173,8 +176,15 @@ export function OrgSidebar({
     const state = stateOf(item.room);
     return { id: item.room.id, title: item.room.title ?? t("New session"), state, note: noteOf(state, cardOf.get(item.room.id), item.room), owner: ownerOf(item.room), channel: item.channel.name, open: () => onOpen(item.channel.id, item.room), close };
   };
+  // A shared room of one's own is stopped and deleted where its session is kept: from another computer
+  // a delete would reach nothing, and the row would stay.
+  const kept = (room: string): Pick<SidebarRoom, "stop" | "remove"> => {
+    const running = here.get(room);
+    if (running === undefined) return {};
+    return { stop: running ? () => onStop(room) : undefined, remove: shell().kind === "desktop" ? () => onDelete(room) : undefined };
+  };
   const mine: SidebarRoom[] = [
-    ...listed.filter((item) => item.room.owner_account_id === me).map((item) => ({ at: since(item.room.id), made: item.room.created_at, row: shared(item) })),
+    ...listed.filter((item) => item.room.owner_account_id === me).map((item) => ({ at: since(item.room.id), made: item.room.created_at, row: { ...shared(item), ...kept(item.room.id) } })),
     ...own.map((thread) => {
       const card = cardOf.get(thread.room);
       const state: RoomState = card ? roomState(undefined, card, active === thread.room ? Date.now() : visits.seen[thread.room], visits.finished[thread.room]) : thread.running ? "running" : "idle";

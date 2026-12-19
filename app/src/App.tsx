@@ -673,6 +673,8 @@ export function App() {
     setHosted((current) => current.filter((item) => item.room !== room));
     if (active === room) setActive(null);
     void refresh();
+    // The hub's row for a shared room changes too: it shows as offline now, not after the next poll.
+    organization.refresh();
   };
 
   // The sessions a start would end, while the person decides; their answer settles the start.
@@ -704,6 +706,8 @@ export function App() {
       forgetParked(room);
       setDeleting(null);
       void refresh();
+      // The daemon took a shared room off the hub as it deleted it: its row goes now, not after the next poll.
+      organization.refresh();
     } catch (error) {
       setProblem(reason(error));
       setDeleting(null);
@@ -759,6 +763,11 @@ export function App() {
     if (channel === null && !kept) chooseOrganization(null);
     organization.refresh();
   };
+  // The sessions this computer keeps, shared ones too, and whether it hosts each now.
+  const here = useMemo(
+    () => new Map<string, boolean>([...sessions.map((session) => [session.room, session.running === true] as const), ...hosted.map((entry) => [entry.room, true] as const)]),
+    [sessions, hosted],
+  );
   const own = useMemo(() => {
     if (view === null) return [];
     const mine = new Set([
@@ -1074,6 +1083,7 @@ export function App() {
                     onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
                     onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
                     own={own}
+                    here={here}
                     onNewSession={newSession}
                     onOpenOwn={(folder, room) => void open(folder, room)}
                     onStop={(room) => void stop(room)}

@@ -16,6 +16,7 @@ from plural.agent_setup import AgentSetup, AgentSetupError, Choice
 from plural.client.reconnect import JoinLink
 from plural.daemon.rooms import Room, RoomError, Rooms
 from plural.host.control import AgentConfig
+from plural.host.hub import HubClient, HubRefused, HubUnreachable, unlist_room
 from plural.host.system import UlidGenerator
 from plural.protocol.hub import RoomVisibility
 from plural.security.private import owner_only
@@ -27,6 +28,7 @@ from plural.storage.sessions import (
     ROOM_ID,
     UNTITLED,
     delete_session,
+    hub_channel,
     list_sessions,
     read_session,
     session_path,
@@ -49,8 +51,12 @@ class Problem(Exception):
 
 
 class Operations:
-    def __init__(self, state_dir: Path, rooms: Rooms, agent: AgentSetup) -> None:
+    def __init__(
+        self, state_dir: Path, rooms: Rooms, agent: AgentSetup, hub: HubClient | None = None
+    ) -> None:
         self._state = state_dir
+        # This computer's way to the hub, to take a deleted session off its channel.
+        self._hub = hub
         # Where other agents keep their sessions; a test points it elsewhere.
         self.home = Path.home()
         self.rooms = rooms
@@ -420,6 +426,7 @@ class Operations:
         if ROOM_ID.fullmatch(room) is None:
             raise Problem(400, "bad_session", "that is not a session id")
         await self.rooms.stop(room)
+        await self._unlist(room)
         try:
             await asyncio.to_thread(delete_session, self._state, room)
         except SessionBusy as error:
@@ -427,6 +434,23 @@ class Operations:
                 409, "session_busy", "a host on this computer still serves it: stop that host first"
             ) from error
         self._remember_room_agent(room, None)
+
+    async def _unlist(self, room: str) -> None:
+        """A shared session leaves its channel before its history goes: deleted for everyone.
+        When the hub cannot take it off, the session is kept, so deleting it again can."""
+        channel = await asyncio.to_thread(hub_channel, self._state, room)
+        if channel is None or self._hub is None:
+            return
+        try:
+            await unlist_room(self._hub, channel, room)
+        except HubRefused as error:
+            raise Problem(
+                error.status, error.code, f"your team still sees this session: {error}"
+            ) from error
+        except HubUnreachable as error:
+            raise Problem(
+                502, "hub_unreachable", "the hub did not answer, so your team still sees it"
+            ) from error
 
     def agent_config(self, choice: Choice) -> AgentConfig:
         try:

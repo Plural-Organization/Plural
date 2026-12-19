@@ -28,7 +28,13 @@ from plural.protocol.models import AdmissionMode, ChatMode, PromptMode
 from plural.relay.limits import RelayLimits
 from plural.security.processes import keep_children_windowless, leave_a_console_nobody_reads
 from plural.storage.session_lock import SessionBusy
-from plural.storage.sessions import delete_session, list_sessions, read_session, session_path
+from plural.storage.sessions import (
+    delete_session,
+    hub_channel,
+    list_sessions,
+    read_session,
+    session_path,
+)
 
 if TYPE_CHECKING:
     from plural.host.bootstrap import Host
@@ -782,6 +788,17 @@ def rm(
         raise typer.Exit(1)
     if not yes and not typer.confirm(f"Delete “{info.title}” ({room}) for good?"):
         raise typer.Exit(1)
+    channel = hub_channel(data_dir, room)
+    if channel is not None:
+        from plural.host.account import AccountStore
+        from plural.host.hub import HubClient, HubRefused, HubUnreachable, unlist_room
+
+        # Deleted for everyone: the channel stops showing it first, or it is kept to try again.
+        try:
+            asyncio.run(unlist_room(HubClient(AccountStore(data_dir)), channel, room))
+        except (HubRefused, HubUnreachable) as error:
+            console.print(f"[red]Your team still sees {room}, so it was kept: {error}[/red]")
+            raise typer.Exit(1) from error
     try:
         delete_session(data_dir, room)
     except SessionBusy as error:
