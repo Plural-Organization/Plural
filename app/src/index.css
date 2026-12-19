@@ -172,6 +172,8 @@
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */
   --animate-status-ping: status-ping 2s infinite;
+  /* A room waiting for you nods, a short lift held still most of the cycle. */
+  --animate-room-nod: room-nod 2.4s ease-in-out infinite;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
   --animate-stash-pulse-row: stash-pulse-row 1400ms;
@@ -321,6 +323,16 @@
   @keyframes check-draw {
     from {
       stroke-dashoffset: 12;
+    }
+  }
+  @keyframes room-nod {
+    0%,
+    20%,
+    100% {
+      translate: 0 0;
+    }
+    10% {
+      translate: 0 -2px;
     }
   }
   @keyframes status-ping {
@@ -827,6 +839,22 @@ code {
 .working-dots circle:nth-child(4) { animation-delay: 0.9s; }
 @media (prefers-reduced-motion: reduce) {
   .working-dots circle { animation: none; opacity: 0.6; }
+}
+
+/* What a working agent does now, with a light running over it while it works. */
+.room-shimmer {
+  background: linear-gradient(90deg, var(--color-success) 0%, color-mix(in oklab, var(--color-success) 35%, white) 45%, var(--color-success) 90%) 0 0 / 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: room-shimmer 2.6s linear infinite;
+}
+@keyframes room-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-shimmer { animation: none; background: none; color: var(--color-success); }
 }
 
 

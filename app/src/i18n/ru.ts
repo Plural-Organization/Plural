@@ -9,6 +9,11 @@ export const ru: Record<string, string> = {
   // Organizations, channels and shared rooms
   "Organizations": "Организации",
   "My sessions": "Мои сессии",
+  "local": "локально",
+  "solo": "соло",
+  "{count} in it now": "Сейчас внутри: {count}",
+  "Shared, only you are in it now": "Видна в канале, сейчас внутри только вы",
+  "you're in": "вы внутри",
   "Create or join an organization": "Создать организацию или вступить",
   "Channels": "Каналы",
   "New channel": "Новый канал",

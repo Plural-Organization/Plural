@@ -4,7 +4,7 @@ import type { ChosenPresence, Conversation, OrganizationView, Profile, SharedRoo
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason } from "~/platform";
-import type { Organized, Polled } from "~/state/hub";
+import type { Organized, Polled, WayIn } from "~/state/hub";
 import type { HubAsk } from "./HubDialogs";
 import type { Thread } from "./AppSidebar";
 import { ResizeHandle } from "./ResizeHandle";
@@ -73,6 +73,8 @@ export function OrgSidebar({
   onOpen,
   onOpenCard,
   onLeave,
+  onRemoveRoom,
+  wayIn,
   onNewChannel,
   onInvite,
   own,
@@ -106,6 +108,10 @@ export function OrgSidebar({
   /** Opens a session this computer hosts or joined, as mission control does. */
   onOpenCard: (card: Card) => void;
   onLeave: (room: string) => void;
+  /** Takes a room off its channel, for its owner or a manager. */
+  onRemoveRoom: (channel: string, room: string) => void;
+  /** How this computer would reach a shared room. */
+  wayIn: (room: SharedRoom) => WayIn;
   onNewChannel: () => void;
   onInvite: () => void;
   /** This person's private sessions of this organization, which only this computer knows. */
@@ -172,9 +178,9 @@ export function OrgSidebar({
   // A room that waits is listed once, under "Waiting for you"; it goes back to its place in "In progress" when answered.
   const waitingIds = new Set(waiting.map((room) => room.id));
   const since = (room: string) => visits.since[room] ?? Number.MAX_SAFE_INTEGER;
-  const shared = (item: { channel: { id: string; name: string }; room: SharedRoom }, close?: () => void): SidebarRoom => {
+  const shared = (item: { channel: { id: string; name: string }; room: SharedRoom }): SidebarRoom => {
     const state = stateOf(item.room);
-    return { id: item.room.id, title: item.room.title ?? t("New session"), state, note: noteOf(state, cardOf.get(item.room.id), item.room), owner: ownerOf(item.room), channel: item.channel.name, open: () => onOpen(item.channel.id, item.room), close };
+    return { id: item.room.id, title: item.room.title ?? t("New session"), state, note: noteOf(state, cardOf.get(item.room.id), item.room), owner: ownerOf(item.room), channel: item.channel.name, open: () => onOpen(item.channel.id, item.room), close, people: item.room.people };
   };
   // A shared room of one's own is stopped and deleted where its session is kept: from another computer
   // a delete would reach nothing, and the row would stay.
@@ -203,11 +209,8 @@ export function OrgSidebar({
     .sort((a, b) => a.at - b.at || a.made.localeCompare(b.made))
     .map((item) => item.row)
     .filter((row) => !waitingIds.has(row.id));
-  const others: SidebarRoom[] = listed
-    .filter((item) => item.room.owner_account_id !== me && joined.has(item.room.id) && !waitingIds.has(item.room.id))
-    .sort((a, b) => since(a.room.id) - since(b.room.id) || a.room.created_at.localeCompare(b.room.created_at))
-    .map((item) => shared(item, () => onLeave(item.room.id)));
-  const shown = [...waiting, ...mine, ...others].map((room) => room.id).join(" ");
+  // Others' rooms, the ones this person is in among them, are under their channels (ChannelBlock).
+  const shown = [...waiting, ...mine].map((room) => room.id).join(" ");
   useEffect(() => firstSight(shown === "" ? [] : shown.split(" ")), [shown]);
   const [writing, setWriting] = useState(false);
   return (
@@ -258,7 +261,7 @@ export function OrgSidebar({
         {consents.map((consent) => (
           <ConsentAsk key={consent.id} consent={consent} onDone={() => undefined} />
         ))}
-        <SidebarRooms waiting={waiting} mine={mine} others={others} active={active} onMore={mission.onToggle} />
+        <SidebarRooms waiting={waiting} mine={mine} active={active} onMore={mission.onToggle} onNew={shell().can.host ? () => onNewSession(null) : undefined} />
         <div className="flex items-center border-t border-sidebar-border px-2.5 pt-3 pb-1">
           <p className="flex-1 text-xs font-medium text-sidebar-muted-foreground">{t("Channels")}</p>
           {manages ? (
@@ -294,6 +297,7 @@ export function OrgSidebar({
             onAsk={onAsk}
             onContext={onContext}
             entries={entries}
+            tree={{ members: data.members, joined, active, nameOf: owner, wayIn, onOpen: (room) => onOpen(channel.id, room), onLeave, onRemoveRoom, refresh: organization.refresh }}
           />
         ))}
         <DirectList

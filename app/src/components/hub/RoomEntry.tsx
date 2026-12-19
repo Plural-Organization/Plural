@@ -1,7 +1,7 @@
 // Private rooms (plan stage 2): asking the owner to come in, and the owner deciding who may.
 import { CheckIcon, EyeOffIcon, LockIcon, UserPlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import type { OrgMember, RoomEntryRequest, SharedRoom } from "@plural/client";
+import type { OrgMember, RoomEntryRequest, RoomVisibility, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { reason } from "~/platform";
 import { hub } from "~/state/hub";
@@ -157,4 +157,29 @@ export function RoomPeople({ room, members, entries, me, onChanged, onClose }: {
       </DialogPopup>
     </Dialog>
   );
+}
+
+/**
+ * What a list of a channel's rooms needs to let people in: asking into a private room, choosing who may
+ * join one, and changing who sees it. The list renders `view` once, beside its rows.
+ */
+export function useRoomDoor({ members, entries, me, nameOf, refresh }: { members: OrgMember[]; entries: RoomEntryRequest[]; me: string; nameOf: (account: string) => string; refresh: () => void }) {
+  const [door, setDoor] = useState<{ kind: "ask" | "people"; room: SharedRoom } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const setVisibility = (room: SharedRoom, visibility: RoomVisibility) => {
+    setProblem(null);
+    hub()
+      .updateRoom(room.channel_id, room.id, { visibility })
+      .then(() => {
+        refresh();
+        if (visibility !== "open" && room.visibility === "open") setDoor({ kind: "people", room: { ...room, visibility } });
+      }, (error: unknown) => setProblem(reason(error)));
+  };
+  const view = (
+    <>
+      {door?.kind === "ask" ? <AskIn room={door.room} ownerName={nameOf(door.room.owner_account_id)} onClose={() => { setDoor(null); refresh(); }} /> : null}
+      {door?.kind === "people" ? <RoomPeople room={door.room} members={members} entries={entries} me={me} onChanged={refresh} onClose={() => setDoor(null)} /> : null}
+    </>
+  );
+  return { askIn: (room: SharedRoom) => setDoor({ kind: "ask", room }), people: (room: SharedRoom) => setDoor({ kind: "people", room }), setVisibility, problem, view };
 }

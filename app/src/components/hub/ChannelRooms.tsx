@@ -4,18 +4,18 @@
 // row is where it was when it is reached for.
 import { ChevronRightIcon, LayoutGridIcon, LockIcon, PlusIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { HubChannel, OrgMember, Profile, RoomEntryRequest, RoomVisibility, SharedRoom } from "@plural/client";
+import type { HubChannel, OrgMember, Profile, RoomEntryRequest, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { reason, shell } from "~/platform";
+import { shell } from "~/platform";
 import { changedAt, roomState, STATE_ORDER, type RoomState } from "~/lib/roomState";
-import { hub, type WayIn } from "~/state/hub";
+import type { WayIn } from "~/state/hub";
 import { useMission } from "~/state/mission";
 import { useVisits } from "~/state/roomVisits";
 import type { HubAsk } from "../HubDialogs";
 import { Button } from "../ui/button";
 import { RoomMenu, RoomPreview, useFolded } from "./ChannelBlock";
-import { AskIn, RoomPeople } from "./RoomEntry";
+import { useRoomDoor } from "./RoomEntry";
 import { PersonAvatar } from "./people";
 import { StateDot } from "./SidebarRooms";
 
@@ -55,13 +55,12 @@ export function ChannelRooms({ channel, rooms, members, profiles, me, manages, j
   const cards = useMission();
   const visits = useVisits();
   const fold = useFolded();
-  const [door, setDoor] = useState<{ kind: "ask" | "people"; room: SharedRoom } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
   const [restShown, setRestShown] = useState(false);
   const [moreOf, setMoreOf] = useState<ReadonlySet<string>>(new Set());
   const cardOf = new Map(cards.map((card) => [card.room, card]));
   const stateOf = (room: SharedRoom) => roomState(room, cardOf.get(room.id), active === room.id ? Date.now() : visits.seen[room.id], visits.finished[room.id]);
   const nameOf = (account: string) => (account === me ? t("You") : (members.find((member) => member.account_id === account)?.name ?? ""));
+  const door = useRoomDoor({ members, entries, me, nameOf, refresh });
 
   const byPerson = new Map<string, Person>();
   for (const room of rooms) {
@@ -85,29 +84,19 @@ export function ChannelRooms({ channel, rooms, members, profiles, me, manages, j
   const mine = byPerson.get(me);
   const running = rooms.filter((room) => stateOf(room) === "running").length;
 
-  const setVisibility = (room: SharedRoom, visibility: RoomVisibility) => {
-    setProblem(null);
-    hub()
-      .updateRoom(room.channel_id, room.id, { visibility })
-      .then(() => {
-        refresh();
-        if (visibility !== "open" && room.visibility === "open") setDoor({ kind: "people", room: { ...room, visibility } });
-      }, (error: unknown) => setProblem(reason(error)));
-  };
-
   const row = ({ room, state }: { room: SharedRoom; state: RoomState }) => {
     const way = wayIn(room);
     const outside = room.entry === "none" || room.entry === "asked";
     const card = cardOf.get(room.id);
     const note = room.entry === "asked" ? t("Request sent") : state === "running" ? (card?.doing ? t(card.doing.text, { thing: card.doing.thing }) : room.activity) : state === "waiting" ? t("Waiting for you") : null;
     return (
-      <RoomMenu key={room.id} room={room} me={me} manages={manages} joined={joined} entries={entries} onAsk={onAsk} onPeople={(item) => setDoor({ kind: "people", room: item })} onVisibility={setVisibility} onLeave={onLeave} onRemoveRoom={onRemoveRoom}>
-        <RoomPreview room={room} ownerName={nameOf(room.owner_account_id)} repo={room.repo ?? null} way={way} onOpen={() => onOpen(room)} onAskIn={() => setDoor({ kind: "ask", room })}>
+      <RoomMenu key={room.id} room={room} me={me} manages={manages} joined={joined} entries={entries} onAsk={onAsk} onPeople={door.people} onVisibility={door.setVisibility} onLeave={onLeave} onRemoveRoom={onRemoveRoom}>
+        <RoomPreview room={room} ownerName={nameOf(room.owner_account_id)} repo={room.repo ?? null} way={way} onOpen={() => onOpen(room)} onAskIn={() => door.askIn(room)}>
           <button
             type="button"
             data-active={active === room.id || undefined}
             disabled={outside ? room.entry === "asked" : way.kind === "away"}
-            onClick={() => (outside ? setDoor({ kind: "ask", room }) : onOpen(room))}
+            onClick={() => (outside ? door.askIn(room) : onOpen(room))}
             className="flex w-full min-w-0 items-start gap-2 rounded-md py-1 ps-2 pe-7 text-start text-sm hover:bg-accent/60 disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent data-active:bg-accent"
           >
             <StateDot state={state} className="mt-1.5" />
@@ -182,7 +171,7 @@ export function ChannelRooms({ channel, rooms, members, profiles, me, manages, j
           </Button>
         ) : null}
       </div>
-      {problem !== null ? <p role="alert" className="mx-1 mb-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{problem}</p> : null}
+      {door.problem !== null ? <p role="alert" className="mx-1 mb-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{door.problem}</p> : null}
       {rooms.length === 0 ? (
         <div className="px-2 py-2 text-xs text-muted-foreground">
           <p>{t("No sessions in this channel yet.")}</p>
@@ -226,8 +215,7 @@ export function ChannelRooms({ channel, rooms, members, profiles, me, manages, j
           <LayoutGridIcon /> {t("All sessions in this channel")} · {rooms.length}
         </Button>
       ) : null}
-      {door?.kind === "ask" ? <AskIn room={door.room} ownerName={nameOf(door.room.owner_account_id)} onClose={() => { setDoor(null); refresh(); }} /> : null}
-      {door?.kind === "people" ? <RoomPeople room={door.room} members={members} entries={entries} me={me} onChanged={refresh} onClose={() => setDoor(null)} /> : null}
+      {door.view}
     </aside>
   );
 }

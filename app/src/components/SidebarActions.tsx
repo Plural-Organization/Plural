@@ -1,6 +1,7 @@
 // What is reachable from either sidebar: a new session or joining by a link, the inbox, and mission control.
 import { InboxIcon, LayoutGridIcon, LinkIcon, SquarePenIcon } from "lucide-react";
 import { t } from "~/i18n";
+import { cn } from "~/lib/utils";
 
 /** Mission control: whether it is open, and how many things wait for this person. */
 export interface Mission {
@@ -26,10 +27,11 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
   return (
     <>
       {onNew ? (
-        <button type="button" onClick={onNew} className={NAV_ROW} data-tour="new">
+        // The sidebar's one filled button: starting a session is what the app is for.
+        <button type="button" onClick={onNew} className={cn(NAV_ROW, "mb-1 bg-sidebar-foreground font-semibold text-sidebar hover:bg-sidebar-foreground/90 hover:text-sidebar")} data-tour="new">
           <SquarePenIcon className="size-5" />
           <span className={NAV_LABEL}>{t("New session")}</span>
-          <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">⌘N</kbd>
+          <kbd className="ms-auto font-sans text-2xs text-sidebar/70 phone:hidden">⌘N</kbd>
         </button>
       ) : (
         <button type="button" onClick={onJoin} className={NAV_ROW}>

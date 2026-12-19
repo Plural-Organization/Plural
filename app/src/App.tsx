@@ -606,6 +606,7 @@ export function App() {
     onRecentDone: (go) => recentDone(go),
   });
   const way = (room: SharedRoom) => wayIn(room, view?.me.account_id ?? "", hosted, sessions);
+  const removeRoom = (channel: string, room: string) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => setProblem(reason(error)));
   const openShared = (channel: string, room: SharedRoom) => {
     const found = way(room);
     if (found.kind === "here" || found.kind === "resume") void open(found.folder, room.id);
@@ -1080,6 +1081,8 @@ export function App() {
                     onOpen={openShared}
                     onOpenCard={openCard}
                     onLeave={leave}
+                    onRemoveRoom={removeRoom}
+                    wayIn={way}
                     onNewChannel={() => setAsking({ kind: "channel", organization: view.organization.id })}
                     onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
                     own={own}
@@ -1372,7 +1375,7 @@ export function App() {
                           wayIn: way,
                           onOpen: (room) => openShared(chatAt.channel, room),
                           onLeave: leave,
-                          onRemoveRoom: (channel, room) => void hub().removeRoom(channel, room).then(() => organization.refresh(), (error: unknown) => setProblem(reason(error))),
+                          onRemoveRoom: removeRoom,
                           onAsk: setAsking,
                           onNew: () => newSession(chatAt.channel),
                           onAll: () => {

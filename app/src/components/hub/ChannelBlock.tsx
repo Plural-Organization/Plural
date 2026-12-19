@@ -1,19 +1,22 @@
-// A channel in the organization's list: its discussions and its sessions, each a group of its own
-// under the channel's line, so it is plain what belongs where. Every level folds, and what is
-// folded is remembered on this computer. A session shows what its agent does, and more on hover.
+// A channel in the organization's list: under its line, the sessions others run in it, by person,
+// then its discussions, so it is plain what belongs where. One's own sessions are at the top of the
+// sidebar. Every level folds, and what is folded is remembered on this computer. A session shows
+// its state on its dot, and more on hover.
 import { PreviewCard } from "@base-ui/react/preview-card";
 import { ArchiveIcon, BookMarkedIcon, BookOpenIcon, CheckIcon, ChevronRightIcon, DoorOpenIcon, EllipsisIcon, EyeOffIcon, HashIcon, LockIcon, LockOpenIcon, MessagesSquareIcon, PencilIcon, PlugIcon, PlusIcon, SquareTerminalIcon, UsersIcon, XIcon } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
-import type { HubChannel, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
+import type { HubChannel, OrgMember, RoomEntryRequest, RoomVisibility, SharedRoom, Topic } from "@plural/client";
 import { lang, t } from "~/i18n";
 import { PersonAvatar } from "./people";
 import { cn } from "~/lib/utils";
-import type { RoomState } from "~/lib/roomState";
+import { STATE_ORDER, type RoomState } from "~/lib/roomState";
 import type { WayIn } from "~/state/hub";
 import { shell } from "~/platform";
 import type { HubAsk } from "../HubDialogs";
 import { Button } from "../ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger, useMenuAt } from "../ui/menu";
+import { useRoomDoor } from "./RoomEntry";
+import { StateDot } from "./SidebarRooms";
 
 const FOLDED = "plural.sidebar.folded";
 const TOPICS_SHOWN = 6;
@@ -156,6 +159,111 @@ export interface ChannelBlockProps {
   onShare: (channel: string) => void;
   onAsk: (ask: HubAsk) => void;
   onContext: (channel: string | null) => void;
+  /** For the sessions under the channel. */
+  tree: ChannelTreeProps;
+}
+
+/** What the sessions under a channel need from the sidebar. */
+export interface ChannelTreeProps {
+  members: OrgMember[];
+  /** The rooms this person is in as a visitor. */
+  joined: ReadonlySet<string>;
+  active: string | null;
+  nameOf: (account: string) => string;
+  wayIn: (room: SharedRoom) => WayIn;
+  onOpen: (room: SharedRoom) => void;
+  onLeave: (room: string) => void;
+  onRemoveRoom: (channel: string, room: string) => void;
+  refresh: () => void;
+}
+
+/** A tree's branch: a rounded elbow into the row, and the line on down to the next one. */
+function Branch({ last, children }: { last: boolean; children: ReactNode }) {
+  return (
+    <div className="relative ps-3.5">
+      <span aria-hidden className="absolute start-0 top-0 h-3.5 w-2.5 rounded-es-md border-s border-b border-sidebar-border phone:h-5.5" />
+      {last ? null : <span aria-hidden className="absolute start-0 top-3.5 bottom-0 border-s border-sidebar-border phone:top-5.5" />}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Others' sessions in a channel, under its line: a person with one shows it straight under the channel,
+ * with their face; a person with more gets a line of their own that folds, shut at first, their
+ * sessions on branches below it. People and sessions keep the order they came in.
+ */
+function ChannelTree({ channel, rooms, me, manages, entries, stateOf, folded, onFold, onAsk, tree }: { channel: HubChannel; rooms: SharedRoom[]; me: string; manages: boolean; entries: RoomEntryRequest[]; stateOf: (room: SharedRoom) => RoomState; folded: (key: string) => boolean; onFold: (key: string) => void; onAsk: (ask: HubAsk) => void; tree: ChannelTreeProps }) {
+  const { joined, active, nameOf, wayIn, onOpen } = tree;
+  const door = useRoomDoor({ members: tree.members, entries, me, nameOf, refresh: tree.refresh });
+  const people = new Map<string, SharedRoom[]>();
+  for (const room of rooms) people.set(room.owner_account_id, [...(people.get(room.owner_account_id) ?? []), room]);
+  const row = (room: SharedRoom, face: boolean) => {
+    const state = stateOf(room);
+    const way = wayIn(room);
+    const outside = room.entry === "none" || room.entry === "asked";
+    return (
+      <RoomMenu room={room} me={me} manages={manages} joined={joined} entries={entries} onAsk={onAsk} onPeople={door.people} onVisibility={door.setVisibility} onLeave={tree.onLeave} onRemoveRoom={tree.onRemoveRoom}>
+        <RoomPreview room={room} ownerName={nameOf(room.owner_account_id)} repo={room.repo ?? null} way={way} onOpen={() => onOpen(room)} onAskIn={() => door.askIn(room)}>
+          <button
+            type="button"
+            data-nav
+            data-active={active === room.id || undefined}
+            disabled={outside ? room.entry === "asked" : way.kind === "away"}
+            onClick={() => (outside ? door.askIn(room) : onOpen(room))}
+            className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md ps-1.5 pe-7 text-start text-sm text-sidebar-foreground/80 hover:bg-sidebar-row-hover disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground phone:h-11 phone:text-base"
+          >
+            {face ? (
+              <span className="relative flex shrink-0">
+                <PersonAvatar profile={undefined} account={room.owner_account_id} name={nameOf(room.owner_account_id) || undefined} size={18} />
+                <StateDot state={state} className="absolute -end-0.5 -bottom-0.5 ring-2 ring-sidebar" />
+              </span>
+            ) : (
+              <StateDot state={state} className="mx-[5px]" />
+            )}
+            <span className={cn("min-w-0 flex-1 truncate", (state === "done" || state === "waiting") && "font-medium text-sidebar-foreground")}>{room.title ?? t("New session")}</span>
+            {room.visibility !== "open" ? <LockIcon className="size-3 shrink-0 text-sidebar-muted-foreground" aria-label={t("Private")} /> : null}
+            {joined.has(room.id) ? <span className="shrink-0 text-2xs text-info group-hover/row:invisible">{t("you're in")}</span> : null}
+          </button>
+        </RoomPreview>
+      </RoomMenu>
+    );
+  };
+  const groups = [...people];
+  return (
+    <div className="ms-[0.95rem]">
+      {groups.map(([account, list], index) => {
+        const last = index === groups.length - 1;
+        if (list.length === 1) return <Branch key={list[0]!.id} last={last}>{row(list[0]!, true)}</Branch>;
+        // Kept as opened: a person's group starts shut, so a busy channel stays short.
+        const key = `open:${channel.id}:${account}`;
+        const open = folded(key);
+        const best = list.map(stateOf).reduce<RoomState>((top, state) => (STATE_ORDER[state] < STATE_ORDER[top] ? state : top), "offline");
+        return (
+          <Branch key={account} last={last}>
+            <button type="button" aria-expanded={open} onClick={() => onFold(key)} className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md ps-1.5 pe-1.5 text-start text-sm text-sidebar-foreground/80 hover:bg-sidebar-row-hover phone:h-11 phone:text-base">
+              <PersonAvatar profile={undefined} account={account} name={nameOf(account) || undefined} size={18} />
+              <span className="min-w-0 flex-1 truncate">{nameOf(account)}</span>
+              {open ? null : <StateDot state={best} />}
+              <span className="text-2xs tabular-nums text-sidebar-muted-foreground">{list.length}</span>
+              <ChevronRightIcon className={cn("size-3.5 shrink-0 text-sidebar-muted-foreground transition-transform duration-150 motion-reduce:transition-none", open && "rotate-90")} />
+            </button>
+            {open ? (
+              <div className="ms-[0.55rem]">
+                {list.map((room, at) => (
+                  <Branch key={room.id} last={at === list.length - 1}>
+                    {row(room, false)}
+                  </Branch>
+                ))}
+              </div>
+            ) : null}
+          </Branch>
+        );
+      })}
+      {door.problem !== null ? <p role="alert" className="my-1 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{door.problem}</p> : null}
+      {door.view}
+    </div>
+  );
 }
 
 /** What can be done to a room: its skills, who sees it, leaving it, taking it off the channel. Shown to who may. */
@@ -231,10 +339,10 @@ export function RoomMenu({ room, me, manages, joined, entries, onAsk, onPeople, 
   );
 }
 
-export function ChannelBlock({ channel, topics, rooms, me, manages, chatAt, unread, folded, onFold, stateOf, onChannel, onTopic, entries, onNew, onShare, onAsk, onContext }: ChannelBlockProps) {
+export function ChannelBlock({ channel, topics, rooms, me, manages, chatAt, unread, folded, onFold, stateOf, onChannel, onTopic, entries, onNew, onShare, onAsk, onContext, tree }: ChannelBlockProps) {
   const live = topics.filter((topic) => topic.archived_at == null);
-  // Only discussions sit under a channel now (its rooms are in "In progress" and the channel's column): nothing to unfold without them.
-  const foldable = live.length > 0;
+  const theirs = [...(rooms ?? [])].filter((room) => room.owner_account_id !== me).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const foldable = live.length > 0 || theirs.length > 0;
   const at = useMenuAt();
   const open = foldable && !folded(`ch:${channel.id}`);
   const shownTopics = live.slice(0, TOPICS_SHOWN);
@@ -324,7 +432,8 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, chatAt, unre
         </Menu>
         </div>
       </div>
-      {open ? (
+      {open && theirs.length > 0 ? <ChannelTree channel={channel} rooms={theirs} me={me} manages={manages} entries={entries} stateOf={stateOf} folded={folded} onFold={onFold} onAsk={onAsk} tree={tree} /> : null}
+      {open && live.length > 0 ? (
         // The line on the left ties everything below to its channel.
         <div className="ms-[0.95rem] flex flex-col gap-0.5 border-s border-sidebar-border/50 ps-1.5">
           {live.length > 0 ? (
