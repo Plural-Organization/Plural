@@ -68,7 +68,7 @@ from plural.host.inbox import (
     RelayStateChanged,
     SkillsUpdated,
 )
-from plural.host.invites import InviteBook, RoomAddress, RoomLink
+from plural.host.invites import WATCHING, InviteBook, RoomAddress, RoomLink, kept_watching
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
 from plural.host.org_context import OrgContext
@@ -602,7 +602,9 @@ async def _assemble(
         url=local_url if settings.relay_on_request else settings.room_url(room),
         host_key=signer.verifier.public_b64(),
     )
-    invites = InviteBook(clock=clock, address=address)
+    invites = InviteBook(
+        clock=clock, address=address, watching=kept_watching(await store.meta(WATCHING))
+    )
     link_code = await store.meta("room_link")
     if link_code is None:
         link_code = secrets.token_urlsafe(18)

@@ -114,7 +114,7 @@ from plural.host.inbox import (
     TypingExpired,
 )
 from plural.host.inbox_text import item_text
-from plural.host.invites import InviteBook, RoomLink
+from plural.host.invites import WATCHING, InviteBook, RoomLink
 from plural.host.ledger import ChangeLedger
 from plural.host.people_desk import InboxPeople, lent_run
 from plural.host.plugins import (
@@ -1312,7 +1312,14 @@ class SessionActor:
                         connection, self._room_link_event(command.client_request_id)
                     )
                     return
-                invite = self._invites.create(command.role, command.ttl_s)
+                if command.watching:
+                    invite, fresh = self._invites.watching(command.ttl_s)
+                    if fresh:
+                        await self._store.set_meta(
+                            WATCHING, f"{invite.code} {invite.expires_at.isoformat()}"
+                        )
+                else:
+                    invite = self._invites.create(command.role, command.ttl_s)
                 self._publisher.deliver(
                     connection,
                     InviteCreated(
@@ -1320,6 +1327,7 @@ class SessionActor:
                         role=invite.role,
                         expires_at=invite.expires_at,
                         link=invite.link,
+                        reusable=command.watching,
                         client_request_id=command.client_request_id,
                     ),
                 )
@@ -1725,6 +1733,8 @@ class SessionActor:
     async def _revoke_link(self, host: Participant) -> None:
         code = self._link.rotate()
         await self._store.set_meta("room_link", code)
+        self._invites.withdraw()
+        await self._store.set_meta(WATCHING, "")
         for request_id in list(self._state.join_requests):
             knock = self._take_knock(request_id)
             await self._emit(

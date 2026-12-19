@@ -5,7 +5,7 @@ import { connectComputer, ForeignRelay, pairingFragment, parseLink, parsePairing
 import { MonitorIcon, ShareIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { t } from "~/i18n";
-import { webLink } from "~/lib/joinLink";
+import { HOSTED_APP, webLink } from "~/lib/joinLink";
 import { agoPhrase, daemon, shell } from "~/platform";
 import { deviceFingerprint, deviceKey, deviceName, forgetComputer, forgetPairing, pairedComputers, pendingPairing, rememberComputer } from "~/shell/computers";
 import type { Setup } from "~/state/setup";
@@ -16,7 +16,6 @@ import { QrCode } from "./QrCode";
 import { Outcome, Page, Pick, Row, Section } from "./SettingsKit";
 
 const POLL_MS = 3000;
-const HOSTED_APP = "https://plrl.host/app/";
 
 export function remoteMessage(error: unknown): string {
   if (error instanceof ForeignRelay) return t("This link points to another relay: {host}. Only Plural's relay is used, so nothing was sent there.", { host: error.host });

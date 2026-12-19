@@ -1,6 +1,6 @@
 // One session on screen: T3 Code's chat layout (https://github.com/pingdotgg/t3code, MIT License)
 // over a Plural room: one this app hosts, or one someone else hosts that this person joined.
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { notify, usePreferences } from "~/state/preferences";
 import {
   DaemonError,
@@ -23,11 +23,12 @@ import {
   type ProposalView,
   type StartedRoom,
 } from "@plural/client";
-import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { atStart } from "~/lib/startOfRoom";
+import { shareLink } from "~/lib/joinLink";
 import { cn, sentenceCase } from "~/lib/utils";
 import { usePhone, usePhoneBack } from "~/lib/device";
 import { daemon, shell, folderName, type Hosted } from "~/platform";
@@ -136,6 +137,12 @@ function fileProblem(path: string, error: unknown): string {
   if (code === "outside") return t("{path} is outside this session's folder, and only its own files open here.", { path });
   return t("{path} could not be opened.", { path });
 }
+
+/** How long the link to watch a session lets people in. */
+const WATCHING_S = 86_400;
+
+/** A link to copy for people: on the hosted web app from the desktop app, on this page in a browser. */
+const shared = (link: string) => shareLink(link, shell().kind === "desktop" ? null : window.location);
 
 export function SessionView(props: SessionViewProps) {
   const { source } = props;
@@ -805,8 +812,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
 
   useEffect(() => {
     if (invite !== null) {
-      void shell().copy(invite.link);
-      setFlash(`Invite link copied${invite.reusable ? "" : " (one use)"}`);
+      void shell().copy(shared(invite.link));
+      setFlash(
+        !invite.reusable
+          ? t("Invite link copied (one use)")
+          : invite.expiresAt === null
+            ? t("Room link copied")
+            : t("Link copied: anyone with it can watch until {time} and ask to write", { time: new Date(invite.expiresAt).toLocaleString(lang(), { weekday: "short", hour: "numeric", minute: "2-digit" }) }),
+      );
       session.clearInvite();
     }
   }, [invite]);
@@ -929,31 +942,31 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             </button>
           ) : null}
           {isHost && hosted !== null ? (
-            <Menu>
-              <Tip label={t("Invite people")}>
-                <MenuTrigger render={<Button size="sm" variant="outline" className="me-1 max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Invite")} />}>
-                  {reaching ? <Spinner size="xs" /> : <UsersIcon />}
-                  <span className="hidden @lg/chat:inline">{t("Invite")}</span>
-                  <ChevronDownIcon className="hidden size-3 opacity-60 @lg/chat:block" />
-                </MenuTrigger>
+            <div className="me-1 flex">
+              <Tip label={t("Anyone with the link can watch for 24 hours and ask to write")}>
+                <Button size="sm" variant="outline" className="rounded-e-none max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
+                  {reaching ? <Spinner size="xs" /> : <LinkIcon />}
+                  <span className="hidden @lg/chat:inline">{t("Copy link")}</span>
+                </Button>
               </Tip>
+            <Menu>
+              <MenuTrigger render={<Button size="sm" variant="outline" className="-ms-px rounded-s-none px-1" aria-label={t("More ways to invite")} />}>
+                <ChevronDownIcon className="size-3 opacity-60" />
+              </MenuTrigger>
               <MenuPopup align="end" className="min-w-60">
                 <MenuGroup>
                   <MenuGroupLabel>{t("Share this session")}</MenuGroupLabel>
                   {hosted.relayLink === null ? <p className="max-w-60 px-2 pb-1.5 text-xs text-muted-foreground">{t("Only this computer reaches it now. Copying a link opens it to others.")}</p> : null}
                   <MenuItem onClick={() => { send({ type: "invite.create", role: "participant", ttl_s: 3600 }); }}>
-                    <LinkIcon /> {t("Copy a one-use invite")}
+                    <UsersIcon /> {t("Copy a one-use invite to write")}
                   </MenuItem>
-                  <MenuItem onClick={() => { send({ type: "invite.create", role: "viewer", ttl_s: 3600 }); }}>
-                    <EyeIcon /> {t("Copy a watch-only invite")}
-                  </MenuItem>
-                  <MenuItem onClick={() => void reach(true).then((now) => now !== null && copy(now.guestLink, t("Room link")))}>
+                  <MenuItem onClick={() => void reach(true).then((now) => now !== null && copy(shared(now.guestLink), t("Room link")))}>
                     <CopyIcon /> {t("Copy the room link")}
                   </MenuItem>
                 </MenuGroup>
                 <MenuSeparator />
                 <MenuItem variant="destructive" onClick={() => setRevoking(true)}>
-                  <LinkIcon /> {t("Revoke the links given out…")}
+                  <RotateCcwIcon /> {t("Reset the links…")}
                 </MenuItem>
                 {hosted.relayLink === null || hosted.hostLink === hosted.relayLink || hosted.external || inChannel ? null : (
                   <MenuItem variant="destructive" onClick={() => setClosing(true)}>
@@ -962,6 +975,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 )}
               </MenuPopup>
             </Menu>
+            </div>
           ) : null}
           {state.preview || isHost ? (
             <Tip label={state.preview ? t("Show the site the host shares") : t("Preview a site running on this computer")} keys="⌘⇧P">
@@ -1295,8 +1309,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <Dialog open={revoking} onOpenChange={setRevoking}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>{t("Revoke the links given out?")}</DialogTitle>
-            <DialogDescription>{t("Invite links and the room link stop working. People already in the session stay; anyone new needs a fresh invite.")}</DialogDescription>
+            <DialogTitle>{t("Reset the links?")}</DialogTitle>
+            <DialogDescription>{t("Every link given out stops working: the link to watch, one-use invites and the room link. People already in the session stay; the next copied link is a new one.")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setRevoking(false)}>
@@ -1307,10 +1321,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               onClick={() => {
                 send({ type: "link.revoke" });
                 setRevoking(false);
-                setFlash(t("Links revoked"));
+                setFlash(t("Links reset"));
               }}
             >
-              {t("Revoke links")}
+              {t("Reset links")}
             </Button>
           </DialogFooter>
         </DialogPopup>

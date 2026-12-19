@@ -218,6 +218,28 @@ async def test_the_room_link_can_be_asked_for_again_and_stays_the_same(room: Ses
     assert first.expires_at is None
 
 
+async def test_the_watching_link_lets_people_in_as_viewers_and_dies_with_the_room_link(
+    room: Session,
+) -> None:
+    owner = await room.owner()
+    await owner.client.send(InviteCreate(watching=True, ttl_s=86_400))
+    first = await owner.next(InviteCreated)
+    await owner.client.send(InviteCreate(watching=True, ttl_s=86_400))
+    second = await owner.next(InviteCreated)
+    assert first.link == second.link
+    assert first.role is Role.VIEWER
+    assert first.reusable
+    for name in ("Kai", "Lea"):
+        watcher = knock(room, name, link=first.link)
+        assert (await watcher.next(SessionWelcome)).participant.role is Role.VIEWER
+    assert not any(isinstance(event, JoinRequested) for event in owner.events)
+
+    await owner.client.send(LinkRevoke())
+    await owner.next(InviteCreated)
+    late = knock(room, "Mo", link=first.link)
+    assert (await failure(late)).error.code is ErrorCode.UNAUTHORIZED
+
+
 async def test_a_wrong_link_code_is_refused(room: Session) -> None:
     await room.owner()
     link = JoinLink.parse(room.host.room_link.link)
