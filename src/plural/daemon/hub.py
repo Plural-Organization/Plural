@@ -37,6 +37,7 @@ ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "orgs/{id}/invites"),
     ("POST", "orgs/{id}/invites"),
     ("DELETE", "orgs/{id}/invites/{id}"),
+    ("GET", "invites/{id}"),
     ("POST", "invites/{id}/accept"),
     ("GET", "inbox"),
     ("GET", "inbox/sent"),

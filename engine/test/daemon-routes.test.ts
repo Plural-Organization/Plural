@@ -173,6 +173,7 @@ describe("the shared client and the list agree", () => {
     () => hub.invites("org_1"),
     () => hub.createInvite("org_1", {}, "idempotency-3"),
     () => hub.revokeInvite("org_1", "inv_1"),
+    () => hub.previewInvite("invite-code_1234567"),
     () => hub.acceptInvite("invite-code_1234567", "Me"),
     () => hub.rooms("ch_1"),
     () => hub.updateRoom("ch_1", "r_1", { title: "t" }),

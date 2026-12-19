@@ -10,6 +10,7 @@ import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plu
 import { t } from "~/i18n";
 import { folderName, reason, shell } from "~/platform";
 import { canShare, hub, sharingFull } from "~/state/hub";
+import { inviteCode, orgLink } from "~/lib/orgInvite";
 import { OrgStudio } from "./hub/OrgStudio";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { MembersDialog } from "./MembersDialog";
@@ -125,6 +126,10 @@ function Ask({ title, description, fields = [], submit, danger = false, blocked 
   );
 }
 
+/** How long an invite link works, and how many people it lets in. */
+const INVITE_DAYS = 7;
+const INVITE_USES = 100;
+
 function Invite({ organization, full, limit, paid, onPlan, onClose }: {
   organization: string;
   /** The plan has no place for one more person who shares. */
@@ -137,17 +142,19 @@ function Invite({ organization, full, limit, paid, onPlan, onClose }: {
 }) {
   const [code, setCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [wanted, setWanted] = useState(true);
+  // Who comes in by a link only watches and asks to write: sharing sessions may be a paid place, given on purpose.
+  const [wanted, setWanted] = useState(false);
   const billingRole = wanted && !full ? "contributor" : "guest";
+  const link = code === null ? "" : orgLink(code, shell().kind === "desktop" ? null : window.location);
   if (code === null) {
     return (
       <Ask
         title={t("Invite people")}
-        description={t("Makes a code that adds whoever enters it to this organization as a member. Treat it like a password.")}
-        submit={t("Create invite code")}
+        description={t("Makes a link that adds whoever opens it to this organization as a member, for {days} days and up to {uses} people. Treat it like a password.", { days: INVITE_DAYS, uses: INVITE_USES })}
+        submit={t("Create invite link")}
         onClose={onClose}
         choice={billingRole}
-        onSubmit={async (_, once) => setCode((await hub().createInvite(organization, { billingRole }, once)).code)}
+        onSubmit={async (_, once) => setCode((await hub().createInvite(organization, { billingRole, maxUses: INVITE_USES, expiresInDays: INVITE_DAYS }, once)).code)}
         extra={
           <div className="flex flex-col gap-1.5">
             <label className="flex items-center gap-2 text-sm">
@@ -165,11 +172,11 @@ function Invite({ organization, full, limit, paid, onPlan, onClose }: {
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t("Invite code")}</DialogTitle>
-          <DialogDescription>{t("It is shown only now. Send it to your colleague; they add it with the “+” on the left.")}</DialogDescription>
+          <DialogTitle>{t("Invite link")}</DialogTitle>
+          <DialogDescription>{t("It is shown only now. Send it to your colleagues: it opens Plural and asks them to join.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <code className="block rounded-lg bg-muted px-3 py-2 font-mono text-sm break-all select-all">{code}</code>
+          <code className="block rounded-lg bg-muted px-3 py-2 font-mono text-sm break-all select-all">{link}</code>
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
@@ -180,7 +187,7 @@ function Invite({ organization, full, limit, paid, onPlan, onClose }: {
             aria-live="polite"
             onClick={() =>
               void shell()
-                .copy(code)
+                .copy(link)
                 .then(() => {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 2000);
@@ -387,13 +394,13 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     <Ask
       key="join"
       title={t("Join an organization")}
-      description={t("Paste the invite code you were sent.")}
+      description={t("Paste the invite link or code you were sent.")}
       fields={[{ key: "code", label: t("Invite code") }, { key: "name", label: t("Your name there"), initial: name }]}
       submit={t("Join")}
       extra={switcher}
       onClose={close}
       onSubmit={async (values) => {
-        const view = await hub().acceptInvite(values["code"]!, values["name"]!.slice(0, 80));
+        const view = await hub().acceptInvite(inviteCode(values["code"]!), values["name"]!.slice(0, 80));
         onOrganization(view.organization.id);
         close();
       }}

@@ -295,6 +295,8 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
             _, renamed = await daemon.local("PATCH", f"{channels}/{channel['id']}", {"name": "api"})
             assert renamed["name"] == "api"
             _, invite = await daemon.local("POST", f"/v1/hub/orgs/{org}/invites", {})
+            status, preview = await daemon.local("GET", f"/v1/hub/invites/{invite['code']}")
+            assert (status, preview["name"], preview["member"]) == (200, "Beta", True), preview
             revoke = f"/v1/hub/orgs/{org}/invites/{invite['id']}"
             assert await daemon.local("DELETE", revoke) == (204, {})
             status, refused = await daemon.local(

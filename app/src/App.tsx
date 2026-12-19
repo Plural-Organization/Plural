@@ -42,12 +42,14 @@ import { channelCovers, SessionSlot } from "./components/SessionSlot";
 import { ListSkeleton } from "./components/ui/skeleton";
 import { forgetParked } from "./session/useSession";
 import { JoinDialog } from "./components/JoinDialog";
+import { OrgInviteDialog } from "./components/hub/OrgInviteDialog";
 import { CloneDialog, GithubMark } from "./components/CloneDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
 import { DaemonError, parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
+import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
@@ -217,11 +219,23 @@ export function App() {
     if (browser && sharedOnLoad(window.location) !== "") window.history.replaceState(null, "", withoutShared(window.location));
     setShared("");
   };
+  // An organization's invite this tab was opened with, kept across signing in, or one a `plural://` link brought.
+  const [invited, setInvited] = useState(pendingInvite);
+  const endInvite = () => {
+    forgetInvite();
+    setInvited(null);
+  };
   // A session link a web page opened the app with (`plural://`): offered in the join form like a pasted one.
   useEffect(
     () =>
       shell().onMenu((action, detail) => {
         if (action !== "open-link" || typeof detail !== "string") return;
+        const code = invitedBy(detail);
+        if (code !== "") {
+          holdInvite(code);
+          setInvited(code);
+          return;
+        }
         const link = sharedOnLoad({ search: "", hash: `#${detail}` });
         if (link === "") return;
         setShared(link);
@@ -230,10 +244,10 @@ export function App() {
     [],
   );
   // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself:
-  // a room link or a pairing link is read the way a fresh load reads it.
+  // a room link, a pairing link or an organization's invite is read the way a fresh load reads it.
   useEffect(() => {
     if (!browser) return;
-    const changed = () => (sharedOnLoad(window.location) !== "" || window.location.hash.startsWith("#pair=")) && window.location.reload();
+    const changed = () => (sharedOnLoad(window.location) !== "" || window.location.hash.startsWith("#pair=") || invitedBy(window.location.hash) !== "") && window.location.reload();
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
@@ -1596,6 +1610,20 @@ export function App() {
           openJoined(read.link.room);
         }}
       />
+      {invited !== null && shell().can.hub && settings === null ? (
+        <OrgInviteDialog
+          code={invited}
+          signedIn={setup.account?.linked === true}
+          name={me?.name || savedName() || setup.account?.email?.split("@")[0] || t("Member")}
+          onSignIn={() => (browser ? void shell().login() : setSettings("account"))}
+          onOpen={(id) => {
+            endInvite();
+            switchOrganization(id);
+            organizations.refresh();
+          }}
+          onClose={endInvite}
+        />
+      ) : null}
       <Dialog open={ending !== null} onOpenChange={(open) => !open && ending?.answer(false)}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>

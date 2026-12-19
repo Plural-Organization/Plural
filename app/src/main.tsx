@@ -4,6 +4,7 @@ import { App } from "./App";
 import { DeviceScreen } from "./components/DeviceScreen";
 import { Problems } from "./components/Problems";
 import { deviceCode } from "./shell/accounts";
+import { takeInvite } from "./lib/orgInvite";
 import { takePairing } from "./shell/computers";
 import { watchPhone } from "./lib/device";
 import { shell } from "./platform";
@@ -26,6 +27,8 @@ if (shell().kind === "browser") watchPhone();
 watchCrashes(window, (reason) => t("Something went wrong: {reason}", { reason }));
 // A pairing link carries the computer's key in its fragment: keep it for this tab, then take it out of the address.
 takePairing(window.location, window.history);
+// An invite to an organization does the same: it stays for this tab, signing in included.
+takeInvite(window.location, window.history);
 
 // A tab opened before a release asks for a chunk the new build no longer has, and the page would go blank:
 // it loads the new build instead, once in a while, so a chunk that is really gone does not reload forever.

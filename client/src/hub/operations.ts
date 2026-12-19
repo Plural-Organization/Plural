@@ -32,6 +32,7 @@ import type {
   InboxKind,
   InboxState,
   InboxVerb,
+  InvitePreview,
   InviteRole,
   InviteSummary,
   OrganizationInvite,
@@ -404,6 +405,11 @@ export function createHub(transport: HubTransport) {
         },
         idempotencyKey,
       });
+    },
+
+    /** Where an invite leads, to show before accepting it; reading it spends no use. */
+    previewInvite(code: string): Promise<InvitePreview> {
+      return answer(transport, { method: "GET", path: `/v1/invites/${part(code)}` });
     },
 
     acceptInvite(code: string, name: string): Promise<OrganizationView> {

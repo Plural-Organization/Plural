@@ -32,6 +32,7 @@ from plural.protocol.hub import (
     InviteAccept,
     InviteCreate,
     InvitePage,
+    InvitePreview,
     InviteRole,
     InviteSummary,
     MemberUpdate,
@@ -637,6 +638,24 @@ class FakeHub:
                 return Response(status_code=204)
         raise FakeHubError(404, "not_found", "invite not found")
 
+    async def preview_invite(self, request: Request) -> Response:
+        account, _, _ = await self._identity(request)
+        invite = self.invites.get(str(request.path_params["code"]))
+        if invite is None or invite.expires_at <= self.clock():
+            raise FakeHubError(404, "invalid_invite", "the invite is wrong, used or expired")
+        organization = self.organizations[invite.organization_id]
+        return self._json(
+            InvitePreview(
+                organization_id=organization.id,
+                name=organization.name,
+                logo=organization.logo,
+                description=organization.description,
+                banner_color=organization.banner_color,
+                expires_at=invite.expires_at,
+                member=(organization.id, account) in self.members,
+            )
+        )
+
     async def accept_invite(self, request: Request) -> Response:
         account, _, _ = await self._identity(request)
         asked = await self._body(request, InviteAccept)
@@ -1053,6 +1072,7 @@ class FakeHub:
             Route(
                 "/v1/orgs/{organization}/invites/{invite}", self.revoke_invite, methods=["DELETE"]
             ),
+            Route("/v1/invites/{code}", self.preview_invite, methods=["GET"]),
             Route("/v1/invites/{code}/accept", self.accept_invite, methods=["POST"]),
             Route("/v1/channels/{channel}/rooms", self.list_rooms, methods=["GET"]),
             Route("/v1/channels/{channel}/rooms/{room}", self.publish_room, methods=["PUT"]),
