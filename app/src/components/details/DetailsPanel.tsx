@@ -261,7 +261,7 @@ function People(props: DetailsProps) {
           />
         );
       })}
-      {isHost ? <RoomSettings {...props} /> : <p className="mt-4 border-t px-1 pt-4 text-2xs text-muted-foreground">{t("The host sets who the agent answers and who gets in.")}</p>}
+      {isHost ? <RoomSettings {...props} /> : people.length === 0 ? null : <p className="mt-4 border-t px-1 pt-4 text-2xs text-muted-foreground">{t("The host sets who the agent answers and who gets in.")}</p>}
     </>
   );
 }

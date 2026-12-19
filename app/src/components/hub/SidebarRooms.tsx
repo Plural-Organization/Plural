@@ -32,6 +32,8 @@ export interface SidebarRoom {
   stop?: () => void;
   /** Deletes it. */
   remove?: () => void;
+  /** What its owner does to a room shared to a channel: who sees it, who may join, taking it off the channel. */
+  manage?: ReactNode;
 }
 
 /** A room's state as a dot with a shape of its own, so it does not rest on color alone. */
@@ -48,7 +50,7 @@ export function StateDot({ state, className }: { state: RoomState; className?: s
 function Company({ room, hides }: { room: SidebarRoom; hides: boolean }) {
   const mark = room.local
     ? { icon: <LockIcon className="size-3" />, text: t("local"), title: t("Stays on this computer") }
-    : room.people === undefined
+    : room.people === undefined || room.people === 0
       ? null
       : room.people > 1
         ? { icon: <UsersIcon className="size-3" />, text: String(room.people), title: t("{count} in it now", { count: String(room.people) }) }
@@ -64,12 +66,12 @@ function Company({ room, hides }: { room: SidebarRoom; hides: boolean }) {
 
 function Row({ room, active }: { room: SidebarRoom; active: boolean }) {
   const at = useMenuAt();
-  const actions = Boolean(room.close || room.stop || room.remove);
+  const actions = Boolean(room.close || room.stop || room.remove || room.manage);
   return (
     <div className="group/row relative" onContextMenu={at.onContextMenu}>
       {/* Right click: what the row's own controls do, at the pointer. */}
       <Menu {...at.root}>
-        <MenuPopup align="start" anchor={at.anchor} className="min-w-44">
+        <MenuPopup align="start" anchor={at.anchor} className={room.manage ? "min-w-64" : "min-w-44"}>
           <MenuItem onClick={room.open}>
             <ArrowUpRightIcon /> {t("Open the session")}
           </MenuItem>
@@ -77,6 +79,12 @@ function Row({ room, active }: { room: SidebarRoom; active: boolean }) {
             <MenuItem onClick={room.stop}>
               <PowerIcon /> {t("Stop hosting")}
             </MenuItem>
+          ) : null}
+          {room.manage ? (
+            <>
+              <MenuSeparator />
+              {room.manage}
+            </>
           ) : null}
           {room.close || room.remove ? <MenuSeparator /> : null}
           {room.close ? (
@@ -101,7 +109,7 @@ function Row({ room, active }: { room: SidebarRoom; active: boolean }) {
         className={cn(
           "flex w-full min-w-0 gap-2.5 rounded-md py-1 ps-2 pe-2 text-left text-sm text-sidebar-foreground/85 hover:bg-sidebar-row-hover data-active:bg-sidebar-row-selected data-active:text-sidebar-foreground phone:min-h-11 phone:text-base",
           room.note === null ? "min-h-8 items-center" : "items-start",
-          actions && "pe-7",
+          actions && "pe-7 phone:pe-10",
         )}
       >
         {/* Whose it is, and its state as a mark on the corner, as a person's presence is shown. */}
@@ -120,11 +128,11 @@ function Row({ room, active }: { room: SidebarRoom; active: boolean }) {
         <Company room={room} hides={actions} />
       </button>
       {room.close ? (
-        <button type="button" onClick={room.close} title={t("Leave and forget")} aria-label={t("Leave and forget")} className="absolute end-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-sidebar-muted-foreground opacity-0 hover:bg-foreground/10 hover:text-sidebar-foreground focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
+        <button type="button" onClick={room.close} title={t("Leave and forget")} aria-label={t("Leave and forget")} className="absolute end-1 top-1/2 flex size-5 -translate-y-1/2 phone:end-0.5 phone:size-9 items-center justify-center rounded text-sidebar-muted-foreground opacity-0 hover:bg-foreground/10 hover:text-sidebar-foreground focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
           <XIcon className="size-3.5" />
         </button>
-      ) : room.stop || room.remove ? (
-        <button type="button" onClick={(event) => at.onContextMenu(event)} title={t("Session actions")} aria-label={t("Session actions")} className="absolute end-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-sidebar-muted-foreground opacity-0 hover:bg-foreground/10 hover:text-sidebar-foreground focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
+      ) : room.stop || room.remove || room.manage ? (
+        <button type="button" onClick={(event) => at.onContextMenu(event)} title={t("Session actions")} aria-label={t("Session actions")} className="absolute end-1 top-1/2 flex size-5 -translate-y-1/2 phone:end-0.5 phone:size-9 items-center justify-center rounded text-sidebar-muted-foreground opacity-0 hover:bg-foreground/10 hover:text-sidebar-foreground focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
           <EllipsisIcon className="size-3.5" />
         </button>
       ) : null}

@@ -1,5 +1,5 @@
 // One organization: its channels, and under each the rooms shared there (ADR 0021, 0025).
-import { BookOpenIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon } from "lucide-react";
+import { BookOpenIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, Settings2Icon, UserPlusIcon, XIcon } from "lucide-react";
 import type { ChosenPresence, Conversation, OrganizationView, Profile, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -14,7 +14,8 @@ import { Button } from "./ui/button";
 import { PersonAvatar, PRESENCE_DOT, PRESENCE_LABEL } from "./hub/people";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "./ui/menu";
 import { Skeleton } from "./ui/skeleton";
-import { ChannelBlock, useFolded } from "./hub/ChannelBlock";
+import { ChannelBlock, OwnerItems, useFolded } from "./hub/ChannelBlock";
+import { useRoomDoor } from "./hub/RoomEntry";
 import { DirectList, NewMessage } from "./hub/DirectMessages";
 import { ConsentAsk } from "./hub/HubConnectors";
 import { OrgBanner } from "./hub/OrgBanner";
@@ -154,6 +155,8 @@ export function OrgSidebar({
   const cards = useMission();
   const visits = useVisits();
   const me = view.me.account_id;
+  // Who may join one's own rooms, and who sees them, from their rows under "My sessions".
+  const door = useRoomDoor({ members: data?.members ?? [], entries, me, nameOf: owner, refresh: organization.refresh });
   const cardOf = new Map(cards.map((card) => [card.room, card]));
   const listed = (data?.channels ?? []).flatMap((channel) => (data?.rooms[channel.id] ?? []).map((room) => ({ channel, room })));
   const hubRoom = new Map(listed.map((item) => [item.room.id, item]));
@@ -180,7 +183,18 @@ export function OrgSidebar({
   const since = (room: string) => visits.since[room] ?? Number.MAX_SAFE_INTEGER;
   const shared = (item: { channel: { id: string; name: string }; room: SharedRoom }): SidebarRoom => {
     const state = stateOf(item.room);
-    return { id: item.room.id, title: item.room.title ?? t("New session"), state, note: noteOf(state, cardOf.get(item.room.id), item.room), owner: ownerOf(item.room), channel: item.channel.name, open: () => onOpen(item.channel.id, item.room), people: item.room.people };
+    const asking = item.room.entry === "owner" ? entries.filter((entry) => entry.room_id === item.room.id && entry.account_id !== me).length : 0;
+    const manage = item.room.entry === "owner" ? (
+      <>
+        <OwnerItems room={item.room} waiting={asking} onAsk={onAsk} onPeople={door.people} onVisibility={door.setVisibility} />
+        <MenuSeparator />
+        <MenuItem variant="destructive" onClick={() => onRemoveRoom(item.channel.id, item.room.id)}>
+          <XIcon /> {t("Remove from channel")}
+        </MenuItem>
+      </>
+    ) : undefined;
+    const note = noteOf(state, cardOf.get(item.room.id), item.room) ?? (asking > 0 ? t("Someone wants to join") : null);
+    return { id: item.room.id, title: item.room.title ?? t("New session"), state, note, owner: ownerOf(item.room), channel: item.channel.name, open: () => onOpen(item.channel.id, item.room), people: item.room.people, manage };
   };
   // A shared room of one's own is stopped and deleted where its session is kept: from another computer
   // a delete would reach nothing, and the row would stay.
@@ -262,6 +276,8 @@ export function OrgSidebar({
           <ConsentAsk key={consent.id} consent={consent} onDone={() => undefined} />
         ))}
         <SidebarRooms waiting={waiting} mine={mine} active={active} onMore={mission.onToggle} onNew={shell().can.host ? () => onNewSession(null) : undefined} />
+        {door.problem !== null ? <p role="alert" className="mx-1 mb-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{door.problem}</p> : null}
+        {door.view}
         <div className="flex items-center border-t border-sidebar-border px-2.5 pt-3 pb-1">
           <p className="flex-1 text-xs font-medium text-sidebar-muted-foreground">{t("Channels")}</p>
           {manages ? (
