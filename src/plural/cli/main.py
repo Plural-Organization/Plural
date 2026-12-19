@@ -29,6 +29,7 @@ from plural.relay.limits import RelayLimits
 from plural.security.processes import keep_children_windowless, leave_a_console_nobody_reads
 from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import (
+    check_free,
     delete_session,
     hub_channel,
     list_sessions,
@@ -788,6 +789,11 @@ def rm(
         raise typer.Exit(1)
     if not yes and not typer.confirm(f"Delete “{info.title}” ({room}) for good?"):
         raise typer.Exit(1)
+    try:
+        check_free(data_dir, room)
+    except SessionBusy as error:
+        console.print(f"[red]{room} is running on this computer: stop its host first.[/red]")
+        raise typer.Exit(1) from error
     channel = hub_channel(data_dir, room)
     if channel is not None:
         from plural.host.account import AccountStore

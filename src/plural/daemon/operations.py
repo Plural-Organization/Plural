@@ -27,6 +27,7 @@ from plural.storage.session_lock import SessionBusy
 from plural.storage.sessions import (
     ROOM_ID,
     UNTITLED,
+    check_free,
     delete_session,
     hub_channel,
     list_sessions,
@@ -426,8 +427,10 @@ class Operations:
         if ROOM_ID.fullmatch(room) is None:
             raise Problem(400, "bad_session", "that is not a session id")
         await self.rooms.stop(room)
-        await self._unlist(room)
         try:
+            # A host elsewhere on this computer still serves it: the channel keeps showing it.
+            await asyncio.to_thread(check_free, self._state, room)
+            await self._unlist(room)
             await asyncio.to_thread(delete_session, self._state, room)
         except SessionBusy as error:
             raise Problem(

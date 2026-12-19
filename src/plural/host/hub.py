@@ -54,6 +54,8 @@ RETRY_MAX_S = 60.0
 # Refusals of an update that waiting cannot fix. Anything else, a full plan or an expired
 # sign-in among them, is tried again.
 GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
+# What says a room is off the hub already. A refusal (`forbidden`, `wrong_machine`) is not.
+UNLISTED = frozenset({"not_found", "room_archived", "channel_archived"})
 # A hub id, as a session remembers its channel: anything else never goes into a path.
 HUB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
@@ -243,7 +245,7 @@ async def unlist_room(client: HubClient, channel: str, room: str) -> None:
     try:
         await client.forward("DELETE", f"/v1/channels/{channel}/rooms/{room}")
     except HubRefused as error:
-        if error.code not in GONE:
+        if error.code not in UNLISTED:
             raise
 
 

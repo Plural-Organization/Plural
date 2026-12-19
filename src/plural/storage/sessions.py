@@ -164,6 +164,13 @@ def hub_channel(data_dir: Path, room: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def check_free(data_dir: Path, room: str) -> None:
+    """Raises `SessionBusy` while a host serves the session, so nothing is done to it half way."""
+    path = session_path(data_dir, room)
+    if path.exists():
+        SessionLock.take(path).release()
+
+
 def delete_session(data_dir: Path, room: str) -> bool:
     """Removes a saved session. Raises `SessionBusy` while a host serves it."""
     path = session_path(data_dir, room)

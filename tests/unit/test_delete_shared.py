@@ -15,6 +15,7 @@ from plural.daemon.rooms import Rooms
 from plural.host.hub import HubClient, HubRefused, HubUnreachable
 from plural.protocol.events import ParticipantJoined
 from plural.protocol.models import Participant, Role
+from plural.storage.session_lock import SessionLock
 from plural.storage.sessions import HUB_CHANNEL, hub_channel, session_path
 from plural.storage.sqlite_store import SqliteEventStore
 
@@ -72,7 +73,13 @@ async def test_a_room_the_hub_no_longer_shows_is_deleted_all_the_same(tmp_path: 
 
 
 @pytest.mark.parametrize(
-    "fails", [HubUnreachable("down"), HubRefused(401, "signed_out", "sign in")]
+    "fails",
+    [
+        HubUnreachable("down"),
+        HubRefused(401, "signed_out", "sign in"),
+        HubRefused(403, "forbidden", "not yours"),
+        HubRefused(403, "wrong_machine", "another computer"),
+    ],
 )
 async def test_a_session_the_hub_still_shows_is_kept(tmp_path: Path, fails: Exception) -> None:
     path = await make(tmp_path, "ch_1")
@@ -80,6 +87,17 @@ async def test_a_session_the_hub_still_shows_is_kept(tmp_path: Path, fails: Exce
         await operations(tmp_path, Hub(fails)).delete_session(ROOM)
     assert path.exists()
     assert hub_channel(tmp_path, ROOM) == "ch_1"
+
+
+async def test_a_session_a_host_still_serves_stays_on_the_hub(tmp_path: Path) -> None:
+    path = await make(tmp_path, "ch_1")
+    held = SessionLock.take(path)
+    hub = Hub()
+    with pytest.raises(Problem, match="still serves"):
+        await operations(tmp_path, hub).delete_session(ROOM)
+    held.release()
+    assert hub.asked == []
+    assert path.exists()
 
 
 async def test_a_private_session_never_asks_the_hub(tmp_path: Path) -> None:
