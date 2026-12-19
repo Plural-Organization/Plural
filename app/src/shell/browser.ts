@@ -143,6 +143,7 @@ const bridge: PluralDesktop = {
   },
   onFrameFailed: nothing,
   onMenu: nothing,
+  takeOpenedLink: async () => null,
   setTray: () => undefined,
   async openUrl(url) {
     if (/^https:\/\//.test(url)) window.open(url, "_blank", "noopener,noreferrer");

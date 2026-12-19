@@ -135,14 +135,19 @@ function toPage(action: string, detail?: unknown): void {
 }
 
 // A `plural://` link from a web page: the page says what it opens and asks before anything happens.
-// One that comes before the app is ready waits for the window.
-let linkAtStart: string | null = null;
+// It waits here until the page takes it, so a link that starts the app is not sent before the page listens.
+let linkWaiting: string | null = null;
 function openLink(arg: unknown): void {
   const asked = openedLink(arg);
   if (asked === null) return;
-  if (app.isReady()) toPage("open-link", asked);
-  else linkAtStart = asked;
+  linkWaiting = asked;
+  if (app.isReady()) toPage("open-link");
 }
+ipcMain.handle("plural:opened-link", () => {
+  const link = linkWaiting;
+  linkWaiting = null;
+  return link;
+});
 // Only the installed app takes the scheme: a development build taking it would steal it from the installed one.
 if (app.isPackaged) {
   // Windows and Linux start a second copy for a link; it hands the link over and leaves.
@@ -553,7 +558,6 @@ app.whenReady().then(async () => {
     QUICK,
   );
   if (QUICK && !globalShortcut.register(QUICK, () => toPage("quick-prompt"))) console.warn(`could not register ${QUICK} for the quick prompt`);
-  if (linkAtStart !== null) toPage("open-link", linkAtStart);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) main = createWindow();
   });

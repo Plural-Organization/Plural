@@ -202,7 +202,8 @@ export function App() {
   }, []);
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared, setShared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
-  const [guest, setGuest] = useState(() => browser && (shared !== "" || joined().length > 0 || savedRooms().length > 0));
+  // An organization's invite is answered from the page itself, before any engine is set up.
+  const [guest, setGuest] = useState(() => browser && (shared !== "" || pendingInvite() !== null || joined().length > 0 || savedRooms().length > 0));
   const [touring, setTouring] = useState(() => !tourPreview && !onboarded());
   // The walk through the workspace follows the first setup. Someone set up before it existed is not shown it.
   const [walking, setWalking] = useState(() => {
@@ -226,23 +227,27 @@ export function App() {
     setInvited(null);
   };
   // A session link a web page opened the app with (`plural://`): offered in the join form like a pasted one.
-  useEffect(
-    () =>
-      shell().onMenu((action, detail) => {
-        if (action !== "open-link" || typeof detail !== "string") return;
-        const code = invitedBy(detail);
-        if (code !== "") {
-          holdInvite(code);
-          setInvited(code);
-          return;
-        }
-        const link = sharedOnLoad({ search: "", hash: `#${detail}` });
-        if (link === "") return;
-        setShared(link);
-        setJoining(true);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const take = () =>
+      void shell()
+        .takeOpenedLink()
+        .then((opened) => {
+          if (opened === null) return;
+          const code = invitedBy(opened);
+          if (code !== "") {
+            holdInvite(code);
+            setInvited(code);
+            return;
+          }
+          const link = sharedOnLoad({ search: "", hash: `#${opened}` });
+          if (link === "") return;
+          setShared(link);
+          setJoining(true);
+        });
+    // One that started the app waits for this page; one that comes later says so.
+    take();
+    return shell().onMenu((action) => action === "open-link" && take());
+  }, []);
   // A link opened over a page of the app changes only what is after `#`, which loads nothing by itself:
   // a room link, a pairing link or an organization's invite is read the way a fresh load reads it.
   useEffect(() => {
@@ -1051,8 +1056,8 @@ export function App() {
     <SetupContext.Provider value={setup}>
     <PhoneBack.Provider value={phone ? back : null}>
     <OrgProfiles value={shownProfiles}>
-    {intro ? <Intro onDone={endIntro} /> : null}
-    {walking && hosts && !guest && !phone && !touring ? (
+    {intro && invited === null ? <Intro onDone={endIntro} /> : null}
+    {walking && hosts && !guest && !phone && !touring && invited === null ? (
       <Suspense fallback={null}>
         <Tour
           steps={TOUR}
@@ -1614,7 +1619,7 @@ export function App() {
         <OrgInviteDialog
           code={invited}
           signedIn={setup.account?.linked === true}
-          name={me?.name || savedName() || setup.account?.email?.split("@")[0] || t("Member")}
+          name={organizations.data?.[0]?.me.name || setup.account?.email?.split("@")[0] || t("Member")}
           onSignIn={() => (browser ? void shell().login() : setSettings("account"))}
           onOpen={(id) => {
             endInvite();

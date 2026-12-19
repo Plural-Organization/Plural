@@ -255,8 +255,10 @@ export interface PluralDesktop {
   /** A page that did not load in a frame of the app, with Chromium's number for why (-27: the site
    * forbids being shown inside another page). Only the desktop app can tell. */
   onFrameFailed(listener: (url: string, code: number) => void): () => void;
-  /** Menu actions; "tray" comes with what was picked in the menu bar icon's menu. */
+  /** Menu actions; "tray" comes with what was picked in the menu bar icon's menu. "open-link" says a `plural://` link waits. */
   onMenu(listener: (action: string, detail?: unknown) => void): () => void;
+  /** The `plural://` link waiting for the page, as it reads after `#`, handed over once; null for none. */
+  takeOpenedLink(): Promise<string | null>;
   /** Tells the menu bar icon what waits for the person. */
   setTray(payload: TrayPayload): void;
   openUrl(url: string): Promise<void>;

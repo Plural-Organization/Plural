@@ -33,6 +33,7 @@ The `BrowserWindow` runs with `contextIsolation: true`, `sandbox: true` and `nod
 
 - **Navigation.** The window never navigates away from the app. Links open in the system browser, and only `http(s)` ones. New windows are always denied.
 - **Opening links.** `plural:open-url` opens only `https://` addresses on `t.me`, `plrl.host`, `docs.plrl.host`, `github.com` and `skills.sh`.
+- **`plural://` links.** Only the installed app takes the scheme, never a development build. A link is read only for `#join=` (a session) or `#org=` (an organization's invite), at most 4096 characters, and fills in the join form or shows the invite: nothing joins until the person presses Join. A session link is read like a pasted one, so a room behind another relay is still refused.
 - **Revealing folders.** `plural:reveal` and `plural:open-in-editor` take a room, not a path: the daemon says which folder that room works in, and only that folder (or a file inside it) is shown in Finder, without opening anything in it, or opened in an editor.
 - **Deleting a session** accepts only a room id of the exact form `r_` plus 26 characters.
 - **The clipboard** is read only when the join dialog opens, to offer a link you just copied, and at most 4096 characters.
