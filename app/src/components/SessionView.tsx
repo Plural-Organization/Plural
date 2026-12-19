@@ -17,18 +17,16 @@ import {
   PERMISSION_LABELS,
   PERMISSION_MODES,
   routeOf,
-  type BriefingSharing,
   type Command,
   type JoinLink,
   type Participant,
   type ProposalView,
   type StartedRoom,
 } from "@plural/client";
-import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
+import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
-import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { atStart } from "~/lib/startOfRoom";
 import { cn, sentenceCase } from "~/lib/utils";
 import { usePhone, usePhoneBack } from "~/lib/device";
@@ -1011,48 +1009,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               ) : null}
               {isHost ? (
                 <>
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Who the agent answers")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.chat_mode} onValueChange={(value) => send({ type: "session.set_chat_mode", mode: value as "mention" | "all" })}>
-                    <MenuRadioItem value="all">{t("Every message")}</MenuRadioItem>
-                    <MenuRadioItem value="mention">{t("Only {tag}, the rest is team chat", { tag: `@${AGENT_MENTION.label}` })}</MenuRadioItem>
-                  </MenuRadioGroup>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Guests' prompts")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.prompt_mode} onValueChange={(value) => send({ type: "session.set_prompt_mode", mode: value as "open" | "review" })}>
-                    <MenuRadioItem value="open">{t("Go straight to the agent")}</MenuRadioItem>
-                    <MenuRadioItem value="review">{t("Wait for my review")}</MenuRadioItem>
-                  </MenuRadioGroup>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Whose agent answers guests")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.guest_agent ?? "host"} onValueChange={(value) => send({ type: "session.set_guest_agent", mode: value as "host" | "own" })}>
-                    <MenuRadioItem value="host">{t("Mine, on this computer")}</MenuRadioItem>
-                    <MenuRadioItem value="own">{t("Their own, if they lend one")}</MenuRadioItem>
-                  </MenuRadioGroup>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Room link")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.admission} onValueChange={(value) => send({ type: "link.set_admission", mode: value as "open" | "approve" })}>
-                    <MenuRadioItem value="approve">{t("Ask me before letting someone in")}</MenuRadioItem>
-                    <MenuRadioItem value="open">{t("Let anyone with the link in")}</MenuRadioItem>
-                  </MenuRadioGroup>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Briefings of this session")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.briefing_sharing} onValueChange={(value) => send({ type: "session.set_briefing_sharing", mode: value as BriefingSharing })}>
-                    {BRIEFING_CHOICES.map((choice) => (
-                      <MenuRadioItem key={choice.id} value={choice.id}>
-                        {t(choice.label)}
-                      </MenuRadioItem>
-                    ))}
-                  </MenuRadioGroup>
-                  </MenuGroup>
+                  {/* The room's settings sit beside the session, in its details, where they stay in sight. */}
+                  <MenuItem onClick={() => showDetails("people")}>
+                    <Settings2Icon /> {t("Room settings")}
+                  </MenuItem>
                   <MenuSeparator />
                 </>
               ) : null}

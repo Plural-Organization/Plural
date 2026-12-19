@@ -180,7 +180,7 @@ export function OrgSidebar({
   const since = (room: string) => visits.since[room] ?? Number.MAX_SAFE_INTEGER;
   const shared = (item: { channel: { id: string; name: string }; room: SharedRoom }): SidebarRoom => {
     const state = stateOf(item.room);
-    return { id: item.room.id, title: item.room.title ?? t("New session"), state, note: noteOf(state, cardOf.get(item.room.id), item.room), owner: ownerOf(item.room), channel: item.channel.name, open: () => onOpen(item.channel.id, item.room), close, people: item.room.people };
+    return { id: item.room.id, title: item.room.title ?? t("New session"), state, note: noteOf(state, cardOf.get(item.room.id), item.room), owner: ownerOf(item.room), channel: item.channel.name, open: () => onOpen(item.channel.id, item.room), people: item.room.people };
   };
   // A shared room of one's own is stopped and deleted where its session is kept: from another computer
   // a delete would reach nothing, and the row would stay.

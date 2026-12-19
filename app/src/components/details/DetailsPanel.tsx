@@ -2,7 +2,7 @@
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
 import { shell } from "~/platform";
-import { canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
+import { AGENT_MENTION, canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type BriefingSharing, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
   ArrowLeftRightIcon,
@@ -34,6 +34,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tip } from "../ui/tip";
+import { Segmented } from "../ui/segmented";
+import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { Spinner } from "../ui/spinner";
 import { ResizeHandle } from "../ResizeHandle";
 import { CONNECTORS } from "~/lib/connectors";
@@ -49,7 +51,7 @@ import { t } from "~/i18n";
 export type DetailsTab = "people" | "skills" | "plugins" | "mcp" | "agents" | "rules" | "usage" | "trace" | "changes";
 
 export const TABS: { id: DetailsTab; label: string; icon: typeof UsersIcon }[] = [
-  { id: "people", label: "People", icon: UsersIcon },
+  { id: "people", label: "Room", icon: UsersIcon },
   { id: "changes", label: "Changes", icon: GitCompareArrowsIcon },
   { id: "skills", label: "Skills", icon: SparklesIcon },
   { id: "plugins", label: "Plugins", icon: BlocksIcon },
@@ -162,7 +164,35 @@ function Field({ value, onChange, placeholder, mono = false }: { value: string; 
   return <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className={cn("h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring", mono && "font-mono")} />;
 }
 
-function People({ projection, isHost, send, onHandover }: DetailsProps) {
+/** One of the room's settings: what it is, its choices side by side, and what the picked one means. */
+function Setting<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; means: string }[]; onChange: (id: T) => void }) {
+  return (
+    <div className="flex flex-col gap-1.5 px-1">
+      <p className="text-xs text-foreground/85">{label}</p>
+      <Segmented label={label} value={value} options={options.map((option) => ({ id: option.id, label: option.label, title: option.means }))} onChange={onChange} />
+      <p className="text-2xs text-muted-foreground">{options.find((option) => option.id === value)?.means}</p>
+    </div>
+  );
+}
+
+/** The room's settings, for its host, in sight beside the session rather than in its menu. */
+function RoomSettings({ projection, send }: DetailsProps) {
+  const state = projection.state;
+  const tag = `@${AGENT_MENTION.label}`;
+  return (
+    <section aria-label={t("Room settings")} className="mt-4 flex flex-col gap-4 border-t pt-4">
+      <p className="px-1 text-xs font-medium text-muted-foreground">{t("Room settings")}</p>
+      <Setting label={t("Who the agent answers")} value={state.chat_mode} onChange={(mode) => send({ type: "session.set_chat_mode", mode })} options={[{ id: "all", label: t("Everyone"), means: t("Every message") }, { id: "mention", label: tag, means: t("Only {tag}, the rest is team chat", { tag }) }]} />
+      <Setting label={t("Guests' prompts")} value={state.prompt_mode} onChange={(mode) => send({ type: "session.set_prompt_mode", mode })} options={[{ id: "open", label: t("Straight in"), means: t("Go straight to the agent") }, { id: "review", label: t("I review"), means: t("Wait for my review") }]} />
+      <Setting label={t("Whose agent answers guests")} value={state.guest_agent ?? "host"} onChange={(mode) => send({ type: "session.set_guest_agent", mode })} options={[{ id: "host", label: t("Mine"), means: t("Mine, on this computer") }, { id: "own", label: t("Theirs"), means: t("Their own, if they lend one") }]} />
+      <Setting label={t("Room link")} value={state.admission} onChange={(mode) => send({ type: "link.set_admission", mode })} options={[{ id: "approve", label: t("Ask me"), means: t("Ask me before letting someone in") }, { id: "open", label: t("Anyone"), means: t("Let anyone with the link in") }]} />
+      <Setting<BriefingSharing> label={t("Briefings of this session")} value={state.briefing_sharing} onChange={(mode) => send({ type: "session.set_briefing_sharing", mode })} options={BRIEFING_CHOICES.map((choice) => ({ id: choice.id, label: t(choice.short), means: t(choice.label) }))} />
+    </section>
+  );
+}
+
+function People(props: DetailsProps) {
+  const { projection, isHost, send, onHandover } = props;
   const state = projection.state;
   const people = Object.values(state.participants).sort((a, b) => Number(b.connected) - Number(a.connected));
   return (
@@ -231,6 +261,7 @@ function People({ projection, isHost, send, onHandover }: DetailsProps) {
           />
         );
       })}
+      {isHost ? <RoomSettings {...props} /> : <p className="mt-4 border-t px-1 pt-4 text-2xs text-muted-foreground">{t("The host sets who the agent answers and who gets in.")}</p>}
     </>
   );
 }
