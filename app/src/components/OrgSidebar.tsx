@@ -3,7 +3,6 @@ import { BookOpenIcon, CheckIcon, ChevronDownIcon, PencilIcon, PlusIcon, Setting
 import type { ChosenPresence, Conversation, OrganizationView, Profile, SharedRoom } from "@plural/client";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { reason } from "~/platform";
 import type { Organized, Polled, WayIn } from "~/state/hub";
 import type { HubAsk } from "./HubDialogs";
 import type { Thread } from "./AppSidebar";
@@ -267,16 +266,10 @@ export function OrgSidebar({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <div data-tour="sidebar">
-        {error !== null ? (
-          <p role="alert" className="mx-1 mb-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">
-            {reason(error)}
-          </p>
-        ) : null}
         {consents.map((consent) => (
           <ConsentAsk key={consent.id} consent={consent} onDone={() => undefined} />
         ))}
         <SidebarRooms waiting={waiting} mine={mine} active={active} onMore={mission.onToggle} onNew={shell().can.host ? () => onNewSession(null) : undefined} />
-        {door.problem !== null ? <p role="alert" className="mx-1 mb-2 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{door.problem}</p> : null}
         {door.view}
         <div className="flex items-center border-t border-sidebar-border px-2.5 pt-3 pb-1">
           <p className="flex-1 text-xs font-medium text-sidebar-muted-foreground">{t("Channels")}</p>

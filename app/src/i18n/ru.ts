@@ -15,6 +15,8 @@ export const ru: Record<string, string> = {
   "Shared, only you are in it now": "Видна в канале, сейчас внутри только вы",
   "you're in": "вы внутри",
   "At work": "Сейчас работают",
+  "Something went wrong: {reason}": "Что-то пошло не так: {reason}",
+  "Problems": "Ошибки",
   "Room": "Комната",
   "Room settings": "Настройки комнаты",
   "Everyone": "Всем",

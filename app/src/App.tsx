@@ -1,7 +1,8 @@
 import { notify, preferences } from "~/state/preferences";
+import { report, resolve } from "~/state/problems";
 import { beep } from "~/lib/alert";
 import { t, useLang } from "~/i18n";
-import { AlertTriangleIcon, ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import { ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QuickPrompt } from "./components/QuickPrompt";
 import { respond, waitingCount, type Card } from "./state/mission";
@@ -45,7 +46,7 @@ import { CloneDialog, GithubMark } from "./components/CloneDialog";
 import { pendingPairing } from "./shell/computers";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
-import { parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
+import { DaemonError, parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
@@ -132,6 +133,12 @@ function rememberFolder(folder: string): void {
   }
 }
 
+/** What went wrong in the app, shown in the stack at the bottom right. Clearing is the stack's own: a
+ * problem goes by itself or when closed, so a call that would clear one does nothing. */
+const setProblem = (text: string | null) => {
+  if (text !== null) report(text);
+};
+
 export function App() {
   // The whole tree re-renders in the new language when it changes.
   useLang();
@@ -144,13 +151,6 @@ export function App() {
   const [active, setActive] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const [starting, setStarting] = useState<{ folder: string; room: string | null } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  // A problem floats over the app and goes by itself; the person can close it sooner.
-  useEffect(() => {
-    if (problem === null) return;
-    const gone = setTimeout(() => setProblem(null), 10_000);
-    return () => clearTimeout(gone);
-  }, [problem]);
   const realSetup = useSetup();
   const setup = useMemo(() => (tourPreview ? { ...realSetup, account: DEMO_ACCOUNT } : realSetup), [realSetup]);
   const [sidebarWidth, setSidebarWidth] = useStoredWidth("plural.desktop.sidebar", 256, 220, 420);
@@ -266,7 +266,16 @@ export function App() {
   };
 
   const refresh = useCallback(async () => {
-    const [list, running] = await Promise.all([listSessions().catch(() => [] as SavedSession[]), listHosted().catch(() => [] as Hosted[])]);
+    // An engine that is not there or not signed in to has screens of its own; any other refusal would
+    // leave the lists empty with no word, so it is said, until the lists load again.
+    let failed: unknown = null;
+    const quiet = <T,>(empty: T) => (error: unknown) => {
+      failed = error;
+      return empty;
+    };
+    const [list, running] = await Promise.all([listSessions().catch(quiet([] as SavedSession[])), listHosted().catch(quiet([] as Hosted[]))]);
+    if (failed === null) resolve("engine");
+    else if (!(failed instanceof DaemonError && ["unreachable", "accounts_unreachable", "signin"].includes(failed.code))) report(reason(failed), { key: "engine", sticky: true });
     setSessions(list);
     if (shell().can.imports) {
       void listForeign()
@@ -906,7 +915,7 @@ export function App() {
   const showingJoined = !newOne && isJoined(active) && active !== null && mounted.includes(active);
 
   // A phone shows one screen: the lists, or what was picked from them.
-  const screen = phone && (settings !== null || mission || starting !== null || active !== null || problem !== null || (chatAt !== null && chatChannel !== undefined));
+  const screen = phone && (settings !== null || mission || starting !== null || active !== null || (chatAt !== null && chatChannel !== undefined));
   const back = usePhoneBack(
     screen,
     () => {
@@ -1160,15 +1169,6 @@ export function App() {
           </div>
         </div>
         <main id="main" tabIndex={-1} className={cn("outline-none flex min-w-0 flex-1 flex-col overflow-hidden bg-background surface-grain", phone ? cn("phone-screen absolute inset-0 z-40", !screen && "hidden") : cn("relative border-t", !hidden && "border-s"))}>
-          {problem !== null ? (
-            <div role="alert" className="toast-in absolute inset-x-0 top-3 z-50 mx-auto flex w-[min(32rem,calc(100%-2rem))] items-start gap-2.5 rounded-xl border border-destructive/30 bg-error-surface px-3.5 py-2.5 text-sm text-destructive-foreground shadow-lg backdrop-blur">
-              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-              <span className="min-w-0 flex-1 whitespace-pre-wrap">{t(problem)}</span>
-              <button type="button" aria-label={t("Close")} className="-me-1 rounded-md p-0.5 opacity-70 hover:opacity-100" onClick={() => setProblem(null)}>
-                <XIcon className="size-4" />
-              </button>
-            </div>
-          ) : null}
           {mission ? (
             <Suspense fallback={null}>
             <MissionControl

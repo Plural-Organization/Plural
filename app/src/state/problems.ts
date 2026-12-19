@@ -1,0 +1,74 @@
+// What went wrong, in one place: every failure that is not about a field being filled in is
+// reported here, and shown as a stack at the bottom right (components/Problems). A form keeps its
+// own errors beside its fields.
+import { useSyncExternalStore } from "react";
+
+export interface Problem {
+  id: number;
+  text: string;
+  /** Names a problem that is reported again while it lasts: it is one line, not one per try. */
+  key: string | null;
+  /** Stays until it is over (`resolve`) or closed, as a lost connection does. */
+  sticky: boolean;
+}
+
+/** More than this, and the oldest goes: the stack is for what just happened. */
+const KEPT = 4;
+
+let problems: Problem[] = [];
+let next = 1;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((listener) => listener());
+
+/** Shows a problem. The same one again (by key, or by its words) moves to the end, not twice. */
+export function report(text: string, options: { key?: string; sticky?: boolean } = {}): void {
+  const key = options.key ?? null;
+  const same = (problem: Problem) => (key !== null ? problem.key === key : problem.key === null && problem.text === text);
+  // Kept under its id, so the stack does not play it in again; its time starts over.
+  const id = problems.find(same)?.id ?? next++;
+  problems = [...problems.filter((problem) => !same(problem)), { id, text, key, sticky: options.sticky ?? false }].slice(-KEPT);
+  emit();
+}
+
+/** A problem named by `key` is over: the connection is back, the list loaded. */
+export function resolve(key: string): void {
+  if (!problems.some((problem) => problem.key === key)) return;
+  problems = problems.filter((problem) => problem.key !== key);
+  emit();
+}
+
+export function dismiss(id: number): void {
+  problems = problems.filter((problem) => problem.id !== id);
+  emit();
+}
+
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The problems shown now, oldest first. */
+export const snapshot = (): Problem[] => problems;
+
+export function useProblems(): Problem[] {
+  return useSyncExternalStore(subscribe, snapshot);
+}
+
+/** What a crash says, or null for noise every page has: a layout loop the browser settles, a request
+ * the app itself called off, another origin's script that tells nothing. */
+export function crashText(error: unknown): string | null {
+  if (error instanceof DOMException && error.name === "AbortError") return null;
+  const text = (error instanceof Error ? error.message : typeof error === "string" ? error : "").trim();
+  if (text === "" || text === "Script error." || text.startsWith("ResizeObserver loop")) return null;
+  return text;
+}
+
+/** A failure nothing caught (a bug, a call that failed with no one waiting) is reported, not lost in the console. */
+export function watchCrashes(target: Pick<Window, "addEventListener">, words: (text: string) => string): void {
+  const tell = (error: unknown) => {
+    const text = crashText(error);
+    if (text !== null) report(words(text));
+  };
+  target.addEventListener("error", (event) => tell(event.error ?? event.message));
+  target.addEventListener("unhandledrejection", (event) => tell(event.reason));
+}

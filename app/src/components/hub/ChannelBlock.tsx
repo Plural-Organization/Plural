@@ -262,7 +262,6 @@ function ChannelTree({ channel, rooms, me, manages, entries, stateOf, folded, on
           </Branch>
         );
       })}
-      {door.problem !== null ? <p role="alert" className="my-1 rounded-lg bg-error-surface px-2 py-1.5 text-2xs text-destructive-foreground">{door.problem}</p> : null}
       {door.view}
     </div>
   );
