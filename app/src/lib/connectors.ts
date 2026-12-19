@@ -59,6 +59,7 @@ export const CONNECTORS: Connector[] = [
   { id: "huggingface", name: "Hugging Face", about: "Models, datasets, Spaces and papers", category: "Docs & search", icon: siHuggingface, colour: "#FFD21E", install: { kind: "open", url: "https://huggingface.co/mcp" } },
   { id: "deepwiki", name: "DeepWiki", about: "Ask questions about any public GitHub repo", category: "Docs & search", icon: null, colour: "#1d4ed8", install: { kind: "open", url: "https://mcp.deepwiki.com/mcp" } },
   { id: "exa", name: "Exa", about: "Web search built for agents", category: "Docs & search", icon: null, colour: "#1f40ed", install: { kind: "open", url: "https://mcp.exa.ai/mcp" } },
+  { id: "health-vietnam", name: "Health Vietnam", about: "WHO Asia-Pacific clinical tools and guides (read-only)", category: "Docs & search", icon: null, colour: "#2dd4bf", install: { kind: "open", url: "https://healthvietnam.com/mcp" } },
   { id: "stripe", name: "Stripe", about: "Customers, payments and the Stripe docs", category: "Payments", icon: siStripe, colour: "#635BFF", install: { kind: "oauth", url: "https://mcp.stripe.com" } },
   { id: "paypal", name: "PayPal", about: "Invoices, orders and transactions", category: "Payments", icon: siPaypal, colour: "#002991", install: { kind: "oauth", url: "https://mcp.paypal.com/mcp" } },
   { id: "zapier", name: "Zapier", about: "Thousands of apps through your Zaps", category: "Work", icon: siZapier, colour: "#FF4F00", install: { kind: "oauth", url: "https://mcp.zapier.com/api/mcp/mcp" } },
