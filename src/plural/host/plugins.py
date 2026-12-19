@@ -1009,6 +1009,7 @@ class PluginHost:
         # The MCP servers plugins connected, as last applied.
         self._servers: dict[str, ServerSpec] = {}
         self._providers: dict[str, Preset] = {}
+        self._wanted: dict[str, ServerSpec] = {}
         self._syncing: asyncio.Task[None] | None = None
         # Set by whoever configures the agent's model, for plugin commands to switch it.
         self.switch_model: Switcher | None = None
@@ -1109,12 +1110,15 @@ class PluginHost:
         for api in apis:
             api.on_hide = self._apply_hidden
         self._apply_hidden()
-        self._apply_servers(servers)
+        # `load` reads files, so the host runs it on a worker thread, where no event loop runs.
+        # It only notes the servers; `connect_servers` starts them, on the loop.
+        self._wanted = servers
 
-    def _apply_servers(self, servers: dict[str, ServerSpec]) -> None:
+    def connect_servers(self) -> None:
         """Connect the servers plugins added since the last load and disconnect the ones they
-        dropped or changed. It runs in the background, after the previous change finished."""
-        mcp = self._mcp
+        dropped or changed. Call it on the event loop, after `load`. It runs in the background,
+        after the previous change finished."""
+        mcp, servers = self._mcp, self._wanted
         if mcp is None:
             return
         # A server that did not start, or whose name was taken, is tried again on every load:
@@ -1142,6 +1146,7 @@ class PluginHost:
 
     async def servers_ready(self) -> None:
         """Wait until the last change to the plugins' MCP servers is applied."""
+        self.connect_servers()
         if self._syncing is not None:
             await self._syncing
 

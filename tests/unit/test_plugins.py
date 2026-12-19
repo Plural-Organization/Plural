@@ -799,3 +799,19 @@ def test_a_plugin_tool_says_in_its_own_words_what_a_call_does(tmp_path: Path) ->
     assert tools["ticket"].prepare({"key": "PLR-1"}).subject == "ticket PLR-1"
     # When its words fail, the arguments say it.
     assert tools["broken"].prepare({"key": "PLR-1"}).subject == '{"key": "PLR-1"}'
+
+
+async def test_a_plugin_with_a_server_loads_on_a_worker_thread(tmp_path: Path) -> None:
+    """The host loads plugins off the event loop; a plugin that adds a server must not need one."""
+    hub = FakeHub()
+    directory = tmp_path / "plugins"
+    directory.mkdir()
+    (directory / "notes.py").write_text(
+        'def setup(plural):\n    plural.mcp("notes", command="notes-mcp")\n'
+    )
+    plugins = PluginHost(directory, workspace=tmp_path, mcp=hub)  # pyright: ignore[reportArgumentType]
+
+    await asyncio.to_thread(plugins.load)
+    await plugins.servers_ready()
+
+    assert hub.calls == [("attach", "notes:notes-mcp")]
