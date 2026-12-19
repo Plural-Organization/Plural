@@ -115,7 +115,7 @@ function Row({ room, active }: { room: SidebarRoom; active: boolean }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className={cn("block min-w-0 truncate", (room.state === "done" || room.state === "waiting") && "font-medium text-sidebar-foreground")}>{room.title}</span>
-          {room.note !== null ? <span className={cn("block truncate text-2xs", room.state === "running" ? "room-shimmer text-success" : room.state === "waiting" ? "text-warning" : "text-sidebar-muted-foreground")}>{room.note}</span> : null}
+          {room.note !== null ? <span className={cn("block truncate text-2xs", room.state === "running" ? "room-shimmer text-success" : room.state === "waiting" ? "text-attention" : "text-sidebar-muted-foreground")}>{room.note}</span> : null}
         </span>
         <Company room={room} hides={actions} />
       </button>
@@ -132,10 +132,10 @@ function Row({ room, active }: { room: SidebarRoom; active: boolean }) {
   );
 }
 
-function Heading({ children, tone, action }: { children: ReactNode; tone?: "warning"; action?: ReactNode }) {
+function Heading({ children, tone, action }: { children: ReactNode; tone?: "attention"; action?: ReactNode }) {
   return (
     <div className="flex items-center gap-1.5 px-2.5 pt-3 pb-1">
-      <p className={cn("flex flex-1 items-center gap-1.5 text-xs font-medium", tone === "warning" ? "text-warning" : "text-sidebar-muted-foreground")}>{children}</p>
+      <p className={cn("flex flex-1 items-center gap-1.5 text-xs font-medium", tone === "attention" ? "text-attention" : "text-sidebar-muted-foreground")}>{children}</p>
       {action}
     </div>
   );
@@ -167,7 +167,7 @@ export function SidebarRooms({ waiting, mine, active, onMore, onNew }: {
     <>
       {waiting.length > 0 ? (
         <section aria-labelledby="rooms-waiting" className="mb-1">
-          <Heading tone="warning">
+          <Heading tone="attention">
             <span id="rooms-waiting">{t("Waiting for you")}</span>
             <span className="tabular-nums">{waiting.length}</span>
           </Heading>

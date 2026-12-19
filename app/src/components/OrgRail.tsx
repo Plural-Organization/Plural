@@ -37,7 +37,7 @@ function Tile({ label, selected, onClick, className, children, badge = 0 }: { la
         </button>
       </Tip>
       {badge > 0 ? (
-        <span aria-hidden className="pointer-events-none absolute -top-1 end-2.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold text-black tabular-nums ring-3 ring-sidebar">
+        <span aria-hidden className="pointer-events-none absolute -top-1 end-2.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-attention px-1 text-2xs font-semibold text-attention-contrast tabular-nums ring-3 ring-sidebar">
           {badge > 99 ? "99+" : badge}
         </span>
       ) : null}

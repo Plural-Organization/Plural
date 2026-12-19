@@ -14,6 +14,8 @@ export const ru: Record<string, string> = {
   "{count} in it now": "Сейчас внутри: {count}",
   "Shared, only you are in it now": "Видна в канале, сейчас внутри только вы",
   "you're in": "вы внутри",
+  "At work": "Сейчас работают",
+  "{count} sessions in this channel": "Сессий в этом канале: {count}",
   "Create or join an organization": "Создать организацию или вступить",
   "Channels": "Каналы",
   "New channel": "Новый канал",

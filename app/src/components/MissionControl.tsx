@@ -293,7 +293,7 @@ export interface MissionOrg {
 }
 
 function Waiting({ count }: { count: number }) {
-  return count > 0 ? <span className="-me-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] font-semibold text-black tabular-nums">{count}</span> : null;
+  return count > 0 ? <span className="-me-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-attention px-1 text-[10px] font-semibold text-attention-contrast tabular-nums">{count}</span> : null;
 }
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
@@ -306,16 +306,16 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 
 /** Cards sit in lanes by what they need: you first, then work in progress, then the rest. */
 const LANES: { id: string; label: string; dot: string; statuses: Status[] }[] = [
-  { id: "you", label: "Waiting for you", dot: "bg-warning", statuses: ["approval", "question", "join"] },
+  { id: "you", label: "Waiting for you", dot: "bg-attention", statuses: ["approval", "question", "join"] },
   { id: "working", label: "Working", dot: "bg-success", statuses: ["running", "connecting"] },
   { id: "idle", label: "Ready for a prompt", dot: "bg-muted-foreground/40", statuses: ["idle"] },
   { id: "offline", label: "Not connected", dot: "bg-transparent ring-1 ring-inset ring-muted-foreground/50", statuses: ["offline"] },
 ];
 
 const STATUS: Record<Status, { label: string; dot: string }> = {
-  approval: { label: "Needs your approval", dot: "bg-warning" },
+  approval: { label: "Needs your approval", dot: "bg-attention" },
   question: { label: "Has a question", dot: "bg-info" },
-  join: { label: "Someone wants to join", dot: "bg-warning" },
+  join: { label: "Someone wants to join", dot: "bg-attention" },
   running: { label: "Running", dot: "bg-success" },
   connecting: { label: "Connecting", dot: "bg-muted-foreground/50" },
   idle: { label: "Done", dot: "bg-muted-foreground/40" },
@@ -335,7 +335,7 @@ function SessionCard({ card, org, index, onOpen }: { card: Card; org?: MissionOr
       className={cn(
         index !== null && "mission-card",
         "group relative flex flex-col gap-3 rounded-xl bg-card/60 p-3.5 text-left ring-1 ring-foreground/8 transition-[background-color,box-shadow,translate] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-px hover:bg-card hover:ring-foreground/14 has-[[data-open]:focus-visible]:ring-2 has-[[data-open]:focus-visible]:ring-ring",
-        needsYou && "ring-warning/30 hover:ring-warning/45",
+        needsYou && "ring-attention/30 hover:ring-attention/45",
         card.status === "question" && "ring-info/30 hover:ring-info/45",
         card.status === "offline" && "opacity-70",
       )}
@@ -444,8 +444,8 @@ function ApprovalBlock({ room, approval, more }: { room: string; approval: Appro
   // The whole command, never a clipped line: this is what the person allows.
   const subject = approval.folder ? approval.folder.folder : approval.call.subject.trim();
   return (
-    <div className="relative z-10 space-y-2 rounded-lg bg-warning/[0.07] p-2.5 ring-1 ring-warning/20">
-      <p className="flex items-center gap-1.5 text-2xs font-medium text-warning-foreground">
+    <div className="relative z-10 space-y-2 rounded-lg bg-attention/[0.08] p-2.5 ring-1 ring-attention/20">
+      <p className="flex items-center gap-1.5 text-2xs font-medium text-attention-foreground">
         <ShieldAlertIcon className="size-3.5" />
         {approval.folder ? t("Wants to open a folder") : t("Wants to use {tool}", { tool: displayName(approval.call.name) })}
         {more > 0 ? <span className="ms-auto font-normal text-muted-foreground">{t("+{count} more", { count: String(more) })}</span> : null}
@@ -490,8 +490,8 @@ function QuestionBlock({ question, more, onOpen }: { question: QuestionView; mor
 function JoinBlock({ room, request, more }: { room: string; request: JoinRequestView; more: number }) {
   const { busy, failed, answer } = useAnswer();
   return (
-    <div className="relative z-10 space-y-2 rounded-lg bg-warning/[0.07] p-2.5 ring-1 ring-warning/20">
-      <p className="flex items-center gap-1.5 text-2xs font-medium text-warning-foreground">
+    <div className="relative z-10 space-y-2 rounded-lg bg-attention/[0.08] p-2.5 ring-1 ring-attention/20">
+      <p className="flex items-center gap-1.5 text-2xs font-medium text-attention-foreground">
         <DoorOpenIcon className="size-3.5 shrink-0" />
         <span className="min-w-0 break-words">{t("{name} wants to join", { name: request.name })}</span>
         {more > 0 ? <span className="ms-auto font-normal text-muted-foreground">{t("+{count} more", { count: String(more) })}</span> : null}

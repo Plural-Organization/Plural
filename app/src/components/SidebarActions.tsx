@@ -45,7 +45,7 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
           <InboxIcon className="size-5" />
           <span className={NAV_LABEL}>{t("Inbox")}</span>
           {inbox.waiting > 0 ? (
-            <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold text-black tabular-nums" aria-label={t("{count} waiting for you", { count: String(inbox.waiting) })}>
+            <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-attention px-1 text-2xs font-semibold text-attention-contrast tabular-nums" aria-label={t("{count} waiting for you", { count: String(inbox.waiting) })}>
               {inbox.waiting}
             </span>
           ) : null}
@@ -62,7 +62,7 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
           <LayoutGridIcon className="size-5" />
           <span className={NAV_LABEL}>{t("Mission control")}</span>
           {mission.waiting > 0 ? (
-            <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold text-black tabular-nums" aria-label={t("{count} waiting for you", { count: String(mission.waiting) })}>
+            <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-attention px-1 text-2xs font-semibold text-attention-contrast tabular-nums" aria-label={t("{count} waiting for you", { count: String(mission.waiting) })}>
               {mission.waiting}
             </span>
           ) : (

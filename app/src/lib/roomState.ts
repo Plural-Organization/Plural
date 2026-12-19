@@ -11,7 +11,7 @@ export const STATE_ORDER: Record<RoomState, number> = { waiting: 0, running: 1, 
 
 /** A dot and a mark of its own for each state, so none is told by color alone. */
 export const STATE_DOT: Record<RoomState, string> = {
-  waiting: "bg-warning",
+  waiting: "bg-attention",
   running: "bg-success",
   done: "bg-info",
   idle: "bg-muted-foreground/50",

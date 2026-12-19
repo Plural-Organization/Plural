@@ -23,7 +23,7 @@ const TOPICS_SHOWN = 6;
 
 const DOT: Record<SharedRoom["status"], string> = {
   running: "bg-success",
-  waiting: "bg-warning",
+  waiting: "bg-attention",
   idle: "bg-success",
   offline: "bg-muted-foreground/40",
   archived: "bg-muted-foreground/40",
@@ -302,7 +302,7 @@ export function RoomMenu({ room, me, manages, joined, entries, onAsk, onPeople, 
                   {room.visibility !== "open" ? (
                     <MenuItem onClick={() => onPeople(room)}>
                       <UsersIcon /> {t("Who may join")}
-                      {waiting > 0 ? <span className="ms-auto rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground">{waiting}</span> : null}
+                      {waiting > 0 ? <span className="ms-auto rounded-full bg-attention px-1.5 text-[0.65rem] font-semibold text-attention-contrast">{waiting}</span> : null}
                     </MenuItem>
                   ) : null}
                   <MenuSeparator />
@@ -373,7 +373,7 @@ export function ChannelBlock({ channel, topics, rooms, me, manages, chatAt, unre
         <button type="button" data-nav data-unread={jumpHere || undefined} onClick={() => onChannel(channel.id)} className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch group-hover/channel:pe-12 text-left outline-none focus-visible:underline" title={channel.description ?? channel.name}>
           <span className={cn("min-w-0 flex-1 truncate font-semibold", channelUnread && "text-sidebar-foreground")}>{channel.name}</span>
           {asking > 0 ? (
-            <span className="shrink-0 rounded-full bg-warning px-1.5 text-[0.65rem] font-semibold text-warning-foreground tabular-nums" title={t("{count} asking to join", { count: String(asking) })}>
+            <span className="shrink-0 rounded-full bg-attention px-1.5 text-[0.65rem] font-semibold text-attention-contrast tabular-nums" title={t("{count} asking to join", { count: String(asking) })}>
               {asking}
             </span>
           ) : null}

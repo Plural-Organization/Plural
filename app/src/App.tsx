@@ -1367,23 +1367,13 @@ export function App() {
                     chatDirect === undefined
                       ? {
                           rooms: organization.data?.rooms[chatAt.channel] ?? [],
-                          members: organization.data?.members ?? [],
-                          me: view.me.account_id,
-                          manages: view.me.role === "owner" || view.me.role === "admin",
-                          joined: new Set(joinedList.map((item) => item.room)),
                           active,
-                          wayIn: way,
-                          onOpen: (room) => openShared(chatAt.channel, room),
-                          onLeave: leave,
-                          onRemoveRoom: removeRoom,
-                          onAsk: setAsking,
                           onNew: () => newSession(chatAt.channel),
                           onAll: () => {
                             setSettings(null);
                             setMissionChannel(chatAt.channel);
                             setMission(true);
                           },
-                          refresh: organization.refresh,
                         }
                       : undefined
                   }
