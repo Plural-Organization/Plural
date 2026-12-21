@@ -629,6 +629,12 @@ class McpHub:
             self._launch(server, keep_tools=True)
             await server.up.wait()
 
+    async def settled(self, name: str) -> McpServerView:
+        """The server once its first connection has ended, ready or failed."""
+        server = self._get(name)
+        await server.up.wait()
+        return server.view()
+
     def _get(self, name: str) -> _Server:
         server = self._servers.get(name)
         if server is None:

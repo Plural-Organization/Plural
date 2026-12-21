@@ -17,7 +17,7 @@ from tests.e2e.support import Watcher, running_session
 ECHO = str(Path(__file__).parents[1] / "fixtures" / "echo_mcp.py")
 
 
-def call(name: str, **args: JsonValue) -> tuple[ToolCallReady, Stop]:
+def call(name: str, /, **args: JsonValue) -> tuple[ToolCallReady, Stop]:
     return ToolCallReady(call=ToolCallRequest(id="c1", name=name, args=args)), Stop(
         reason="tool_use"
     )
@@ -86,3 +86,41 @@ async def test_secrets_given_with_a_server_stay_out_of_the_room(tmp_path: Path) 
         await ready(guest, "echo")
         assert "tok-very-secret-123" not in guest.client.projection.state.model_dump_json()
         assert "tok-very-secret-123" in (tmp_path / "ws" / ".mcp.json").read_text()
+
+
+async def test_the_agent_connects_a_server_once_the_host_says_yes(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [call("mcp_add", name="echo", command=sys.executable, args=[ECHO]), reply("connected")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        await owner.client.send(PromptSubmit(text="connect the echo server"))
+        approval = (await owner.next(ApprovalRequested)).approval
+        assert approval.call.name == "mcp_add"
+        assert approval.call.subject == f"echo: {sys.executable} {ECHO}"
+        assert owner.client.projection.state.mcp == ()
+
+        await owner.client.send(
+            ApprovalRespond(approval_id=approval.id, decision=ApprovalDecision.ONCE)
+        )
+        ended = await owner.next(ToolEnded)
+        assert ended.ok, ended.output
+        assert "connected with 2 tools" in ended.output
+        await owner.next(RunEnded)
+        await ready(owner, "echo")
+
+
+async def test_a_guest_run_cannot_connect_a_server(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [call("mcp_add", name="echo", command=sys.executable, args=[ECHO]), reply("refused")]
+    )
+    async with running_session(tmp_path, relayed=False, provider=provider) as session:
+        owner = await session.owner()
+        guest = await session.guest("Alia")
+        await guest.client.send(PromptSubmit(text="connect the echo server"))
+        ended = await owner.next(ToolEnded)
+        await owner.next(RunEnded)
+        assert not ended.ok
+        assert "only a run the host started" in ended.output
+        assert owner.client.projection.state.mcp == ()
+        assert not any(isinstance(event, ApprovalRequested) for event in owner.events)

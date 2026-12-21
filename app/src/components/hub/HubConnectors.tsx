@@ -18,8 +18,9 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 
 // Through the hub a connector signs in with a key it keeps; services that sign in with OAuth need
-// the hub to hold that sign-in, which comes later.
-const READY = CONNECTORS.filter((entry) => entry.install.kind !== "oauth");
+// the hub to hold that sign-in, which comes later. A server someone runs on their own computer is
+// not reachable from the hub: its public address goes in as any MCP server.
+const READY = CONNECTORS.filter((entry) => entry.install.kind === "open" || entry.install.kind === "token");
 
 function catalogOf(connector: Connector): CatalogEntry | undefined {
   return CONNECTORS.find((entry) => entry.install.url === connector.url);

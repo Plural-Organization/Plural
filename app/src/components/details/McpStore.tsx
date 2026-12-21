@@ -4,7 +4,7 @@ import { SearchField, Tabs, type Key } from "@heroui/react";
 import type { Command, McpServerView } from "@plural/client";
 import { CheckIcon, ExternalLinkIcon, KeyRoundIcon, PlusIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { addCommand, CONNECTORS, fromRegistry, serverName, type Connector, type RegistryServer } from "~/lib/connectors";
+import { addCommand, CONNECTORS, fromRegistry, serverName, type Connector, type Install, type RegistryServer } from "~/lib/connectors";
 import { cn } from "~/lib/utils";
 import { shell } from "~/platform";
 import { Button } from "../ui/button";
@@ -30,6 +30,19 @@ export function Mark({ connector, size = 40 }: { connector: Connector; size?: nu
   );
 }
 
+const HOW: Record<Install["kind"], string> = {
+  open: "No sign-in",
+  oauth: "Signs in with your account",
+  token: "Needs a token",
+  own: "Your own server and its token",
+};
+const ADDRESS = /^https?:\/\/\S+$/;
+const FIELD = "h-8 min-w-0 flex-1 rounded-lg bg-background px-2.5 font-mono text-xs outline-none ring-1 ring-foreground/10 focus-visible:ring-2 focus-visible:ring-primary";
+
+function needsToken(install: Install): install is Extract<Install, { kind: "token" | "own" }> {
+  return install.kind === "token" || install.kind === "own";
+}
+
 const CATEGORIES = ["All", "Code", "Docs & search", "Work", "Google", "Media", "Data", "Payments"] as const;
 
 export function McpStore({ open, onOpenChange, servers, send }: { open: boolean; onOpenChange: (open: boolean) => void; servers: McpServerView[]; send: (command: Command) => void }) {
@@ -37,6 +50,7 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("All");
   const [asking, setAsking] = useState<Connector | null>(null);
   const [token, setToken] = useState("");
+  const [address, setAddress] = useState("");
   const installed = new Set(servers.map((server) => server.name));
 
   const add = (command: Command) => {
@@ -90,7 +104,7 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
                         <p className="truncate text-sm font-medium">{connector.name}</p>
                         <p className="line-clamp-2 text-2xs text-muted-foreground">{connector.about}</p>
                         <p className="mt-1 text-3xs text-muted-foreground">
-                          {connector.install.kind === "open" ? "No sign-in" : connector.install.kind === "oauth" ? "Signs in with your account" : "Needs a token"}
+                          {HOW[connector.install.kind]}
                           {connector.note ? ` · ${connector.note}` : ""}
                         </p>
                       </div>
@@ -98,7 +112,7 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
                         size="xs"
                         variant={done ? "outline" : "default"}
                         disabled={done}
-                        onClick={() => (connector.install.kind === "token" ? (setAsking(connector), setToken("")) : add(addCommand(connector.name, connector.install)))}
+                        onClick={() => (needsToken(connector.install) ? (setAsking(connector), setToken(""), setAddress(connector.install.url)) : add(addCommand(connector.name, connector.install)))}
                       >
                         {done ? <CheckIcon /> : <PlusIcon />} {done ? "Added" : "Add"}
                       </Button>
@@ -106,18 +120,22 @@ export function McpStore({ open, onOpenChange, servers, send }: { open: boolean;
                   );
                 })}
               </div>
-              {asking !== null && asking.install.kind === "token" ? (
+              {asking !== null && needsToken(asking.install) ? (
                 <form
-                  className="flex items-center gap-2 rounded-xl bg-foreground/[0.04] p-2.5 ring-1 ring-foreground/8"
+                  className="flex flex-wrap items-center gap-2 rounded-xl bg-foreground/[0.04] p-2.5 ring-1 ring-foreground/8"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (!token.trim()) return;
-                    add(addCommand(asking.name, asking.install, token.trim()));
+                    const own = asking.install.kind === "own";
+                    if (!token.trim() || (own && !ADDRESS.test(address.trim()))) return;
+                    add(addCommand(asking.name, asking.install, token.trim(), own ? address.trim() : undefined));
                     setAsking(null);
                   }}
                 >
                   <KeyRoundIcon className="size-4 shrink-0 text-muted-foreground" />
-                  <input autoFocus type="password" value={token} onChange={(event) => setToken(event.target.value)} placeholder={`${asking.install.tokenLabel} from ${asking.install.where}`} className="h-8 min-w-0 flex-1 rounded-lg bg-background px-2.5 font-mono text-xs outline-none ring-1 ring-foreground/10 focus-visible:ring-2 focus-visible:ring-primary" />
+                  {asking.install.kind === "own" ? (
+                    <input aria-label="Server address" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="https://example.com/mcp" className={cn(FIELD, "basis-56")} />
+                  ) : null}
+                  <input autoFocus type="password" aria-label={asking.install.tokenLabel} value={token} onChange={(event) => setToken(event.target.value)} placeholder={`${asking.install.tokenLabel} from ${asking.install.where}`} className={cn(FIELD, "basis-56")} />
                   <Button size="sm" type="submit">
                     Add {asking.name}
                   </Button>

@@ -373,6 +373,8 @@ The host can connect MCP servers and the agent gets their tools, whatever model 
 
 `--global` on `add` saves the server for every project. Environment variables and HTTP headers such as tokens go in the JSON file; they never reach the room and are scrubbed from tool output. Remote servers that sign in with OAuth are not supported yet.
 
+The agent can connect a server too: asked to, it proposes one with `mcp_add` (a command to launch or an address, never a key), and the host answers each time, in every mode. A run a guest started cannot. A server that needs a token is added by the host in the MCP panel.
+
 Every MCP tool call waits for the host's approval like a command, and `always` allows that tool for the rest of the session. A run with a participant's prompt still asks in auto mode, and plan mode refuses MCP calls. A server writes its stderr to `~/.plural/state/logs/mcp-<name>.log`.
 
 ## Context
