@@ -25,6 +25,7 @@ SELFTEST_MODULES = (
 # file is checked here, and the built-in agents are loaded by importing the module that reads them.
 SELFTEST_DATA = (
     ("plural.agent.subagents", "builtin/explore.md"),
+    ("plural.agent.subagents", "builtin/review.md"),
     ("plural.agent.skills", "builtin/plural-plugins/SKILL.md"),
     ("plural.agent.prompts", "system.md"),
     ("plural.storage.migrations", "0001_init.sql"),

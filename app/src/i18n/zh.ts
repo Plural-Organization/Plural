@@ -1869,4 +1869,6 @@ export const zh: Record<string, string> = {
   "you do not pay for this organization": "此组织不是由你付款：银行卡和账单仅付款人可见",
   "cancel the subscription first": "请先取消订阅",
   "the payment provider did not answer": "支付服务无响应，请重试。",
+  "The agent reviews these changes and reports what it finds. Nothing is changed.": "代理会审查这些更改并报告发现的问题。不会更改任何内容。",
+  "Wait for the agent to finish": "请等待代理完成",
 };

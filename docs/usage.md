@@ -332,6 +332,8 @@ Each tool call is one line in the conversation with what it did and a short resu
 
 The agent can hand a self-contained task to a sub-agent that works in its own context and returns a short report, so the main conversation stays small. `explore` is built in: a read-only researcher that searches the code or the web and cites `path:line`. It runs on the fast model when the host has one and on the main model otherwise. `PLURAL_FAST_MODEL` picks the fast model: `auto` takes a cheaper model you can already reach, `off` keeps everything on the main model, or name one. Several sub-agents can run in parallel.
 
+`review` is built in too: it reads a change before it is merged (the uncommitted changes, or a branch against its base) and reports bugs, regressions, missing tests and leaked secrets by severity, with `path:line`. It runs on the main model, looks at the change with `git status` and `git diff` only, and changes nothing. In the desktop app, Review in the Changes tab asks the agent for it. A `review.md` of your own in one of the folders below takes its place.
+
 A sub-agent shows up as one `Agent` line in the conversation with what it is doing right now; click it to see everything it looked at. The line ends with the model it used, its tool calls and its tokens.
 
 `/agents` lists them. Add your own as Markdown files in `.agents/agents`, `.claude/agents` or `.plural/agents`, in the project or the home folder. The format is the one Claude Code uses:

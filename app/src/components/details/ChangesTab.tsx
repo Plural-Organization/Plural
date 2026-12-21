@@ -2,7 +2,7 @@
 // several repositories: the tab works in one at a time, and shows its branch, the changed files grouped
 // by kind with their line counts, and a commit box; or its commits; or its stashes. Any of them opens in the
 // wide pane beside it. Discarding always asks first; nothing here forces a push, resets hard or cleans.
-import { ArchiveIcon, ArrowDownIcon, ArrowUpIcon, CheckIcon, CloudDownloadIcon, FolderGit2Icon, MinusIcon, RefreshCwIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArrowDownIcon, ArrowUpIcon, CheckIcon, CloudDownloadIcon, FolderGit2Icon, MinusIcon, RefreshCwIcon, ScanSearchIcon, Undo2Icon, WandSparklesIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
@@ -77,7 +77,10 @@ export function suggestMessage(files: ChangedFile[]): string {
 // Each repository's unsent message, kept while the window is open.
 const drafts = new Map<string, string>();
 
-export function ChangesTab({ changes, running, onOpen }: { changes: Changes; running: boolean; onOpen: (file: string | null, commit: string | null) => void }) {
+/** What the agent is asked when a person presses Review: its review sub-agent reads the change and reports, and nothing is fixed until the person says so. */
+export const REVIEW_PROMPT = "Review the changes in this folder before they are merged: give the task to the review sub-agent, then report its findings as they are. Do not fix anything yet.";
+
+export function ChangesTab({ changes, running, onOpen, onReview }: { changes: Changes; running: boolean; onOpen: (file: string | null, commit: string | null) => void; onReview: () => void }) {
   const { repositories, active, status, error } = changes;
   if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
@@ -92,7 +95,7 @@ export function ChangesTab({ changes, running, onOpen }: { changes: Changes; run
       ) : !status.repo ? (
         <NoRepository onCheck={changes.refresh} />
       ) : (
-        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} running={running} onOpen={onOpen} />
+        <RepositoryChanges key={active.path} changes={changes} active={active} status={status} running={running} onOpen={onOpen} onReview={onReview} />
       )}
     </div>
   );
@@ -113,7 +116,7 @@ function NoRepository({ onCheck }: { onCheck: () => Promise<void> }) {
   );
 }
 
-function RepositoryChanges({ changes, active, status, running, onOpen }: { changes: Changes; active: Repository; status: GitStatus & { repo: true }; running: boolean; onOpen: (file: string | null, commit: string | null) => void }) {
+function RepositoryChanges({ changes, active, status, running, onOpen, onReview }: { changes: Changes; active: Repository; status: GitStatus & { repo: true }; running: boolean; onOpen: (file: string | null, commit: string | null) => void; onReview: () => void }) {
   const { room, error, failure, loading, busy, act, view, setView } = changes;
   const repo = active.path;
   const draft = `${room}/${repo}`;
@@ -341,6 +344,9 @@ function RepositoryChanges({ changes, active, status, running, onOpen }: { chang
             </div>
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+            <Button size="sm" variant="ghost-muted" disabled={files.length === 0 || running} title={running ? t("Wait for the agent to finish") : t("The agent reviews these changes and reports what it finds. Nothing is changed.")} onClick={onReview}>
+              <ScanSearchIcon /> {t("Review")}
+            </Button>
             {done ? <p className="min-w-0 truncate text-2xs text-success-foreground">{done}</p> : null}
             <span className="ms-auto" />
             {staged.length > 0 && unstagedOnly ? (

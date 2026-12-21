@@ -1904,4 +1904,6 @@ export const ru: Record<string, string> = {
   "you do not pay for this organization": "Эту организацию оплачиваете не вы: счета и карта видны только плательщику",
   "cancel the subscription first": "Сначала отмените подписку",
   "the payment provider did not answer": "Платёжный сервис не ответил. Попробуйте ещё раз.",
+  "The agent reviews these changes and reports what it finds. Nothing is changed.": "Агент проверит эти изменения и расскажет, что нашёл. Ничего не меняется.",
+  "Wait for the agent to finish": "Дождитесь, пока агент закончит",
 };

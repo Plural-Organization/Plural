@@ -11,7 +11,7 @@ from plural.agent.loop.loop import AgentLoop
 from plural.agent.providers.base import LlmEvent, Stop, ToolCallReady, ToolCallRequest
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
-from plural.agent.subagents import EXPLORE, AgentLibrary, read_agent
+from plural.agent.subagents import EXPLORE, REVIEW, AgentLibrary, read_agent
 from plural.agent.tools.base import ToolCtx
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.registry import builtin_tools
@@ -145,5 +145,25 @@ def test_claude_code_agent_files_are_understood(tmp_path: Path) -> None:
 
     library = AgentLibrary(project=tmp_path, home=tmp_path / "home")
     names = [agent.name for agent in library.refresh()]
-    assert names == ["explore", "reviewer"]
+    assert names == ["explore", "review", "reviewer"]
     assert library.get("explore") is EXPLORE
+
+
+def test_the_review_agent_sees_the_change_through_git_and_can_be_replaced(tmp_path: Path) -> None:
+    library = AgentLibrary(project=tmp_path / "ws", home=tmp_path / "home")
+    review = library.get("review")
+    assert review is REVIEW
+    # It reads and runs git: `git status` and `git diff` pass unasked, anything else asks the host.
+    assert (review.role, review.tools, review.read_only) == (
+        "main",
+        ("read", "grep", "glob", "ls", "bash"),
+        False,
+    )
+    assert "Ready to merge" in review.prompt
+    assert "review:" in (library.describe() or "")
+
+    folder = tmp_path / "ws" / ".agents" / "agents"
+    folder.mkdir(parents=True)
+    (folder / "review.md").write_text("---\nname: review\ndescription: Ours.\n---\n\nOur rules.\n")
+    library.refresh()
+    assert library.get("review").prompt == "Our rules."

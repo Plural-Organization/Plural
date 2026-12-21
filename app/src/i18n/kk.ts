@@ -1835,4 +1835,6 @@ export const kk: Record<string, string> = {
   "you do not pay for this organization": "Бұл ұйымға сіз төлемейсіз: карта мен шоттар тек төлеушіге көрінеді",
   "cancel the subscription first": "Алдымен жазылымды тоқтатыңыз",
   "the payment provider did not answer": "Төлем сервисі жауап бермеді. Қайталап көріңіз.",
+  "The agent reviews these changes and reports what it finds. Nothing is changed.": "Агент осы өзгерістерді тексеріп, тапқанын айтады. Ештеңе өзгермейді.",
+  "Wait for the agent to finish": "Агент аяқтағанша күтіңіз",
 };
