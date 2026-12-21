@@ -1961,4 +1961,10 @@ export const kk: Record<string, string> = {
   "Steps": "Қадамдар",
   "Every step is done": "Барлық қадам жасалды",
   "{done} of {total}": "{total} ішінен {done}",
+  "Put files back": "Файлдарды қайтару",
+  "Put the files the agent changed back to how they were before this message": "Агент өзгерткен файлдарды осы хабарламаға дейінгі күйіне қайтару",
+  "Files put back: {files}": "Файлдар қайтарылды: {files}",
+  "Left as they are, changed since: {files}": "Сол күйінде қалды, кейін өзгертілген: {files}",
+  "Put files back?": "Файлдарды қайтару керек пе?",
+  "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "Олар осы хабарламаға дейінгі күйіне оралады. Әңгіме сақталады. Командалар жасаған өзгерістер қайтарылмайды, ал кейін басқа біреу өзгерткен файл сол күйінде қалады.",
 };

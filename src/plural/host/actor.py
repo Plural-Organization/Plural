@@ -71,6 +71,7 @@ from plural.host.briefing import BriefingService
 from plural.host.follow import Follower
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
+from plural.host.history import restored_note
 from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, account_of
 from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
@@ -137,6 +138,7 @@ from plural.host.preview import PreviewProxy
 from plural.host.publisher import Publisher
 from plural.host.room_questions import PLURAL_PEER, RoomQuestions
 from plural.host.transport.base import Connection
+from plural.host.undo import FileUndo
 from plural.protocol.codec import ProtocolError, decode_command
 from plural.protocol.commands import (
     MAX_PROMPT_CHARS,
@@ -169,6 +171,7 @@ from plural.protocol.commands import (
     DelegationFinish,
     DelegationProgress,
     FileAttach,
+    FilesRestore,
     GuestAgentSet,
     HelperSet,
     HistoryGet,
@@ -247,6 +250,7 @@ from plural.protocol.events import (
     ErrorRaised,
     Event,
     EventRecord,
+    FilesRestored,
     GuestAgentChanged,
     HelperChanged,
     HostHandedOver,
@@ -482,6 +486,7 @@ class SessionActor:
         plugins: PluginHost | None = None,
         # Where sessions are kept, for forking this one; None on a host that cannot fork.
         data_dir: Path | None = None,
+        undo: FileUndo | None = None,
         confirm: Confirm | None = None,
         typing_ttl_s: float = 6.0,
         disconnect_grace_s: float = 5.0,
@@ -607,6 +612,7 @@ class SessionActor:
         self._idle_timer: asyncio.TimerHandle | None = None
         self._idle_run: str | None = None
         self._timers: dict[str, asyncio.TimerHandle] = {}
+        self._undo = undo
 
     @property
     def state(self) -> SessionState:
@@ -1215,6 +1221,8 @@ class SessionActor:
                 await self._sync_agents(actor_id=participant.id)
             case AgentsCreate() | AgentsRemove():
                 await self._agents_command(command, actor_id=participant.id)
+            case FilesRestore(before_prompt_id=before):
+                await self._restore_files(before, actor_id=participant.id)
             case McpAdd() | McpRemove() | McpToggle() | McpRestart() | McpImport():
                 await self._mcp_command(command, actor_id=participant.id)
             case TraceGet(run_id=wanted, everything=everything):
@@ -2649,6 +2657,30 @@ class SessionActor:
             self._agent.follow_up(turn)
         else:
             self._agent.steer(turn)
+
+    async def _restore_files(self, before: str, *, actor_id: str) -> None:
+        if self._undo is None:
+            raise Conflict("this host keeps no earlier versions of files")
+        if self._state.run is not None or self._state.queue:
+            raise Conflict("stop the agent first: it may be changing these files now")
+        prompts = [
+            record.event.prompt_id
+            for record in await self._store.read()
+            if isinstance(record.event, PromptAccepted)
+        ]
+        if before not in prompts:
+            raise NotFound(f"no prompt {before} in this session")
+        undone = await self._undo.back_before(set(prompts[prompts.index(before) :]), before)
+        if not undone.restored and not undone.left:
+            raise Conflict("nothing to put back: no earlier versions of files are kept since then")
+        event = FilesRestored(
+            before_prompt_id=before,
+            restored=undone.restored,
+            left=undone.left,
+        )
+        if event.restored:
+            self._agent.tell(restored_note(event))
+        await self._emit(event, actor_id=actor_id)
 
     async def fork(
         self,

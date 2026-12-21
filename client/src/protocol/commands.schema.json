@@ -917,6 +917,25 @@
       ],
       "type": "object"
     },
+    "FilesRestore": {
+      "description": "Puts the files the agent changed back to how they were before a prompt.",
+      "properties": {
+        "before_prompt_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "files.restore",
+          "default": "files.restore",
+          "type": "string"
+        }
+      },
+      "required": [
+        "before_prompt_id"
+      ],
+      "type": "object"
+    },
     "GuestAgent": {
       "description": "Whose AI answers a guest's prompt: the host's agent, or the agent the guest lends.",
       "enum": [
@@ -2379,6 +2398,7 @@
           "delegation.finish": "#/$defs/DelegationFinish",
           "delegation.progress": "#/$defs/DelegationProgress",
           "file.attach": "#/$defs/FileAttach",
+          "files.restore": "#/$defs/FilesRestore",
           "helper.set": "#/$defs/HelperSet",
           "history.get": "#/$defs/HistoryGet",
           "host.handover_answer": "#/$defs/HostHandoverAnswer",
@@ -2556,6 +2576,9 @@
         },
         {
           "$ref": "#/$defs/McpToggle"
+        },
+        {
+          "$ref": "#/$defs/FilesRestore"
         },
         {
           "$ref": "#/$defs/McpRestart"

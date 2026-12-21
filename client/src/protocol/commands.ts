@@ -134,6 +134,7 @@ export interface CommandsSchema {
     | McpAdd
     | McpRemove
     | McpToggle
+    | FilesRestore
     | McpRestart
     | McpImport
     | AgentsCreate
@@ -586,6 +587,16 @@ export interface McpToggle {
   enabled: boolean;
   name: string;
   type?: "mcp.toggle";
+}
+/**
+ * Puts the files the agent changed back to how they were before a prompt.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "FilesRestore".
+ */
+export interface FilesRestore {
+  before_prompt_id: string;
+  type?: "files.restore";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

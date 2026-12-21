@@ -279,6 +279,7 @@ export interface EventsSchema {
     | ContextUsage
     | McpChanged
     | StepsChanged
+    | FilesRestored
     | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
@@ -1241,6 +1242,18 @@ export interface StepView {
   text: string;
 }
 /**
+ * The host put the agent's files back to before a prompt (ADR 0050).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "FilesRestored".
+ */
+export interface FilesRestored {
+  before_prompt_id: string;
+  left: string[];
+  restored: string[];
+  type: "files.restored";
+}
+/**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "BackgroundChanged".
  */
@@ -1994,6 +2007,7 @@ export interface EventRecord {
     | ContextUsage
     | McpChanged
     | StepsChanged
+    | FilesRestored
     | BackgroundChanged
     | UsageRecorded
     | AgentsChanged

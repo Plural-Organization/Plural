@@ -429,6 +429,10 @@ class AgentLoop:
         self._notes.append(turn)
         return True
 
+    def tell(self, turn: NotesTurn) -> None:
+        """What the host itself did, before the next prompt; said again when it is done again."""
+        self._notes.append(turn)
+
     def load_tools(self, names: Sequence[str]) -> None:
         """Declare deferred tools loaded in an earlier session, before the next run."""
         self._tools.load(names)
@@ -438,7 +442,7 @@ class AgentLoop:
         self._shared = any(
             isinstance(message, NotesTurn)
             and not message.source.startswith(PLUGIN_SOURCE)
-            and message.source != CHAT_SOURCE
+            and message.source not in {CHAT_SOURCE, HARNESS_SOURCE}
             for message in conversation
         )
         self._context_tokens = 0

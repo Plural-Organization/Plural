@@ -124,6 +124,9 @@ class AgentRun:
     def mark_shared(self) -> None:
         self._loop.mark_shared()
 
+    def tell(self, turn: NotesTurn) -> None:
+        self._loop.tell(turn)
+
     def add_notes(self, turn: NotesTurn) -> None:
         self._loop.add_notes(turn)
 

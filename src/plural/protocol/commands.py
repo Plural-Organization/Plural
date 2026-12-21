@@ -328,6 +328,13 @@ class McpToggle(Model):
     enabled: bool
 
 
+class FilesRestore(Model):
+    """Puts the files the agent changed back to how they were before a prompt."""
+
+    type: Literal["files.restore"] = "files.restore"
+    before_prompt_id: str = Field(min_length=1, max_length=64)
+
+
 class McpRestart(Model):
     type: Literal["mcp.restart"] = "mcp.restart"
     name: str = Field(min_length=1, max_length=32)
@@ -638,6 +645,7 @@ Command = Annotated[
     | McpAdd
     | McpRemove
     | McpToggle
+    | FilesRestore
     | McpRestart
     | McpImport
     | AgentsCreate

@@ -1699,6 +1699,7 @@
               "delegation.finished": "#/$defs/DelegationFinished",
               "delegation.requested": "#/$defs/DelegationRequested",
               "error": "#/$defs/ErrorRaised",
+              "files.restored": "#/$defs/FilesRestored",
               "helper.changed": "#/$defs/HelperChanged",
               "host.handed_over": "#/$defs/HostHandedOver",
               "host.handover_accepted": "#/$defs/HostHandoverAccepted",
@@ -1969,6 +1970,9 @@
               "$ref": "#/$defs/StepsChanged"
             },
             {
+              "$ref": "#/$defs/FilesRestored"
+            },
+            {
               "$ref": "#/$defs/BackgroundChanged"
             },
             {
@@ -2080,6 +2084,39 @@
         "ts",
         "actor_id",
         "event"
+      ],
+      "type": "object"
+    },
+    "FilesRestored": {
+      "description": "The host put the agent's files back to before a prompt (ADR 0050).",
+      "properties": {
+        "before_prompt_id": {
+          "type": "string"
+        },
+        "left": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "restored": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "files.restored",
+          "default": "files.restored",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "before_prompt_id",
+        "restored",
+        "left"
       ],
       "type": "object"
     },
@@ -5327,6 +5364,7 @@
           "delegation.finished": "#/$defs/DelegationFinished",
           "delegation.requested": "#/$defs/DelegationRequested",
           "error": "#/$defs/ErrorRaised",
+          "files.restored": "#/$defs/FilesRestored",
           "helper.changed": "#/$defs/HelperChanged",
           "host.handed_over": "#/$defs/HostHandedOver",
           "host.handover_accepted": "#/$defs/HostHandoverAccepted",
@@ -5595,6 +5633,9 @@
         },
         {
           "$ref": "#/$defs/StepsChanged"
+        },
+        {
+          "$ref": "#/$defs/FilesRestored"
         },
         {
           "$ref": "#/$defs/BackgroundChanged"

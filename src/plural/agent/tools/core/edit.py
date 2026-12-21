@@ -67,6 +67,7 @@ async def apply(ctx: ToolCtx, raw_path: str, edits: tuple[Replacement, ...]) -> 
                 prefix = f"edit {index}: " if len(edits) > 1 else ""
                 raise ToolError(f"{prefix}{error}; nothing was changed") from None
         written = after.encode()
+        await ctx.keep(path, data, written)
         await ctx.backend.write_file(path, written)
         ctx.stamps.record(path, written)
     diff = unified_diff(ctx.workspace.relative(path), before, after)

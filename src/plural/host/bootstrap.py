@@ -19,7 +19,7 @@ from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.skills import SkillLibrary
 from plural.agent.subagents import AgentLibrary
-from plural.agent.tools.base import ToolCtx
+from plural.agent.tools.base import FileLocks, ToolCtx
 from plural.agent.tools.core.bash import Shells, read_login_path
 from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
@@ -98,6 +98,7 @@ from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
 from plural.host.transport.relay_switch import RelaySwitch
 from plural.host.transport.sealing import SUCCESSIONS, HostSeal
+from plural.host.undo import FileUndo
 from plural.importers import Imported, ImportNotFound, bring_in
 from plural.protocol.commands import BriefingImport
 from plural.protocol.events import HostHandedOver
@@ -108,6 +109,7 @@ from plural.security.keys import load_or_create_host_key
 from plural.security.private import private_dir
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
+from plural.storage.checkpoints import checkpoints_dir
 from plural.storage.session_lock import SessionBusy, SessionLock
 from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY
 from plural.storage.sqlite_store import SqliteEventStore
@@ -565,6 +567,13 @@ async def _assemble(
     tools.register(ToolSearchTool(tools))
     code_mode = await _code_mode(tools)
     tools.pin(name.strip() for name in settings.pinned_tools.split(",") if name.strip())
+    locks = FileLocks()
+    undo = FileUndo(
+        checkpoints_dir(state_dir, room),
+        workspace=workspace,
+        locks=locks,
+        prompt_id=lambda: None if (run := actor.state.run) is None else run.prompt_id,
+    )
     loop = AgentLoop(
         provider=agent,
         helper=helper.provider if helper else None,
@@ -579,7 +588,7 @@ async def _assemble(
             org=Briefs(org_context, channel_chat) if org_context is not None else None,
             tool_rules=tools.guidelines(),
         ),
-        tool_ctx=ToolCtx(workspace=workspace, backend=LocalBackend()),
+        tool_ctx=ToolCtx(workspace=workspace, backend=LocalBackend(), locks=locks, keep=undo.keep),
         ids=ids,
         hooks=plugins,
         dump=RequestDump(state_dir / "logs" / "requests" / room)
@@ -724,6 +733,7 @@ async def _assemble(
         agents=agents,
         plugins=plugins,
         data_dir=settings.state_dir,
+        undo=undo,
         confirm=SystemConfirm(),
         typing_ttl_s=settings.typing_ttl_s,
         disconnect_grace_s=settings.disconnect_grace_s,

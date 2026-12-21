@@ -2049,4 +2049,10 @@ export const ru: Record<string, string> = {
   "Steps": "Шаги",
   "Every step is done": "Все шаги сделаны",
   "{done} of {total}": "{done} из {total}",
+  "Put files back": "Вернуть файлы",
+  "Put the files the agent changed back to how they were before this message": "Вернуть изменённые агентом файлы к виду до этого сообщения",
+  "Files put back: {files}": "Файлы возвращены: {files}",
+  "Left as they are, changed since: {files}": "Оставлены как есть, их меняли после: {files}",
+  "Put files back?": "Вернуть файлы?",
+  "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "Они станут такими, какими были до этого сообщения. Переписка останется. Изменения от команд не отменятся, а файл, который потом менял кто-то другой, останется как есть.",
 };

@@ -79,6 +79,10 @@ In the desktop app, a project in the sidebar has two buttons: a new session in t
 
 Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing in it is unmerged. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
 
+## Putting files back
+
+Under each message after which the agent changed files, the host has **Put files back**: those files go back to how they were before the message, and files the agent made are removed. The conversation stays, and the agent is told. A file that someone changed after the agent is left as it is and named. What commands changed is not undone; for that there is git. Files are kept for the last hundred messages of a session with changes, on the host's computer, and go when the session is deleted.
+
 ## Steps
 
 For longer work the agent keeps a list of its steps. The one it is at stands above the message box with how many are done; click it for the whole list. Everyone in the session sees it.

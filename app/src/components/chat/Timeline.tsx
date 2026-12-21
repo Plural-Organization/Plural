@@ -1,12 +1,14 @@
 // The session's feed laid out like T3 Code's timeline (https://github.com/pingdotgg/t3code, MIT
 // License): the host's own turns right-aligned in a bubble, the agent's answers as open prose,
 // tool calls as compact work rows, and the room's people with their names.
+import { restoredFiles } from "~/lib/restore";
 import { segments, type Activity as Current, type FeedItem } from "@plural/client";
 import {
   AlertTriangleIcon,
   BookOpenIcon,
   CheckIcon,
   ChevronRightIcon,
+  FileClockIcon,
   FileDiffIcon,
   FileTextIcon,
   FoldVerticalIcon,
@@ -50,6 +52,12 @@ export interface Branching {
   pending: { promptId: string; retry: boolean } | null;
 }
 
+/** The host's way back for files: the prompts after which the agent changed some, and the asking about it. */
+export interface Restoring {
+  after: ReadonlySet<string>;
+  onRestore: (promptId: string) => void;
+}
+
 /** Editing your own prompt into a new version; null where you cannot (a guest of someone else's session). */
 export interface Editing {
   editingId: string | null;
@@ -72,6 +80,7 @@ export interface MessageExtras {
   openPictures: (pictures: FileRef[], index: number) => void;
   versionsOf: (promptId: string) => VersionStep | null;
   editing: Editing | null;
+  restoring: Restoring | null;
   /** Opens a document of the session in the canvas beside the chat. */
   openDoc: (id: string) => void;
   /** Answers a colleague's message: tags them and quotes it in the box; null where this person cannot write. */
@@ -185,6 +194,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
   const bubble = useRef<HTMLDivElement>(null);
   const editing = mine && item.via == null ? (extras?.editing ?? null) : null;
   const pending = editing?.pending?.promptId === item.id ? editing.pending : null;
+  const canRestore = extras?.restoring?.after.has(item.id) === true;
   const text = item.full ?? item.text;
   const ids = files.filter((file) => !file.id.startsWith(`${item.id}:`)).map((file) => file.id);
   if (editing !== null && (editing.editingId === item.id || pending?.error)) {
@@ -262,7 +272,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
           <Spinner size="xs" />
           {t("Starting a new version…")}
         </p>
-      ) : branching !== null || editing !== null || (versions !== null && versions.total > 1) ? (
+      ) : branching !== null || canRestore || editing !== null || (versions !== null && versions.total > 1) ? (
         <PromptActions
           promptId={item.id}
           text={text}
@@ -270,6 +280,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
           busy={branching?.pending?.promptId === item.id ? (branching.pending.retry ? "retry" : "branch") : null}
           locked={(branching?.pending ?? null) !== null || (editing?.pending ?? null) !== null || editing?.online === false}
           onBranch={branching?.onBranch ?? null}
+          onRestore={canRestore ? () => extras?.restoring?.onRestore(item.id) : null}
           onEdit={editing !== null ? () => editing.onStart(item.id) : null}
           versions={versions}
         />
@@ -770,6 +781,20 @@ const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
   );
 });
 
+/** Files the host put back: which ones, and which stayed as they are. */
+const RestoredRow = memo(function RestoredRow({ item }: { item: Item<"notice"> }) {
+  const { restored, left } = restoredFiles(item.text);
+  return (
+    <div className="flex items-start gap-2 text-xs text-muted-foreground">
+      <FileClockIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0 wrap-break-word">
+        {restored.length > 0 ? <span className="block">{t("Files put back: {files}", { files: restored.join(", ") })}</span> : null}
+        {left.length > 0 ? <span className="block text-warning-foreground">{t("Left as they are, changed since: {files}", { files: left.join(", ") })}</span> : null}
+      </span>
+    </div>
+  );
+});
+
 /** How many tokens a compaction summarized, from its note ("120k tokens" live, "120000 tokens" in history). */
 export function compactedTokens(text: string): string | null {
   const found = /(\d[\d.,]*)(k|m)?\s*tokens/i.exec(text);
@@ -910,7 +935,7 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
       return <ChatRow key={item.id} item={item} onReply={extras?.reply ?? null} names={extras?.names} />;
     case "notice":
       if (extras?.hidden.has(item.id)) return null;
-      return item.code === "compacted" ? <CompactionRow key={item.id} item={item} /> : <NoticeRow key={item.id} item={item} />;
+      return item.code === "restored" ? <RestoredRow key={item.id} item={item} /> : item.code === "compacted" ? <CompactionRow key={item.id} item={item} /> : <NoticeRow key={item.id} item={item} />;
     case "briefing":
       return <CardRow key={item.id} anchor={item.id} title={item.update ? t("Briefing from {name} (update)", { name: item.from }) : t("Briefing from {name}", { name: item.from })} text={item.text} />;
     case "shown":

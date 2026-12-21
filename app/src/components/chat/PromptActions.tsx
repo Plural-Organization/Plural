@@ -1,6 +1,6 @@
 // What can be done with a prompt already in the timeline: edit your own and send it as a new
 // version, step between its versions, or (the host) branch the session right before it or retry it.
-import { ChevronLeftIcon, ChevronRightIcon, GitBranchIcon, PencilIcon, RotateCcwIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, FileClockIcon, GitBranchIcon, PencilIcon, RotateCcwIcon } from "lucide-react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
@@ -23,6 +23,7 @@ export function PromptActions({
   busy,
   locked,
   onBranch,
+  onRestore,
   onEdit,
   versions,
 }: {
@@ -32,6 +33,8 @@ export function PromptActions({
   busy: "branch" | "retry" | null;
   locked: boolean;
   onBranch: BranchAction | null;
+  /** Puts the files the agent changed since back; null when it changed none, or for a guest. */
+  onRestore: (() => void) | null;
   onEdit: (() => void) | null;
   versions: VersionStep | null;
 }) {
@@ -59,6 +62,11 @@ export function PromptActions({
               <RotateCcwIcon />
             </ActionButton>
           </>
+        ) : null}
+        {onRestore !== null ? (
+          <ActionButton label={t("Put files back")} hint={t("Put the files the agent changed back to how they were before this message")} busy={false} disabled={locked} onClick={onRestore}>
+            <FileClockIcon />
+          </ActionButton>
         ) : null}
       </div>
     </div>

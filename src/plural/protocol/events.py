@@ -509,6 +509,16 @@ class McpChanged(EventBase):
     servers: tuple[McpServerView, ...]
 
 
+class FilesRestored(EventBase):
+    """The host put the agent's files back to before a prompt (ADR 0050)."""
+
+    type: Literal["files.restored"] = "files.restored"
+    before_prompt_id: str
+    restored: tuple[str, ...]
+    # Left as they are: changed since by someone else.
+    left: tuple[str, ...] = ()
+
+
 class BackgroundChanged(EventBase):
     type: Literal["background.changed"] = "background.changed"
     commands: tuple[BackgroundView, ...]
@@ -800,6 +810,7 @@ Event = Annotated[
     | ContextUsage
     | McpChanged
     | StepsChanged
+    | FilesRestored
     | BackgroundChanged
     | UsageRecorded
     | AgentsChanged

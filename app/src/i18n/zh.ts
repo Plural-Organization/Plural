@@ -1995,4 +1995,10 @@ export const zh: Record<string, string> = {
   "Steps": "步骤",
   "Every step is done": "所有步骤已完成",
   "{done} of {total}": "{done}/{total}",
+  "Put files back": "还原文件",
+  "Put the files the agent changed back to how they were before this message": "将智能体更改的文件还原到此消息之前的状态",
+  "Files put back: {files}": "已还原文件：{files}",
+  "Left as they are, changed since: {files}": "保持不变（之后被修改过）：{files}",
+  "Put files back?": "还原文件？",
+  "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "文件将恢复到此消息之前的状态，对话保留。命令造成的更改不会撤销，之后被他人修改过的文件保持不变。",
 };
