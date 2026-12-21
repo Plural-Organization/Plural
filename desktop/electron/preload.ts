@@ -37,6 +37,19 @@ contextBridge.exposeInMainWorld("plural", {
   gitStash: (room: string, repo: string, message: string) => ipcRenderer.invoke("plural:git-stash", room, repo, message),
   gitApplyStash: (room: string, repo: string, sha: string, drop: boolean) => ipcRenderer.invoke("plural:git-apply-stash", room, repo, sha, drop),
   gitDropStash: (room: string, repo: string, sha: string) => ipcRenderer.invoke("plural:git-drop-stash", room, repo, sha),
+  terminals: (room: string) => ipcRenderer.invoke("plural:terminal-list", room),
+  terminalOpen: (room: string, cols: number, rows: number) => ipcRenderer.invoke("plural:terminal-open", room, cols, rows),
+  terminalAttach: (id: string) => ipcRenderer.invoke("plural:terminal-attach", id),
+  terminalWrite: (id: string, data: string) => ipcRenderer.send("plural:terminal-write", id, data),
+  terminalResize: (id: string, cols: number, rows: number) => ipcRenderer.send("plural:terminal-resize", id, cols, rows),
+  terminalSeen: (id: string, count: number) => ipcRenderer.send("plural:terminal-seen", id, count),
+  terminalClose: (id: string) => ipcRenderer.send("plural:terminal-close", id),
+  terminalDetach: (id: string) => ipcRenderer.send("plural:terminal-detach", id),
+  onTerminal: (listener: (event: unknown) => void) => {
+    const handler = (_event: unknown, event: unknown) => listener(event);
+    ipcRenderer.on("plural:terminal", handler);
+    return () => ipcRenderer.removeListener("plural:terminal", handler);
+  },
   copy: (text: string) => ipcRenderer.invoke("plural:copy", text),
   paste: () => ipcRenderer.invoke("plural:paste"),
   reveal: (room: string) => ipcRenderer.invoke("plural:reveal", room),

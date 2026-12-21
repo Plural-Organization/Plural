@@ -241,6 +241,18 @@ export interface PluralDesktop {
   gitStash(room: string, repo: string, message: string): Promise<void>;
   gitApplyStash(room: string, repo: string, sha: string, drop: boolean): Promise<void>;
   gitDropStash(room: string, repo: string, sha: string): Promise<void>;
+  /** The terminals of a session hosted here, this person's alone (ADR 0043). Only the desktop app has them (`can.terminal`). */
+  terminals(room: string): Promise<TerminalInfo[]>;
+  terminalOpen(room: string, cols: number, rows: number): Promise<TerminalOpened>;
+  /** What it shows so far, and the rest comes to `onTerminal`; null for one that is gone. */
+  terminalAttach(id: string): Promise<{ text: string; end: number; busy: boolean } | null>;
+  terminalDetach(id: string): void;
+  terminalWrite(id: string, data: string): void;
+  terminalResize(id: string, cols: number, rows: number): void;
+  /** So many characters more were drawn: a program that writes faster than that waits. */
+  terminalSeen(id: string, count: number): void;
+  terminalClose(id: string): void;
+  onTerminal(listener: (event: TerminalEvent) => void): () => void;
   copy(text: string): Promise<void>;
   paste(): Promise<string>;
   /** Shows the folder of a room hosted here in Finder. */
@@ -284,6 +296,19 @@ export interface PluralDesktop {
   track(name: string, properties?: Record<string, string | number | boolean>): void;
 }
 
+/** One terminal of a session (`desktop/electron/terminals.ts`). */
+export interface TerminalInfo {
+  id: string;
+  title: string;
+  /** A program runs in it, other than the shell. */
+  busy: boolean;
+  exit: number | null;
+}
+
+export type TerminalEvent = { type: "data"; id: string; text: string; end: number } | { type: "title"; id: string; title: string; busy: boolean } | { type: "exit"; id: string; code: number } | { type: "closed"; id: string };
+
+export type TerminalOpened = { ok: true; terminal: TerminalInfo } | { ok: false; problem: "folder" | "limit" | "closed" | "failed"; detail: string };
+
 export interface AnalyticsStatus {
   consent: "unknown" | "granted" | "denied";
   active: boolean;
@@ -304,6 +329,8 @@ export interface Capabilities {
   git: boolean;
   /** Show a folder in the file manager. */
   reveal: boolean;
+  /** A terminal in a hosted session's folder: never in a page, which a hole in the site would turn into a shell here (ADR 0043). */
+  terminal: boolean;
   /** List and remove the computers linked to the Plural account, which the browser does with the accounts service. */
   computers: boolean;
   /** Answer a computer's request to link itself to the account (`plural login`), which the browser's page does with the accounts service. */
@@ -345,7 +372,7 @@ const browserOnly = (): Promise<never> => Promise.reject(new Error("That is done
 /** The bridge of the desktop app when there is one, else the browser's own ways of doing the same. */
 export function shell(): Shell {
   current ??= window.plural
-    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
+    ? { ...window.plural, kind: "desktop", can: { host: true, git: true, reveal: true, terminal: true, computers: false, device: false, remote: false, hub: true, imports: true }, hubTransport: () => daemonHubTransport(forwardTransport((request) => window.plural!.daemon(request))), machines: async () => [], signedIn: async () => {
           const { account } = await window.plural!.engine();
           return { signedIn: account?.linked === true, email: account?.email ?? null };
         }, revokeMachine: browserOnly, createClaim: browserOnly, linkRequest: browserOnly, answerLinkRequest: browserOnly, remoteTicket: browserOnly }

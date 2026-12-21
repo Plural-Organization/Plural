@@ -1,12 +1,12 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, shell, systemPreferences, webFrameMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, shell, systemPreferences, webFrameMain } from "electron";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
 import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
-import { StartedHere } from "./rooms";
+import { roomChange, StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
 import { isSignInUrl, openedLink, opensOnRequest, SCHEME } from "./links";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
@@ -17,6 +17,7 @@ import { checkForUpdate, downloadUpdate, keptHostCommand, SWAP, swapEnvironment,
 import * as git from "./git";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
+import { macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
 
@@ -203,10 +204,18 @@ function createWindow(): BrowserWindow {
   window.webContents.on("did-finish-load", fullScreen);
   window.on("closed", () => {
     if (main === window) main = null;
+    terminals.detachAll();
     // The page that watched approvals is gone; the tray must not offer stale ones.
     tray?.update({ items: [], strings: undefined } as unknown as TrayPayload);
   });
-  window.webContents.on("render-process-gone", () => tray?.update({ items: [], strings: undefined } as unknown as TrayPayload));
+  window.webContents.on("render-process-gone", () => {
+    tray?.update({ items: [], strings: undefined } as unknown as TrayPayload);
+    terminals.detachAll();
+  });
+  // A page that starts over attaches to its terminals again; until then no program waits for it to read.
+  window.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) terminals.detachAll();
+  });
   // Only the app itself may use the microphone (voice) and show alerts; a previewed site gets nothing.
   const forApp = (permission: string) => permission === "media" || permission === "notifications";
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
@@ -322,6 +331,8 @@ ipcMain.handle("plural:daemon", async (event, request: unknown) => {
   }
   const reply = await forwardStarting(request);
   const begun = started.observe(request as Record<string, unknown>, reply);
+  const change = roomChange(request as Record<string, unknown>, reply);
+  if (change !== null) terminals.follow(change);
   if (begun !== null) analytics?.track("session_started", { share: begun.local ? "local" : "relay", resumed: begun.resumed });
   return reply;
 });
@@ -392,6 +403,42 @@ ipcMain.handle("plural:git-stashes", async (_event, room: string, repo: string) 
 ipcMain.handle("plural:git-stash", async (_event, room: string, repo: string, message: string) => gitHistory.stash(await repository(room, repo), String(message)));
 ipcMain.handle("plural:git-apply-stash", async (_event, room: string, repo: string, sha: string, drop: boolean) => gitHistory.applyStash(await repository(room, repo), String(sha), drop === true));
 ipcMain.handle("plural:git-drop-stash", async (_event, room: string, repo: string, sha: string) => gitHistory.dropStash(await repository(room, repo), String(sha)));
+// The terminals of the sessions hosted here (ADR 0043). They are this process's: the engine, which other pages and
+// paired devices reach, does not know of them. node-pty is loaded with the first one, from beside the app.
+let pty: { spawn(file: string, args: string[], options: Record<string, unknown>): Pty } | null = null;
+const terminals = new Terminals({
+  spawn: (command, at) => {
+    pty ??= require(app.isPackaged ? join(process.resourcesPath, "pty") : join(__dirname, "pty")) as NonNullable<typeof pty>;
+    const locale = process.platform === "darwin" ? macLocale(app.getSystemLocale(), existsSync) : null;
+    // On Windows its own console program ends what runs in it; the system's needs a helper this app does not allow.
+    return pty.spawn(command.file, command.args, { name: "xterm-256color", ...at, env: shellEnvironment(process.env, app.getVersion(), locale), useConptyDll: true });
+  },
+  shell: () => {
+    let login: string | null = null;
+    try {
+      login = userInfo().shell;
+    } catch {
+      // No entry for this person: the environment names the shell.
+    }
+    return personShell(process.platform, process.env, login, existsSync);
+  },
+  folder: (room) => roomFolder(room),
+  send: (event) => {
+    if (main !== null && !main.isDestroyed()) main.webContents.send("plural:terminal", event);
+  },
+});
+/** A shell is everything this person may do here, so each call is checked to be the app's own page, like the engine's. */
+function fromOwnPage(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean {
+  return main !== null && event.senderFrame === main.webContents.mainFrame && own(event.senderFrame?.url ?? "");
+}
+ipcMain.handle("plural:terminal-list", (event, room: unknown) => (fromOwnPage(event) ? terminals.list(String(room)) : []));
+ipcMain.handle("plural:terminal-open", (event, room: unknown, cols: unknown, rows: unknown) => (fromOwnPage(event) ? terminals.open(String(room), cols, rows) : { ok: false, problem: "failed", detail: "" }));
+ipcMain.handle("plural:terminal-attach", (event, id: unknown) => (fromOwnPage(event) ? terminals.attach(String(id)) : null));
+ipcMain.on("plural:terminal-write", (event, id: unknown, data: unknown) => fromOwnPage(event) && terminals.write(String(id), data));
+ipcMain.on("plural:terminal-resize", (event, id: unknown, cols: unknown, rows: unknown) => fromOwnPage(event) && terminals.resize(String(id), cols, rows));
+ipcMain.on("plural:terminal-seen", (event, id: unknown, count: unknown) => fromOwnPage(event) && terminals.seen(String(id), count));
+ipcMain.on("plural:terminal-close", (event, id: unknown) => fromOwnPage(event) && terminals.close(String(id)));
+ipcMain.on("plural:terminal-detach", (event, id: unknown) => fromOwnPage(event) && terminals.detach(String(id)));
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));
@@ -573,13 +620,39 @@ app.on("window-all-closed", () => {
 });
 
 // Stopped from a terminal, the app still stops the hosts it started.
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
+// Electron sets its own handlers as it starts, over any that were there: these come after them.
+let ending = false;
+void app.whenReady().then(() => {
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.on(signal, () => {
+      ending = true;
+      app.quit();
+    });
+  powerMonitor.on("shutdown", () => (ending = true));
+});
+
+// What runs in a terminal ends with the app, so quitting over it is asked first. Not when the system or a signal ends the app.
+function endsRunning(): boolean {
+  const running = terminals.busy();
+  if (running.length === 0) return true;
+  const options: Electron.MessageBoxSyncOptions = {
+    type: "question",
+    message: running.length === 1 ? `“${running[0]}” is still running in a terminal` : `${running.length} programs are still running in terminals`,
+    detail: "Quitting Plural ends what runs in its terminals.",
+    buttons: ["Quit", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  return (main && !main.isDestroyed() ? dialog.showMessageBoxSync(main, options) : dialog.showMessageBoxSync(options)) === 0;
+}
 
 let quitting = false;
 app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
+  if (!ending && !endsRunning()) return;
   quitting = true;
+  terminals.closeAll();
   // Ending the rooms this app started gets a few seconds; a part that hangs must not
   // keep the app from quitting.
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, 5000));

@@ -34,7 +34,7 @@ import { Popover } from "@base-ui/react/popover";
 import { BrushCleaningIcon, ChevronDownIcon, MinusIcon, PlusIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
-import { isDark, useAppearance } from "~/state/appearance";
+import { useDark } from "~/state/appearance";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
@@ -182,7 +182,7 @@ export function BoardPane(props: BoardProps) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [color, setColor] = useState(COLORS[1]!);
   // Paper in the light theme, the night board in the dark one; marks keep their shared colors.
-  const paper: Paper = isDark(useAppearance()) ? "dark" : "light";
+  const paper: Paper = useDark() ? "dark" : "light";
   const surface = PAPER[paper];
   const [width, setWidth] = useState(WIDTHS[1]!);
   const [tool, setTool] = useState<Tool>("pen");

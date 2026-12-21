@@ -94,14 +94,18 @@ export function setAppearance(change: Partial<Appearance>): void {
   listeners.forEach((listener) => listener());
 }
 
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function useAppearance(): Appearance {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => current,
-  );
+  return useSyncExternalStore(subscribe, () => current);
+}
+
+/** Whether the app is dark now; also follows the system, which changes no setting. */
+export function useDark(): boolean {
+  return useSyncExternalStore(subscribe, () => isDark());
 }
 
 /** A picture the person picked, shrunk to fit a window so it keeps in storage. */

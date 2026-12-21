@@ -100,6 +100,10 @@ The Changes tab reads git in the session's folder, also when it holds several re
 
 ![The changes of a repository side by side, beside the Changes tab](docs/images/changes.png)
 
+### Terminal
+
+The host can open terminals in the session's folder: a card on the right, with a tab for each. They are your own shell, and nobody in the session sees them or can ask for them; the agent does not read them either. A local address a program prints can be shown in the preview, and text you select can be added to your message; both say that everyone in the session will see it. What runs goes on while the card is closed, and ends with the session or the app. There are no terminals in a browser or in a session you joined.
+
 ### Branches
 
 The host can branch a session before any prompt, or retry a prompt in a new branch. The header shows the session's family and opens any branch.
@@ -216,6 +220,7 @@ On Windows and Linux, `⌘` is `Ctrl`.
 | `⌘1` to `⌘9` | Desktop app | `⌘1` your own sessions, `⌘2` onward the organizations in order |
 | `⌘I` | Session | Show or hide session details |
 | `⌘⇧P` | Session | Show or hide the preview |
+| `` ⌃` `` | Session you host | Show or hide the terminal |
 | `⌘⇧B` | Session | Show or hide the board |
 | `⌘⇧V` | Message box | Start or stop the microphone |
 | Hold `⌥` | Message box | Talk while held, when "Hold ⌥ to talk" is on in Settings, Chat |

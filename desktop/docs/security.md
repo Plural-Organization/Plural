@@ -8,7 +8,7 @@ Plural Code puts other people, an AI agent and web pages next to your files. Thi
 | --- | --- | --- |
 | The agent and its tools | The host's computer, inside `plural`, in the session's project folder | What the engine's sandbox and the session's permission mode allow, and what the host approves |
 | `plural` processes | The host's computer, started by the app's main process | The project folder, `~/.plural` (settings, keys, sessions) |
-| The app's main process | Your computer | Starts engine processes, runs git in hosted folders, reads the clipboard on ask, holds the voice keys |
+| The app's main process | Your computer | Starts engine processes, runs git and the host's own terminals in hosted folders, reads the clipboard on ask, holds the voice keys |
 | The app's page (renderer) | Your computer, sandboxed | Only the methods `window.plural` exposes |
 | Guests | Their own computers | Their prompts reach the host's agent. They never touch the host's files directly |
 | A lent agent | The guest's computer, in the folder the guest picked | That folder only. Only the report goes back to the room |
@@ -76,6 +76,18 @@ The Changes tab runs git in a hosted session's folder (`electron/git.ts`, `elect
 - Resolving a conflict writes to the file only while the conflict on disk is the one that was shown, and never through a symbolic link.
 - A commit or a stash is named by its full hash, which has to be one git knows, so a name is never read as an option.
 - Nothing forces a push, resets hard or cleans. Discarding changes and deleting a stash ask first.
+
+## Terminals
+
+The host of a session can open terminals in its folder (`electron/terminals.ts`, ADR 0043). They are the person's own shell and are never shared:
+
+- They run in the app's main process. The engine's daemon, which web pages and paired devices can reach, does not know of them, and the room protocol has nothing for them.
+- Every `plural:terminal-*` call is checked to come from the app's own page, in the window's top frame. A frame, the preview included, gets nothing.
+- The page names a room, not a folder: the daemon says where that room works. A browser and a joined session have no terminal.
+- The agent does not read them. Selected text reaches the room only when the person adds it to a message and sends it.
+- Output stays in memory, a bounded amount per terminal, and is not logged or counted.
+- A link in the output opens only when clicked, only `http(s)`, and in the system browser. Programs cannot reach the clipboard through the terminal.
+- The shell gets the person's environment without the app's own variables (`ELECTRON_*`, `NODE_OPTIONS`, `PLURAL_GUI_*`).
 
 ## Secrets stay in the main process
 

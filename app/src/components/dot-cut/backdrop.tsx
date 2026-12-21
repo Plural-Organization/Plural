@@ -3,7 +3,7 @@
 // transition, so the whole screen answers a press of Continue. The pointer rubs dots away.
 import "./fonts.css";
 import { useEffect, useRef } from "react";
-import { isDark, useAppearance } from "~/state/appearance";
+import { useDark } from "~/state/appearance";
 import { DotCut } from "./engine";
 import { FONT_VAR } from "./scenes";
 import { prefersReducedMotion, usePause } from "./runtime/use-pause";
@@ -15,7 +15,7 @@ const CLEAR_MIDDLE = "radial-gradient(ellipse 46% 52% at 50% 52%, transparent 0%
 export function DotBackdrop({ scene, className, clear = true, still = false }: { scene: number; className?: string; clear?: boolean; /** The pointer moves nothing: behind a chat it is a picture. */ still?: boolean }) {
   // The field is drawn for a dark page. On a light one the same picture is turned over: near-black
   // becomes near-white and the dots a step darker than it, with their hue kept.
-  const dark = isDark(useAppearance());
+  const dark = useDark();
   const box = useRef<HTMLDivElement>(null);
   const engine = useRef<DotCut | null>(null);
   const wanted = useRef(scene);

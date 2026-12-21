@@ -12,6 +12,7 @@ import {
   label,
   mentionable,
   parseLink,
+  parsePreviewInput,
   tasksFor,
   questionsFor,
   PERMISSION_LABELS,
@@ -23,8 +24,8 @@ import {
   type ProposalView,
   type StartedRoom,
 } from "@plural/client";
-import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, TerminalIcon, UsersIcon } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { atStart } from "~/lib/startOfRoom";
@@ -35,6 +36,7 @@ import { daemon, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
 import { rememberFolderId, setReach, startRoom } from "~/state/rooms";
+import { showTerminals, useTerminals } from "~/session/terminals";
 import { useChanges } from "~/session/useChanges";
 import { useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
@@ -137,6 +139,10 @@ function fileProblem(path: string, error: unknown): string {
   if (code === "outside") return t("{path} is outside this session's folder, and only its own files open here.", { path });
   return t("{path} could not be opened.", { path });
 }
+
+// Loads with the first terminal opened; pointing at its button starts that.
+const loadTerminal = () => import("./terminal/TerminalCard");
+const TerminalCard = lazy(loadTerminal);
 
 /** How long the link to watch a session lets people in. */
 const WATCHING_S = 86_400;
@@ -725,6 +731,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, [session.trace?.tab, session.trace?.waiting]);
   // Git in the folder, where it is on this computer; read while the tab or the wide diff shows it.
   const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, details === "changes" || canvas === "changes");
+  // This person's own terminals, in the folder on this computer; a guest has no way to them (ADR 0043).
+  const terminalRoom = shell().can.terminal ? (hosted?.room ?? null) : null;
+  const terminals = useTerminals(terminalRoom);
+  const [terminalUsed, setTerminalUsed] = useState(terminals.shown);
+  if (terminals.shown && !terminalUsed) setTerminalUsed(true);
   const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
   const openDiff = (file: string | null, commit: string | null) => {
     setDiffTarget({ repo: changes?.active?.path ?? "", file, commit });
@@ -757,13 +768,22 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, []);
   // The header's toggles from the keyboard, in the session on screen only (hidden ones stay mounted).
   const root = useRef<HTMLDivElement>(null);
-  const keys = useRef({ toggleCanvas, showDetails, details, canPreview: state.preview !== null || isHost });
-  keys.current = { toggleCanvas, showDetails, details, canPreview: state.preview !== null || isHost };
+  const toggleTerminal = terminalRoom === null ? null : () => showTerminals(terminalRoom, !terminals.shown);
+  const keys = useRef({ toggleCanvas, showDetails, details, toggleTerminal, canPreview: state.preview !== null || isHost });
+  keys.current = { toggleCanvas, showDetails, details, toggleTerminal, canPreview: state.preview !== null || isHost };
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || root.current?.offsetParent == null) return;
       const key = event.key.toLowerCase();
       const now = keys.current;
+      // By its place: a Russian keyboard types ё there. ⌘` stays with the system, which goes through windows with it.
+      if (event.ctrlKey && !event.metaKey && event.code === "Backquote" && now.toggleTerminal !== null) {
+        // Under a channel the session is not what the person sees.
+        if (event.repeat || root.current.closest("[inert]") !== null) return;
+        event.preventDefault();
+        now.toggleTerminal();
+        return;
+      }
       if (event.shiftKey && key === "b") now.toggleCanvas("board");
       else if (event.shiftKey && key === "p" && now.canPreview) now.toggleCanvas("preview");
       else if (!event.shiftKey && key === "i") now.showDetails(now.details === null ? "people" : null);
@@ -990,6 +1010,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               <PenToolIcon />
             </Button>
           </Tip>
+          {toggleTerminal !== null ? (
+            <Tip label={t("Terminal, only for you")} keys="⌃`">
+              <Button size="icon-sm" variant="ghost" className={cn(terminals.shown && "bg-accent text-foreground")} aria-label={t("Terminal")} aria-pressed={terminals.shown} onPointerEnter={() => void loadTerminal()} onClick={toggleTerminal}>
+                <TerminalIcon />
+                {!terminals.shown && terminals.list.some((item) => item.busy) ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
+              </Button>
+            </Tip>
+          ) : null}
           <Tip label={t("Session details")} keys="⌘I">
             <Button size="icon-sm" variant="ghost" className={cn(details !== null && "bg-accent text-foreground")} aria-label={t("Session details")} aria-pressed={details !== null} onClick={() => showDetails(details === null ? "people" : null)}>
               <PanelRightIcon />
@@ -1188,7 +1216,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <Lightbox state={lightbox} onIndex={(index) => setLightbox((current) => (current === null ? null : { ...current, index }))} onClose={() => setLightbox(null)} />
 
       {flash !== null ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-28 z-40 flex justify-center">
+        <div className="pointer-events-none absolute start-0 end-(--terminal,0px) bottom-28 z-40 flex justify-center">
           <div className="dropdown-glass flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs shadow-lg">
             <CheckIcon className="size-3.5 text-success" />
             {flash}
@@ -1198,6 +1226,21 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
 
       {empty || waiting || !prefs.crewStrip ? null : <CrewStrip items={feed.items} />}
       {empty || waiting ? null : composerView}
+      {terminalRoom !== null && terminalUsed ? (
+        <Suspense fallback={null}>
+          <TerminalCard
+            room={terminalRoom}
+            active={active}
+            onQuote={connection === "online" ? (text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 })) : null}
+            onPreview={(server) => {
+              const parsed = parsePreviewInput(`localhost:${server.port}${server.path}`);
+              const now = state.preview;
+              if (parsed.ok && !(now?.url == null && now?.port === server.port && now.path === server.path)) send(parsed.command);
+              setCanvas("preview");
+            }}
+          />
+        </Suspense>
+      ) : null}
       </DropZone>
       {canvas !== null ? (
         <EditorRoom value={hosted?.room ?? null}>

@@ -2,7 +2,7 @@
 // cut) and a table of wire curves (Phase table). Each has a dark and a light form, and `still`
 // holds it in place behind a chat.
 import { useEffect, useRef } from "react";
-import { isDark, useAppearance } from "~/state/appearance";
+import { useDark } from "~/state/appearance";
 import { DotBackdrop } from "./dot-cut/backdrop";
 import { PhaseTable } from "./phase-table/engine";
 import { METALS } from "./phase-table/params";
@@ -15,7 +15,7 @@ export function DotsScene({ still }: { still: boolean }) {
 
 /** The curves in steel on dark, in ink on light. */
 export function PhaseScene({ still }: { still: boolean }) {
-  const dark = isDark(useAppearance());
+  const dark = useDark();
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<PhaseTable | null>(null);
