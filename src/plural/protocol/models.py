@@ -301,6 +301,27 @@ class McpServerView(Model):
     launch: str = ""
 
 
+MAX_STEPS: Final = 30
+STEP_CHARS: Final = 200
+
+
+class StepState(StrEnum):
+    TODO = "todo"
+    DOING = "doing"
+    DONE = "done"
+
+
+class StepView(Model):
+    """One step of what the agent is going to do (ADR 0049)."""
+
+    text: str = Field(
+        min_length=1,
+        max_length=STEP_CHARS,
+        description="A few words on what is done, in the language of the conversation.",
+    )
+    state: StepState = StepState.TODO
+
+
 class AgentView(Model):
     name: str
     description: str
@@ -754,6 +775,7 @@ class SessionState(Model):
     mcp: tuple[McpServerView, ...] = ()
     usage: tuple[UsageLine, ...] = ()
     agents: tuple[AgentView, ...] = ()
+    steps: tuple[StepView, ...] = ()
     loaded_tools: tuple[str, ...] = ()
     plugins: tuple[PluginView, ...] = ()
     commands: tuple[PluginCommandView, ...] = ()

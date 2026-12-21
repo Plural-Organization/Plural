@@ -1953,4 +1953,7 @@ export const kk: Record<string, string> = {
   "Projects from other agents": "Басқа агенттердің жобалары",
   "1 session": "1 сессия",
   "{count} sessions": "{count} сессия",
+  "Steps": "Қадамдар",
+  "Every step is done": "Барлық қадам жасалды",
+  "{done} of {total}": "{total} ішінен {done}",
 };

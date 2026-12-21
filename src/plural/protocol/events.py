@@ -49,6 +49,7 @@ from plural.protocol.models import (
     SkillHit,
     SkillView,
     Span,
+    StepView,
     TextSelection,
     ToolCallView,
     Usage,
@@ -507,6 +508,11 @@ class McpChanged(EventBase):
     servers: tuple[McpServerView, ...]
 
 
+class StepsChanged(EventBase):
+    type: Literal["steps.changed"] = "steps.changed"
+    steps: tuple[StepView, ...]
+
+
 class ToolsLoaded(EventBase):
     type: Literal["tools.loaded"] = "tools.loaded"
     tools: tuple[str, ...]
@@ -787,6 +793,7 @@ Event = Annotated[
     | ContextCompacted
     | ContextUsage
     | McpChanged
+    | StepsChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded

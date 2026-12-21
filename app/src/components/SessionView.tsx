@@ -61,6 +61,8 @@ import { ChatModeBadge } from "./chat/ChatModeBadge";
 import { useDefaultChatMode } from "~/session/useDefaultChatMode";
 import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
+import { StepsBar } from "./StepsBar";
+import { showsSteps } from "~/lib/steps";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
 import type { DiffTarget } from "./canvas/ChangesPane";
 import { DiscardDialog } from "./details/ChangesTab";
@@ -1210,6 +1212,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         </div>
       ) : null}
 
+      {!waiting && showsSteps(state.steps ?? [], state.run !== null) ? <StepsBar steps={state.steps ?? []} working={state.run !== null} /> : null}
       {empty || waiting || !prefs.crewStrip ? null : <CrewStrip items={feed.items} />}
       {empty || waiting ? null : composerView}
       {terminalRoom !== null && terminalUsed ? (

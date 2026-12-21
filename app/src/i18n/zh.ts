@@ -1987,4 +1987,7 @@ export const zh: Record<string, string> = {
   "Projects from other agents": "来自其他代理的项目",
   "1 session": "1 个会话",
   "{count} sessions": "{count} 个会话",
+  "Steps": "步骤",
+  "Every step is done": "所有步骤已完成",
+  "{done} of {total}": "{done}/{total}",
 };

@@ -77,6 +77,7 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         # What is written to a colleague leaves this computer for the hub: the host reads it first.
         "ask_colleague": {"*": "ask"},
         "skill_install": {"*": "ask"},
+        "steps": {"*": "allow"},
         "write": {"*": "ask"},
         "edit": {"*": "ask"},
         "multi_edit": {"*": "ask"},

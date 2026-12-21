@@ -61,6 +61,7 @@ from plural.protocol.events import (
     RunEnded,
     RunStarted,
     SkillsChanged,
+    StepsChanged,
     ToolEnded,
     ToolsLoaded,
     ToolStarted,
@@ -268,6 +269,8 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             return state.model_copy(update={"agents": agents})
         case UsageRecorded(lines=lines):
             return state.model_copy(update={"usage": _add_usage(state.usage, lines)})
+        case StepsChanged(steps=steps):
+            return state.model_copy(update={"steps": steps})
         case McpChanged(servers=servers):
             return state.model_copy(update={"mcp": servers})
         case ContextUsage(context=context):

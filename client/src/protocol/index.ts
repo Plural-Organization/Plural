@@ -42,6 +42,7 @@ export type {
   EventRecord,
   JsonValue,
   McpServerView,
+  StepView,
   Participant,
   PermissionMode,
   PluginAsked,

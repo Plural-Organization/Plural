@@ -113,6 +113,7 @@ from plural.host.inbox import (
     RenewTokens,
     SkillsReply,
     SkillsUpdated,
+    StepsShown,
     TypingExpired,
     WindowLearned,
 )
@@ -289,6 +290,7 @@ from plural.protocol.events import (
     SessionWelcome,
     SkillsChanged,
     SkillsFound,
+    StepsChanged,
     ToolEnded,
     ToolOutput,
     ToolsLoaded,
@@ -336,6 +338,8 @@ from plural.protocol.models import (
     SkillScope,
     Span,
     SpanKind,
+    StepState,
+    StepView,
     Usage,
     UsageLine,
 )
@@ -766,6 +770,10 @@ class SessionActor:
             await asyncio.sleep(every_s)
             self._inbox.put(RenewTokens())
 
+    async def _show_steps(self, steps: tuple[StepView, ...]) -> None:
+        if steps != self._state.steps and not (self._desk is not None and self._desk.frozen):
+            await self._emit(StepsChanged(steps=steps), actor_id=self._host.id)
+
     async def _renew_tokens(self) -> None:
         """A token lives `token_ttl_s`; a connection outlives it, so each one here gets a fresh
         token in a second welcome, which every client takes as its token from then on."""
@@ -912,6 +920,8 @@ class SessionActor:
                 self._timers[approval.id] = asyncio.get_running_loop().call_later(
                     delay, self._inbox.put, ApprovalExpired(approval.id)
                 )
+            case StepsShown(steps=steps):
+                await self._show_steps(steps)
             case HubSweep():
                 self._ask_hub()
             case RenewTokens():
@@ -2673,6 +2683,9 @@ class SessionActor:
 
     async def _start_run(self, turn: UserTurn) -> None:
         run_id = self._ids.new("run_")
+        if all(step.state is StepState.DONE for step in self._state.steps):
+            # A list that is done says nothing of the next piece of work.
+            await self._show_steps(())
         if self._plugins is not None and self._plugins.hooks("run_end"):
             self._run_changes = ChangeLedger(self._plugins.workspace)
         await self._emit(RunStarted(run_id=run_id, prompt_id=turn.id, provenance=turn.provenance))

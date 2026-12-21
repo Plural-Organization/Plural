@@ -2041,4 +2041,7 @@ export const ru: Record<string, string> = {
   "Projects from other agents": "Проекты из других агентов",
   "1 session": "1 сессия",
   "{count} sessions": "Сессий: {count}",
+  "Steps": "Шаги",
+  "Every step is done": "Все шаги сделаны",
+  "{done} of {total}": "{done} из {total}",
 };

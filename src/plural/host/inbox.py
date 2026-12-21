@@ -18,6 +18,7 @@ from plural.protocol.models import (
     DelegationOutcome,
     PreviewView,
     QuestionItem,
+    StepView,
 )
 from plural.protocol.preview import PreviewTarget
 from plural.storage.imports import News
@@ -112,6 +113,13 @@ class ForeignNews:
 @dataclass(frozen=True, slots=True)
 class McpUpdated:
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class StepsShown:
+    """The agent's list of steps, as it stands now."""
+
+    steps: tuple[StepView, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,6 +339,7 @@ InboxMessage = (
     | ForeignNews
     | SkillsUpdated
     | McpUpdated
+    | StepsShown
     | BriefingReady
     | ChatAccepted
     | HubSweep

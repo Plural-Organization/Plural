@@ -1,7 +1,7 @@
 import asyncio
 import re
 from collections import deque
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 import structlog
@@ -215,8 +215,11 @@ class AgentLoop:
         span: Span | None = None,
         role: str = "main",
         hooks: LoopHooks | None = None,
+        still_open: Callable[[], str] | None = None,
     ) -> None:
         self._tools = tools
+        # What a summary must not lose, whatever it says: steps left, commands that still run.
+        self._still_open = still_open or str
         self._gate = gate
         self._hooks = hooks or NoHooks()
         self._context = context
@@ -826,7 +829,7 @@ class AgentLoop:
             summary, role = written, "hook"
         else:
             summary, role = await self._summarize(history, previous, cancel)
-        summary = with_files(summary, history, previous)
+        summary = with_files(summary, history, previous, self._still_open())
         tail = self._conversation[end:]
         before = self._tokens()
         self._conversation = compacted(summary, tail, prompt)

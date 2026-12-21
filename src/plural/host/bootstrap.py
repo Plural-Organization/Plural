@@ -38,6 +38,7 @@ from plural.agent.tools.extra.preview import PreviewTool
 from plural.agent.tools.extra.search import Searcher, WebSearchSlot
 from plural.agent.tools.extra.sessions import AskSessionTool
 from plural.agent.tools.extra.skills import skill_tools
+from plural.agent.tools.extra.steps import StepsTool
 from plural.agent.tools.registry import Exposure, ToolRegistry, builtin_tools
 from plural.core.errors import Conflict
 from plural.core.policy.engine import Policy
@@ -69,10 +70,12 @@ from plural.host.inbox import (
     McpUpdated,
     RelayStateChanged,
     SkillsUpdated,
+    StepsShown,
 )
 from plural.host.invites import WATCHING, InviteBook, RoomAddress, RoomLink, kept_watching
 from plural.host.ledger import ChangeLedger
 from plural.host.mcp_link import McpLink, import_address, load_or_create_secret
+from plural.host.open_work import still_open
 from plural.host.org_context import OrgContext
 from plural.host.org_sessions import OrgSessions
 from plural.host.people_desk import InboxPeople
@@ -489,6 +492,7 @@ async def _assemble(
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
     tools.register(PreviewTool(InboxPreview(inbox)))
+    tools.register(StepsTool(lambda steps: inbox.put(StepsShown(steps))))
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
@@ -586,6 +590,7 @@ async def _assemble(
             keep_recent=settings.compact_keep,
             compact_at=settings.compact_at,
         ),
+        still_open=lambda: still_open(actor.state),
     )
     delegate.attach(lambda: loop)
     log.info("agent.models", main=settings.agent_label(), fast=helper.label if helper else "")

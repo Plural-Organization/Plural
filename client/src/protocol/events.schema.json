@@ -1711,6 +1711,7 @@
               "session.welcome": "#/$defs/SessionWelcome",
               "skills.changed": "#/$defs/SkillsChanged",
               "skills.found": "#/$defs/SkillsFound",
+              "steps.changed": "#/$defs/StepsChanged",
               "tool.ended": "#/$defs/ToolEnded",
               "tool.output": "#/$defs/ToolOutput",
               "tool.started": "#/$defs/ToolStarted",
@@ -1916,6 +1917,9 @@
             },
             {
               "$ref": "#/$defs/McpChanged"
+            },
+            {
+              "$ref": "#/$defs/StepsChanged"
             },
             {
               "$ref": "#/$defs/UsageRecorded"
@@ -4355,6 +4359,13 @@
           },
           "type": "array"
         },
+        "steps": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StepView"
+          },
+          "type": "array"
+        },
         "summary": {
           "anyOf": [
             {
@@ -4419,6 +4430,7 @@
         "mcp",
         "usage",
         "agents",
+        "steps",
         "loaded_tools",
         "plugins",
         "commands",
@@ -4761,6 +4773,54 @@
         "cancelled"
       ],
       "type": "string"
+    },
+    "StepState": {
+      "enum": [
+        "todo",
+        "doing",
+        "done"
+      ],
+      "type": "string"
+    },
+    "StepView": {
+      "description": "One step of what the agent is going to do (ADR 0049).",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/StepState",
+          "default": "todo"
+        },
+        "text": {
+          "description": "A few words on what is done, in the language of the conversation.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "state"
+      ],
+      "type": "object"
+    },
+    "StepsChanged": {
+      "properties": {
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/StepView"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "steps.changed",
+          "default": "steps.changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "steps"
+      ],
+      "type": "object"
     },
     "TextSelection": {
       "description": "Text someone has selected, as offsets into the text of one item on screen.\n\nThe anchor names the item (a feed entry or a canvas document); every client lays\nout the same items, so the offsets point at the same words for everyone.",
@@ -5267,6 +5327,7 @@
           "session.welcome": "#/$defs/SessionWelcome",
           "skills.changed": "#/$defs/SkillsChanged",
           "skills.found": "#/$defs/SkillsFound",
+          "steps.changed": "#/$defs/StepsChanged",
           "tool.ended": "#/$defs/ToolEnded",
           "tool.output": "#/$defs/ToolOutput",
           "tool.started": "#/$defs/ToolStarted",
@@ -5472,6 +5533,9 @@
         },
         {
           "$ref": "#/$defs/McpChanged"
+        },
+        {
+          "$ref": "#/$defs/StepsChanged"
         },
         {
           "$ref": "#/$defs/UsageRecorded"
