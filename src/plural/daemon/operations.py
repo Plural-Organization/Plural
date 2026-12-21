@@ -484,7 +484,9 @@ class Operations:
         worktree = await self._worktree(room)
         info = await asyncio.to_thread(read_session, session_path(self._state, room))
         try:
-            merged = await worktrees.merge(worktree, info.title if info else "")
+            # A session nobody has prompted has no words of its own to name the commit with.
+            named = info is not None and info.title != UNTITLED
+            merged = await worktrees.merge(worktree, info.title if info and named else "")
         except WorktreeError as error:
             raise Problem(409, error.code, str(error)) from error
         return {"merged": merged, "base": worktree.base}

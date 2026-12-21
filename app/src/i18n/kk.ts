@@ -1855,4 +1855,6 @@ export const kk: Record<string, string> = {
   "New session in its own worktree": "Өз worktree-індегі жаңа сессия",
   "In its own worktree: {branch}, from {base}": "Өз worktree-інде: {branch}, {base} тармағынан",
   "In its own worktree": "Өз worktree-інде",
+  "Plural on this computer is too old to start a session in its own worktree, so nothing was started. Update Plural, then run plural stop: it starts again with the new version.": "Осы компьютердегі Plural сессияны өз worktree-інде бастау үшін тым ескі, сондықтан ештеңе іске қосылмады. Plural-ды жаңартып, plural stop орындаңыз: ол жаңа нұсқамен қайта іске қосылады.",
+  "Discard the work": "Жұмысты жою",
 };

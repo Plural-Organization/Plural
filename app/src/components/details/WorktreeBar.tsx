@@ -2,7 +2,7 @@
 // is from the branch it was cut from, and the two ways its work ends: merged into that branch, or
 // thrown away with the worktree. Discarding always asks first.
 import { DaemonError, type WorktreeStanding } from "@plural/client";
-import { GitMergeIcon, Trash2Icon } from "lucide-react";
+import { GitBranchPlusIcon, GitMergeIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "~/i18n";
 import { daemon, reason } from "~/platform";
@@ -61,7 +61,9 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
     try {
       const done = await daemon().mergeWorktree(room);
       setMerged(done.merged === 1 ? t("Merged 1 commit into {base}", { base: done.base }) : t("Merged {count} commits into {base}", { count: done.merged, base: done.base }));
-      await onRefresh();
+      // Read here too: the changes panel may be unable to read git and so would not ask again.
+      const [found] = await Promise.all([daemon().worktree(room), onRefresh()]);
+      setStanding(found);
     } catch (error) {
       setProblem(t(reason(error)));
     } finally {
@@ -87,19 +89,20 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
   return (
     <section aria-label={t("Worktree")} className="mb-1.5 rounded-xl bg-foreground/[0.03] p-2.5 ring-1 ring-foreground/6 ring-inset">
       <div className="flex min-w-0 items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-mono text-xs" title={standing.branch}>
-            {standing.branch}
-          </p>
-          <p className="truncate text-2xs text-muted-foreground" aria-live="polite">
-            {merged ?? (nothing && !standing.gone ? t("From {base}. Nothing to merge yet", { base: standing.base }) : standingText(standing))}
-          </p>
-        </div>
-        <Button size="xs" disabled={nothing || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
-          {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
-        </Button>
+        <GitBranchPlusIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <p className="min-w-0 flex-1 truncate font-mono text-xs" title={standing.branch}>
+          {standing.branch}
+        </p>
         <Button size="icon-xs" variant="ghost-muted" disabled={busy !== null} aria-label={t("Discard the worktree")} title={t("Discard the worktree")} onClick={() => setAsking(true)}>
           <Trash2Icon />
+        </Button>
+      </div>
+      <div className="mt-1.5 flex min-w-0 items-center gap-2">
+        <p className="min-w-0 flex-1 text-2xs text-pretty text-muted-foreground" aria-live="polite">
+          {merged ?? (nothing && !standing.gone ? t("From {base}. Nothing to merge yet", { base: standing.base }) : standingText(standing))}
+        </p>
+        <Button size="xs" className="shrink-0" disabled={nothing || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
+          {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
         </Button>
       </div>
       {problem !== null ? (
@@ -122,7 +125,7 @@ export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { r
               {t("Cancel")}
             </Button>
             <Button variant="destructive" disabled={busy !== null} onClick={() => void discard()}>
-              {busy === "discard" ? <Spinner size="sm" /> : null} {t("Discard")}
+              {busy === "discard" ? <Spinner size="sm" /> : null} {t("Discard the work")}
             </Button>
           </DialogFooter>
         </DialogPopup>
