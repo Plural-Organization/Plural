@@ -12,7 +12,7 @@ export { HEARD_FROM, type HeardFrom } from "./analytics-schema";
 type Role = "host" | "participant" | "viewer";
 
 export type Events = {
-  onboarding_step_completed: { step: "welcome" | "engine" | "account" | "ai" | "done" };
+  onboarding_step_completed: { step: "welcome" | "engine" | "account" | "ai" | "import" | "done" };
   prompt_sent: { role: Role; people: number };
   agent_replied: Record<string, never>;
   invite_created: { role: Role };

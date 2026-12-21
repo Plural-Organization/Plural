@@ -1904,4 +1904,9 @@ export const ru: Record<string, string> = {
   "you do not pay for this organization": "Эту организацию оплачиваете не вы: счета и карта видны только плательщику",
   "cancel the subscription first": "Сначала отмените подписку",
   "the payment provider did not answer": "Платёжный сервис не ответил. Попробуйте ещё раз.",
+  "Bring your projects in": "Перенесите свои проекты",
+  "Claude Code and Codex already worked in these folders. The ones you tick open as projects, with their sessions under them: opening a session continues it here with its history.": "Claude Code и Codex уже работали в этих папках. Отмеченные откроются как проекты, с их сессиями внутри: открытая сессия продолжится здесь со своей историей.",
+  "Projects from other agents": "Проекты из других агентов",
+  "1 session": "1 сессия",
+  "{count} sessions": "Сессий: {count}",
 };

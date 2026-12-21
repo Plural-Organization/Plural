@@ -87,6 +87,8 @@ A new session opens in that folder. The other conversation is put in your agent'
 
 Claude Code keeps its sessions per folder in `~/.claude/projects` (`CLAUDE_CONFIG_DIR` moves it), so run the command from the project's folder or pass `--workspace`. The apps also list the Claude Code and Codex sessions of this computer, to continue them the same way.
 
+On its first run the desktop app lists the folders Claude Code and Codex worked in, the most recent ticked, and opens the ones you keep ticked as projects: their sessions sit under each project, and nothing is copied until you open one.
+
 ## Send a chat from Claude, ChatGPT or Grok
 
 A chat service can hand its own conversation to your session. In the session type `/import`: it shows an address. Add it as a custom connector (an MCP server) in the service, in Claude under Settings → Connectors, in ChatGPT under Settings → Connectors with developer mode, in Grok at grok.com/connectors. Then say to that chat "send the context of this conversation to Plural". It writes a hand-over note (the goal, what was decided, where things stand, the last messages) and sends it with its one tool, `add_data_to_session`.

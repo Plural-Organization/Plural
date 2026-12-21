@@ -1835,4 +1835,9 @@ export const kk: Record<string, string> = {
   "you do not pay for this organization": "Бұл ұйымға сіз төлемейсіз: карта мен шоттар тек төлеушіге көрінеді",
   "cancel the subscription first": "Алдымен жазылымды тоқтатыңыз",
   "the payment provider did not answer": "Төлем сервисі жауап бермеді. Қайталап көріңіз.",
+  "Bring your projects in": "Жобаларыңызды әкеліңіз",
+  "Claude Code and Codex already worked in these folders. The ones you tick open as projects, with their sessions under them: opening a session continues it here with its history.": "Claude Code мен Codex осы бумаларда жұмыс істеген. Белгіленгендері жоба ретінде ашылады, сессиялары ішінде: ашылған сессия тарихымен осында жалғасады.",
+  "Projects from other agents": "Басқа агенттердің жобалары",
+  "1 session": "1 сессия",
+  "{count} sessions": "{count} сессия",
 };

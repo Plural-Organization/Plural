@@ -1869,4 +1869,9 @@ export const zh: Record<string, string> = {
   "you do not pay for this organization": "此组织不是由你付款：银行卡和账单仅付款人可见",
   "cancel the subscription first": "请先取消订阅",
   "the payment provider did not answer": "支付服务无响应，请重试。",
+  "Bring your projects in": "导入你的项目",
+  "Claude Code and Codex already worked in these folders. The ones you tick open as projects, with their sessions under them: opening a session continues it here with its history.": "Claude Code 和 Codex 已在这些文件夹中工作过。勾选的文件夹会作为项目打开，其会话列在下面：打开会话即可带着历史在此继续。",
+  "Projects from other agents": "来自其他代理的项目",
+  "1 session": "1 个会话",
+  "{count} sessions": "{count} 个会话",
 };
