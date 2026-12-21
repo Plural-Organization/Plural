@@ -671,7 +671,7 @@ export const ru: Record<string, string> = {
   "Remove the pasted text": "Убрать вставленный текст",
   "Queued messages": "Сообщения в очереди",
   "Queued": "В очереди",
-  "sent to the agent when it is free": "уйдут агенту, когда он освободится",
+  "the agent reads them after its current step": "агент прочитает их после текущего шага",
   "Edit before it is sent": "Изменить до отправки",
   "Edit the queued message": "Изменить сообщение в очереди",
   "Remove from the queue": "Убрать из очереди",
