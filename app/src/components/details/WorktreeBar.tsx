@@ -1,0 +1,132 @@
+// A session that works in a git worktree of its own (ADR 0043): which branch it is on, how far that
+// is from the branch it was cut from, and the two ways its work ends: merged into that branch, or
+// thrown away with the worktree. Discarding always asks first.
+import { DaemonError, type WorktreeStanding } from "@plural/client";
+import { GitMergeIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { t } from "~/i18n";
+import { daemon, reason } from "~/platform";
+import { Button } from "../ui/button";
+import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Spinner } from "../ui/spinner";
+import { Notice } from "./ChangesTab";
+
+/** What there is to merge, in words. */
+export function standingText(standing: WorktreeStanding): string {
+  if (standing.gone) return t("Its folder is gone");
+  const commits = standing.ahead === 1 ? t("1 commit") : t("{count} commits", { count: standing.ahead });
+  if (standing.ahead > 0 && standing.dirty) return t("{commits} and changes not committed yet", { commits });
+  if (standing.ahead > 0) return t("{commits} ahead of {base}", { commits, base: standing.base });
+  return standing.dirty ? t("Changes not committed yet") : t("Nothing to merge yet");
+}
+
+/**
+ * `seen` changes whenever git was read again, so the bar follows the agent's work. A session that
+ * has no worktree shows nothing, and is asked about once.
+ */
+export function WorktreeBar({ room, seen, running, onRefresh, onDiscarded }: { room: string; seen: unknown; running: boolean; onRefresh: () => Promise<void>; onDiscarded: () => void }) {
+  // Undefined until the engine has said; null for a session in a plain folder.
+  const [standing, setStanding] = useState<WorktreeStanding | null | undefined>(undefined);
+  const [busy, setBusy] = useState<"merge" | "discard" | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [merged, setMerged] = useState<string | null>(null);
+  const plain = standing === null;
+
+  useEffect(() => {
+    setStanding(undefined);
+    setProblem(null);
+    setMerged(null);
+  }, [room]);
+  useEffect(() => {
+    if (plain) return;
+    let stale = false;
+    daemon()
+      .worktree(room)
+      .then(
+        (found) => !stale && setStanding(found),
+        // An older engine has no such address either: both mean there is nothing to show.
+        (error) => !stale && error instanceof DaemonError && (error.status === 404 || error.status === 405) && setStanding(null),
+      );
+    return () => {
+      stale = true;
+    };
+  }, [room, seen, plain]);
+
+  if (standing === undefined || standing === null) return null;
+
+  const merge = async () => {
+    setBusy("merge");
+    setProblem(null);
+    try {
+      const done = await daemon().mergeWorktree(room);
+      setMerged(done.merged === 1 ? t("Merged 1 commit into {base}", { base: done.base }) : t("Merged {count} commits into {base}", { count: done.merged, base: done.base }));
+      await onRefresh();
+    } catch (error) {
+      setProblem(t(reason(error)));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const discard = async () => {
+    setBusy("discard");
+    setProblem(null);
+    try {
+      await daemon().discardWorktree(room);
+      setAsking(false);
+      onDiscarded();
+    } catch (error) {
+      setProblem(t(reason(error)));
+      setAsking(false);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const nothing = standing.gone || (standing.ahead === 0 && !standing.dirty);
+
+  return (
+    <section aria-label={t("Worktree")} className="mb-1.5 rounded-xl bg-foreground/[0.03] p-2.5 ring-1 ring-foreground/6 ring-inset">
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-xs" title={standing.branch}>
+            {standing.branch}
+          </p>
+          <p className="truncate text-2xs text-muted-foreground" aria-live="polite">
+            {merged ?? (nothing && !standing.gone ? t("From {base}. Nothing to merge yet", { base: standing.base }) : standingText(standing))}
+          </p>
+        </div>
+        <Button size="xs" disabled={nothing || busy !== null || running} title={running ? t("Wait for the agent to finish") : undefined} onClick={() => void merge()}>
+          {busy === "merge" ? <Spinner size="sm" /> : <GitMergeIcon />} {t("Merge into {base}", { base: standing.base })}
+        </Button>
+        <Button size="icon-xs" variant="ghost-muted" disabled={busy !== null} aria-label={t("Discard the worktree")} title={t("Discard the worktree")} onClick={() => setAsking(true)}>
+          <Trash2Icon />
+        </Button>
+      </div>
+      {problem !== null ? (
+        <div className="mt-2 -mb-3">
+          <Notice text={problem} onDismiss={() => setProblem(null)} />
+        </div>
+      ) : null}
+      <Dialog open={asking} onOpenChange={(open) => !open && busy === null && setAsking(false)}>
+        <DialogPopup className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("Discard this session's work?")}</DialogTitle>
+            <DialogDescription>
+              {nothing
+                ? t("The worktree and its branch {branch} are removed and the session stops. Its chat stays.", { branch: standing.branch })
+                : t("{what} on {branch} will be deleted with the worktree, and the session stops. Its chat stays. This can't be undone.", { what: standingText(standing), branch: standing.branch })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" disabled={busy !== null} onClick={() => setAsking(false)}>
+              {t("Cancel")}
+            </Button>
+            <Button variant="destructive" disabled={busy !== null} onClick={() => void discard()}>
+              {busy === "discard" ? <Spinner size="sm" /> : null} {t("Discard")}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    </section>
+  );
+}
