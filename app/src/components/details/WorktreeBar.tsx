@@ -1,4 +1,4 @@
-// A session that works in a git worktree of its own (ADR 0043): which branch it is on, how far that
+// A session that works in a git worktree of its own (ADR 0044): which branch it is on, how far that
 // is from the branch it was cut from, and the two ways its work ends: merged into that branch, or
 // thrown away with the worktree. Discarding always asks first.
 import { DaemonError, type WorktreeStanding } from "@plural/client";

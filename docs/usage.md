@@ -77,7 +77,7 @@ The fork gets a new id, its own room link and the title you give it; open it in 
 
 In the desktop app, a project in the sidebar has two buttons: a new session in the folder, and a new session in its own git worktree. The second gives the session a copy of the repository on a branch of its own (`plural/…`), cut from what you have checked out, so the agent does not touch your checkout and two sessions do not write over each other. The session is listed under the same project, with a branch mark.
 
-Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing in it is unmerged. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0043.
+Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing in it is unmerged. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
 
 ## Continue a session from another agent
 

@@ -1,4 +1,4 @@
-// A session in a worktree is listed under the repository it was cut from, not under its own folder (ADR 0043).
+// A session in a worktree is listed under the repository it was cut from, not under its own folder (ADR 0044).
 import { expect, test, vi } from "vitest";
 import { standingText } from "../src/components/details/WorktreeBar";
 import { listedUnder, listHosted, startRoom } from "../src/state/rooms";

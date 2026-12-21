@@ -1,4 +1,4 @@
-# ADR 0043: a session can work in a git worktree of its own
+# ADR 0044: a session can work in a git worktree of its own
 
 Status: accepted
 

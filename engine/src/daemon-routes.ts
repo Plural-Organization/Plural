@@ -154,7 +154,7 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/sessions"),
   route("DELETE", "/v1/sessions/{id}"),
   route("POST", "/v1/sessions/{id}/resume", 3 * MINUTES),
-  // A session's worktree: how far it is from its base, merged into it, or discarded (ADR 0043).
+  // A session's worktree: how far it is from its base, merged into it, or discarded (ADR 0044).
   route("GET", "/v1/sessions/{id}/worktree"),
   route("POST", "/v1/sessions/{id}/worktree", 2 * MINUTES),
   route("DELETE", "/v1/sessions/{id}/worktree", 2 * MINUTES),

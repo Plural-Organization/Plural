@@ -11,7 +11,7 @@ import { clientFor } from "~/lib/client-info";
 import type { Claim, LinkRequest, Machine } from "~/shell/accounts";
 import { browserShell } from "~/shell/browser";
 
-/** The git worktree a session works in, on a branch cut from `base` (ADR 0043). */
+/** The git worktree a session works in, on a branch cut from `base` (ADR 0044). */
 export interface Worktree {
   branch: string;
   base: string;

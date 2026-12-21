@@ -1,4 +1,4 @@
-"""A session in a git worktree of its own (ADR 0043).
+"""A session in a git worktree of its own (ADR 0044).
 
 The daemon makes the worktree before it starts the host, on a branch cut from what the repository
 has checked out, and keeps a note beside it saying where it came from. The session then works

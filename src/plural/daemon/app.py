@@ -94,7 +94,7 @@ class StartRoom(Placed, RelayUse):
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
-    # A git worktree of its own, on a branch cut from what the folder has checked out (ADR 0043).
+    # A git worktree of its own, on a branch cut from what the folder has checked out (ADR 0044).
     worktree: bool = False
 
     @model_validator(mode="after")
