@@ -30,7 +30,7 @@ import { Connectors } from "./Connectors";
 import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
-import { noteUpdate, useUpdate } from "~/state/update";
+import { askForUpdate, useUpdate } from "~/state/update";
 
 export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "privacy" | "about";
 
@@ -84,7 +84,7 @@ const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
 export function Settings({ setup, initial = "general", onClose, onRunSetup, onShowTour, onOpenRoom }: { setup: Setup; initial?: Section; onClose: () => void; onRunSetup: () => void; onShowTour?: () => void; onOpenRoom: (link: JoinLink) => void }) {
-  const update = useUpdate();
+  const update = useUpdate()?.latest ?? null;
   const [section, setSection] = useState<Section>(() => (ALL.some((item) => item.id === initial && available(item)) ? initial : "general"));
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -652,49 +652,36 @@ function Privacy() {
   );
 }
 
-type UpdateState = Awaited<ReturnType<ReturnType<typeof shell>["updateCheck"]>>;
-
-/** The installed desktop app can replace itself with the newest release; nothing is shown where it cannot. */
+/** The installed desktop app downloads the newest release by itself; the restart is the person's. Nothing is shown where it cannot. */
 function Updates() {
-  const [state, setState] = useState<UpdateState | null>(null);
-  const [busy, setBusy] = useState<"checking" | "installing" | null>("checking");
-  const [failed, setFailed] = useState<string | null>(null);
+  const update = useUpdate();
+  const [checking, setChecking] = useState(false);
   const check = async () => {
-    setBusy("checking");
-    setFailed(null);
-    try {
-      const next = await shell().updateCheck();
-      setState(next);
-      noteUpdate(next);
-    } finally {
-      setBusy(null);
-    }
+    setChecking(true);
+    await askForUpdate();
+    setChecking(false);
   };
   useEffect(() => {
     void check();
   }, []);
-  if (state === null || !state.supported) return null;
-  const install = async () => {
-    setBusy("installing");
-    setFailed(null);
-    try {
-      // The app quits when this works; an answer means it did not.
-      setFailed((await shell().updateInstall()).message);
-    } finally {
-      setBusy(null);
-    }
-  };
-  const note = failed ?? state.problem ?? (state.latest === null ? t("Plural is up to date.") : t("Plural {version} is available.", { version: state.latest }));
+  if (update === null) return null;
+  const version = update.latest ?? "";
+  const note =
+    update.stage === "ready"
+      ? t("Plural {version} is downloaded. It installs when you restart or quit.", { version })
+      : update.stage === "downloading"
+        ? t("Plural {version} is downloading. You can keep working.", { version })
+        : (update.problem ?? (update.latest === null ? t("Plural is up to date.") : t("Plural {version} is available.", { version })));
   return (
     <Section title="Updates">
       <Row title="Plural for desktop" note={note}>
-        {state.latest === null ? (
-          <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void check()}>
-            {busy === "checking" ? <Spinner size="xs" tone="muted" /> : <RotateCcwIcon />} {t("Check for updates")}
+        {update.stage === "ready" ? (
+          <Button size="sm" onClick={() => shell().updateRestart()}>
+            <RotateCcwIcon /> {t("Restart to update")}
           </Button>
         ) : (
-          <Button size="sm" disabled={busy !== null} onClick={() => void install()}>
-            {busy === "installing" ? <Spinner size="xs" tone="muted" /> : <DownloadIcon />} {busy === "installing" ? t("Updating…") : t("Update and restart")}
+          <Button size="sm" variant="outline" disabled={checking || update.stage === "downloading"} onClick={() => void check()}>
+            {checking || update.stage === "downloading" ? <Spinner size="xs" tone="muted" /> : <RotateCcwIcon />} {update.stage === "downloading" ? t("Downloading…") : t("Check for updates")}
           </Button>
         )}
       </Row>

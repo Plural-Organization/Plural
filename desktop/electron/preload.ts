@@ -59,7 +59,12 @@ contextBridge.exposeInMainWorld("plural", {
   engine: () => ipcRenderer.invoke("plural:engine"),
   installEngine: () => ipcRenderer.invoke("plural:install-engine"),
   updateCheck: () => ipcRenderer.invoke("plural:update-check"),
-  updateInstall: () => ipcRenderer.invoke("plural:update-install"),
+  updateRestart: () => ipcRenderer.send("plural:update-restart"),
+  onUpdate: (listener: (status: unknown) => void) => {
+    const handler = (_event: unknown, status: unknown) => listener(status);
+    ipcRenderer.on("plural:update", handler);
+    return () => ipcRenderer.removeListener("plural:update", handler);
+  },
   login: () => ipcRenderer.invoke("plural:login"),
   loginCancel: () => ipcRenderer.invoke("plural:login-cancel"),
   logout: () => ipcRenderer.invoke("plural:logout"),

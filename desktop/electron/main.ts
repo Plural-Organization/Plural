@@ -1,7 +1,7 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, shell, systemPreferences, webFrameMain } from "electron";
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
 import { forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
@@ -13,7 +13,7 @@ import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { checkForUpdate, downloadUpdate, keptHostCommand, SWAP, swapEnvironment, type UpdateInfo } from "./update";
+import { keptHostCommand, Updater } from "./update";
 import * as git from "./git";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
@@ -47,64 +47,42 @@ const usesBundledHost = process.env["PLURAL_HOST_CMD"] === bundledHost;
 // Updating itself (update.ts): only the installed app on a Mac, which knows where its own bundle is.
 const bundle = resolve(dirname(app.getPath("exe")), "..", "..");
 const canUpdate = app.isPackaged && process.platform === "darwin" && bundle.endsWith(".app");
-let pending: UpdateInfo | null = null;
-
-async function updateState(): Promise<{ supported: boolean; current: string; latest: string | null; problem: string | null }> {
-  const current = app.getVersion();
-  if (!canUpdate) return { supported: false, current, latest: null, problem: null };
-  try {
-    pending = await checkForUpdate(current, process.arch);
-    return { supported: true, current, latest: pending?.version ?? null, problem: null };
-  } catch (error) {
-    return { supported: true, current, latest: null, problem: `Could not check for updates: ${error instanceof Error ? error.message : String(error)}` };
-  }
-}
-
-/** Downloads, checks and unpacks the update beside this app, then quits; a script swaps the apps once this one has ended. Answers only when it failed. */
-async function installUpdate(): Promise<{ ok: false; message: string }> {
-  const info = pending;
-  if (!canUpdate || info === null) return { ok: false, message: "There is no update to install." };
-  const parent = dirname(bundle);
-  try {
-    accessSync(parent, constants.W_OK);
-  } catch {
-    return { ok: false, message: `Plural cannot replace itself in ${parent}. Move it to Applications, or install the new version from the website.` };
-  }
-  const staging = mkdtempSync(join(parent, ".Plural-update-"));
-  try {
-    const zip = join(staging, "update.zip");
-    await downloadUpdate(info, zip, (fraction) => main?.setProgressBar(fraction));
-    await promisify(execFile)("/usr/bin/ditto", ["-x", "-k", zip, staging]);
-    const next = join(staging, "Plural.app");
-    if (!existsSync(join(next, "Contents", "MacOS"))) throw new Error("The update does not contain the app.");
-    spawn("/bin/sh", ["-c", SWAP, "sh", String(process.pid), bundle, next, staging], { detached: true, stdio: "ignore", env: swapEnvironment(process.env) }).unref();
-    app.quit();
-    return { ok: false, message: "" };
-  } catch (error) {
-    rmSync(staging, { recursive: true, force: true });
-    main?.setProgressBar(-1);
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
-  }
+const updater = new Updater({
+  supported: canUpdate,
+  current: app.getVersion(),
+  arch: process.arch,
+  bundle,
+  unpack: async (zip, folder) => void (await promisify(execFile)("/usr/bin/ditto", ["-x", "-k", zip, folder])),
+  onChange: (status) => {
+    if (main && !main.isDestroyed()) main.webContents.send("plural:update", status);
+  },
+});
+/** Whether the app opens again once the new one is in place: only when the person asked for the restart. */
+let reopen = false;
+function restartToUpdate(): void {
+  if (updater.status().stage !== "ready") return;
+  reopen = true;
+  app.quit();
 }
 
 async function updateFromMenu(): Promise<void> {
-  const state = await updateState();
+  const state = await updater.check();
   const window = main && !main.isDestroyed() ? main : undefined;
   const say = (options: Electron.MessageBoxOptions) => (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
-  if (state.problem !== null) {
-    await say({ type: "warning", message: "Plural could not check for updates", detail: state.problem });
-  } else if (state.latest === null) {
-    await say({ type: "info", message: "Plural is up to date", detail: `Version ${state.current}.` });
+  if (state.stage === "ready") {
+    const answer = await say({ type: "question", message: `Plural ${state.latest} is ready`, detail: "Restart now, or it installs when you quit Plural.", buttons: ["Restart", "Later"], defaultId: 0, cancelId: 1 });
+    if (answer.response === 0) restartToUpdate();
+  } else if (state.stage === "downloading") {
+    await say({ type: "info", message: `Plural ${state.latest} is downloading`, detail: "You can keep working. Plural says when it is ready." });
+  } else if (state.problem !== null) {
+    await say({ type: "warning", message: "Plural could not update", detail: state.problem });
   } else {
-    const answer = await say({ type: "question", message: `Plural ${state.latest} is available`, detail: `You have ${state.current}. The app restarts to finish the update.`, buttons: ["Update and restart", "Later"], defaultId: 0, cancelId: 1 });
-    if (answer.response !== 0) return;
-    const failed = await installUpdate();
-    if (failed.message !== "") await say({ type: "warning", message: "Plural could not update", detail: failed.message });
+    await say({ type: "info", message: "Plural is up to date", detail: `Version ${state.current}.` });
   }
 }
 
-ipcMain.handle("plural:update-check", () => updateState());
-ipcMain.handle("plural:update-install", () => installUpdate());
+ipcMain.handle("plural:update-check", () => updater.check());
+ipcMain.on("plural:update-restart", () => restartToUpdate());
 
 // The rooms this app started on the daemon: they end with the app (ADR 0022).
 const started = new StartedHere();
@@ -590,6 +568,7 @@ app.whenReady().then(async () => {
   if (!app.isPackaged && process.platform === "darwin" && existsSync(devIcon)) app.dock?.setIcon(devIcon);
   analytics = new Analytics(join(app.getPath("userData"), "analytics.json"), app.getVersion(), analyticsAllowed(app.isPackaged), { os: process.platform, arch: process.arch });
   menu();
+  void updater.clean();
   // Started at login, the app only brings the engine up for the web page and waits in the menu bar:
   // no window yet, so no renderer in memory until it is opened (the tray, the dock, a shortcut).
   if (!startedAtLogin) main = createWindow();
@@ -657,8 +636,13 @@ let quitting = false;
 app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
-  if (!ending && !endsRunning()) return;
+  if (!ending && !endsRunning()) {
+    reopen = false;
+    return;
+  }
   quitting = true;
+  // Not while the computer shuts down: it could cut the swap in half. The next start downloads it again.
+  if (!ending) updater.install(reopen);
   terminals.closeAll();
   // Ending the rooms this app started gets a few seconds; a part that hangs must not
   // keep the app from quitting.

@@ -58,6 +58,7 @@ import { adoptTour, markTour, TOUR, tourSeen } from "./lib/tour";
 import { DEMO_ACCOUNT, DEMO_BUSY_ORGANIZATIONS, DEMO_ORGANIZATIONS, demoCards, demoHomes, demoJoined, demoOrganization, demoPreview } from "./lib/demo";
 import { showFixedCards } from "./state/mission";
 import { noteHomes } from "./state/roomHomes";
+import { UpdateNotice } from "./components/UpdateNotice";
 import { UsageNotice } from "./components/UsageNotice";
 import { firstRunDone } from "./lib/analytics";
 import type { Section as SettingsSection } from "./components/setup/Settings";
@@ -1059,6 +1060,7 @@ export function App() {
   const sidebarShellWidth = phone ? "100%" : `calc(${sidebarWidth}px${rail ? " + 4.5rem" : ""})`;
   // A phone's lists are its first screen, so they are never hidden there.
   const hidden = sidebarHidden && !phone;
+  const ownRunning = hosted.filter((entry) => !entry.external).length;
 
   return (
     <SetupContext.Provider value={setup}>
@@ -1128,12 +1130,12 @@ export function App() {
             )}
             style={{ width: sidebarShellWidth }}
           >
-            <div className="flex min-h-0 flex-1">
+            {/* The room below is the user card's, which lies over both columns. */}
+            <div className="flex min-h-0 flex-1 pb-[4.375rem] has-[+[data-update]]:pb-2">
               {organizations.data !== null ? (
                 <OrgRail organizations={organizations.data} selected={view?.organization.id ?? null} onSelect={switchOrganization} onAdd={() => setAsking({ kind: "add", join: false })} waiting={waitingIn} />
               ) : null}
-              {/* The room below is the user card's, which lies over both columns. */}
-              <div className={cn("flex min-h-0 border-border border-t pb-[4.375rem] phone:min-w-0 phone:flex-1", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
+              <div className={cn("flex min-h-0 border-border border-t phone:min-w-0 phone:flex-1", rail && "rounded-tl-xl border-border border-s [&>aside]:rounded-tl-xl")}>
                 {view !== null ? (
                   <OrgSidebar
                     view={view}
@@ -1208,6 +1210,7 @@ export function App() {
                 )}
               </div>
             </div>
+            {hidden ? null : <UpdateNotice running={ownRunning} />}
             {view !== null && chatMe !== null ? (
               // In an organization, you as its people see you: your status, your profile, the settings.
               <div className="no-drag absolute inset-x-0 bottom-0 z-30 p-2">
@@ -1527,6 +1530,7 @@ export function App() {
         </Suspense>
       ) : null}
       <UsageNotice firstRunOver />
+      {hidden ? <UpdateNotice floating running={ownRunning} /> : null}
       {folderPast !== null ? (
         <FolderSessions
           past={folderPast}

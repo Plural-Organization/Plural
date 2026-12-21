@@ -277,10 +277,11 @@ export interface PluralDesktop {
   /** `account` is null when this check could not learn it: what was known before stands. */
   engine(): Promise<{ engine: Engine; account: Account | null }>;
   installEngine(): Promise<{ opened: boolean; command: string }>;
-  /** Looks for a newer release of this app; `supported` is false where the app cannot replace itself (not an installed Mac app). */
-  updateCheck(): Promise<{ supported: boolean; current: string; latest: string | null; problem: string | null }>;
-  /** Downloads and installs the release `updateCheck` found, and restarts the app; it answers only when that failed. */
-  updateInstall(): Promise<{ ok: false; message: string }>;
+  /** Looks for a newer release of this app and starts to download it; `onUpdate` tells how that goes. */
+  updateCheck(): Promise<UpdateStatus>;
+  onUpdate(listener: (status: UpdateStatus) => void): () => void;
+  /** Quits and opens the downloaded version. */
+  updateRestart(): void;
   login(): Promise<void>;
   loginCancel(): Promise<void>;
   logout(): Promise<void>;
@@ -294,6 +295,17 @@ export interface PluralDesktop {
   analyticsHeard(answer: string | null): Promise<void>;
   analyticsFirstRun(): Promise<void>;
   track(name: string, properties?: Record<string, string | number | boolean>): void;
+}
+
+/** Where the update of the app is (`desktop/electron/update.ts`). */
+export interface UpdateStatus {
+  /** False where the app cannot replace itself: only the installed Mac app can. */
+  supported: boolean;
+  current: string;
+  latest: string | null;
+  /** "ready": downloaded and checked, and in place after a restart. */
+  stage: "none" | "downloading" | "ready";
+  problem: string | null;
 }
 
 /** One terminal of a session (`desktop/electron/terminals.ts`). */
