@@ -755,6 +755,10 @@ body {
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* With a mouse the system draws every scrollbar all the time, on a track as high as the view: only a thin
+       thumb is left of it, the same as the app draws itself. A trackpad's still shows only while scrolling. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-scrollbar-thumb) transparent;
   }
   /* One focus ring the keyboard can see on any surface: 2px in the full ring colour. A control
      that draws its own (outline-none with a ring) keeps it, since utilities come after this layer. */

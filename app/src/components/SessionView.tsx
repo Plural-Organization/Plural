@@ -1178,7 +1178,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <div
         ref={scroller}
         data-quotable
-        className={cn("relative min-h-0 flex-1 overflow-y-auto", (empty || waiting || loadingState) && "hidden")}
+        className={cn("relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]", (empty || waiting || loadingState) && "hidden")}
         onScroll={follow.onScroll}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
