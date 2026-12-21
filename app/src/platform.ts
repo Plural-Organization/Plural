@@ -8,6 +8,7 @@ export type AgentTool = AgentToolInfo;
 export type Readiness = ReadinessState;
 import { t } from "~/i18n";
 import { clientFor } from "~/lib/client-info";
+import type { BugReport, ReportAnswer } from "~/lib/report-schema";
 import type { Claim, LinkRequest, Machine } from "~/shell/accounts";
 import { browserShell } from "~/shell/browser";
 
@@ -295,6 +296,8 @@ export interface PluralDesktop {
   analyticsHeard(answer: string | null): Promise<void>;
   analyticsFirstRun(): Promise<void>;
   track(name: string, properties?: Record<string, string | number | boolean>): void;
+  /** Sends a problem the person reports, when they press Send. */
+  sendReport(report: BugReport): Promise<ReportAnswer>;
 }
 
 /** Where the update of the app is (`desktop/electron/update.ts`). */

@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld("plural", {
   analyticsFirstRun: () => ipcRenderer.invoke("plural:analytics-first-run"),
   // Checked in the main process against the events it knows; anything else is dropped there.
   track: (name: string, properties?: Record<string, string | number | boolean>) => ipcRenderer.send("plural:track", name, properties ?? {}),
+  sendReport: (report: unknown) => ipcRenderer.invoke("plural:report", report),
   onFrameFailed: (listener: (url: string, code: number) => void) => {
     const handler = (_event: unknown, url: string, code: number) => listener(url, code);
     ipcRenderer.on("plural:frame-failed", handler);

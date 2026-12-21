@@ -2,7 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { DeviceScreen } from "./components/DeviceScreen";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Problems } from "./components/Problems";
+import { ReportDialog } from "./components/ReportDialog";
 import { deviceCode } from "./shell/accounts";
 import { takeInvite } from "./lib/orgInvite";
 import { takePairing } from "./shell/computers";
@@ -45,7 +47,8 @@ const device = deviceCode(window.location.search);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {device !== null ? <DeviceScreen code={device} /> : <App />}
+    <ErrorBoundary>{device !== null ? <DeviceScreen code={device} /> : <App />}</ErrorBoundary>
     <Problems />
+    <ReportDialog />
   </StrictMode>,
 );

@@ -45,6 +45,7 @@ import { JoinDialog } from "./components/JoinDialog";
 import { OrgInviteDialog } from "./components/hub/OrgInviteDialog";
 import { CloneDialog, GithubMark } from "./components/CloneDialog";
 import { pendingPairing } from "./shell/computers";
+import { openReport } from "./state/bugReport";
 import { addJoined, connectLink, joined, leaveJoined, trustHost, updateJoined, useJoined } from "./state/joined";
 import { joinedTitle } from "./state/joinedTitle";
 import { DaemonError, parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
@@ -937,6 +938,8 @@ export function App() {
       setSettings(null);
       setMissionChannel(null);
       setMission((shown) => !shown);
+    } else if (action === "report") {
+      openReport();
     } else if (action === "quick-prompt") {
       setQuick(true);
     } else if (action === "tray") {
@@ -1596,6 +1599,7 @@ export function App() {
           ...(hosts && view !== null ? [{ label: t("New session"), run: () => newSession(null) }] : []),
           { label: t("Mission control"), run: () => (setSettings(null), setMissionChannel(null), setMission(true)) },
           { label: t("Quick prompt"), run: () => setQuick(true) },
+          { label: t("Report a problem"), run: () => openReport() },
           { label: t("Join with a link"), run: () => setJoining(true) },
           ...(hosts ? [{ label: t("Open a project folder"), run: chooseFolder }, { label: t("Clone from GitHub"), run: chooseClone }] : []),
           { label: t("Settings"), run: () => setSettings("general") },

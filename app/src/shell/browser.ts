@@ -212,6 +212,7 @@ const bridge: PluralDesktop = {
   analyticsHeard: async (answer) => browserAnalytics().setHeardFrom(answer),
   analyticsFirstRun: async () => browserAnalytics().firstRun(),
   track: (name, properties) => void browserAnalytics().track(name, properties),
+  sendReport: (report) => browserAnalytics().sendReport(report),
 };
 
 export function browserShell(): Shell {

@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { NOT_SENT, postReport, reportEvent, type ReportAnswer } from "../../app/src/lib/report-schema";
 import { HEARD_FROM, validate, type EventName, type HeardFrom } from "../../app/src/lib/analytics-schema";
 
 // A PostHog project key is public by design: it can only send events. The web client uses the same one.
@@ -104,6 +105,13 @@ export class Analytics {
     if (this.saved.firstRunSent) return;
     this.firstRunReady = true;
     if (this.saved.consent === "granted") this.sendFirstRun();
+  }
+
+  /** What the person reports themselves goes out whatever they chose about usage data, unless this build sends nothing. */
+  async sendReport(report: unknown): Promise<ReportAnswer> {
+    const event = reportEvent(report, { id: randomUUID(), at: new Date().toISOString(), version: this.version, platform: "desktop" });
+    if (event === null || !this.allowed) return { ok: false, message: NOT_SENT };
+    return postReport(this.host, KEY, event);
   }
 
   private sendFirstRun(): void {

@@ -3,7 +3,7 @@
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
 import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BotIcon, CableIcon, CompassIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BugIcon, BotIcon, CableIcon, CompassIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
@@ -30,6 +30,7 @@ import { Connectors } from "./Connectors";
 import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
+import { openReport } from "~/state/bugReport";
 import { askForUpdate, useUpdate } from "~/state/update";
 
 export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "privacy" | "about";
@@ -72,7 +73,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     items: [
       { id: "account", label: "Account", icon: UserIcon, words: "sign in google email avatar photo orb profile" },
       { id: "privacy", label: "Privacy", icon: LockIcon, words: "usage data analytics telemetry tracking posthog privacy statistics" },
-      { id: "about", label: "About", icon: InfoIcon, words: "version engine setup tour licence license credits" },
+      { id: "about", label: "About", icon: InfoIcon, words: "version engine setup tour licence license credits update bug report problem help support баг ошибка помощь" },
     ],
   },
 ];
@@ -726,6 +727,13 @@ function About({ setup, onRunSetup, onShowTour }: { setup: Setup; onRunSetup: ()
         ) : null}
       </Section> : null}
       <Updates />
+      <Section title="Help">
+        <Row title="Report a problem" note="Something broke or works oddly? You see all that is sent.">
+          <Button size="sm" variant="outline" onClick={() => openReport()}>
+            <BugIcon /> {t("Report")}
+          </Button>
+        </Row>
+      </Section>
       <Section title="Credits">
         <Row title="Interface" note="Adapted from T3 Code (MIT License)." />
       </Section>

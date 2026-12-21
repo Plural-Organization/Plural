@@ -20,6 +20,7 @@ import * as gitHistory from "./gitHistory";
 import { macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
+import { NOT_SENT } from "../../app/src/lib/report-schema";
 
 const DEV_URL = process.env["PLURAL_GUI_DEV_URL"];
 // Whether a page is the app's own: its built page from disk, or the dev server.
@@ -270,6 +271,7 @@ function menu(): void {
     { role: "editMenu" },
     { role: "viewMenu" },
     { role: "windowMenu" },
+    { role: "help", submenu: [{ label: "Report a Problem…", click: () => toPage("report") }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -539,6 +541,11 @@ ipcMain.on("plural:agent-configured", (_event, provider: unknown, model: unknown
 });
 ipcMain.on("plural:track", (_event, name: unknown, properties: unknown) => {
   if (isEventName(name) && FROM_PAGE.has(name)) analytics?.track(name, properties);
+});
+
+ipcMain.handle("plural:report", (event, report: unknown) => {
+  const allowed = main !== null && event.senderFrame === main.webContents.mainFrame && own(event.senderFrame?.url ?? "");
+  return (allowed ? analytics?.sendReport(report) : undefined) ?? { ok: false, message: NOT_SENT };
 });
 
 nativeTheme.on("updated", () => main?.setBackgroundColor(backgroundColor()));

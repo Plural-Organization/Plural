@@ -15,13 +15,38 @@ export interface Problem {
 /** More than this, and the oldest goes: the stack is for what just happened. */
 const KEPT = 4;
 
+/** What went wrong since the app opened, for a report: also what was closed or shown elsewhere. In memory only. */
+export interface PastProblem {
+  at: Date;
+  text: string;
+  /** Where in the app it happened, when it is known: the top of the stack. */
+  detail: string | null;
+}
+const PAST = 15;
+const FRAMES = 8;
+let past: PastProblem[] = [];
+export const pastProblems = (): readonly PastProblem[] => past;
+
+/** The place a failure came from, without its message. */
+const placeOf = (error: unknown): string | null => {
+  const frames = error instanceof Error ? (error.stack ?? "").split("\n").filter((line) => /:\d+:\d+/.test(line)) : [];
+  return frames.length === 0 ? null : frames.slice(0, FRAMES).join("\n");
+};
+
+/** Keeps a problem for a report without showing it: a view that broke says so in its own place. */
+export function remember(text: string, error?: unknown): void {
+  // One that is reported again while it lasts is one line, at its latest time.
+  past = [...past.filter((item) => item.text !== text), { at: new Date(), text, detail: placeOf(error) }].slice(-PAST);
+}
+
 let problems: Problem[] = [];
 let next = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
 /** Shows a problem. The same one again (by key, or by its words) moves to the end, not twice. */
-export function report(text: string, options: { key?: string; sticky?: boolean } = {}): void {
+export function report(text: string, options: { key?: string; sticky?: boolean; error?: unknown } = {}): void {
+  remember(text, options.error);
   const key = options.key ?? null;
   const same = (problem: Problem) => (key !== null ? problem.key === key : problem.key === null && problem.text === text);
   // Kept under its id, so the stack does not play it in again; its time starts over.
@@ -67,7 +92,7 @@ export function crashText(error: unknown): string | null {
 export function watchCrashes(target: Pick<Window, "addEventListener">, words: (text: string) => string): void {
   const tell = (error: unknown) => {
     const text = crashText(error);
-    if (text !== null) report(words(text));
+    if (text !== null) report(words(text), { error });
   };
   target.addEventListener("error", (event) => tell(event.error ?? event.message));
   target.addEventListener("unhandledrejection", (event) => tell(event.reason));

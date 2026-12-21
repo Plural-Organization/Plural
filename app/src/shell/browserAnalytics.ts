@@ -2,6 +2,7 @@
 // directly because a browser has no trusted main process. Nothing is sent outside the production
 // site, before consent, or when the browser asks not to be tracked.
 import { HEARD_FROM, validate, type EventName, type HeardFrom } from "~/lib/analytics-schema";
+import { NOT_SENT, postReport, reportEvent, type ReportAnswer } from "~/lib/report-schema";
 import type { AnalyticsStatus } from "~/platform";
 import type { AccountInfo } from "./accounts";
 
@@ -135,6 +136,13 @@ export class BrowserAnalytics {
     }
     this.enqueue(item);
     return true;
+  }
+
+  /** What the person reports themselves goes out whatever they chose about usage data, from the production site only. */
+  async sendReport(report: unknown): Promise<ReportAnswer> {
+    const event = reportEvent(report, { id: this.uuid(), at: this.now().toISOString(), version: this.version, platform: "browser" });
+    if (event === null || this.options.location.hostname !== SITE) return { ok: false, message: NOT_SENT };
+    return postReport(this.endpoint, KEY, event, this.fetcher);
   }
 
   private sendFirstRun(): void {

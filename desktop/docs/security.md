@@ -89,6 +89,12 @@ The host of a session can open terminals in its folder (`electron/terminals.ts`,
 - A link in the output opens only when clicked, only `http(s)`, and in the system browser. Programs cannot reach the clipboard through the terminal.
 - The shell gets the person's environment without the app's own variables (`ELECTRON_*`, `NODE_OPTIONS`, `PLURAL_GUI_*`).
 
+## Reporting a problem from the app
+
+**Report** on a problem, on a view that broke, in **Settings, About**, in the Help menu and in the search opens a dialog. It shows every line that would go: the person's own words, and details they can leave out (the app's version, the system, the language, the window's size, whether the engine runs, and the last 15 errors with their place in the app's code). Links, addresses, keys, session ids and paths are taken out of the errors (`app/src/state/bugReport.ts`). The account's email goes only while its box is ticked.
+
+It is sent only on **Send**, to the same PostHog project as usage data (EU) as a `bug_report` event with a random id of its own, so it is not tied to usage data and does not depend on that choice. The main process checks its shape and size and sends it. A build that sends nothing (`PLURAL_NO_ANALYTICS=1`, development) offers only to copy it. Nothing is reported by itself.
+
 ## Secrets stay in the main process
 
 - **AI provider keys** are saved by `plural agent key` in `~/.plural/credentials.json`, shared with every room on this computer. The page sends a key once to save it and never reads it back.

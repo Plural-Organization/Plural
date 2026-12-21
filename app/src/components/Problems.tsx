@@ -3,6 +3,7 @@
 import { AlertTriangleIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "~/i18n";
+import { openReport } from "~/state/bugReport";
 import { dismiss, useProblems, type Problem } from "~/state/problems";
 
 const SHOWN_MS = 8_000;
@@ -24,7 +25,19 @@ function Item({ problem }: { problem: Problem }) {
       className="toast-in pointer-events-auto flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-error-surface px-3.5 py-2.5 text-sm text-destructive-foreground shadow-lg backdrop-blur"
     >
       <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">{t(problem.text)}</span>
+      <div className="min-w-0 flex-1">
+        <p className="break-words whitespace-pre-wrap">{t(problem.text)}</p>
+        <button
+          type="button"
+          className="mt-1 text-xs font-medium underline decoration-current/40 underline-offset-2 opacity-80 hover:opacity-100 phone:py-1.5"
+          onClick={() => {
+            openReport(problem.text);
+            dismiss(problem.id);
+          }}
+        >
+          {t("Report")}
+        </button>
+      </div>
       <button type="button" aria-label={t("Close")} className="-me-1 flex size-6 shrink-0 items-center justify-center rounded-md opacity-70 hover:opacity-100 phone:size-9 phone:-my-1.5" onClick={() => dismiss(problem.id)}>
         <XIcon className="size-4" />
       </button>
