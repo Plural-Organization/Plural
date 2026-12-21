@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from plural import __version__
 from plural.agent.providers.base import (
+    Effort,
     LlmEvent,
     LlmMessage,
     LlmRequest,
@@ -23,6 +24,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli.answer import tool_call
 from plural.agent.providers.cli.base import CliProvider
+from plural.agent.providers.preset import EFFORTS
 from plural.protocol.models import Usage
 
 MAX_LINE_BYTES = 16 * 1024 * 1024
@@ -135,10 +137,18 @@ class CodexCliProvider(CliProvider):
     install = "npm install -g @openai/codex"
     login = "codex login"
     models = ("gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.5")
+    efforts = EFFORTS
     hint = "Streams replies from Codex CLI and keeps one session for this room"
 
-    def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
-        super().__init__(model=model, workspace=workspace, cli=cli)
+    def __init__(
+        self,
+        *,
+        model: str = "",
+        workspace: Path,
+        cli: str | None = None,
+        effort: Effort | None = None,
+    ) -> None:
+        super().__init__(model=model, workspace=workspace, cli=cli, effort=effort)
         self._process: asyncio.subprocess.Process | None = None
         self._incoming: asyncio.Queue[dict[str, object] | None] | None = None
         self._reader: asyncio.Task[None] | None = None
@@ -465,11 +475,13 @@ class CodexCliProvider(CliProvider):
                     ],
                     "model": self._model,
                     "approvalPolicy": "never",
+                    **({"effort": self._effort} if self._effort else {}),
                 },
                 cancel=cancel,
             )
         self._messages_snapshot = request.messages
         streamed = False
+        speaking: object = None
         while True:
             message = await self._next_message(cancel)
             method = message.get("method")
@@ -490,7 +502,10 @@ class CodexCliProvider(CliProvider):
             if method == "item/agentMessage/delta":
                 delta = event.get("delta")
                 if isinstance(delta, str) and delta:
-                    streamed = True
+                    if streamed and event.get("itemId") != speaking:
+                        # GPT says what it is doing and then answers, as two messages of one turn.
+                        yield TextDelta(text="\n\n")
+                    streamed, speaking = True, event.get("itemId")
                     yield TextDelta(text=delta)
             elif method in {
                 "item/reasoning/summaryTextDelta",

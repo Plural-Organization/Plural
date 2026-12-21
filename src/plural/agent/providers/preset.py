@@ -3,6 +3,8 @@
 from dataclasses import asdict, dataclass
 from typing import Final, Literal, get_args
 
+from plural.agent.providers.base import Effort
+
 # Models behind an installed agent CLI (providers/cli/), signed in with the CLI's own account.
 CliAdapter = Literal[
     "claude_code",
@@ -19,6 +21,7 @@ CliAdapter = Literal[
 CLI_ADAPTERS: Final[tuple[CliAdapter, ...]] = get_args(CliAdapter)
 Adapter = Literal["fake", "anthropic", "openai"] | CliAdapter
 Connection = Literal["api_key", "oauth", "local"]
+EFFORTS: Final[tuple[Effort, ...]] = get_args(Effort)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +37,8 @@ class Preset:
     models: tuple[str, ...] = ()
     connection: Connection = "api_key"
     key_env: tuple[str, ...] = ()
+    # How hard its models can be told to think; none when the provider has no such choice.
+    efforts: tuple[Effort, ...] = ()
 
     def to_json(self) -> dict[str, object]:
         """The client's shape of a preset (camelCase, as `engine/src/presets.ts` types it)."""
@@ -50,4 +55,5 @@ class Preset:
             "hint": data["hint"],
             "connection": data["connection"],
             "keyEnv": list(data["key_env"]),
+            "efforts": list(data["efforts"]),
         }

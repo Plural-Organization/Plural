@@ -38,6 +38,16 @@ def test_a_config_overrides_the_base_settings_and_keeps_the_rest() -> None:
     assert settings_for(BASE, AgentConfig(provider="fake")).context_window == 50_000
 
 
+def test_the_effort_reaches_the_provider_and_the_label() -> None:
+    config = AgentConfig(preset="openai", model="gpt-5", effort="high", api_key=SecretStr("k" * 20))
+    provider, settings, _ = provider_for(BASE, config)
+    assert provider._effort == "high"  # type: ignore[attr-defined]  # pyright: ignore
+    assert settings.agent_label({}) == "OpenAI · gpt-5 · high"
+    # Not every provider takes one: it is not claimed where it does nothing.
+    groq = AgentConfig(preset="groq", effort="high", api_key=SecretStr("k" * 20))
+    assert settings_for(BASE, groq).agent_label({}) == "Groq · llama-3.3-70b-versatile"
+
+
 def test_an_empty_model_or_url_means_the_default() -> None:
     settings = settings_for(BASE, AgentConfig(provider="openai", model="", base_url=""))
     assert settings.model is None

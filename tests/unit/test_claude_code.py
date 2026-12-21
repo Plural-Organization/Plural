@@ -64,7 +64,9 @@ async def test_claude_code_cli_uses_selected_model_and_returns_plural_tool_calls
             "usage": {"input_tokens": 12, "output_tokens": 7},
         },
     )
-    provider = ClaudeCodeProvider(model="claude-sonnet-5-5", workspace=tmp_path, cli=str(cli))
+    provider = ClaudeCodeProvider(
+        model="claude-sonnet-5-5", workspace=tmp_path, cli=str(cli), effort="high"
+    )
     request = LlmRequest(
         system="Be careful.",
         messages=(LlmMessage(role="user", content="Read a.txt"),),
@@ -82,6 +84,8 @@ async def test_claude_code_cli_uses_selected_model_and_returns_plural_tool_calls
     assert sent["argv"][sent["argv"].index("--model") + 1] == "claude-sonnet-5-5"
     assert sent["argv"][sent["argv"].index("--tools") + 1] == ""
     assert "--safe-mode" in sent["argv"]
+    assert "--no-session-persistence" in sent["argv"]
+    assert sent["argv"][sent["argv"].index("--effort") + 1] == "high"
     assert sent["argv"][sent["argv"].index("--output-format") + 1] == "stream-json"
     assert "--include-partial-messages" in sent["argv"]
     schema = json.loads(sent["argv"][sent["argv"].index("--json-schema") + 1])

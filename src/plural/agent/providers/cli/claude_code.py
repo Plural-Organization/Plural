@@ -16,6 +16,7 @@ import structlog
 from pydantic import JsonValue
 
 from plural.agent.providers.base import (
+    Effort,
     LlmEvent,
     LlmMessage,
     LlmRequest,
@@ -29,6 +30,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli.answer import TextFieldStream, answer_schema, tool_call
 from plural.agent.providers.cli.base import CliProvider
+from plural.agent.providers.preset import EFFORTS
 from plural.protocol.models import Usage
 
 INSTRUCTIONS = (
@@ -275,9 +277,17 @@ class ClaudeCodeProvider(CliProvider):
     )
     hint = "Uses the installed Claude Code CLI; sign in with claude auth login"
     supports_documents = True
+    efforts = EFFORTS
 
-    def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
-        super().__init__(model=model, workspace=workspace, cli=cli)
+    def __init__(
+        self,
+        *,
+        model: str = "",
+        workspace: Path,
+        cli: str | None = None,
+        effort: Effort | None = None,
+    ) -> None:
+        super().__init__(model=model, workspace=workspace, cli=cli, effort=effort)
         self._window: int | None = None
         # None until an answer writes to the prompt cache and so says how long it lasts.
         self.cache_ttl_s: float | None = None
@@ -297,6 +307,9 @@ class ClaudeCodeProvider(CliProvider):
             *self._cli,
             "-p",
             "--safe-mode",
+            # Plural keeps the conversation; a copy of each run among the person's own sessions
+            # would only be in their way there.
+            "--no-session-persistence",
             "--tools",
             "",
             "--disallowedTools",
@@ -313,6 +326,7 @@ class ClaudeCodeProvider(CliProvider):
             json.dumps(answer_schema(request)),
             "--model",
             self._model,
+            *(("--effort", self._effort) if self._effort else ()),
             "--system-prompt",
             request.system,
         ]

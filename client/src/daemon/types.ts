@@ -135,6 +135,8 @@ export interface AgentChoice {
   baseUrl: string;
   contextWindow: string;
   fastModel: string;
+  /** How hard the model thinks; left out or empty: the provider's own default. An older daemon does not know it. */
+  effort?: string;
 }
 
 export type ReadinessState = "ready" | "needs_key" | "needs_install" | "needs_sdk" | "needs_sign_in" | "needs_server";
@@ -162,6 +164,8 @@ export interface AgentProvider {
   editableUrl: boolean;
   contextWindow: boolean;
   models: string[];
+  /** What `AgentChoice.effort` may be, weakest first. An older daemon leaves it out. */
+  efforts?: string[];
   hint: string;
   connection: "api_key" | "oauth" | "local";
   keyEnv: string[];

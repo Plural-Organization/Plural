@@ -139,16 +139,23 @@ class HostSettings(BaseSettings):
             return "openai"
         return "fake"
 
+    def with_effort(self, label: str) -> str:
+        """An agent's label with how hard it was told to think, when its provider takes that."""
+        entry = self.catalog_entry or preset(self.resolved_provider())
+        shown = entry is not None and self.effort in entry.efforts
+        return f"{label} · {self.effort}" if shown else label
+
     def agent_label(self, environ: Mapping[str, str] | None = None) -> str:
         entry = self.catalog_entry
         if entry is not None and entry.adapter != "fake":
-            return f"{entry.label} · {self.model or 'default'}"
+            return self.with_effort(f"{entry.label} · {self.model or 'default'}")
         provider = self.resolved_provider(environ)
         if provider == "fake":
             return "demo agent (scripted)"
         cli = CLI_PROVIDERS.get(provider)
         if cli is not None:
-            return f"{cli.label} · {self.model or next(iter(cli.models), 'default')}"
+            model = self.model or next(iter(cli.models), "default")
+            return self.with_effort(f"{cli.label} · {model}")
         model = self.model or ("claude-opus-5-5" if provider == "anthropic" else "")
         where = " · local" if provider == "openai" and self.base_url else ""
         return f"{provider} · {model}{where}" if model else provider

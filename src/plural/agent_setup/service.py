@@ -67,6 +67,7 @@ class PresetView(View):
     editable_url: bool
     context_window: bool
     models: tuple[str, ...]
+    efforts: tuple[str, ...]
     hint: str
     connection: str
     key_env: tuple[str, ...]
@@ -192,6 +193,7 @@ def config_for(entry: Preset, choice: Choice, key: str | None) -> AgentConfig:
         api_key=SecretStr(key) if key else None,
         context_window=context if entry.context_window else None,
         fast_model=choice.fast_model,
+        effort=choice.effort if choice.effort and choice.effort in entry.efforts else None,
     )
 
 
@@ -252,6 +254,7 @@ class AgentSetup:
                     editable_url=entry.editable_url,
                     context_window=entry.context_window,
                     models=entry.models,
+                    efforts=entry.efforts,
                     hint=entry.hint,
                     connection=entry.connection,
                     key_env=entry.key_env,

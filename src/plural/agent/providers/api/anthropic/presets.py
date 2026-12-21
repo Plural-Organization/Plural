@@ -2,7 +2,7 @@
 
 from typing import Final
 
-from plural.agent.providers.preset import Preset
+from plural.agent.providers.preset import EFFORTS, Preset
 
 PRESETS: Final[tuple[Preset, ...]] = (
     Preset(
@@ -19,6 +19,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
         ),
         hint="Claude models with an Anthropic API key",
         key_env=("ANTHROPIC_API_KEY",),
+        efforts=EFFORTS,
     ),
     Preset(
         id="minimax",

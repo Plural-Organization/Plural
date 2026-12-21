@@ -1,8 +1,9 @@
 // Switch the session's agent from the composer: the providers this computer can run, each with
 // its mark, and their models one level in. A choice applies to the running session at once.
-import { CheckIcon, ChevronDownIcon, Settings2Icon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, GaugeIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
 import { t } from "~/i18n";
+import { EFFORTS, parseAgent } from "~/lib/agentLabel";
 import { cn } from "~/lib/utils";
 import { Tip } from "../ui/tip";
 import type { Preset } from "~/platform";
@@ -18,28 +19,24 @@ const GROUPS: { id: string; label: string; of: (preset: Preset) => boolean }[] =
   { id: "local", label: "On this computer", of: (preset) => preset.connection === "local" },
 ];
 
-/** "Claude Code · claude-opus-5-5" as the host names its agent. */
-function parse(agent: string): { label: string; model: string } {
-  const [label = "", ...rest] = agent.split(" · ");
-  return { label, model: rest.join(" · ") };
-}
-
 export function ModelPicker({ room, agent, disabled, onDone, onSetUp }: { room: string; agent: string; disabled: boolean; onDone: (text: string) => void; onSetUp: () => void }) {
   const setup = useSetupContext();
   const [busy, setBusy] = useState(false);
-  const now = parse(agent);
+  const now = parseAgent(agent);
   const presets = (setup?.catalog?.presets ?? []).filter((preset) => preset.readiness.state === "ready" && preset.id !== "demo");
   const current = setup?.catalog?.presets.find((preset) => preset.label === now.label) ?? null;
 
-  const pick = async (preset: Preset, model: string | null) => {
+  const efforts = current?.efforts ?? [];
+
+  const pick = async (preset: Preset, model: string | null, effort: string | null = preset.id === current?.id ? now.effort : null) => {
     setBusy(true);
     try {
       // The catalog is what the choice is made from; without it nothing can be picked here.
       const catalog = setup?.catalog;
-      const result = catalog ? await setRoomAgent(room, catalog, preset, model) : { ok: false, error: t("unknown error") };
+      const result = catalog ? await setRoomAgent(room, catalog, preset, model, effort) : { ok: false, error: t("unknown error") };
       // The daemon saved it as this computer's agent; Settings and the next pick read the new one.
       if (result.ok) await setup?.refreshCatalog().catch(() => undefined);
-      onDone(result.ok ? t("Now {model}", { model: `${preset.label}${model ? ` · ${model}` : ""}` }) : t("Could not switch: {error}", { error: result.error ?? t("unknown error") }));
+      onDone(result.ok ? t("Now {model}", { model: [preset.label, model, effort ? t(EFFORTS[effort] ?? effort) : null].filter(Boolean).join(" · ") }) : t("Could not switch: {error}", { error: result.error ?? t("unknown error") }));
     } finally {
       setBusy(false);
     }
@@ -56,6 +53,7 @@ export function ModelPicker({ room, agent, disabled, onDone, onSetUp }: { room: 
           <span className="hidden min-w-0 truncate @md/composer:inline">{now.model || now.label || t("Pick a model")}</span>
           {/* A narrow composer drops the vendor prefix: "opus-5-5" still says which model. */}
           <span className="min-w-0 truncate @md/composer:hidden">{now.model ? now.model.replace(/^(claude|gpt|gemini)-/, "") : now.label || t("Pick a model")}</span>
+          {now.effort ? <span className="shrink-0 text-muted-foreground">{t(EFFORTS[now.effort] ?? now.effort)}</span> : null}
           {disabled ? null : <ChevronDownIcon className="hidden size-3 shrink-0 text-muted-foreground @md/composer:block" />}
         </MenuTrigger>
       </Tip>
@@ -95,6 +93,23 @@ export function ModelPicker({ room, agent, disabled, onDone, onSetUp }: { room: 
           );
         })}
         <MenuSeparator />
+        {current !== null && efforts.length > 0 ? (
+          <MenuSub>
+            <MenuSubTrigger>
+              <GaugeIcon />
+              <span className="flex-1">{t("Effort")}</span>
+              <span className="text-xs text-muted-foreground">{t(EFFORTS[now.effort] ?? "Default")}</span>
+            </MenuSubTrigger>
+            <MenuSubPopup className="min-w-44">
+              {["", ...efforts].map((effort) => (
+                <MenuItem key={effort} onClick={() => void pick(current, now.model === "default" ? null : now.model, effort)}>
+                  <span className="flex-1">{t(effort === "" ? "Default" : (EFFORTS[effort] ?? effort))}</span>
+                  {now.effort === effort ? <CheckIcon className="size-3.5 text-primary" /> : null}
+                </MenuItem>
+              ))}
+            </MenuSubPopup>
+          </MenuSub>
+        ) : null}
         <MenuItem onClick={onSetUp}>
           <Settings2Icon /> {t("Set up more providers…")}
         </MenuItem>

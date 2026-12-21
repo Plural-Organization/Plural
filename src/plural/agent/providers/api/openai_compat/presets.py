@@ -13,6 +13,8 @@ PRESETS: Final[tuple[Preset, ...]] = (
         models=("gpt-5", "gpt-5-mini"),
         hint="GPT models with an OpenAI API key",
         key_env=("OPENAI_API_KEY",),
+        # The models offered here take no more than high.
+        efforts=("low", "medium", "high"),
     ),
     Preset(
         id="gemini",
