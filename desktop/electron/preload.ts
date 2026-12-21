@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld("plural", {
   transcribe: (audio: Uint8Array, lang: string) => ipcRenderer.invoke("plural:transcribe", audio, lang),
   saveImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-save", name, data),
   openImage: (name: string, data: Uint8Array) => ipcRenderer.invoke("plural:image-open", name, data),
+  setShortcuts: (keys: unknown, recording: boolean) => ipcRenderer.invoke("plural:shortcuts", keys, recording),
   setTray: (payload: unknown) => ipcRenderer.send("plural:tray", payload),
   analytics: () => ipcRenderer.invoke("plural:analytics"),
   setAnalytics: (on: boolean) => ipcRenderer.invoke("plural:analytics-consent", on),

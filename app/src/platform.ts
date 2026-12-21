@@ -257,6 +257,8 @@ export interface PluralDesktop {
   onFrameFailed(listener: (url: string, code: number) => void): () => void;
   /** Menu actions; "tray" comes with what was picked in the menu bar icon's menu. */
   onMenu(listener: (action: string, detail?: unknown) => void): () => void;
+  /** The keys chosen in Settings, for the menu and the system-wide quick prompt. `recording`: new keys are being pressed, so the system-wide ones are let go. */
+  setShortcuts(keys: Record<string, string>, recording: boolean): Promise<"on" | "taken" | "env">;
   /** Tells the menu bar icon what waits for the person. */
   setTray(payload: TrayPayload): void;
   openUrl(url: string): Promise<void>;

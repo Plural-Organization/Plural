@@ -9,6 +9,7 @@ import { usePhone } from "~/lib/device";
 import type { Site } from "~/lib/site";
 import type { Changes } from "~/session/useChanges";
 import { cn } from "~/lib/utils";
+import { useShortcutKeys } from "~/state/shortcuts";
 import { ResizeHandle } from "../ResizeHandle";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -56,6 +57,7 @@ interface CanvasPaneProps {
 }
 
 export function CanvasPane(props: CanvasPaneProps) {
+  const keys = useShortcutKeys();
   const { tab, onTab, onClose, projection, isHost, send } = props;
   const state = projection.state;
   const me = projection.me;
@@ -166,7 +168,7 @@ export function CanvasPane(props: CanvasPaneProps) {
               {full ? <MinimizeIcon /> : <MaximizeIcon />}
             </Button>
           </Tip>
-          <Tip label={t("Hide")} keys={tab === "board" ? "⌘⇧B" : tab === "preview" ? "⌘⇧P" : null}>
+          <Tip label={t("Hide")} keys={tab === "board" || tab === "preview" ? keys(tab) : null}>
             <Button size="icon-xs" variant="ghost-muted" aria-label={t("Hide")} onClick={onClose}>
               <XIcon />
             </Button>

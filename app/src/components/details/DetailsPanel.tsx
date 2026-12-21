@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
+import { useShortcutKeys } from "~/state/shortcuts";
 import { Avatar } from "../chat/Timeline";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -81,6 +82,7 @@ interface DetailsProps {
 }
 
 export function DetailsPanel(props: DetailsProps) {
+  const keys = useShortcutKeys();
   const { onTab } = props;
   // A joined session has no folder here, so it has no Changes tab.
   const tabs = props.changes === null ? TABS.filter((item) => item.id !== "changes") : TABS;
@@ -108,7 +110,7 @@ export function DetailsPanel(props: DetailsProps) {
             </Tip>
           ))}
         </div>
-        <Tip label={t("Close")} keys="⌘I">
+        <Tip label={t("Close")} keys={keys("details")}>
           <Button size="icon-xs" variant="ghost-muted" className="no-drag" aria-label={t("Close")} onClick={props.onClose}>
             <XIcon />
           </Button>

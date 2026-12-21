@@ -65,15 +65,23 @@ function logoImage(points: number): NativeImage {
 export class PluralTray {
   private readonly tray: Tray;
   private payload: TrayPayload | null = null;
+  private quickKeys: string | null = null;
+  private missionKeys: string | null = null;
 
   constructor(
     private readonly onAction: (action: TrayAction) => void,
     private readonly onShow: () => void,
     private readonly onQuit: () => void,
-    private readonly quickAccelerator: string | null,
   ) {
     this.tray = new Tray(logoImage(18));
     this.tray.setToolTip("Plural");
+    this.render();
+  }
+
+  /** The accelerators its menu shows. */
+  setKeys(quick: string | null, mission: string | null): void {
+    this.quickKeys = quick;
+    this.missionKeys = mission;
     this.render();
   }
 
@@ -121,8 +129,8 @@ export class PluralTray {
     }
     template.push(
       { label: s?.openPlural ?? "Open Plural", click: this.onShow },
-      { label: s?.mission ?? "Mission control", accelerator: "CmdOrCtrl+Shift+M", registerAccelerator: false, click: () => this.onAction({ action: "mission" }) },
-      { label: s?.quick ?? "Quick prompt", ...(this.quickAccelerator ? { accelerator: this.quickAccelerator, registerAccelerator: false } : {}), click: () => this.onAction({ action: "quick" }) },
+      { label: s?.mission ?? "Mission control", ...(this.missionKeys ? { accelerator: this.missionKeys, registerAccelerator: false } : {}), click: () => this.onAction({ action: "mission" }) },
+      { label: s?.quick ?? "Quick prompt", ...(this.quickKeys ? { accelerator: this.quickKeys, registerAccelerator: false } : {}), click: () => this.onAction({ action: "quick" }) },
       { type: "separator" },
       { label: s?.quit ?? "Quit Plural", click: this.onQuit },
     );

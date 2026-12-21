@@ -27,6 +27,8 @@ import { RoomAccounts, roomAccounts } from "./components/chat/Timeline";
 import { useRuleRunner } from "./state/useRuleRunner";
 import { useChat, useOrgChat } from "./state/chat";
 import { useNavKeys } from "./session/useNavKeys";
+import { SHORTCUTS } from "./lib/shortcuts";
+import { useShortcuts, useShortcutKeys, useShortcutSync } from "./state/shortcuts";
 import { ChannelChat } from "./components/hub/ChannelChat";
 import { ContextTarget, ConversationFace, conversationName } from "./components/hub/DirectMessages";
 import { asShown, nameOf, OrgProfiles } from "./components/hub/people";
@@ -171,33 +173,10 @@ export function App() {
       return !hidden;
     });
   }, []);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
-        event.preventDefault();
-        toggleSidebar();
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [toggleSidebar]);
   const browser = shell().kind === "browser";
   const phone = usePhone();
   const hosts = shell().can.host;
   const [searching, setSearching] = useState(false);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      const letter = event.key.toLowerCase();
-      // By its place on the keyboard too, for layouts that type no Latin letter there.
-      if ((event.metaKey || event.ctrlKey) && (letter === "k" || (event.code === "KeyK" && !/^[a-z]$/.test(letter)))) {
-        event.preventDefault();
-        setQuick(false);
-        setSearching((shown) => !shown);
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
   const [guest, setGuest] = useState(() => browser && (shared !== "" || joined().length > 0 || savedRooms().length > 0));
@@ -770,17 +749,17 @@ export function App() {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }, [view?.organization.id, sessions, hosted, projects]);
 
+  const startNew = () => {
+    const folder = projects[0]?.folder;
+    if (view !== null) newSession(null);
+    else if (folder) void startPrivate(folder);
+    else void openFolder();
+  };
   useEffect(
     () =>
       shell().onMenu((action) => {
-        if (action === "new-session") {
-          const folder = projects[0]?.folder;
-          if (view !== null) newSession(null);
-          else if (folder) void startPrivate(folder);
-          else void openFolder();
-        } else if (action === "join-session") {
-          setJoining(true);
-        }
+        if (action === "new-session") startNew();
+        else if (action === "join-session") setJoining(true);
       }),
     [projects, view, chatAt, chatDirect, setup.engine],
   );
@@ -923,6 +902,25 @@ export function App() {
     if (place.kind === "session") setActive(place.room);
     else if (place.kind === "home") setActive(null);
   });
+  useShortcutSync();
+  useShortcuts({
+    sidebar: toggleSidebar,
+    back: trail.back,
+    forward: trail.forward,
+    search: () => {
+      setQuick(false);
+      setSearching((shown) => !shown);
+    },
+    // The desktop app has these in its menu, which works while a preview has the keyboard too.
+    ...(browser
+      ? {
+          "quick-prompt": () => setQuick(true),
+          "new-session": () => (hosts ? startNew() : false),
+          "join-session": () => setJoining(true),
+          mission: () => missionAction.current("mission"),
+        }
+      : null),
+  });
 
   // Without the engine nothing runs, so its step shows until it is there, tour or not.
   // A browser also waits for a computer that answers but is not signed in: rooms cannot start without it.
@@ -1024,8 +1022,6 @@ export function App() {
         onToggleSidebar={toggleSidebar}
         nav={trail}
         onSearch={() => setSearching(true)}
-        // The keys of the computer the page is on, which need not be the one the engine runs on.
-        searchKeys={/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}
         end={
           <TitleActivity
             cards={cards}
@@ -1653,6 +1649,7 @@ function Welcome({
   /** The organization's first steps, while it has some left and they are not closed. */
   team: React.ReactNode;
 }) {
+  const keys = useShortcutKeys();
   const { wallpaper } = useAppearance();
   return (
     <div className="@container relative h-full min-h-0 overflow-y-auto">
@@ -1751,13 +1748,11 @@ function Welcome({
           </div>
           <p className="mt-3 px-1 text-xs font-medium text-foreground/70">{t("Keys")}</p>
           <dl className="aero-glass flex flex-col divide-y divide-foreground/8 overflow-hidden rounded-2xl text-sm">
-            {KEYS.map(([label, keys]) => (
-              <div key={label} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                <dt className="min-w-0 truncate text-foreground/85">{t(label)}</dt>
-                <dd className="flex shrink-0 gap-1">
-                  {keys.map((key) => (
-                    <kbd key={key} className="flex h-6 min-w-6 items-center justify-center rounded-md bg-foreground/8 px-1.5 font-sans text-xs text-foreground/75 ring-1 ring-foreground/10 ring-inset">{key}</kbd>
-                  ))}
+            {KEYS.filter((action) => keys(action)).map((action) => (
+              <div key={action} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <dt className="min-w-0 truncate text-foreground/85">{t(SHORTCUTS[action].label)}</dt>
+                <dd className="shrink-0">
+                    <kbd className="flex h-6 min-w-6 items-center justify-center rounded-md bg-foreground/8 px-1.5 font-sans text-xs text-foreground/75 ring-1 ring-foreground/10 ring-inset">{keys(action)}</kbd>
                 </dd>
               </div>
             ))}
@@ -1787,12 +1782,7 @@ interface ContinueItem {
  * Codex's (a click brings one in with its history), and teammates' sessions this app was in.
  */
 /** The keys worth learning first, shown on the start screen. */
-const KEYS: readonly [label: string, keys: readonly string[]][] = [
-  ["New session", ["⌘", "N"]],
-  ["Join a session", ["⌘", "J"]],
-  ["Search", ["⌘", "K"]],
-  ["Mission control", ["⌘", "⇧", "M"]],
-];
+const KEYS = ["new-session", "join-session", "search", "mission"] as const;
 
 function ContinueList({ items }: { items: ContinueItem[] }) {
   const [all, setAll] = useState(false);

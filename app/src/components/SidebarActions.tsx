@@ -1,6 +1,7 @@
 // What is reachable from either sidebar: a new session or joining by a link, the inbox, and mission control.
 import { InboxIcon, LayoutGridIcon, LinkIcon, SquarePenIcon } from "lucide-react";
 import { t } from "~/i18n";
+import { useShortcutKeys } from "~/state/shortcuts";
 
 /** Mission control: whether it is open, and how many things wait for this person. */
 export interface Mission {
@@ -23,19 +24,20 @@ export interface InboxEntry {
 
 /** With `onNew`, starting a session takes the place of joining one: what is shared is already listed. */
 export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () => void; onJoin: () => void; mission?: Mission; inbox?: InboxEntry }) {
+  const keys = useShortcutKeys();
   return (
     <>
       {onNew ? (
         <button type="button" onClick={onNew} className={NAV_ROW} data-tour="new">
           <SquarePenIcon className="size-5" />
           <span className={NAV_LABEL}>{t("New session")}</span>
-          <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">⌘N</kbd>
+          <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">{keys("new-session")}</kbd>
         </button>
       ) : (
         <button type="button" onClick={onJoin} className={NAV_ROW}>
           <LinkIcon className="size-5" />
           <span className={NAV_LABEL}>{t("Join a session")}</span>
-          <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">⌘J</kbd>
+          <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">{keys("join-session")}</kbd>
         </button>
       )}
       {inbox ? (
@@ -64,7 +66,7 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
               {mission.waiting}
             </span>
           ) : (
-            <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">⌘⇧M</kbd>
+            <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">{keys("mission")}</kbd>
           )}
         </button>
       ) : null}

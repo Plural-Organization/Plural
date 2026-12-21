@@ -8,6 +8,7 @@ import { OrgFace } from "./OrgRail";
 import { useHomes } from "~/state/roomHomes";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { useShortcutKeys } from "~/state/shortcuts";
 import { agoPhrase, shell } from "~/platform";
 import { decideJoin, isWorking, keepPlaces, respond, useMission, waitingCount, type Card, type Status } from "~/state/mission";
 import { Avatar } from "./chat/Timeline";
@@ -50,6 +51,7 @@ export function MissionControl({
   onJoin: () => void;
   onQuickPrompt: () => void;
 }) {
+  const keys = useShortcutKeys();
   const places = useRef(new Map<string, number>());
   const every = keepPlaces(useMission(), places.current);
   const [filter, setFilter] = useState<string | null>(channel);
@@ -130,7 +132,7 @@ export function MissionControl({
         <div className="no-drag ms-auto flex items-center gap-1">
           <Button size="xs" variant="ghost-muted" onClick={onQuickPrompt}>
             <MessageSquareIcon /> {t("Quick prompt")}
-            <Kbd className="ms-1">⌥Space</Kbd>
+            {keys("quick-prompt") ? <Kbd className="ms-1">{keys("quick-prompt")}</Kbd> : null}
           </Button>
           <Button size="icon-sm" variant="ghost" className="phone:hidden" title={`${t("Close")} (Esc)`} aria-label={t("Close")} onClick={onClose}>
             <XIcon />

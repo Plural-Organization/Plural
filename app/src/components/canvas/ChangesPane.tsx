@@ -5,7 +5,8 @@ import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon,
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { t } from "~/i18n";
 import { changedWords, fileLines, pairsOf, parseDiff, piecesOf, rowsOf, sidesOf, withConflicts, type Bar, type DiffLine, type Opened, type Row, type Token } from "~/lib/diff";
-import { cn } from "~/lib/utils";
+import { keysText } from "~/lib/shortcuts";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { agoPhrase, reason, shell, type Blame, type ChangedFile, type CommitDetail, type Conflict, type FileDiff, type GitStatus } from "~/platform";
 import type { Changes } from "~/session/useChanges";
 import { DiffStats } from "../chat/DiffView";
@@ -201,12 +202,12 @@ export function ChangesPane({ changes, target, onOpen, onHistory }: ChangesPaneP
         {sha !== null ? <span className="shrink-0 font-mono text-2xs text-muted-foreground">{sha.slice(0, 7)}</span> : status?.repo && status.branch !== null ? <span className="min-w-0 shrink-[2] truncate font-mono text-2xs text-muted-foreground">{status.branch}</span> : null}
         {shown ? <span className="shrink-0 text-muted-foreground">{files.length === 1 ? t("1 file changed") : t("{count} files changed", { count: files.length })}</span> : null}
         <span className="grow" />
-        <Tip label={t("Previous change")} keys="⌥↑">
+        <Tip label={t("Previous change")} keys={keysText("Alt+↑", isMacPlatform())}>
           <Button size="icon-xs" variant="ghost-muted" aria-label={t("Previous change")} disabled={!shown} onClick={() => step(-1)}>
             <ArrowUpIcon />
           </Button>
         </Tip>
-        <Tip label={t("Next change")} keys="⌥↓">
+        <Tip label={t("Next change")} keys={keysText("Alt+↓", isMacPlatform())}>
           <Button size="icon-xs" variant="ghost-muted" aria-label={t("Next change")} disabled={!shown} onClick={() => step(1)}>
             <ArrowDownIcon />
           </Button>
