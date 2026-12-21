@@ -152,6 +152,7 @@ def test_claude_code_agent_files_are_understood(tmp_path: Path) -> None:
 def test_the_review_agent_sees_the_change_through_git_and_can_be_replaced(tmp_path: Path) -> None:
     library = AgentLibrary(project=tmp_path / "ws", home=tmp_path / "home")
     review = library.get("review")
+    assert review is not None
     assert review is REVIEW
     # It reads and runs git: `git status` and `git diff` pass unasked, anything else asks the host.
     assert (review.role, review.tools, review.read_only) == (
@@ -166,4 +167,6 @@ def test_the_review_agent_sees_the_change_through_git_and_can_be_replaced(tmp_pa
     folder.mkdir(parents=True)
     (folder / "review.md").write_text("---\nname: review\ndescription: Ours.\n---\n\nOur rules.\n")
     library.refresh()
-    assert library.get("review").prompt == "Our rules."
+    ours = library.get("review")
+    assert ours is not None
+    assert ours.prompt == "Our rules."
