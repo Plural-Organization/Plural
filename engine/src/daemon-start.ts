@@ -164,8 +164,12 @@ function ensureOnce(options: StartOptions): Promise<string | null> {
   return started;
 }
 
+/** Old daemons being replaced, by socket: calls wait for the one that comes after. */
+const replacing = new Map<string, Promise<unknown>>();
+
 /** Makes `call`; when nobody answers, starts the daemon and makes it again. */
 async function startingAround(call: () => Promise<ForwardReply>, options: StartOptions): Promise<ForwardReply> {
+  await replacing.get(options.socket ?? daemonSocketPath());
   const first = await call();
   if (first.status !== 0 || (first.body as { error?: { code?: string } }).error?.code !== "unreachable") return first;
   const problem = await ensureOnce(options);
@@ -224,10 +228,17 @@ async function runningVersion(socket: string, port: number): Promise<{ version: 
 /**
  * The daemon outlives the app, so after the app is updated the one running may still be the old engine, and it would go on
  * answering with what it knew. When it is older than `expected` it is ended (after a yes, when rooms run on it); the next call
- * starts the engine the app carries. A daemon at the same version or newer is never touched.
+ * starts the engine the app carries. A daemon at the same version or newer is never touched. Calls made meanwhile wait.
  */
-export async function replaceStaleDaemon(options: ReplaceOptions): Promise<Replaced> {
+export function replaceStaleDaemon(options: ReplaceOptions): Promise<Replaced> {
   const socket = options.socket ?? daemonSocketPath();
+  const replaced = replaceIfOlder(socket, options);
+  const settled = replaced.then(() => undefined, () => undefined).finally(() => replacing.delete(socket));
+  replacing.set(socket, settled);
+  return replaced;
+}
+
+async function replaceIfOlder(socket: string, options: ReplaceOptions): Promise<Replaced> {
   const port = options.port ?? DEFAULT_PORT;
   const running = await runningVersion(socket, port);
   if (running === null) return "none";
@@ -237,7 +248,9 @@ export async function replaceStaleDaemon(options: ReplaceOptions): Promise<Repla
   await (options.stop ?? (() => stopDaemons(options.command)))();
   const until = Date.now() + (options.waitMs ?? 15_000);
   while (Date.now() < until) {
-    if ((await runningVersion(socket, port)) === null) return "replaced";
+    // One of this version answering is the next daemon, or another data directory's on the usual port: the old one is gone.
+    const now = await runningVersion(socket, port);
+    if (now === null || hostAtLeast(now.version, options.expected)) return "replaced";
     await pause(100);
   }
   return "replaced";

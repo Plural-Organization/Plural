@@ -329,7 +329,6 @@ ipcMain.handle("plural:daemon", async (event, request: unknown) => {
   if (main === null || event.senderFrame !== main.webContents.mainFrame || !own(event.senderFrame?.url ?? "")) {
     return { status: 0, body: { error: { code: "not_allowed", message: "Only the app's own page may ask the engine." } } };
   }
-  await engineChecked;
   const reply = await forwardStarting(request);
   const begun = started.observe(request as Record<string, unknown>, reply);
   const change = roomChange(request as Record<string, unknown>, reply);
@@ -566,7 +565,7 @@ ipcMain.on("plural:track", (_event, name: unknown, properties: unknown) => {
 
 nativeTheme.on("updated", () => main?.setBackgroundColor(backgroundColor()));
 
-/** Settles once the engine that runs is this app's own: what the page asks the engine waits for it, the window does not. */
+/** Settles once the engine that runs is this app's own. Calls to the daemon wait for it by themselves (daemon-start). */
 let engineChecked: Promise<unknown> = Promise.resolve();
 // The daemon outlives the app, so after an update the one running may be the old engine: it is ended, after a yes when
 // rooms run on it, and the engine this app carries starts on the first call.
@@ -575,6 +574,9 @@ async function replaceOldEngine(): Promise<void> {
     expected: app.getVersion(),
     confirm: async (rooms) => {
       const detail = rooms === null ? "The engine that was running is older than this app. Restarting it ends the sessions open on it." : `The engine that was running is older than this app. Restarting it ends the ${rooms} session${rooms === 1 ? "" : "s"} open on it; you can continue them afterwards.`;
+      // The question belongs to the window, so it waits for one still opening.
+      const window = main;
+      if (window !== null && !window.isDestroyed() && !window.isVisible()) await new Promise<void>((resolve) => void window.once("show", resolve).once("closed", resolve));
       const options: Electron.MessageBoxOptions = { type: "question", message: "Plural was updated", detail, buttons: ["Restart", "Not now"], defaultId: 0, cancelId: 1 };
       const answer = await (main && !main.isDestroyed() ? dialog.showMessageBox(main, options) : dialog.showMessageBox(options));
       return answer.response === 0;
@@ -593,7 +595,7 @@ app.whenReady().then(async () => {
   if (!startedAtLogin) main = createWindow();
   if (usesBundledHost) engineChecked = replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
   // The engine takes longer to start than the window: it starts beside it, not once the page asks for it.
-  void engineChecked.then(() => forwardStarting({ method: "GET", path: "/v1/status" })).then((reply) => {
+  void forwardStarting({ method: "GET", path: "/v1/status" }).then((reply) => {
     if (reply.status === 0) console.warn(`could not start the engine: ${JSON.stringify(reply.body)}`);
   });
   tray = new PluralTray(

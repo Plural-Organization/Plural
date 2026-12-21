@@ -441,7 +441,9 @@ export function App() {
       // The engine runs so many rooms at once. When the places are taken, the person says whether one
       // ends, or keeps them all: someone may be working in it. A room being continued under another
       // setting no longer takes a place.
-      const entry = await startMakingRoom(hosted.filter((item) => item.room !== resume), resume, askToEnd, () => startRoom(folder, resume, false, channel, place));
+      // Before the first answer (the lists shown are the last start's), what runs is asked first.
+      const now = listed ? hosted : await listHosted();
+      const entry = await startMakingRoom(now.filter((item) => item.room !== resume), resume, askToEnd, () => startRoom(folder, resume, false, channel, place));
       if (entry === null) return false;
       // A host that could not share says why in its note, which a session with history does not show.
       if (resume !== null && channel !== undefined && entry.note !== null) setProblem(entry.note);
