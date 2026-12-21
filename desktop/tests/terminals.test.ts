@@ -285,7 +285,8 @@ test("a real shell runs in the folder, and nothing it started is left", { skip: 
   let out = "";
   const terminals = new Terminals({
     spawn: (shell, at) => pty.spawn(shell.file, shell.args, { ...at, env: { PATH: process.env["PATH"], LANG: "en_US.UTF-8", TERM: "xterm-256color" } }),
-    shell: () => ({ file: "/bin/sh", args: [] }),
+    // Named, not /bin/sh: that is dash on Ubuntu, and dash leaves its background jobs running on a hang-up.
+    shell: () => ({ file: "/bin/bash", args: [] }),
     folder: async () => folder,
     send: (event) => {
       if (event.type !== "data") return;
@@ -310,7 +311,7 @@ test("a real shell runs in the folder, and nothing it started is left", { skip: 
   // The folder goes while the shell is in it: the shell stays, and a new one says so.
   rmSync(folder, { recursive: true });
   terminals.write(id, "echo still here\r");
-  await until(() => /\nstill here/.test(out));
+  await until(() => /[\r\n]still here/.test(out));
   assert.equal((await terminals.open("r", 80, 24)).ok, false);
   terminals.closeAll();
   const alive = (pid: number) => {
