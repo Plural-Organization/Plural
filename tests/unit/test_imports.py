@@ -27,7 +27,7 @@ from plural.storage.imports import (
     imported,
     write_session,
 )
-from plural.storage.sessions import read_session, session_path
+from plural.storage.sessions import fork_session, read_session, session_path
 from plural.storage.sqlite_store import SqliteEventStore
 
 NOW = datetime(2026, 12, 8, tzinfo=UTC)
@@ -685,8 +685,7 @@ def test_a_failed_codex_call_comes_in_failed(tmp_path: Path) -> None:
 def only_the_newest(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
     # The listing of all folders takes each agent's newest (`LISTED`); a folder's own listing
     # offers older ones too.
-    newest = imports._newest  # pyright: ignore[reportPrivateUsage]
-    monkeypatch.setattr(newest, "__defaults__", (count,))
+    monkeypatch.setattr(imports, "LISTED", count)
 
 
 def newer_codex(home: Path) -> None:
@@ -739,3 +738,109 @@ async def test_an_older_session_is_continued_too(
     assert started
     assert imported(state) == {"codex:c1": room["room"]}
     assert not operations._importing  # pyright: ignore[reportPrivateUsage]
+
+
+def codex_said(role: str, text: str, at: str = "") -> dict[str, object]:
+    content = [{"type": "input_text", "text": text}]
+    payload = {"type": "message", "role": role, "content": content}
+    return {"type": "response_item", "timestamp": at, "payload": payload}
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [
+        {"source": {"subagent": {"other": "guardian"}}},
+        {"source": {"subagent": "review"}},
+        {"source": {"subagent": {"thread_spawn": {"depth": 1}}}},
+        {"source": "vscode", "thread_source": "subagent"},
+    ],
+)
+def test_what_codex_runs_for_itself_is_not_offered(tmp_path: Path, meta: dict[str, object]) -> None:
+    head = {"id": "g1", "cwd": str(tmp_path / "app"), **meta}
+    lines(
+        tmp_path / ".codex/sessions/2026/12/08/rollout-g.jsonl",
+        {"type": "session_meta", "payload": head},
+        codex_said("user", "The following is the Codex agent history whose request action…"),
+    )
+    assert find(tmp_path) == []
+    assert imports.find_one(tmp_path, "codex:g1") is None
+
+
+def test_a_codex_fork_keeps_its_own_id_and_codexs_name_for_it(tmp_path: Path) -> None:
+    folder = str(tmp_path / "app")
+    lines(
+        tmp_path / ".codex/sessions/2026/12/08/rollout-f.jsonl",
+        {"type": "session_meta", "payload": {"id": "child", "cwd": folder}},
+        {"type": "session_meta", "payload": {"id": "parent", "cwd": folder}},
+        codex_said("user", "go"),
+    )
+    lines(
+        tmp_path / ".codex/session_index.jsonl",
+        {"id": "child", "thread_name": "Old name"},
+        {"id": "child", "thread_name": "Dark theme"},
+    )
+    assert [(item.id, item.title) for item in find(tmp_path)] == [("codex:child", "Dark theme")]
+
+
+def test_sessions_passed_over_do_not_push_the_persons_own_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_the_newest(monkeypatch, 1)
+    claude(tmp_path, tmp_path / "app")
+    run = tmp_path / ".claude/projects/-work-app/run.jsonl"
+    said = {"content": "Continue. The available Plural tools and then each message follow."}
+    lines(run, {"type": "user", "cwd": str(tmp_path / "app"), "message": said})
+    later = datetime(2027, 1, 1, tzinfo=UTC).timestamp()
+    os.utime(run, (later, later))
+    assert [item.id for item in find(tmp_path)] == ["claude-code:abc"]
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("<ide_opened_file>a.ts</ide_opened_file>\nfix it", "fix it"),
+        ('<in-app-browser-context source="x">p</in-app-browser-context>\n## My request:\nhi', "hi"),
+        ("# Files mentioned by the user:\n\n## a.md: /a.md\n\n## My request for Codex:\nhi", "hi"),
+        ('<pasted_content id="1">the log</pasted_content>', "the log"),
+        ("why?\n## My request:\nkeep all of it", "why?\n## My request:\nkeep all of it"),
+        ("<command-name>/model</command-name>\n<command-args></command-args>", None),
+        ("[Request interrupted by user for tool use]", None),
+        ("</image>", None),
+        ("<environment_context>cut", None),
+    ],
+)
+def test_only_what_the_person_wrote_is_theirs(text: str, said: str | None) -> None:
+    assert imports._said(text) == said  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_prompt_sent_while_claude_worked_is_kept(tmp_path: Path) -> None:
+    def queued(prompt: str, kind: str, mode: str = "prompt") -> dict[str, object]:
+        origin = {"kind": kind}
+        body = {"type": "queued_command", "prompt": prompt, "commandMode": mode, "origin": origin}
+        return {"type": "attachment", "attachment": body}
+
+    def answer(text: str) -> dict[str, object]:
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+    lines(
+        tmp_path / ".claude/projects/-work-app/q.jsonl",
+        {"type": "user", "cwd": str(tmp_path / "app"), "message": {"content": "fix it"}},
+        answer("Looking."),
+        queued("and do not commit", "human"),
+        queued("a report", "peer"),
+        queued("done", "task-notification", "task-notification"),
+        answer("Will not."),
+    )
+    [item] = find(tmp_path)
+    assert [(found.prompt, found.reply) for found in conversation(item)] == [
+        ("fix it", "Looking."),
+        ("and do not commit", "Will not."),
+    ]
+
+
+async def test_a_fork_is_not_taken_for_the_continued_session(tmp_path: Path) -> None:
+    claude(tmp_path, tmp_path / "app")
+    [item] = find(tmp_path)
+    await write_session(tmp_path, item, "r_first", host_name="Dev", now=NOW)
+    fork_session(tmp_path, "r_first", "r_fork", now=NOW)
+    assert imported(tmp_path) == {"claude-code:abc": "r_first"}
