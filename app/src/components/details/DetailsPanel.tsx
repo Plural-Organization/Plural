@@ -27,7 +27,7 @@ import {
   UsersIcon,
   XIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Avatar } from "../chat/Timeline";
 import { Badge } from "../ui/badge";
@@ -39,7 +39,6 @@ import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { Spinner } from "../ui/spinner";
 import { ResizeHandle } from "../ResizeHandle";
 import { CONNECTORS } from "~/lib/connectors";
-import { McpStore } from "./McpStore";
 import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
 import { ChangesTab } from "./ChangesTab";
@@ -383,8 +382,11 @@ function Plugins({ projection, isHost, send }: DetailsProps) {
   );
 }
 
+// Its controls are a library of their own, which nothing on the way to a session needs.
+const McpStore = lazy(() => import("./McpStore").then((module) => ({ default: module.McpStore })));
+
 function Mcp({ projection, isHost, send }: DetailsProps) {
-  const [store, setStore] = useState(false);
+  const [store, setStore] = useState<boolean | null>(null);
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const servers = projection.state.mcp;
@@ -425,7 +427,11 @@ function Mcp({ projection, isHost, send }: DetailsProps) {
             </span>
             <ChevronRightIcon className="size-4 text-muted-foreground transition group-hover:translate-x-0.5" />
           </button>
-          <McpStore open={store} onOpenChange={setStore} servers={projection.state.mcp} send={send} />
+          {store !== null ? (
+            <Suspense fallback={null}>
+              <McpStore open={store} onOpenChange={setStore} servers={projection.state.mcp} send={send} />
+            </Suspense>
+          ) : null}
         </>
       ) : null}
       {isHost ? (

@@ -1,5 +1,6 @@
 import { notify, preferences } from "~/state/preferences";
 import { report, resolve } from "~/state/problems";
+import { remember, remembered } from "~/lib/remembered";
 import { beep } from "~/lib/alert";
 import { t, useLang } from "~/i18n";
 import { ArrowRightIcon, BotIcon, ChevronRightIcon, FolderPlusIcon, LinkIcon, Trash2Icon, UsersIcon } from "lucide-react";
@@ -15,7 +16,6 @@ import { OrgFace, OrgRail } from "./components/OrgRail";
 import { OrgSidebar, UserPanel } from "./components/OrgSidebar";
 import { SidebarFooter } from "./components/SidebarFooter";
 import { BackButton, PhoneBack } from "./components/PhoneBack";
-import { PhoneSignIn } from "./components/PhoneSignIn";
 import { NewSessionDialog, type NewSession } from "./components/NewSessionDialog";
 import { placeOf, useViewHistory, type Place } from "./lib/viewHistory";
 import { usePhone, usePhoneBack } from "./lib/device";
@@ -54,7 +54,6 @@ import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./l
 import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
-import { Intro, introSeen } from "./components/Intro";
 import { adoptTour, markTour, TOUR, tourSeen } from "./lib/tour";
 import { DEMO_ACCOUNT, DEMO_BUSY_ORGANIZATIONS, DEMO_ORGANIZATIONS, demoCards, demoHomes, demoJoined, demoOrganization, demoPreview } from "./lib/demo";
 import { showFixedCards } from "./state/mission";
@@ -68,7 +67,7 @@ import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, requireSharing, toHosted, listSessions, rememberFolderId, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, requireSharing, toHosted, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -93,6 +92,7 @@ const InboxPanel = lazy(() => import("./components/hub/InboxDialog").then((modul
 const ContextPanel = lazy(() => import("./components/hub/ContextPanel").then((module) => ({ default: module.ContextPanel })));
 const ProfileStudio = lazy(() => import("./components/hub/ProfileStudio").then((module) => ({ default: module.ProfileStudio })));
 const Onboarding = lazy(() => import("./components/setup/Onboarding").then((module) => ({ default: module.Onboarding })));
+const PhoneSignIn = lazy(() => import("./components/PhoneSignIn").then((module) => ({ default: module.PhoneSignIn })));
 const Tour = lazy(() => import("./components/Tour").then((module) => ({ default: module.Tour })));
 // Dev only: `?tour` opens the workspace and its tour without an engine, to look at the tour in a browser.
 // `?demo` does the same with a busy account and no tour (lib/demo.ts).
@@ -145,9 +145,9 @@ export function App() {
   // The whole tree re-renders in the new language when it changes.
   useLang();
   const [me, setMe] = useState<{ name: string; platform: string } | null>(null);
-  const [sessions, setSessions] = useState<SavedSession[]>([]);
+  const [sessions, setSessions] = useState<SavedSession[]>(rememberedSessions);
   // Claude Code's and Codex's sessions on this computer that Plural has not continued yet.
-  const [foreign, setForeign] = useState<ForeignSession[]>([]);
+  const [foreign, setForeign] = useState<ForeignSession[]>(() => remembered("foreign") ?? []);
   const [hosted, setHosted] = useState<Hosted[]>([]);
   const [folders, setFolders] = useState<string[]>(savedFolders);
   const [active, setActive] = useState<string | null>(null);
@@ -210,8 +210,6 @@ export function App() {
     adoptTour(onboarded());
     return tourPreview && !demoPreview;
   });
-  const [intro, setIntro] = useState(() => !introSeen());
-  const endIntro = useCallback(() => setIntro(false), []);
   // A pairing link in the address (kept by `takePairing`) lands on the page that finishes it.
   const [settings, setSettings] = useState<null | SettingsSection>(() => (shell().can.remote && pendingPairing() !== null ? "computers" : null));
   const joinedList = useJoined();
@@ -306,12 +304,19 @@ export function App() {
       return empty;
     };
     const [list, running] = await Promise.all([listSessions().catch(quiet([] as SavedSession[])), listHosted().catch(quiet([] as Hosted[]))]);
-    if (failed === null) resolve("engine");
+    if (failed === null) {
+      resolve("engine");
+      rememberSessions(list);
+    }
     else if (!(failed instanceof DaemonError && ["unreachable", "accounts_unreachable", "signin"].includes(failed.code))) report(reason(failed), { key: "engine", sticky: true });
     setSessions(list);
     if (shell().can.imports) {
       void listForeign()
-        .then((rows) => setForeign(rows.filter((row) => row.room === null)))
+        .then((rows) => {
+          const open = rows.filter((row) => row.room === null);
+          setForeign(open);
+          remember("foreign", open.slice(0, 50));
+        })
         .catch(() => setForeign([]));
     }
     setHosted(running);
@@ -1003,14 +1008,16 @@ export function App() {
     if (!setup.account?.linked) {
       return (
         <div className="h-full bg-background">
-          <PhoneSignIn
-            account={setup.account}
-            onChanged={setup.refresh}
-            onJoin={() => {
-              setGuest(true);
-              setJoining(true);
-            }}
-          />
+          <Suspense fallback={<DeferredScreen />}>
+            <PhoneSignIn
+              account={setup.account}
+              onChanged={setup.refresh}
+              onJoin={() => {
+                setGuest(true);
+                setJoining(true);
+              }}
+            />
+          </Suspense>
           <UsageNotice firstRunOver={false} />
         </div>
       );
@@ -1038,7 +1045,6 @@ export function App() {
           }
         />
         </Suspense>
-        {intro ? <Intro onDone={endIntro} /> : null}
         <UsageNotice firstRunOver={false} />
       </div>
     );
@@ -1056,7 +1062,6 @@ export function App() {
     <SetupContext.Provider value={setup}>
     <PhoneBack.Provider value={phone ? back : null}>
     <OrgProfiles value={shownProfiles}>
-    {intro && invited === null ? <Intro onDone={endIntro} /> : null}
     {walking && hosts && !guest && !phone && !touring && invited === null ? (
       <Suspense fallback={null}>
         <Tour
@@ -1182,7 +1187,7 @@ export function App() {
                   width={sidebarWidth}
                   onWidth={setSidebarWidth}
                   projects={projects}
-                  loading={!listed}
+                  loading={!listed && sessions.length === 0}
                   pending={starting !== null && starting.room === null ? starting.folder : null}
                   active={active}
                   mission={missionToggle}

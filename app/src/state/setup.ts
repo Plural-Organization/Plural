@@ -1,6 +1,7 @@
 // What this computer has: the engine, the account, the AI providers. Read once, refreshed on ask.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DaemonError, daemonMessage } from "@plural/client";
+import { remember, remembered } from "~/lib/remembered";
 import { daemon, reason, shell, type Account, type Catalog, type Engine } from "~/platform";
 import { report, resolve } from "./problems";
 
@@ -47,13 +48,16 @@ export function markOnboarded(done: boolean): void {
 export function useSetup(): Setup {
   const [loading, setLoading] = useState(true);
   const [engine, setEngine] = useState<Engine | null>(null);
-  const [account, setAccount] = useState<Account | null>(null);
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [account, setAccount] = useState<Account | null>(() => remembered("account"));
+  const [catalog, setCatalog] = useState<Catalog | null>(() => remembered("catalog"));
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
   const refreshCatalog = useCallback(async () => {
     try {
-      setCatalog(await daemon().agentCatalog());
+      const found = await daemon().agentCatalog();
+      setCatalog(found);
+      // Without the end of a key, which the screens show and nothing should write down.
+      remember("catalog", { ...found, presets: found.presets.map((preset) => ({ ...preset, key: { ...preset.key, last4: null } })) });
       setCatalogError(null);
     } catch (error) {
       setCatalogError(error instanceof DaemonError ? daemonMessage(error) : error instanceof Error ? error.message : String(error));
@@ -72,7 +76,11 @@ export function useSetup(): Setup {
       const found = await shell().engine();
       setEngine(found.engine);
       // The account is its own answer: an engine that is missing or not signed in does not sign the person out.
-      if (found.account !== null) setAccount(found.account);
+      if (found.account !== null) {
+        setAccount(found.account);
+        remember("account", found.account);
+        if (!found.account.linked) remember("organizations", null);
+      }
       if (found.engine.installed) await refreshCatalog();
       resolve("setup");
     } catch (error) {

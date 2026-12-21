@@ -1,6 +1,6 @@
 // A page is told a folder's id and name, never its path (ADR 0022): its sessions must still be listed and continued.
 import { beforeEach, expect, test, vi } from "vitest";
-import { listSessions, setReach, startRoom } from "../src/state/rooms";
+import { listSessions, rememberedSessions, rememberSessions, setReach, startRoom } from "../src/state/rooms";
 
 const row = (room: string, id: string, name: string) => ({ room, title: "t", folder: name, available: true, prompts: 1, people: 1, team: null, updated_at: "2026-10-01T00:00:00Z", running: false, project: { id, name } });
 const started = { room: "r_new", guest_link: "g", host_link: "h", folder: "app", title: null, agent: "" };
@@ -69,4 +69,22 @@ test("the app keeps its own way into a room when it is opened to others and clos
 test("a host from before local links is on the relay, and so is the app", async () => {
   kind = "desktop";
   expect(await startRoom("app", null)).toMatchObject({ hostLink: "h", relayLink: "h" });
+});
+
+test("the desktop app remembers its sessions for its next start, none of them running", () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
+  const session = { room: "r_1", title: "Fix the login", workspace: "/w", host_name: null, created_at: "", updated_at: "", prompts: 1, people: 1, forked_from: null, forked_before: null, running: true };
+  kind = "desktop";
+  rememberSessions([session]);
+  expect(rememberedSessions()).toEqual([{ ...session, running: false }]);
+  kept.set("plural.desktop.last.sessions", kept.get("plural.desktop.last.sessions")!.replace(/"version":"[^"]*"/, '"version":"0.0.1"'));
+  expect(rememberedSessions()).toEqual([]);
+  kept.set("plural.desktop.last.sessions", "not json");
+  expect(rememberedSessions()).toEqual([]);
+  // A browser asks a computer that may not be this person's alone, and keeps none of it.
+  kind = "browser";
+  kept.clear();
+  rememberSessions([session]);
+  expect(kept.size).toBe(0);
 });

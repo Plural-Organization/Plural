@@ -100,6 +100,8 @@ Both are workspaces of the repository, TypeScript sources bundled into the app; 
 
 ## State stores
 
+The first frame of a start shows what the app showed last (`app/src/lib/remembered.ts`): the lists, the account and the agent, until the engine and the hub answer. The engine starts beside the window, not when the page first asks for it.
+
 Small external stores read with `useSyncExternalStore`, each kept in the window's `localStorage` where it persists:
 
 | Store | Holds |

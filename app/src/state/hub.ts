@@ -1,8 +1,10 @@
 // Organizations, channels and shared rooms, as the hub tells them (ADR 0021, 0025). The page asks, and
 // asks again while it is looked at; the last answers are kept for the page's life, so going back to
-// something shows it at once while it is asked again. Nothing is written to disk.
+// something shows it at once while it is asked again. Of all this the desktop app writes down only which
+// organizations there are, for its next start.
 import { useCallback, useEffect, useState } from "react";
 import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom } from "@plural/client";
+import { remember, remembered } from "~/lib/remembered";
 import { reason, shell, type Hosted, type SavedSession } from "~/platform";
 import { report, resolve } from "./problems";
 import { signingKey } from "~/shell/keystore";
@@ -74,8 +76,13 @@ function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, 
 
 /** The organizations of this account. `who` changes with the sign-in; null while there is none. */
 export function useOrganizations(who: string | null): Polled<OrganizationView[]> {
+  if (who !== null && answers.size === 0) {
+    const last = remembered<{ who: string; list: OrganizationView[] }>("organizations");
+    if (last?.who === who) answers.set(`organizations:${who}`, last.list);
+  }
   return usePolled("organizations", who, async () => {
     const found = await hub().organizations();
+    remember("organizations", { who, list: found });
     // Each organization is read once in the background, so switching to it shows it at once.
     for (const { organization } of found) {
       if (!answers.has(`organization:${organization.id}`)) void loadOrganization(organization.id).then((data) => answers.set(`organization:${organization.id}`, data), () => undefined);

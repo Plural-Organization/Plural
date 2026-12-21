@@ -1183,31 +1183,6 @@ body {
   .settings-scrim, .settings-panel, .settings-page { animation: none; }
 }
 
-/* First-run intro: the name and the tagline rise into place on a soft glow. Opacity and position
-   only: no blur or shadow filters, which a modest GPU would redraw on every frame. */
-.intro {
-  transition: opacity 400ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-.intro[data-leaving] {
-  opacity: 0;
-}
-.intro-glow {
-  background: radial-gradient(circle, rgb(124 92 255 / 34%), rgb(56 110 255 / 14%) 45%, transparent 70%);
-  animation: settings-fade 900ms ease-out both;
-}
-.intro-word {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 150ms both;
-}
-.intro-tag {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 400ms both;
-}
-.intro-skip {
-  animation: settings-fade 600ms ease-out 900ms both;
-}
-@keyframes intro-rise {
-  from { opacity: 0; transform: translateY(12px); }
-}
-
 /* Joining someone's session: the link's preview settles in when it reads, and a guest waiting at
    the door knocks. Both stay still for people who prefer less motion. */
 .join-preview {

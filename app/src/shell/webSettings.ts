@@ -17,9 +17,8 @@ export function adoptWebSettings(store: Pick<Storage, "getItem" | "setItem">): v
       const value = store.getItem(from);
       if (value !== null && store.getItem(to) === null) store.setItem(to, value);
     }
-    // Someone who has been through the old tour or setup is not new: no intro and no first-run screens.
+    // Someone who has been through the old tour or setup is not new: no first-run screens.
     if (store.getItem("plural.toured") !== null || store.getItem("plural.setup") === "done") {
-      store.setItem("plural.desktop.intro", "1");
       store.setItem("plural.desktop.onboarded", "1");
     }
   } catch {

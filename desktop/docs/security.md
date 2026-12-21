@@ -94,6 +94,7 @@ The host of a session can open terminals in its folder (`electron/terminals.ts`,
 - **AI provider keys** are saved by `plural agent key` in `~/.plural/credentials.json`, shared with every room on this computer. The page sends a key once to save it and never reads it back.
 - **Whisper keys** for voice are read by the main process when it transcribes; the page only gets the text.
 - **The Plural account** sign-in runs in `plural login`; the app gets the email, not the credentials.
+- **What the app showed last** (the titles and folders of sessions, the account's email, the organizations, which AI is set up) is stored in the window's storage, so the next start shows it at once. No key, not even its end, and no message is in it. A browser stores none of it.
 - **Join passes** that rejoin a room as the same person are stored in the window's storage, like the web client's.
 
 ## Reporting a problem

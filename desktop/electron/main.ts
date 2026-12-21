@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, n
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
-import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
+import { forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
 import { roomChange, StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
@@ -329,6 +329,7 @@ ipcMain.handle("plural:daemon", async (event, request: unknown) => {
   if (main === null || event.senderFrame !== main.webContents.mainFrame || !own(event.senderFrame?.url ?? "")) {
     return { status: 0, body: { error: { code: "not_allowed", message: "Only the app's own page may ask the engine." } } };
   }
+  await engineChecked;
   const reply = await forwardStarting(request);
   const begun = started.observe(request as Record<string, unknown>, reply);
   const change = roomChange(request as Record<string, unknown>, reply);
@@ -518,6 +519,7 @@ const login = new Login();
 // engine of the same version.
 const INSTALL = `curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/v${app.getVersion()}/install.sh | PLURAL_VERSION=${app.getVersion()} sh`;
 ipcMain.handle("plural:engine", async () => {
+  await engineChecked;
   const found = await engine();
   // A check that failed says nothing about the account.
   if (found.engine.installed && found.account !== null) analytics?.setAccount(found.account);
@@ -564,6 +566,8 @@ ipcMain.on("plural:track", (_event, name: unknown, properties: unknown) => {
 
 nativeTheme.on("updated", () => main?.setBackgroundColor(backgroundColor()));
 
+/** Settles once the engine that runs is this app's own: what the page asks the engine waits for it, the window does not. */
+let engineChecked: Promise<unknown> = Promise.resolve();
 // The daemon outlives the app, so after an update the one running may be the old engine: it is ended, after a yes when
 // rooms run on it, and the engine this app carries starts on the first call.
 async function replaceOldEngine(): Promise<void> {
@@ -571,7 +575,8 @@ async function replaceOldEngine(): Promise<void> {
     expected: app.getVersion(),
     confirm: async (rooms) => {
       const detail = rooms === null ? "The engine that was running is older than this app. Restarting it ends the sessions open on it." : `The engine that was running is older than this app. Restarting it ends the ${rooms} session${rooms === 1 ? "" : "s"} open on it; you can continue them afterwards.`;
-      const answer = await dialog.showMessageBox({ type: "question", message: "Plural was updated", detail, buttons: ["Restart", "Not now"], defaultId: 0, cancelId: 1 });
+      const options: Electron.MessageBoxOptions = { type: "question", message: "Plural was updated", detail, buttons: ["Restart", "Not now"], defaultId: 0, cancelId: 1 };
+      const answer = await (main && !main.isDestroyed() ? dialog.showMessageBox(main, options) : dialog.showMessageBox(options));
       return answer.response === 0;
     },
   });
@@ -583,14 +588,14 @@ app.whenReady().then(async () => {
   if (!app.isPackaged && process.platform === "darwin" && existsSync(devIcon)) app.dock?.setIcon(devIcon);
   analytics = new Analytics(join(app.getPath("userData"), "analytics.json"), app.getVersion(), analyticsAllowed(app.isPackaged), { os: process.platform, arch: process.arch });
   menu();
-  if (usesBundledHost) await replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
   // Started at login, the app only brings the engine up for the web page and waits in the menu bar:
   // no window yet, so no renderer in memory until it is opened (the tray, the dock, a shortcut).
-  if (startedAtLogin) {
-    void ensureDaemon().then((problem) => {
-      if (problem !== null) console.warn(`could not start the engine: ${problem}`);
-    });
-  } else main = createWindow();
+  if (!startedAtLogin) main = createWindow();
+  if (usesBundledHost) engineChecked = replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
+  // The engine takes longer to start than the window: it starts beside it, not once the page asks for it.
+  void engineChecked.then(() => forwardStarting({ method: "GET", path: "/v1/status" })).then((reply) => {
+    if (reply.status === 0) console.warn(`could not start the engine: ${JSON.stringify(reply.body)}`);
+  });
   tray = new PluralTray(
     (action: TrayAction) => {
       if (action.action === "mission") toPage("mission");
