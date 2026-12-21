@@ -41,7 +41,7 @@ const line = ({ at, text, detail }: PastProblem): string => `${at.toISOString().
 
 /** What is sent beside the person's own words. */
 export function details(from: { about: string; version: string; kind: string; system: string; lang: string; size: string; online: boolean; engine: Engine | null; account: Account | null }, past: readonly PastProblem[] = pastProblems()): string {
-  const engine = from.engine === null ? "unknown" : from.engine.problem !== null ? scrub(from.engine.problem) : from.engine.installed ? "ok" : "not installed";
+  const engine = from.engine === null ? "unknown" : from.engine.problem !== null ? scrub(from.engine.problem).replace(/\.$/, "") : from.engine.installed ? "ok" : "not installed";
   return [
     `Plural ${from.version}, ${from.kind}, ${from.system}`,
     `Language ${from.lang}, window ${from.size}, ${from.online ? "online" : "offline"}`,
