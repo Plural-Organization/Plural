@@ -3,13 +3,15 @@
 // works the whole setup can be skipped; the walk through the workspace (Tour) follows it either way.
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CopyIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
 import { TagGroup, Tag, Label, type Key } from "@heroui/react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { t } from "~/i18n";
 import { HEARD_FROM, setHeardFrom, track, useAnalytics, type HeardFrom } from "~/lib/analytics";
 import { cn } from "~/lib/utils";
 import type { Setup } from "~/state/setup";
 import { shell } from "~/platform";
+import { foreignProjects, OFFERED_PROJECTS, type ForeignProject } from "~/lib/foreign-agents";
 import { daemonPrompt, manualSteps } from "~/lib/install";
+import { listForeign } from "~/state/rooms";
 import { DotBackdrop } from "../dot-cut/backdrop";
 import PixelThresholdCard from "../pixel-threshold/card";
 import { Button } from "../ui/button";
@@ -17,18 +19,44 @@ import { Spinner } from "../ui/spinner";
 import { AccountCard } from "./AccountCard";
 import { AgentPicker } from "./AgentPicker";
 import { CopyBox } from "./CopyBox";
+import { ImportStep } from "./ImportStep";
 
-type Step = "welcome" | "engine" | "account" | "ai" | "done";
-const STEPS: { id: Step; label: string }[] = [
+type Step = "welcome" | "engine" | "account" | "ai" | "import" | "done";
+const ALL_STEPS: { id: Step; label: string }[] = [
   { id: "welcome", label: "Welcome" },
   { id: "engine", label: "Engine" },
   { id: "account", label: "Account" },
   { id: "ai", label: "AI" },
+  { id: "import", label: "Projects" },
   { id: "done", label: "Start" },
 ];
 
-export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish: () => void; onJoin?: () => void }) {
+/** `onFinish` is told the folders of other agents' projects the person chose to open here. */
+export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish: (projects: string[]) => void; onJoin?: () => void }) {
   const [step, setStepNow] = useState<Step>("welcome");
+  const engineReady = setup.engine?.installed === true && setup.engine.problem === null;
+  // What Claude Code and Codex left on this computer, asked once the engine can say. The step
+  // is there only when they left something.
+  const [found, setFound] = useState<ForeignProject[]>([]);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!engineReady || !shell().can.imports) return;
+    let stale = false;
+    void listForeign().then(
+      (sessions) => {
+        if (stale) return;
+        const projects = foreignProjects(sessions);
+        setFound(projects);
+        setPicked(new Set(projects.slice(0, OFFERED_PROJECTS).map((project) => project.folder)));
+      },
+      // Nothing to offer: the step is left out.
+      () => undefined,
+    );
+    return () => {
+      stale = true;
+    };
+  }, [engineReady]);
+  const STEPS = useMemo(() => ALL_STEPS.filter((item) => item.id !== "import" || found.length > 0), [found]);
   // Which way the last move went, so a step comes in from the side it lies on.
   const [back, setBack] = useState(false);
   const index = STEPS.findIndex((item) => item.id === step);
@@ -42,9 +70,8 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
   };
   const finish = () => {
     track("onboarding_step_completed", { step: "done" });
-    onFinish();
+    onFinish(found.filter((project) => picked.has(project.folder)).map((project) => project.folder));
   };
-  const engineReady = setup.engine?.installed === true && setup.engine.problem === null;
   const aiReady = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset)?.readiness.state === "ready";
   const canNext = step !== "engine" || engineReady;
 
@@ -71,7 +98,7 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
           ))}
         </ol>
         {engineReady && step !== "done" ? (
-          <Button size="xs" variant="ghost-muted" className="no-drag absolute end-[calc(100vw-env(titlebar-area-width,100vw)-env(titlebar-area-x,0px)+1rem)]" onClick={onFinish}>
+          <Button size="xs" variant="ghost-muted" className="no-drag absolute end-[calc(100vw-env(titlebar-area-width,100vw)-env(titlebar-area-x,0px)+1rem)]" onClick={() => onFinish([])}>
             {t("Skip setup")} <ArrowRightIcon />
           </Button>
         ) : null}
@@ -132,6 +159,12 @@ export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish
           {step === "ai" ? (
             <Section title="Pick the AI" note="The agent can run on an app you already pay for, an API key, or a model on this computer. You can switch any time.">
               {setup.catalog ? <AgentPicker catalog={setup.catalog} onChanged={setup.refreshCatalog} /> : <p className="text-sm text-muted-foreground">{setup.catalogError ?? t("Loading the providers…")}</p>}
+            </Section>
+          ) : null}
+
+          {step === "import" ? (
+            <Section title="Bring your projects in" note="Claude Code and Codex already worked in these folders. The ones you tick open as projects, with their sessions under them: opening a session continues it here with its history.">
+              <ImportStep projects={found} picked={picked} onPick={(folder, on) => setPicked((current) => new Set(on ? [...current, folder] : [...current].filter((item) => item !== folder)))} />
             </Section>
           ) : null}
 

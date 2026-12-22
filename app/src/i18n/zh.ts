@@ -1972,4 +1972,9 @@ export const zh: Record<string, string> = {
   "Plural on this computer is too old to start a session in its own worktree, so nothing was started. Update Plural, then run plural stop: it starts again with the new version.": "此电脑上的 Plural 版本过旧，无法在独立工作树中开始会话，因此未启动任何内容。请更新 Plural，然后运行 plural stop：它会以新版本重新启动。",
   "Discard the work": "丢弃工作",
   "The agent reviews these changes and reports what it finds. Nothing is changed.": "代理会审查这些更改并报告发现的问题。不会更改任何内容。",
+  "Bring your projects in": "导入你的项目",
+  "Claude Code and Codex already worked in these folders. The ones you tick open as projects, with their sessions under them: opening a session continues it here with its history.": "Claude Code 和 Codex 已在这些文件夹中工作过。勾选的文件夹会作为项目打开，其会话列在下面：打开会话即可带着历史在此继续。",
+  "Projects from other agents": "来自其他代理的项目",
+  "1 session": "1 个会话",
+  "{count} sessions": "{count} 个会话",
 };

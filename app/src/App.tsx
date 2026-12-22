@@ -1035,7 +1035,10 @@ export function App() {
         <Suspense fallback={<DeferredScreen />}>
         <Onboarding
           setup={setup}
-          onFinish={() => {
+          onFinish={(projects) => {
+            // Oldest first, so the project worked in last ends up on top. `listForeign` learnt their ids.
+            for (const folder of [...projects].reverse()) rememberFolder(folder);
+            if (projects.length > 0) setFolders(savedFolders());
             markOnboarded(true);
             setTouring(false);
             firstRunDone();

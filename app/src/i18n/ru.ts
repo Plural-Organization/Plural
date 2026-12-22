@@ -2026,4 +2026,9 @@ export const ru: Record<string, string> = {
   "Plural on this computer is too old to start a session in its own worktree, so nothing was started. Update Plural, then run plural stop: it starts again with the new version.": "Plural на этом компьютере слишком старый, чтобы начать сессию в своём worktree, поэтому ничего не запущено. Обновите Plural, затем выполните plural stop: он запустится заново уже новой версии.",
   "Discard the work": "Выбросить работу",
   "The agent reviews these changes and reports what it finds. Nothing is changed.": "Агент проверит эти изменения и расскажет, что нашёл. Ничего не меняется.",
+  "Bring your projects in": "Перенесите свои проекты",
+  "Claude Code and Codex already worked in these folders. The ones you tick open as projects, with their sessions under them: opening a session continues it here with its history.": "Claude Code и Codex уже работали в этих папках. Отмеченные откроются как проекты, с их сессиями внутри: открытая сессия продолжится здесь со своей историей.",
+  "Projects from other agents": "Проекты из других агентов",
+  "1 session": "1 сессия",
+  "{count} sessions": "Сессий: {count}",
 };

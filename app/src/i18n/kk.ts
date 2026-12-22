@@ -1938,4 +1938,9 @@ export const kk: Record<string, string> = {
   "Plural on this computer is too old to start a session in its own worktree, so nothing was started. Update Plural, then run plural stop: it starts again with the new version.": "Осы компьютердегі Plural сессияны өз worktree-інде бастау үшін тым ескі, сондықтан ештеңе іске қосылмады. Plural-ды жаңартып, plural stop орындаңыз: ол жаңа нұсқамен қайта іске қосылады.",
   "Discard the work": "Жұмысты жою",
   "The agent reviews these changes and reports what it finds. Nothing is changed.": "Агент осы өзгерістерді тексеріп, тапқанын айтады. Ештеңе өзгермейді.",
+  "Bring your projects in": "Жобаларыңызды әкеліңіз",
+  "Claude Code and Codex already worked in these folders. The ones you tick open as projects, with their sessions under them: opening a session continues it here with its history.": "Claude Code мен Codex осы бумаларда жұмыс істеген. Белгіленгендері жоба ретінде ашылады, сессиялары ішінде: ашылған сессия тарихымен осында жалғасады.",
+  "Projects from other agents": "Басқа агенттердің жобалары",
+  "1 session": "1 сессия",
+  "{count} sessions": "{count} сессия",
 };
