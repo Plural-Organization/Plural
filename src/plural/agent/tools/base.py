@@ -60,6 +60,8 @@ class ToolResult:
     terminate: bool = False
     # Nothing new yet from something still going on: asking again is waiting, not a circle.
     waiting: bool = False
+    # What the model is to see even when code made the call and did not look at its result.
+    aside: str = ""
     # Pictures and PDFs the model is shown beside the text; the room and its log keep the text.
     images: tuple[LlmImage, ...] = ()
 
@@ -93,6 +95,10 @@ def _discard(_text: str) -> None:
     return None
 
 
+async def no_problems(_path: Path, _before: str, _after: str) -> str:
+    return ""
+
+
 async def _forget(_path: Path, _before: bytes | None, _after: bytes) -> None:
     return None
 
@@ -111,6 +117,8 @@ class ToolCtx:
     emit: Callable[[str], None] = _discard
     # Told of each file before it is written: what it holds, and what it will.
     keep: Callable[[Path, bytes | None, bytes], Awaitable[None]] = _forget
+    # Told of each file after it is written, from what to what: says which problems that brought.
+    problems: Callable[[Path, str, str], Awaitable[str]] = no_problems
     provenance: Provenance | None = None
     cancel: asyncio.Event | None = None
     # The span of the call being run, for a tool that does traced work of its own.

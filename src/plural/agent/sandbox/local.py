@@ -89,7 +89,7 @@ def _shell() -> tuple[str, ...]:
     return (find_bash(), *SHELL_FLAGS)
 
 
-def _kill_tree(pid: int, *, force: bool) -> None:
+def kill_tree(pid: int, *, force: bool) -> None:
     """End a command and everything it started. On Unix the command leads a process group and
     the group is signalled. Windows has no such group, and its own `taskkill` ends the tree; it
     is always by force there, since a console program has no polite way to be asked."""
@@ -182,7 +182,7 @@ class LocalJob:
 
     def kill_now(self) -> None:
         if self._process.returncode is None:
-            _kill_tree(self._process.pid, force=True)
+            kill_tree(self._process.pid, force=True)
 
 
 # Background commands lead their own sessions and would outlive Plural: end them when it exits.
@@ -297,12 +297,12 @@ async def _stop_group(process: asyncio.subprocess.Process) -> None:
     """End the command and everything it started: SIGTERM to its process group, SIGKILL after a
     short grace. The command leads its own session, so a `bash -c` pipeline dies whole."""
     # In a thread: on Windows `taskkill` may take seconds, and the host's loop serves everyone.
-    await asyncio.to_thread(_kill_tree, process.pid, force=False)
+    await asyncio.to_thread(kill_tree, process.pid, force=False)
     with suppress(TimeoutError):
         await asyncio.wait_for(process.wait(), TERMINATE_GRACE_S)
     # The leader may be gone while a child that ignored SIGTERM is not: always finish the group.
     if sys.platform != "win32":
-        _kill_tree(process.pid, force=True)
+        kill_tree(process.pid, force=True)
     await process.wait()
 
 

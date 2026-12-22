@@ -292,6 +292,10 @@ On a Mac the host can pick **sandboxed commands** (`plural run --allow sandbox` 
 
 Tests, linters, builds and `git commit` mostly work. Installing packages, `git push` and tests that start a server do not: the agent then asks you to run that one command outside. Deleting what cannot be brought back still asks, and so does every command of a guest's run. Linux and Windows have no such mode yet; there the whole host can run in Docker.
 
+### Problems named right after an edit
+
+On a Mac the agent is told at once when an edit breaks the code, without running a command: TypeScript files are read by the `typescript` in the project's `node_modules`, Python files by `basedpyright` or `pyright` in its `.venv`. It hears only of errors its edit brought. The checkers run in the same sandbox as above; `PLURAL_DIAGNOSTICS=false` turns them off.
+
 ### The danger zone
 
 Hosts who tire of answering for every command a guest's prompt starts can turn on the **danger zone** with `/danger on` (`/danger off` turns it off). From then on the edits and commands a guest or a person with write access asks the agent for run on your computer without asking you, and everyone in the room sees a red *Danger zone* mark. A command can do anything your account can, so you answer for everything that runs while it is on. It does **not** open what lies outside the project: a folder outside the session, or a file the built-in protections cover, still asks you or is refused, deny rules still hold, and plan mode still refuses changes. It is never one click away (the permission menu does not offer it, and there is no command-line flag for it) and it switches off when the room restarts.

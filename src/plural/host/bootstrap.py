@@ -3,7 +3,7 @@ import json
 import os
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -12,6 +12,7 @@ import structlog
 
 from plural.agent.context.context import ContextBuilder, Environment
 from plural.agent.context.telemetry import RequestDump
+from plural.agent.diagnostics import Diagnostics
 from plural.agent.loop.loop import AgentLoop, LoopLimits
 from plural.agent.mcp import BROWSER_IDLE_S, BROWSER_SERVER, McpHub, browser_spec
 from plural.agent.providers.base import LLMProvider
@@ -167,6 +168,8 @@ class Host:
     room_questions: RoomQuestions | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
+    # The checkers that read what the agent edits; None where they cannot be kept in a box.
+    diagnostics: Diagnostics | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
     displaced: asyncio.Event = field(default_factory=asyncio.Event)
     # Said once the relay has taken this host in, for whoever must not look for it before.
@@ -280,6 +283,8 @@ class Host:
         await self.agent_run.close()
         if self.code_mode is not None:
             await self.code_mode.close()
+        if self.diagnostics is not None:
+            await self.diagnostics.close()
         await self.store.close()
         if self.lock is not None:
             self.lock.release()
@@ -436,6 +441,10 @@ async def _assemble(
     )
     read_login_path()
     box = await asyncio.to_thread(build_box, workspace.root)
+    # A checker runs the project's own code, so only in the box.
+    diagnostics = (
+        Diagnostics(workspace.root, box) if box is not None and settings.diagnostics else None
+    )
     shells = Shells()
     shells.on_change = lambda: inbox.put(ShellsChanged())
     tools = builtin_tools(shells)
@@ -581,6 +590,15 @@ async def _assemble(
         locks=locks,
         prompt_id=lambda: None if (run := actor.state.run) is None else run.prompt_id,
     )
+    tool_ctx = ToolCtx(
+        workspace=workspace,
+        backend=LocalBackend(),
+        box=None if box is None else LocalBackend(box),
+        locks=locks,
+        keep=undo.keep,
+    )
+    if diagnostics is not None:
+        tool_ctx = replace(tool_ctx, problems=diagnostics.after_edit)
     loop = AgentLoop(
         provider=agent,
         helper=helper.provider if helper else None,
@@ -596,13 +614,7 @@ async def _assemble(
             org=Briefs(org_context, channel_chat) if org_context is not None else None,
             tool_rules=tools.guidelines(),
         ),
-        tool_ctx=ToolCtx(
-            workspace=workspace,
-            backend=LocalBackend(),
-            box=None if box is None else LocalBackend(box),
-            locks=locks,
-            keep=undo.keep,
-        ),
+        tool_ctx=tool_ctx,
         ids=ids,
         hooks=plugins,
         dump=RequestDump(state_dir / "logs" / "requests" / room)
@@ -798,6 +810,7 @@ async def _assemble(
         handover=handover_desk,
         mcp=mcp,
         code_mode=code_mode,
+        diagnostics=diagnostics,
         web_search=web_search,
         import_url=import_url,
         chat_link=chat_link,
