@@ -37,7 +37,7 @@ from plural.storage.sessions import (
     read_session,
     session_path,
 )
-from plural.storage.workspace_files import NotShown, read_in
+from plural.storage.workspace_files import NotShown, read_in, write_in
 
 MAX_SESSIONS_LISTED = 50
 # The agent each room last ran on, so a session continued later comes back with it. No keys.
@@ -135,12 +135,30 @@ class Operations:
         try:
             shown = await asyncio.to_thread(read_in, Path(workspace), path)
         except NotShown as refused:
-            status = {"no_file": 404, "several_files": 409, "protected": 403}.get(refused.code, 400)
-            extra = {"matches": list(refused.matches)} if refused.matches else {}
-            raise Problem(status, refused.code, str(refused), **extra) from None
+            raise _not_shown(refused) from None
         except OSError:
             raise Problem(404, "no_file", "the file could not be read") from None
-        return {"path": shown.path, "text": shown.text, "truncated": shown.truncated}
+        return {
+            "path": shown.path,
+            "text": shown.text,
+            "truncated": shown.truncated,
+            "version": shown.version,
+        }
+
+    async def save_workspace_file(
+        self, room: str, path: str, text: str, version: str
+    ) -> dict[str, object]:
+        """What the host made of a file `workspace_file` showed, unless it changed since."""
+        workspace = await self.workspace_of(room)
+        if workspace is None:
+            raise Problem(404, "no_session", "this computer has no such session")
+        try:
+            saved = await asyncio.to_thread(write_in, Path(workspace), path, text, version)
+        except NotShown as refused:
+            raise _not_shown(refused) from None
+        except OSError:
+            raise Problem(409, "not_written", "the file could not be written") from None
+        return {"version": saved}
 
     async def sessions(
         self,
@@ -575,6 +593,12 @@ class Operations:
         finally:
             if temporary is not None and os.path.exists(temporary):
                 os.unlink(temporary)
+
+
+def _not_shown(refused: NotShown) -> Problem:
+    status = {"no_file": 404, "several_files": 409, "file_changed": 409, "protected": 403}
+    extra = {"matches": list(refused.matches)} if refused.matches else {}
+    return Problem(status.get(refused.code, 400), refused.code, str(refused), **extra)
 
 
 def _room_choice(raw: object) -> Choice:

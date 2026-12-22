@@ -161,6 +161,8 @@ export const ROUTES: readonly Route[] = [
   route("DELETE", "/v1/sessions/{id}/worktree", 2 * MINUTES),
   // `?path=` a file of the session's folder; the daemon refuses one outside it.
   { ...route("GET", "/v1/sessions/{id}/file"), query: /^\?path=[A-Za-z0-9_.~%!*'()-]{1,2048}$/ },
+  // The file back after its host changed it: at most 512 KB is shown to change, and JSON escapes add to that.
+  { ...route("PUT", "/v1/sessions/{id}/file"), maxBytes: 2 * 1024 * 1024 },
   // `?folder=` names a folder chosen here by its id, for all the sessions that worked in it.
   { ...route("GET", "/v1/imports", 60 * SECONDS), query: /^\?folder=f_[A-Za-z0-9_-]{1,32}$/ },
   route("POST", "/v1/imports/{id}/open", 3 * MINUTES),

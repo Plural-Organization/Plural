@@ -2031,4 +2031,10 @@ export const ru: Record<string, string> = {
   "Projects from other agents": "Проекты из других агентов",
   "1 session": "1 сессия",
   "{count} sessions": "Сессий: {count}",
+  "Text of {path}": "Текст {path}",
+  "{path} cannot be changed here. Open it in your editor.": "{path} нельзя изменить здесь. Откройте его в редакторе.",
+  "The file changed after you opened it, perhaps by the agent. Your changes are not saved.": "Файл изменился после того, как вы его открыли: возможно, его поправил агент. Ваши правки не сохранены.",
+  "Drop mine, show the new one": "Отбросить мои, показать новый",
+  "Replace it with mine": "Заменить моим",
+  "This computer could not write that file. Check that it is not read-only.": "Не удалось записать файл. Проверьте, что он не только для чтения.",
 };
