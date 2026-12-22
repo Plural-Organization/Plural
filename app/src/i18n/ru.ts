@@ -803,6 +803,7 @@ export const ru: Record<string, string> = {
   "Done.": "Готово.",
   "That did not work.": "Не получилось.",
   "Sign in again": "Войти заново",
+  "Your sign-in to this session has expired. Open the session again.": "Вход в эту сессию истёк. Откройте её заново.",
   "Install it from a terminal with the command shown.": "Установите из терминала показанной командой.",
   "Install": "Установить",
   "Off. A session warns you only when it has its own budget.": "Выключено. Сессия предупредит, только если у неё есть свой бюджет.",

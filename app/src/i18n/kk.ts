@@ -815,6 +815,7 @@ export const kk: Record<string, string> = {
   "Done.": "Дайын.",
   "That did not work.": "Болмады.",
   "Sign in again": "Қайта кіру",
+  "Your sign-in to this session has expired. Open the session again.": "Бұл сессияға кіру мерзімі өтті. Оны қайта ашыңыз.",
   "Install it from a terminal with the command shown.": "Көрсетілген пәрменмен терминалдан орнатыңыз.",
   "Install": "Орнату",
   "Off. A session warns you only when it has its own budget.": "Өшірулі. Сессия өз бюджеті болғанда ғана ескертеді.",

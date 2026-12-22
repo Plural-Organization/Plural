@@ -15,7 +15,7 @@ from plural.protocol.models import (
     Role,
     SessionState,
 )
-from plural.security.tokens import InvalidToken, TokenSigner, TokenVerifier
+from plural.security.tokens import ExpiredToken, InvalidToken, TokenSigner, TokenVerifier
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,12 +129,23 @@ class Gateway:
         return token
 
     def identify(
-        self, token: str, state: SessionState, *, device: str | None = None
+        self,
+        token: str,
+        state: SessionState,
+        *,
+        device: str | None = None,
+        bound: str | None = None,
     ) -> Participant:
-        """`device`: the key this connection proved it holds, if any."""
+        """`device`: the key this connection proved it holds, if any. `bound`: who it was let in
+        as. A token that ran out still names that person there: the connection is sent a fresh one
+        in any case, and after the computer slept a command can come before it."""
         try:
             claims = self._signer.verifier.verify(token, now=self._clock.now())
             person = claims.participant
+        except ExpiredToken as error:
+            if bound is None or error.claims.participant != bound:
+                raise Unauthorized(str(error)) from error
+            claims, person = error.claims, bound
         except InvalidToken as error:
             claims, person = self._identify_before(token, error)
         if claims.device is not None and claims.device != device:

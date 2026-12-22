@@ -815,6 +815,7 @@ export const zh: Record<string, string> = {
   "Done.": "完成。",
   "That did not work.": "操作未成功。",
   "Sign in again": "重新登录",
+  "Your sign-in to this session has expired. Open the session again.": "此会话的登录已过期。请重新打开会话。",
   "Install it from a terminal with the command shown.": "请在终端中用所示命令安装。",
   "Install": "安装",
   "Off. A session warns you only when it has its own budget.": "已关闭。只有设置了自身预算的会话才会提醒你。",

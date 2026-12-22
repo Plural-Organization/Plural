@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Callable, Coroutine, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path, PurePath
 
@@ -137,6 +137,7 @@ from plural.host.policy_gate import HostPolicyGate
 from plural.host.preview import PreviewProxy
 from plural.host.publisher import Publisher
 from plural.host.room_questions import PLURAL_PEER, RoomQuestions
+from plural.host.system import wait_until
 from plural.host.transport.base import Connection
 from plural.host.undo import FileUndo
 from plural.protocol.codec import ProtocolError, decode_command
@@ -788,7 +789,7 @@ class SessionActor:
 
     async def _renew_tokens_loop(self, every_s: float) -> None:
         while True:
-            await asyncio.sleep(every_s)
+            await wait_until(self._clock, self._clock.now() + timedelta(seconds=every_s))
             self._inbox.put(RenewTokens())
 
     async def _sync_background(self) -> None:
@@ -1860,10 +1861,10 @@ class SessionActor:
         if token is None:
             raise Unauthorized("token required")
         device = self._devices.get(connection.id)
-        participant = self._gateway.identify(
-            token, self._state, device=device[1] if device else None
-        )
         bound = self._publisher.participant_of(connection)
+        participant = self._gateway.identify(
+            token, self._state, device=device[1] if device else None, bound=bound
+        )
         if bound is None:
             raise Unauthorized("this connection has not joined the session, reconnect")
         if bound != participant.id:

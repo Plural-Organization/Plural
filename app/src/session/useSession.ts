@@ -20,6 +20,7 @@ import {
   type Tone,
 } from "@plural/client";
 import { alertMention, alertNotice, flagTitle } from "../lib/alert";
+import { t } from "../i18n";
 import { notify } from "../state/preferences";
 import { clientInfo, shell } from "../platform";
 import { forgetRoom, rememberRoom } from "../lib/saved";
@@ -354,7 +355,12 @@ export class SessionStore {
     this.client
       .send(command)
       .then(() => trackCommand(command, projection))
-      .catch((error: unknown) => this.notify("danger", messageOf(error)));
+      .catch((error: unknown) => {
+        const text = messageOf(error);
+        // Every command is refused from then on: said once, at the end, with no count.
+        if (isExpired(error)) this.update({ feed: { ...this.view.feed, items: this.view.feed.items.filter((item) => item.kind !== "notice" || item.text !== text) } });
+        this.notify("danger", text);
+      });
   };
 
   readonly request = (command: Command): Promise<void> => {
@@ -538,7 +544,11 @@ function firstReply(room: string): boolean {
   return firstOf(REPLIED, room);
 }
 
+/** The host no longer takes this connection's token. A host from 0.4.15 on renews it in time; an older one may not. */
+const isExpired = (error: unknown): boolean => error instanceof CommandRejected && error.error.code === "unauthorized" && error.error.message === "token expired";
+
 function messageOf(error: unknown): string {
+  if (isExpired(error)) return t("Your sign-in to this session has expired. Open the session again.");
   if (error instanceof CommandRejected) {
     // An older host does not know a newer command and answers with its validation dump.
     if (error.error.code === "invalid" && error.error.message.includes("does not match any of the expected tags")) {

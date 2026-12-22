@@ -6,6 +6,7 @@ import { alertNotice, flagTitle } from "../src/lib/alert.ts";
 import { track } from "../src/lib/analytics.ts";
 import { forgetParked, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
 
+vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
 vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn(), flagTitle: vi.fn() }));
 vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn() }));
 vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));
@@ -181,4 +182,19 @@ test("a person's own address is the room's with their token", () => {
   } finally {
     close();
   }
+});
+
+test("a session whose sign-in ran out says so once, however many commands it refuses", async () => {
+  const { store, close, send } = offline();
+  send.mockRejectedValue(new CommandRejected({ code: "unauthorized", message: "token expired" }));
+  for (let count = 0; count < 3; count += 1) {
+    store.send({ type: "run.abort" });
+    store.notify("dim", `between ${count}`);
+  }
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+  await Promise.resolve();
+  const said = () => store.snapshot().feed.items.filter((item) => item.kind === "notice" && item.tone === "danger");
+  expect(said()).toMatchObject([{ text: "Your sign-in to this session has expired. Open the session again." }]);
+  await expect(store.request({ type: "run.abort" })).rejects.toThrow("Open the session again");
+  close();
 });

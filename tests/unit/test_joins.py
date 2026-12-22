@@ -7,12 +7,14 @@ from plural.core.errors import Conflict, NotFound, Unauthorized
 from plural.core.state import reduce
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.invites import InviteBook, RoomAddress, RoomLink, kept_watching
+from plural.host.system import wait_until
 from plural.protocol.commands import ClientInfo, SessionHello
 from plural.protocol.events import ChatPosted, Event, EventRecord, JoinRequested, JoinResolved
 from plural.protocol.models import (
     HOST_PARTICIPANT_ID,
     AdmissionMode,
     JoinDecision,
+    Participant,
     Role,
     SessionState,
 )
@@ -22,8 +24,11 @@ NOW = datetime(2026, 10, 28, 12, 0, tzinfo=UTC)
 
 
 class Clock:
+    def __init__(self) -> None:
+        self.at = NOW
+
     def now(self) -> datetime:
-        return NOW
+        return self.at
 
 
 class Ids:
@@ -118,7 +123,7 @@ def test_the_room_link_names_its_code_and_can_be_replaced() -> None:
     assert len(link.code) >= 20
 
 
-def gateway() -> Gateway:
+def gateway(clock: Clock | None = None) -> Gateway:
     ids = Ids()
     return Gateway(
         room="r_1",
@@ -130,7 +135,7 @@ def gateway() -> Gateway:
         invites=InviteBook(clock=Clock(), address=ADDRESS),
         link=RoomLink(code="CODE-1", address=ADDRESS),
         ids=ids,
-        clock=Clock(),
+        clock=clock or Clock(),
         token_ttl_s=3600,
     )
 
@@ -241,3 +246,39 @@ def test_a_waiting_request_remembers_when_it_came() -> None:
         SessionState(), request_id="j_1", name="Dana", client="web 0.2.2", now=later, limit=5
     )
     assert asked.request.requested_at == later
+
+
+def test_a_token_that_ran_out_still_works_on_the_connection_it_let_in() -> None:
+    clock = Clock()
+    doors = gateway(clock)
+    alia = Participant(id="p_alia", name="Alia", role=Role.PARTICIPANT)
+    state = SessionState(participants={alia.id: alia})
+    token, device_token = doors.issue(alia), doors.issue(alia, device="key")
+    clock.at = NOW + timedelta(days=1)
+    assert doors.identify(token, state, bound="p_alia") == alia
+    # Not for coming in, not for someone else, not away from its device, not after a removal.
+    for bound in (None, "p_other"):
+        with pytest.raises(Unauthorized, match="token expired"):
+            doors.identify(token, state, bound=bound)
+    with pytest.raises(Unauthorized, match="only from its device"):
+        doors.identify(device_token, state, bound="p_alia")
+    with pytest.raises(Unauthorized, match="access revoked"):
+        doors.identify(token, SessionState(), bound="p_alia")
+    with pytest.raises(Unauthorized, match="forged"):
+        gateway(clock).identify(token, state, bound="p_alia")
+
+
+async def test_a_wait_ends_by_the_clock_though_the_computer_slept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = Clock()
+    waits: list[float] = []
+
+    async def asleep(seconds: float) -> None:
+        # The lid was closed for a night during the second short wait.
+        waits.append(seconds)
+        clock.at += timedelta(seconds=seconds) if len(waits) < 2 else timedelta(hours=13)
+
+    monkeypatch.setattr("plural.host.system.asyncio.sleep", asleep)
+    await wait_until(clock, NOW + timedelta(hours=12))
+    assert waits == [15.0, 15.0]

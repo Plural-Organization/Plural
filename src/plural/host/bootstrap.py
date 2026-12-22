@@ -4,7 +4,7 @@ import os
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -96,7 +96,7 @@ from plural.host.publisher import Publisher
 from plural.host.repo import git_branch
 from plural.host.room_questions import RoomQuestions
 from plural.host.routing import build_helper
-from plural.host.system import SystemClock, UlidGenerator
+from plural.host.system import SystemClock, UlidGenerator, wait_until
 from plural.host.transport.direct import DirectTransport
 from plural.host.transport.relay_link import RelayLink
 from plural.host.transport.relay_switch import RelaySwitch
@@ -261,8 +261,9 @@ class Host:
     async def _renew_host_token(self) -> None:
         """The host's links carry a token that runs out like any other; whoever wrote them down
         (the running-room file, the daemon) is told the new ones."""
+        clock = SystemClock()
         while True:
-            await asyncio.sleep(self.renew_every_s)
+            await wait_until(clock, clock.now() + timedelta(seconds=self.renew_every_s))
             self.host_token = self.renew_host_token()
             if self.moved is not None:
                 self.moved()
