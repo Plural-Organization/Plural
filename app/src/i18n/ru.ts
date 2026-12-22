@@ -721,6 +721,7 @@ export const ru: Record<string, string> = {
   "ask before changes": "спрашивать перед правками",
   "sandboxed commands": "команды в песочнице",
   "It would run outside the sandbox: with the network, and with all your account can reach.": "Выполнится вне песочницы: с сетью и со всем, к чему есть доступ у вашей учётной записи.",
+  "in the background": "в фоне",
   "auto mode": "авторежим",
   "danger mode": "опасный режим",
   "every message": "каждое сообщение",

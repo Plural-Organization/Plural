@@ -733,6 +733,7 @@ export const zh: Record<string, string> = {
   "ask before changes": "更改前询问",
   "sandboxed commands": "沙盒中运行命令",
   "It would run outside the sandbox: with the network, and with all your account can reach.": "将在沙盒外运行：可联网，并可访问你的账户能访问的一切。",
+  "in the background": "在后台",
   "auto mode": "自动模式",
   "danger mode": "危险模式",
   "every message": "每条消息",

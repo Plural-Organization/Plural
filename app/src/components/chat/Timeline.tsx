@@ -854,7 +854,9 @@ const SubAgentRow = memo(function SubAgentRow({ item }: { item: Item<"tool"> }) 
   const report = footer ? item.output.slice(0, footer.index).trim() : item.output.trim();
   const calls = footer ? Number(footer[2]) : steps.length;
   const tokens = footer ? Number(footer[3]) : 0;
-  const mood = item.status === "running" ? "working" : item.status === "failed" ? "failed" : "done";
+  // The call is over, the work is not: its report comes later as a message of its own.
+  const away = footer === null && /^\[ag_\d+ works in the background/.test(item.output);
+  const mood = item.status === "running" ? "working" : item.status === "failed" ? "failed" : away ? "idle" : "done";
   return (
     <div className="teammate-row flex min-w-0 items-start gap-2.5">
       <span className="mt-0.5 shrink-0">
@@ -869,7 +871,9 @@ const SubAgentRow = memo(function SubAgentRow({ item }: { item: Item<"tool"> }) 
               ? t("working")
               : item.status === "failed"
                 ? t("did not finish")
-                : `${t("done · {count} {count:step|steps}", { count: calls })}${tokens ? ` · ${t("{tokens} tokens", { tokens: tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens })}` : ""}`}
+                : away
+                  ? t("in the background")
+                  : `${t("done · {count} {count:step|steps}", { count: calls })}${tokens ? ` · ${t("{tokens} tokens", { tokens: tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens })}` : ""}`}
           </span>
         </div>
         <p className="line-clamp-2 border-s-2 border-foreground/10 ps-2.5 text-xs leading-relaxed text-muted-foreground" title={task}>
