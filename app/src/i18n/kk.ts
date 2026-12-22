@@ -737,7 +737,7 @@ export const kk: Record<string, string> = {
   "Remove the pasted text": "Қойылған мәтінді алып тастау",
   "Queued messages": "Кезектегі хабарламалар",
   "Queued": "Кезекте",
-  "sent to the agent when it is free": "агент босағанда жіберіледі",
+  "the agent reads them after its current step": "агент оларды ағымдағы қадамнан кейін оқиды",
   "Edit before it is sent": "Жібермес бұрын өзгерту",
   "Edit the queued message": "Кезектегі хабарламаны өзгерту",
   "Remove from the queue": "Кезектен алып тастау",

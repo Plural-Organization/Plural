@@ -737,7 +737,7 @@ export const zh: Record<string, string> = {
   "Remove the pasted text": "移除粘贴的文本",
   "Queued messages": "排队中的消息",
   "Queued": "排队中",
-  "sent to the agent when it is free": "代理空闲时发送",
+  "the agent reads them after its current step": "代理完成当前步骤后阅读",
   "Edit before it is sent": "发送前编辑",
   "Edit the queued message": "编辑排队的消息",
   "Remove from the queue": "从队列中移除",
