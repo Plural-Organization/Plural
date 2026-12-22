@@ -1285,6 +1285,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           onWidth={setDetailsWidth}
           changes={changes}
           onOpenDiff={openDiff}
+          onSessionEnded={onStop}
           onHandover={setHanding}
         />
       ) : null}

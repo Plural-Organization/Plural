@@ -95,6 +95,8 @@ class StartRoom(Placed, RelayUse):
     # A room that stays on this computer: no relay, a link only this computer reaches. For the apps
     # on this computer (a helper's private worker), never for a page.
     local: bool = False
+    # A git worktree of its own, on a branch cut from what the folder has checked out (ADR 0044).
+    worktree: bool = False
 
     @model_validator(mode="after")
     def _local_stays_private(self) -> Self:
@@ -242,9 +244,10 @@ class Daemon:
         linked = linked_account(self._accounts)
         # `audience`: this daemon takes `audience` and `organization` when it starts a room;
         # `continues`: when it continues a saved session or another agent's too. An older one
-        # ignores them, which would open a room meant to be restricted.
+        # ignores them, which would open a room meant to be restricted. `worktrees`: it starts
+        # a room in a worktree of its own when asked; an older one would start it in the folder.
         body = {"daemon": True, "version": __version__, "linked": linked is not None}
-        return JSONResponse({**body, "audience": True, "continues": True})
+        return JSONResponse({**body, "audience": True, "continues": True, "worktrees": True})
 
     async def account(self, request: Request) -> Response:
         if is_local(request.scope):
@@ -310,6 +313,7 @@ class Daemon:
             relay_on_request=body.relay_on_request,
             local=body.local,
             channel=body.channel,
+            worktree=body.worktree,
         )
         return JSONResponse(room, 201)
 
@@ -537,6 +541,18 @@ class Daemon:
         await self._operations.delete_session(str(request.path_params["room"]))
         return Response(status_code=204)
 
+    async def session_worktree(self, request: Request) -> Response:
+        """How far a session's worktree is from its base; POST merges it, DELETE discards it.
+        They change the person's repository: for the apps on this computer only."""
+        _require_local(request)
+        room = str(request.path_params["room"])
+        if request.method == "POST":
+            return JSONResponse(await self._operations.merge_worktree(room))
+        if request.method == "DELETE":
+            await self._operations.discard_worktree(room)
+            return Response(status_code=204)
+        return JSONResponse(await self._operations.worktree(room))
+
     async def session_file(self, request: Request) -> Response:
         """`?path=` a file of the session's folder, as text, for the app to show."""
         _require_local(request)
@@ -682,6 +698,11 @@ def create_app(
             Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
             Route("/v1/sessions/{room}/file", _guarded(daemon.session_file)),
+            Route(
+                "/v1/sessions/{room}/worktree",
+                _guarded(daemon.session_worktree),
+                methods=["GET", "POST", "DELETE"],
+            ),
             Route("/v1/imports", _guarded(daemon.list_imports)),
             Route("/v1/imports/{session}/open", _guarded(daemon.open_import), methods=["POST"]),
             Route("/v1/rooms", _guarded(daemon.list_rooms)),

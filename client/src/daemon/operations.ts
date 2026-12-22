@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom, WorktreeStanding } from "./types";
 
 type Continued = Pick<RoomOptions, "channel" | "audience" | "organization" | "relayOnRequest">;
 
@@ -57,9 +57,9 @@ export function createDaemon(transport: DaemonTransport) {
   async function status(): Promise<DaemonStatus | null> {
     try {
       const reply = await transport.send({ method: "GET", path: "/v1/status" });
-      const body = reply.body as { daemon?: boolean; version?: string; linked?: boolean; audience?: boolean; continues?: boolean } | undefined;
+      const body = reply.body as { daemon?: boolean; version?: string; linked?: boolean; audience?: boolean; continues?: boolean; worktrees?: boolean } | undefined;
       if (reply.status !== 200 || body?.daemon !== true) return null;
-      return { version: body.version ?? "", linked: body.linked === true, ...(body.audience === true ? { audience: true } : {}), ...(body.continues === true ? { continues: true } : {}) };
+      return { version: body.version ?? "", linked: body.linked === true, ...(body.audience === true ? { audience: true } : {}), ...(body.continues === true ? { continues: true } : {}), ...(body.worktrees === true ? { worktrees: true } : {}) };
     } catch {
       return null;
     }
@@ -102,9 +102,11 @@ export function createDaemon(transport: DaemonTransport) {
 
     async startRoom(folder: string, title: string, options: RoomOptions = {}): Promise<StartedRoom> {
       if (options.channel !== undefined) await requireSharing();
+      // An older daemon would drop the field and let the agent work in the person's own checkout.
+      if (options.worktree === true && (await status())?.worktrees !== true) throw new DaemonError(426, "no_worktrees", "Plural on this computer is too old to start a session in a worktree.");
       // An older daemon would drop the field and show the room to everyone: refused before it starts.
       if (options.audience !== undefined && options.audience !== "open" && (await status())?.audience !== true) throw new DaemonError(426, "host_too_old", "Plural on this computer is too old to limit who sees a room.");
-      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }) };
+      const body = { folder, title: title.trim() === "" ? null : title.trim(), ...(options.agent === undefined ? {} : { agent: options.agent }), ...(options.relayOnRequest === true ? { relay_on_request: true } : {}), ...(options.local === true ? { local: true } : {}), ...(options.channel === undefined ? {} : { visibility: "shared", channel: options.channel }), ...(options.audience === undefined ? {} : { audience: options.audience }), ...(options.organization === undefined ? {} : { organization: options.organization }), ...(options.worktree === true ? { worktree: true } : {}) };
       return call<StartedRoom>("POST", "/v1/rooms", body);
     },
 
@@ -137,6 +139,12 @@ export function createDaemon(transport: DaemonTransport) {
 
     /** Removes a saved session and its history (the app's socket only). */
     deleteSession: (id: string) => call<void>("DELETE", session(id)),
+    /** How far a session's worktree is from its base (the app's socket only, like the two below). */
+    worktree: (id: string) => call<WorktreeStanding>("GET", `${session(id)}/worktree`),
+    /** Commits what the session left and merges its branch into the base. The session goes on. */
+    mergeWorktree: (id: string) => call<{ merged: number; base: string }>("POST", `${session(id)}/worktree`),
+    /** Throws the session's work away with its worktree and branch, and stops it. */
+    discardWorktree: (id: string) => call<void>("DELETE", `${session(id)}/worktree`),
     /** A text file of the folder a session works in. */
     sessionFile: (id: string, path: string) => call<{ path: string; text: string; truncated: boolean }>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
 

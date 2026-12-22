@@ -155,6 +155,10 @@ export const ROUTES: readonly Route[] = [
   route("GET", "/v1/sessions"),
   route("DELETE", "/v1/sessions/{id}"),
   route("POST", "/v1/sessions/{id}/resume", 3 * MINUTES),
+  // A session's worktree: how far it is from its base, merged into it, or discarded (ADR 0044).
+  route("GET", "/v1/sessions/{id}/worktree"),
+  route("POST", "/v1/sessions/{id}/worktree", 2 * MINUTES),
+  route("DELETE", "/v1/sessions/{id}/worktree", 2 * MINUTES),
   // `?path=` a file of the session's folder; the daemon refuses one outside it.
   { ...route("GET", "/v1/sessions/{id}/file"), query: /^\?path=[A-Za-z0-9_.~%!*'()-]{1,2048}$/ },
   // `?folder=` names a folder chosen here by its id, for all the sessions that worked in it.

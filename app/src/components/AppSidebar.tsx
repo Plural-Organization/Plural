@@ -6,11 +6,11 @@ import { foreignAgent } from "~/lib/foreign-agents";
 import { Spinner } from "./ui/spinner";
 import { Skeleton } from "./ui/skeleton";
 import { t } from "~/i18n";
-import { ChevronRightIcon, DoorOpenIcon, EllipsisIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PlusIcon, SquarePenIcon, GitBranchIcon } from "lucide-react";
+import { ChevronRightIcon, DoorOpenIcon, EllipsisIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PlusIcon, SquarePenIcon, GitBranchIcon, GitBranchPlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useShortcutKeys } from "~/state/shortcuts";
-import { shell, ago, folderName } from "~/platform";
+import { shell, ago, folderName, type Worktree } from "~/platform";
 import { LogoMark } from "./LogoMark";
 import { NAV_LABEL, NAV_ROW, SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
 import { GithubMark } from "./CloneDialog";
@@ -33,8 +33,12 @@ export interface Thread {
   source?: ForeignSession["source"];
   /** The agent that picks another agent's session up here: the one chosen now. */
   continuesWith?: string | null;
+  /** It works in a git worktree of its own. */
+  worktree?: Worktree;
 }
 
+
+const PROJECT_ACTION = "opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100";
 
 export interface Project {
   folder: string;
@@ -48,7 +52,8 @@ interface AppSidebarProps {
   onWidth: (width: number) => void;
   onOpenFolder: () => void;
   onClone: () => void;
-  onNewSession: (folder: string) => void;
+  /** With `worktree`, the session works in a git worktree of its own, cut from the folder's repository. */
+  onNewSession: (folder: string, worktree?: boolean) => void;
   onOpen: (folder: string, room: string) => void;
   onStop: (room: string) => void;
   onDelete: (room: string) => void;
@@ -184,7 +189,12 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onC
                   <FolderIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
                   <span className="min-w-0 truncate font-medium">{folderName(project.folder)}</span>
                 </button>
-                <Button size="icon-xs" variant="ghost" className="me-1 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100" title={t("New session here")} aria-label={t("New session here")} onClick={() => onNewSession(project.folder)}>
+                {shell().can.git ? (
+                  <Button size="icon-xs" variant="ghost" className={PROJECT_ACTION} title={t("New session in its own worktree")} aria-label={t("New session in its own worktree")} onClick={() => onNewSession(project.folder, true)}>
+                    <GitBranchPlusIcon />
+                  </Button>
+                ) : null}
+                <Button size="icon-xs" variant="ghost" className={cn(PROJECT_ACTION, "me-1")} title={t("New session here")} aria-label={t("New session here")} onClick={() => onNewSession(project.folder)}>
                   <PlusIcon />
                 </Button>
               </div>
@@ -309,6 +319,11 @@ export function ThreadRow({ thread, depth, active, branches, open, onToggle, onO
           <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-sidebar-muted-foreground tabular-nums" title={branches === 1 ? t("1 branch") : t("{count} branches", { count: branches })}>
             <GitBranchIcon className="size-3" />
             {branches}
+          </span>
+        ) : null}
+        {thread.worktree !== undefined ? (
+          <span className="inline-flex shrink-0 text-sidebar-muted-foreground" title={t("In its own worktree: {branch}, from {base}", { branch: thread.worktree.branch, base: thread.worktree.base })}>
+            <GitBranchPlusIcon className="size-3" aria-label={t("In its own worktree")} />
           </span>
         ) : null}
         {thread.starting ? (

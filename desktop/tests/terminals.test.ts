@@ -252,6 +252,8 @@ test("what a call to the engine says about rooms", () => {
   assert.deepEqual(roomChange({ method: "POST", path: "/v1/sessions/r_1/resume" }, { status: 200, body: { room: "r_1" } }), { kind: "started", room: "r_1" });
   assert.deepEqual(roomChange({ method: "DELETE", path: "/v1/rooms/r%5F1" }, { status: 204, body: undefined }), { kind: "stopped", room: "r_1" });
   assert.deepEqual(roomChange({ method: "DELETE", path: "/v1/sessions/r_1" }, { status: 204, body: undefined }), { kind: "deleted", room: "r_1" });
+  assert.deepEqual(roomChange({ method: "DELETE", path: "/v1/sessions/r_1/worktree" }, { status: 204, body: undefined }), { kind: "deleted", room: "r_1" });
+  assert.equal(roomChange({ method: "POST", path: "/v1/sessions/r_1/worktree" }, { status: 200, body: { merged: 1, base: "main" } }), null);
   assert.deepEqual(roomChange({ method: "GET", path: "/v1/rooms" }, { status: 200, body: { rooms: [{ room: "r_1" }] } }), { kind: "running", rooms: ["r_1"] });
   // An engine that does not answer says nothing about its rooms.
   assert.equal(roomChange({ method: "GET", path: "/v1/rooms" }, { status: 0, body: { error: {} } }), null);

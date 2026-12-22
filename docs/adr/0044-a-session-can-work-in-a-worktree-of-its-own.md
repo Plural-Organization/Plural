@@ -1,0 +1,31 @@
+# ADR 0044: a session can work in a git worktree of its own
+
+Status: accepted
+
+## Context
+
+Every session works in the folder the person opened. Two sessions in one repository write into the same checkout: one agent's half-done change breaks the other's tests, and the person cannot use the folder while an agent is in it. The usual answer in tools of this kind is a git worktree per task.
+
+## Decision
+
+- **Asked for, not the default.** A new session takes a worktree when it is started with `worktree: true` (`POST /v1/rooms`). A session started the old way works in the folder as before.
+- **The daemon makes it, before the host starts.** `git worktree add -b plural/<8 hex> <state>/worktrees/<repo>-<8 hex> HEAD`, from what the repository has checked out. The host is started with that folder as its workspace and knows nothing of worktrees: tools, policy and the changes panel work as in any folder. A folder inside a repository opens the same folder inside the worktree.
+- **A note beside the worktree says where it came from** (`<state>/worktrees/<name>.json`: repository, branch, base, folder inside). A session is in a worktree when its workspace is under `<state>/worktrees/` and has a note. No list of rooms is kept, so a session resumed, forked or started from a terminal in that folder is recognised the same way.
+- **Lists name both folders.** A room and a saved session keep `project` as the folder they work in, and add `worktree` (`branch`, `base`, `repo` named like a project). The app lists the session under the repository.
+- **Merging is the person's act** (`POST /v1/sessions/{room}/worktree`). What the agent left uncommitted is committed on the session's branch, without the repository's hooks. Then the branch is merged into the base, which the repository must have checked out. A merge that does not go through is aborted: the person's folder is as it was, and the reason is told. The session goes on in its worktree.
+- **Discarding is the person's act too** (`DELETE`): the host is stopped, the worktree and its branch removed. The chat stays until the session is deleted.
+- **Deleting a session never deletes work.** Its worktree is cleared away only when nothing in it is unmerged. Otherwise the folder and the branch stay.
+- **Only the apps on this computer** may read a worktree's standing, merge or discard: they change the person's repository. An older daemon would ignore `worktree` and put the agent in the person's checkout, so the daemon says `worktrees: true` in its status and the client refuses without it.
+
+## Consequences
+
+- Sessions in one repository no longer step on each other, and the person's checkout stays theirs.
+- A worktree has no `node_modules`, virtual environment or untracked `.env`: the agent installs what it needs, like in a fresh clone. Copying such files in is left for later.
+- The changes panel shows what is not committed in the worktree. Work the agent committed shows as commits ahead of the base, not as a diff against it yet.
+- A base that was a bare commit (detached HEAD) cannot be merged into from the app.
+
+## Alternatives
+
+- **The host makes the worktree.** It would then know two folders and every tool would have to choose. Refused: the host stays a program that works in one folder.
+- **A worktree inside the repository** (`.plural/worktrees`). It would show up in the person's `git status` and editors. Refused for the state directory.
+- **Rebase or squash on merge.** A plain merge keeps the agent's commits as they were approved, and never rewrites the person's branch.

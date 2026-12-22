@@ -72,7 +72,7 @@ import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
 import { markOnboarded, notReady, onboarded, useSetup } from "./state/setup";
-import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, requireSharing, toHosted, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
+import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "./components/ui/dialog";
@@ -370,8 +370,9 @@ export function App() {
     const joinedRooms = new Set(joinedList.map((item) => item.room));
     for (const session of sessions) {
       if (session.workspace === null || joinedRooms.has(session.room)) continue;
-      project(session.workspace).threads.push({
+      project(listedUnder(session, session.workspace)).threads.push({
         room: session.room,
+        ...(session.worktree === undefined ? {} : { worktree: session.worktree }),
         title: !session.title || session.title.startsWith("(no prompt") ? "New session" : session.title,
         updatedAt: session.updated_at,
         running: running.has(session.room),
@@ -381,9 +382,9 @@ export function App() {
       });
     }
     for (const entry of hosted) {
-      const list = project(entry.folder).threads;
+      const list = project(listedUnder(entry, entry.folder)).threads;
       if (!list.some((thread) => thread.room === entry.room)) {
-        list.unshift({ room: entry.room, title: "New session", updatedAt: new Date().toISOString(), running: true, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null });
+        list.unshift({ room: entry.room, title: "New session", updatedAt: new Date().toISOString(), running: true, starting: false, people: 1, parent: branchNotes[entry.room]?.parent ?? null, ...(entry.worktree === undefined ? {} : { worktree: entry.worktree }) });
       }
     }
     // Claude Code's and Codex's sessions in a folder already open here sit under it, after Plural's own.
@@ -1202,7 +1203,7 @@ export function App() {
                   onLeave={leave}
                   onOpenFolder={chooseFolder}
                   onClone={chooseClone}
-                  onNewSession={(folder) => void start(folder, null)}
+                  onNewSession={(folder, worktree) => void start(folder, null, false, undefined, worktree ? { worktree: true } : undefined)}
                   onOpen={open}
                   onStop={(room) => void stop(room)}
                   onDelete={(room) => askDelete(room)}

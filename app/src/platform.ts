@@ -12,6 +12,14 @@ import type { BugReport, ReportAnswer } from "~/lib/report-schema";
 import type { Claim, LinkRequest, Machine } from "~/shell/accounts";
 import { browserShell } from "~/shell/browser";
 
+/** The git worktree a session works in, on a branch cut from `base` (ADR 0044). */
+export interface Worktree {
+  branch: string;
+  base: string;
+  /** The repository folder it was cut from: the session is listed there, not under its own folder. */
+  repo: string;
+}
+
 export interface SavedSession {
   room: string;
   title: string;
@@ -33,6 +41,7 @@ export interface SavedSession {
   organization?: string;
   /** Shown in a hub channel; an older engine does not say. */
   shared?: boolean;
+  worktree?: Worktree;
 }
 
 export interface Hosted {
@@ -49,6 +58,7 @@ export interface Hosted {
   external: boolean;
   /** The organization a private room is listed under. */
   organization?: string;
+  worktree?: Worktree;
 }
 
 export interface Engine {

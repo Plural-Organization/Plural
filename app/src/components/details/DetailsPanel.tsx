@@ -79,6 +79,8 @@ interface DetailsProps {
   /** Git in the folder of a session this app hosts; null when the folder is not on this computer. */
   changes: Changes | null;
   onOpenDiff: (file: string | null, commit: string | null) => void;
+  /** The session was ended from here, with the worktree it worked in. */
+  onSessionEnded: () => void;
   /** The host chose to hand its seat to this person: the session confirms before it offers. */
   onHandover?: (person: Participant) => void;
 }
@@ -121,7 +123,7 @@ export function DetailsPanel(props: DetailsProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
         {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && props.changes !== null ? <ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} /> : null}
+        {tab === "changes" && props.changes !== null ? <ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onSessionEnded={props.onSessionEnded} /> : null}
         {tab === "skills" ? <Skills {...props} /> : null}
         {tab === "plugins" ? <Plugins {...props} /> : null}
         {tab === "mcp" ? <Mcp {...props} /> : null}

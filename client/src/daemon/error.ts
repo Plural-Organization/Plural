@@ -30,6 +30,7 @@ const REASONS: Record<string, string> = {
   local_only: "Only the apps on this computer may do that.",
   session_busy: "A host on this computer still serves that session. Stop it first.",
   bad_folder: "That is not a folder on this computer.",
+  no_worktrees: "Plural on this computer is too old to start a session in its own worktree, so nothing was started. Update Plural, then run plural stop: it starts again with the new version.",
   host_too_old: "Plural on this computer is too old to share a room, so nothing was shared. Update Plural, then run plural stop: it starts again with the new version.",
 };
 

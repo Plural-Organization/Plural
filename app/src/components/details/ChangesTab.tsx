@@ -14,6 +14,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, Dia
 import { Spinner } from "../ui/spinner";
 import { CommitList, StashList } from "./RepositoryHistory";
 import { BranchMenu, RepositoryMenu } from "./RepositoryMenus";
+import { WorktreeBar } from "./WorktreeBar";
 
 const GROUPS: { id: ChangeGroup; label: string }[] = [
   { id: "conflict", label: "Conflicts" },
@@ -77,11 +78,12 @@ export function suggestMessage(files: ChangedFile[]): string {
 // Each repository's unsent message, kept while the window is open.
 const drafts = new Map<string, string>();
 
-export function ChangesTab({ changes, running, onOpen }: { changes: Changes; running: boolean; onOpen: (file: string | null, commit: string | null) => void }) {
+export function ChangesTab({ changes, running, onOpen, onSessionEnded }: { changes: Changes; running: boolean; onOpen: (file: string | null, commit: string | null) => void; onSessionEnded: () => void }) {
   const { repositories, active, status, error } = changes;
   if (repositories !== null && active === null) return <NoRepository onCheck={changes.refresh} />;
   return (
     <div className="flex min-h-full flex-col">
+      <WorktreeBar room={changes.room} seen={status} running={running} onRefresh={changes.refresh} onDiscarded={onSessionEnded} />
       {repositories !== null && active !== null && repositories.length > 1 ? (
         <div className="mb-1.5 rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-foreground/6 ring-inset">
           <RepositoryMenu repositories={repositories} active={active} onPick={changes.pick} onOpen={() => void changes.refresh()} />

@@ -26,7 +26,8 @@ const START = /^\/v1\/rooms$/;
 const TAKE_OVER = /^\/v1\/rooms\/takeover$/;
 const RESUME = /^\/v1\/sessions\/[^/]+\/resume$/;
 const STOP = /^\/v1\/rooms\/([^/]+)$/;
-const DELETE = /^\/v1\/sessions\/([^/]+)$/;
+// A discarded worktree ends its session too, and takes the folder with it (ADR 0044).
+const DELETE = /^\/v1\/sessions\/([^/]+)(?:\/worktree)?$/;
 
 /** What a call says about the rooms of this computer, whoever started them; null when it says nothing. */
 export type RoomChange = { kind: "started" | "stopped" | "deleted"; room: string } | { kind: "running"; rooms: string[] };

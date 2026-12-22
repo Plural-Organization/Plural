@@ -2,6 +2,7 @@
 (`daemon/app.py`) or a paired device (`daemon/remote/`). Who may ask for what is decided there."""
 
 import asyncio
+import contextlib
 import json
 import os
 from collections.abc import Callable
@@ -14,7 +15,9 @@ from pydantic import ValidationError
 
 from plural.agent_setup import AgentSetup, AgentSetupError, Choice
 from plural.client.reconnect import JoinLink
+from plural.daemon import worktrees
 from plural.daemon.rooms import Room, RoomError, Rooms
+from plural.daemon.worktrees import Worktree, WorktreeError
 from plural.host.control import AgentConfig
 from plural.host.hub import HubClient, HubRefused, HubUnreachable, unlist_room
 from plural.host.system import UlidGenerator
@@ -76,7 +79,7 @@ class Operations:
             for item in mine:
                 room = self.rooms.running(str(item["room"]))
                 if room is not None:
-                    item["project"] = project(room.folder)
+                    item.update(await self._placed(str(room.folder), project))
         for entry in await asyncio.to_thread(running_rooms, self._state):
             if entry.room in known:
                 continue
@@ -90,10 +93,23 @@ class Operations:
                     "title": None,
                     "agent": "",
                     "external": True,
-                    **({} if project is None else {"project": project(Path(entry.workspace))}),
+                    **({} if project is None else await self._placed(entry.workspace, project)),
                 }
             )
         return mine
+
+    async def _placed(self, workspace: str, project: Project) -> dict[str, object]:
+        """Where a session works, for a list: its folder, and for one in a worktree the
+        repository it was cut from, so it is listed with that repository's other sessions."""
+        placed: dict[str, object] = {"project": project(Path(workspace))}
+        worktree = await asyncio.to_thread(worktrees.of, self._state, workspace)
+        if worktree is not None:
+            placed["worktree"] = {
+                "branch": worktree.branch,
+                "base": worktree.base,
+                "repo": project(Path(worktree.repo) / worktree.inside),
+            }
+        return placed
 
     async def workspace_of(self, room: str) -> str | None:
         """The folder a running or saved room works in."""
@@ -143,7 +159,7 @@ class Operations:
             # Naming a folder may change what the namer holds: done here, on the event loop.
             for row, workspace in found:
                 if workspace is not None and row["available"]:
-                    row["project"] = project(Path(workspace))
+                    row.update(await self._placed(workspace, project))
         return [row for row, _ in found]
 
     def _sessions_view(
@@ -197,10 +213,19 @@ class Operations:
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
+        worktree: bool = False,
     ) -> dict[str, object]:
         """A new room, on the relay, or off it until asked with `relay_on_request`. A `local`
-        room stays on this computer and has none."""
+        room stays on this computer and has none. With `worktree` it works in a git worktree
+        of its own, on a branch cut from what the folder's repository has checked out."""
         config = self.agent_config(choice)
+        made: Worktree | None = None
+        if worktree:
+            try:
+                made = await worktrees.create(self._state, folder)
+            except WorktreeError as error:
+                raise Problem(409, error.code, str(error)) from error
+            folder = made.workspace
         try:
             room = await self.rooms.start(
                 folder,
@@ -214,6 +239,9 @@ class Operations:
                 organization=organization,
             )
         except RoomError as error:
+            if made is not None:
+                # Nothing was done in it yet.
+                await worktrees.discard(self._state, made)
             raise Problem(409, error.code, str(error)) from error
         self._remember_room_agent(room.room, choice)
         return room.public()
@@ -426,6 +454,7 @@ class Operations:
         A session that has no history left is already gone: that is not a failure."""
         if ROOM_ID.fullmatch(room) is None:
             raise Problem(400, "bad_session", "that is not a session id")
+        worktree = await asyncio.to_thread(worktrees.of, self._state, await self.workspace_of(room))
         await self.rooms.stop(room)
         try:
             # A host elsewhere on this computer still serves it: the channel keeps showing it.
@@ -437,6 +466,50 @@ class Operations:
                 409, "session_busy", "a host on this computer still serves it: stop that host first"
             ) from error
         self._remember_room_agent(room, None)
+        if worktree is not None:
+            # Work that is not merged stays where it is, on its branch: only the chat was deleted.
+            with contextlib.suppress(WorktreeError):
+                await worktrees.retire(self._state, worktree)
+
+    async def _worktree(self, room: str) -> Worktree:
+        worktree = await asyncio.to_thread(worktrees.of, self._state, await self.workspace_of(room))
+        if worktree is None:
+            raise Problem(404, "no_worktree", "this session does not work in a worktree")
+        return worktree
+
+    async def worktree(self, room: str) -> dict[str, object]:
+        """How far the session's worktree is from the branch it was cut from."""
+        worktree = await self._worktree(room)
+        standing = await worktrees.standing(worktree)
+        return {
+            "branch": worktree.branch,
+            "base": worktree.base,
+            "ahead": standing.ahead,
+            "dirty": standing.dirty,
+            "gone": standing.gone,
+        }
+
+    async def merge_worktree(self, room: str) -> dict[str, object]:
+        """The session's work goes into the branch it was cut from; the session goes on."""
+        worktree = await self._worktree(room)
+        info = await asyncio.to_thread(read_session, session_path(self._state, room))
+        try:
+            # A session nobody has prompted has no words of its own to name the commit with.
+            named = info is not None and info.title != UNTITLED
+            merged = await worktrees.merge(worktree, info.title if info and named else "")
+        except WorktreeError as error:
+            raise Problem(409, error.code, str(error)) from error
+        return {"merged": merged, "base": worktree.base}
+
+    async def discard_worktree(self, room: str) -> None:
+        """The session's work is thrown away with its worktree and branch, and its host stopped:
+        it has no folder to work in any more. The chat stays until the session is deleted."""
+        worktree = await self._worktree(room)
+        await self.rooms.stop(room)
+        try:
+            await worktrees.discard(self._state, worktree)
+        except WorktreeError as error:
+            raise Problem(409, error.code, str(error)) from error
 
     async def _unlist(self, room: str) -> None:
         """A shared session leaves its channel before its history goes: deleted for everyone.

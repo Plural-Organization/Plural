@@ -5,6 +5,28 @@ export interface DaemonStatus {
   audience?: boolean;
   /** Takes them when it continues a saved session or another agent's too; an older daemon ignores them there. */
   continues?: boolean;
+  /** Starts a room in a git worktree of its own when asked; an older daemon would start it in the folder itself. */
+  worktrees?: boolean;
+}
+
+/** A session that works in a git worktree of its own, on a branch cut from `base`. */
+export interface SessionWorktree {
+  branch: string;
+  base: string;
+  /** The repository folder it was cut from: the session is listed with that folder's others. */
+  repo: DaemonProject;
+}
+
+/** How far a session's worktree is from the branch it was cut from. */
+export interface WorktreeStanding {
+  branch: string;
+  base: string;
+  /** Commits on its branch that the base does not have. */
+  ahead: number;
+  /** Changes that are not committed yet. */
+  dirty: boolean;
+  /** Its folder is no longer there. */
+  gone: boolean;
 }
 
 // A folder this computer works in, as the daemon names it: an id to start a room in it again, and its name. A page
@@ -27,6 +49,7 @@ export interface StartedRoom {
   agent: string;
   /** The folder it works in; an older daemon leaves it out. */
   project?: DaemonProject;
+  worktree?: SessionWorktree;
   /** Set when the room was taken over: how this computer's folder differs from the old host's. */
   notes?: string[];
   /** Hosted by a program on this computer that is not the daemon (a terminal): it can be opened, not ended from here. */
@@ -94,6 +117,7 @@ export interface SavedSession {
   organization?: string | null;
   /** The folder it works in, when that folder is still there; an older daemon leaves it out. */
   project?: DaemonProject;
+  worktree?: SessionWorktree;
   /** Only on the app's own socket: where it worked, who hosted it, when it began and what it was cut from. */
   workspace?: string | null;
   host_name?: string | null;
@@ -115,6 +139,8 @@ export interface RoomOptions {
   audience?: "open" | "private" | "hidden";
   /** The organization a private room is listed under, on this computer only. */
   organization?: string;
+  /** Work in a git worktree of its own, on a branch cut from what the folder has checked out. */
+  worktree?: boolean;
 }
 
 export interface RemoteStatus {
