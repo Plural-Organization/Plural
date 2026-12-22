@@ -79,6 +79,12 @@ In the desktop app, a project in the sidebar has two buttons: a new session in t
 
 Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing in it is unmerged. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
 
+## What the agent remembers
+
+Correct the agent, or tell it something that will matter later ("we never deploy on Fridays"), and it offers to remember it. You approve each note, in every permission mode. Notes are lines of `.plural/memory.md` in the project: edit them there, and commit the file to share them with your team's agents. Ask the agent to forget one, or delete the line.
+
+A project's own instructions are read from `AGENTS.md`, or from `CLAUDE.md` where there is no `AGENTS.md`.
+
 ## Pictures, PDFs and notebooks
 
 The agent opens these from the project itself: ask it to look at `design/login.png` or to read `docs/contract.pdf`. It sees a picture (PNG, JPEG, GIF, WebP, up to 3.75 MB) and, on models that take them, a PDF (up to 10 MB). A Jupyter notebook is read cell by cell with its output and the pictures it drew. After a restart the agent opens a picture again if it needs it.
@@ -357,6 +363,7 @@ Each tool call is one line in the conversation with what it did and a short resu
 The agent can hand a self-contained task to a sub-agent that works in its own context and returns a short report, so the main conversation stays small. `explore` is built in: a read-only researcher that searches the code or the web and cites `path:line`. It runs on the fast model when the host has one and on the main model otherwise. `PLURAL_FAST_MODEL` picks the fast model: `auto` takes a cheaper model you can already reach, `off` keeps everything on the main model, or name one. Several sub-agents can run in parallel.
 
 `review` is built in too: it reads a change before it is merged (the uncommitted changes, or a branch against its base) and reports bugs, regressions, missing tests and leaked secrets by severity, with `path:line`. It runs on the main model, looks at the change with `git status` and `git diff` only, and changes nothing. In the desktop app, Review in the Changes tab asks the agent for it. A `review.md` of your own in one of the folders below takes its place.
+A sub-agent that only reads can work in the background: the agent goes on, and is told the report when it is done. It is listed under Agents in the details with a button to stop it. The agent can also ask an earlier sub-agent more, and it still knows what it found; the last eight are kept until the host restarts.
 
 A sub-agent shows up as one `Agent` line in the conversation with what it is doing right now; click it to see everything it looked at. The line ends with the model it used, its tool calls and its tokens.
 

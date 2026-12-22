@@ -51,6 +51,8 @@ class ContextBuilder:
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     environment: Environment | None = None
     project_notes: str | None = None
+    # What was kept from earlier sessions, read again at the start of each run.
+    memory: SkillCatalog | None = None
     skills: SkillCatalog | None = None
     agents: SkillCatalog | None = None
     # What the host's plugins tell the agent, read again at the start of each run.
@@ -72,6 +74,7 @@ class ContextBuilder:
             notes = tag("project_notes", self.project_notes, path="AGENTS.md")
             parts.append((ContextPartKind.PROJECT_NOTES, notes))
         for kind, catalog in (
+            (ContextPartKind.PROJECT_NOTES, self.memory),
             (ContextPartKind.SKILLS, self.skills),
             (ContextPartKind.AGENTS, self.agents),
             (ContextPartKind.PLUGINS, self.plugins),

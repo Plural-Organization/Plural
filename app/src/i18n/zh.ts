@@ -2001,4 +2001,11 @@ export const zh: Record<string, string> = {
   "Left as they are, changed since: {files}": "保持不变（之后被修改过）：{files}",
   "Put files back?": "还原文件？",
   "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "文件将恢复到此消息之前的状态，对话保留。命令造成的更改不会撤销，之后被他人修改过的文件保持不变。",
+  "Forget this?": "忘记这条？",
+  "Remember this?": "记住这条？",
+  "{who} asked for it": "由 {who} 提出",
+  "Every later session in this project will know it": "此项目之后的每个会话都会知道",
+  "Remember": "记住",
+  "Remembering": "正在记住",
+  "Remembered": "已记住",
 };

@@ -3,7 +3,7 @@
 // people knocking, guests asking for the right to write, prompts to review, a plugin's question.
 import { t, tx } from "~/i18n";
 import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
-import { DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
+import { BrainIcon, DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -96,6 +96,31 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       >
         <pre className="max-h-24 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">{folder.folder}</pre>
         {folder.broad ? <p className="text-xs text-destructive-foreground">{t("This is your whole disk or home folder, not a project.")}</p> : null}
+      </Card>
+    );
+  }
+  if (call.name === "remember") {
+    const note = typeof call.args["note"] === "string" ? call.args["note"].trim() : "";
+    const before = typeof call.args["replaces"] === "string" ? call.args["replaces"].trim() : "";
+    const answer = (decision: ApprovalDecision) => send({ type: "approval.respond", approval_id: approval.id, decision });
+    return (
+      <Card
+        icon={<BrainIcon />}
+        title={note === "" ? t("Forget this?") : t("Remember this?")}
+        detail={[guest ? t("{who} asked for it", { who }) : t("Every later session in this project will know it"), t("{time} left", { time: timeLeft(approval.timeout_at, now) })].join(" · ")}
+        actions={
+          <>
+            <Button size="xs" variant="outline" title={t("Key: {key}", { key: "n" })} onClick={() => answer("reject")}>
+              {t("Not now")}
+            </Button>
+            <Button size="xs" title={t("Key: {key}", { key: "y" })} onClick={() => answer("once")}>
+              {note === "" ? t("Forget") : t("Remember")}
+            </Button>
+          </>
+        }
+      >
+        {before !== "" ? <p className="text-xs break-words text-muted-foreground line-through">{before}</p> : null}
+        {note !== "" ? <p className="text-sm break-words">{note}</p> : null}
       </Card>
     );
   }

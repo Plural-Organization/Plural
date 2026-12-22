@@ -20,7 +20,8 @@ def job_text(ended: list[Ended], *, last: bool = False) -> str:
     """What the agent reads when commands it left in the background have ended. The `last` time
     in a row it is told to stop here and say where things stand."""
     parts = [
-        f'<ended id="{item.key}" exit="{item.exit_code}">\n$ {item.command}\n'
+        f'<ended id="{item.key}" exit="{item.exit_code}">\n'
+        f"{'' if item.agent else '$ '}{item.command}\n"
         f"{item.output.strip() or '(it printed nothing more)'}\n</ended>"
         for item in ended
     ]

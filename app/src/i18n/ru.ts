@@ -2055,4 +2055,11 @@ export const ru: Record<string, string> = {
   "Left as they are, changed since: {files}": "Оставлены как есть, их меняли после: {files}",
   "Put files back?": "Вернуть файлы?",
   "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "Они станут такими, какими были до этого сообщения. Переписка останется. Изменения от команд не отменятся, а файл, который потом менял кто-то другой, останется как есть.",
+  "Forget this?": "Забыть это?",
+  "Remember this?": "Запомнить это?",
+  "{who} asked for it": "Об этом просит {who}",
+  "Every later session in this project will know it": "Это будут знать все следующие сессии в проекте",
+  "Remember": "Запомнить",
+  "Remembering": "Запоминает",
+  "Remembered": "Запомнил",
 };

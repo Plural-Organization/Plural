@@ -1,4 +1,5 @@
 import re
+from collections.abc import Mapping
 from typing import Final, Self
 
 from plural.core.policy.destructive import destroys
@@ -96,6 +97,9 @@ TEAM_CONTENT: frozenset[str] = frozenset(
 # A server on the host's computer answers a guest through the preview as if the host asked it,
 # so a run a guest started asks the host before it shares one.
 HOST_REACH: frozenset[str] = TEAM_CONTENT | {"preview"}
+# What outlives the run: the host answers for each one, in every mode. A yes to what this run does
+# is not a yes to what every later session of the project reads.
+STANDING: Final[Mapping[str, str]] = {"remember": "every later session here will read it"}
 # An MCP server runs on the host's computer with the host's credentials, so only the host adds
 # one: the agent may propose it in a run the host started, and the host answers each time.
 HOST_ONLY: frozenset[str] = frozenset({"mcp_add"})
@@ -142,6 +146,10 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
             reason=f"{harm} and cannot be undone",
             destructive=True,
         )
+    if invocation.name in STANDING:
+        if action is PolicyAction.DENY:
+            return Decision(action=action, reason=reason)
+        return Decision(action=PolicyAction.ASK, reason=STANDING[invocation.name], destructive=True)
     mode = effective_mode(policy, provenance)
     unlocked = invocation.risk in UNLOCKED.get(mode, frozenset())
     if action is PolicyAction.ASK and unlocked:

@@ -28,6 +28,7 @@ from plural.agent.tools.extra.board import board_tools
 from plural.agent.tools.extra.channel_chat import ChannelReadTool
 from plural.agent.tools.extra.colleagues import AskColleagueTool
 from plural.agent.tools.extra.mcp_add import McpAddTool
+from plural.agent.tools.extra.memory import ProjectMemory, RememberTool
 from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
     ContextReadTool,
@@ -491,13 +492,17 @@ async def _assemble(
     )
     agents = AgentLibrary(project=workspace.root, home=Path.home())
     await asyncio.to_thread(agents.refresh)
-    delegate = AgentTool(library=agents, tools=tools, gate=gate, environment=environment, ids=ids)
+    delegate = AgentTool(
+        library=agents, tools=tools, gate=gate, environment=environment, ids=ids, shells=shells
+    )
     tools.register(delegate, exposure=Exposure.DEFERRED)
     desk = InboxDesk(inbox)
     for tool in board_tools(desk):
         tools.register(tool, exposure=Exposure.DEFERRED)
     tools.register(PreviewTool(InboxPreview(inbox)))
     tools.register(StepsTool(lambda steps: inbox.put(StepsShown(steps))))
+    memory = ProjectMemory(workspace.root)
+    tools.register(RememberTool(memory))
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))
     tools.register(TeammateTool(people))
@@ -582,6 +587,7 @@ async def _assemble(
         context=ContextBuilder(
             environment=environment,
             project_notes=await _project_notes(workspace),
+            memory=memory,
             skills=skills,
             agents=agents,
             plugins=plugins,

@@ -302,12 +302,14 @@ class McpServerView(Model):
 
 
 class BackgroundView(Model):
-    """A command that the agent left running."""
+    """A command, or a sub-agent, that the agent left running."""
 
     id: str
     command: str
     about: str = ""
     started_at: datetime
+    # A sub-agent, whose task is `command`.
+    agent: bool = False
 
 
 MAX_STEPS: Final = 30

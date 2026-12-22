@@ -23,6 +23,7 @@ const VERBS: Record<string, [running: string, done: string]> = {
   grep: ["Searching", "Searched"],
   glob: ["Finding files", "Found files"],
   ls: ["Listing", "Listed"],
+  remember: ["Remembering", "Remembered"],
   web_fetch: ["Fetching", "Fetched"],
   web_search: ["Searching the web", "Searched the web"],
 };

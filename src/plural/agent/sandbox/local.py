@@ -105,7 +105,8 @@ def _kill_tree(pid: int, *, force: bool) -> None:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         return
-    with suppress(ProcessLookupError):
+    # macOS answers EPERM, not ESRCH, for a group that has ended and is not reaped yet.
+    with suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
 
 

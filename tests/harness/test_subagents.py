@@ -13,6 +13,7 @@ from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.subagents import EXPLORE, REVIEW, AgentLibrary, read_agent
 from plural.agent.tools.base import ToolCtx
+from plural.agent.tools.core.bash import Shells
 from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.registry import builtin_tools
 from plural.host.system import UlidGenerator
@@ -35,14 +36,25 @@ def delegate(agent: str, task: str) -> tuple[LlmEvent, ...]:
 
 
 def build(
-    tmp_path: Path, main: FakeProvider, fast: FakeProvider | None, gate: StubGate
+    tmp_path: Path,
+    main: FakeProvider,
+    fast: FakeProvider | None,
+    gate: StubGate,
+    shells: Shells | None = None,
 ) -> AgentLoop:
     (tmp_path / "a.txt").write_text("alpha\n")
     (tmp_path / "secrets.md").write_text("nope\n")
     tools = builtin_tools()
     library = AgentLibrary(project=tmp_path, home=tmp_path / "home")
     library.refresh()
-    tool = AgentTool(library=library, tools=tools, gate=gate, environment=None, ids=UlidGenerator())
+    tool = AgentTool(
+        library=library,
+        tools=tools,
+        gate=gate,
+        environment=None,
+        ids=UlidGenerator(),
+        shells=shells,
+    )
     tools.register(tool)
     loop = AgentLoop(
         provider=main,
@@ -170,3 +182,41 @@ def test_the_review_agent_sees_the_change_through_git_and_can_be_replaced(tmp_pa
     ours = library.get("review")
     assert ours is not None
     assert ours.prompt == "Our rules."
+
+
+def ask(**args: str | bool) -> tuple[LlmEvent, ...]:
+    call = ToolCallRequest(id="d1", name="agent", args={"agent": "explore", **args})
+    return ToolCallReady(call=call), Stop(reason="tool_use")
+
+
+async def test_one_in_the_background_reports_when_it_is_done(tmp_path: Path) -> None:
+    main = FakeProvider([ask(task="find alpha", run_in_background=True), reply("Meanwhile.")])
+    fast = FakeProvider([use_tool("grep", "g1", pattern="alpha"), reply("alpha is at a.txt:1")])
+    shells = Shells()
+    events = await collect(build(tmp_path, main, fast, StubGate(), shells), turn("go"))
+    started = next(e for e in events if isinstance(e, ToolEnd)).result
+    assert "ag_1 works in the background as bg_1" in started.content
+    job = shells.get("bg_1").job
+    assert await job.wait(5)
+    [ended] = shells.take_ended()
+    assert (ended.agent, ended.exit_code) == (True, 0)
+    assert ended.output.startswith("alpha is at a.txt:1")
+
+
+async def test_one_is_asked_more_with_what_it_knows(tmp_path: Path) -> None:
+    main = FakeProvider(
+        [
+            ask(task="find alpha"),
+            ask(task="and who uses it?", resume="ag_1"),
+            ask(task="more", resume="ag_9"),
+            reply("ok"),
+        ]
+    )
+    fast = FakeProvider([reply("alpha is at a.txt:1"), reply("nobody")])
+    events = await collect(build(tmp_path, main, fast, StubGate()), turn("go"))
+    first, second, third = (e.result for e in events if isinstance(e, ToolEnd))
+    assert "[ag_1 · explore" in first.content
+    assert second.content.startswith("nobody")
+    said = [message.content for message in fast.requests[1].messages]
+    assert "alpha is at a.txt:1" in said
+    assert "no longer kept" in third.content

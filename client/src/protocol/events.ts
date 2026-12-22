@@ -1262,13 +1262,14 @@ export interface BackgroundChanged {
   type: "background.changed";
 }
 /**
- * A command that the agent left running.
+ * A command, or a sub-agent, that the agent left running.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "BackgroundView".
  */
 export interface BackgroundView {
   about: string;
+  agent: boolean;
   command: string;
   id: string;
   started_at: string;

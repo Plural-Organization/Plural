@@ -1967,4 +1967,11 @@ export const kk: Record<string, string> = {
   "Left as they are, changed since: {files}": "Сол күйінде қалды, кейін өзгертілген: {files}",
   "Put files back?": "Файлдарды қайтару керек пе?",
   "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "Олар осы хабарламаға дейінгі күйіне оралады. Әңгіме сақталады. Командалар жасаған өзгерістер қайтарылмайды, ал кейін басқа біреу өзгерткен файл сол күйінде қалады.",
+  "Forget this?": "Мұны ұмыту керек пе?",
+  "Remember this?": "Мұны есте сақтау керек пе?",
+  "{who} asked for it": "Мұны {who} сұрады",
+  "Every later session in this project will know it": "Жобадағы кейінгі барлық сессия мұны біледі",
+  "Remember": "Есте сақтау",
+  "Remembering": "Есте сақтап жатыр",
+  "Remembered": "Есте сақтады",
 };
