@@ -5,7 +5,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "~/i18n";
 import { money } from "~/lib/money";
-import { owed, PRICE } from "~/lib/price";
+import { FREE, owed, PRICE } from "~/lib/price";
 import { cn } from "~/lib/utils";
 import { reason, shell } from "~/platform";
 import { canShare, hub, memberActions, sharingFull, useBillings, useOrganization, type Organized } from "~/state/hub";
@@ -75,7 +75,7 @@ export function Plans({ signedIn, organizations, initial, onChanged, onSignIn }:
         <div className="flex flex-col gap-1.5">
           <p className="text-sm text-muted-foreground">{t("You pay in all")}</p>
           <p className="flex items-baseline gap-2">
-            <span className="font-(family-name:--font-display) text-5xl leading-none font-bold tracking-tight tabular-nums">${money(month)}</span>
+            <span className="font-(family-name:--font-display) text-5xl leading-none font-bold tracking-tight">${money(month)}</span>
             <span className="text-sm text-muted-foreground">{t("a month")}</span>
           </p>
         </div>
@@ -183,6 +183,7 @@ function Details({ view, billing, onChanged, onAsk }: { view: OrganizationView; 
       {problem !== null ? <Outcome tone="danger">{problem}</Outcome> : null}
       {runs(view) && organized !== null ? (
         <>
+          {billing?.source === "trial" && members > FREE.members ? <Outcome tone="muted">{t("After the trial the free plan has room for {limit} members, and there are {members} now. Pay for Team or make some of them guests, or sessions can no longer be shared.", { members, limit: FREE.members })}</Outcome> : null}
           {limit !== null && members > limit ? <Outcome tone="danger">{t("There are {members} members and the free plan has room for {limit}. Until some become guests or the plan is paid for, sessions cannot be shared.", { members, limit })}</Outcome> : null}
           <Room view={view} organized={organized} members={members} />
           <People

@@ -76,7 +76,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
       <DialogPopup className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{preview === null ? t("You are invited to an organization") : t("You are invited to {organization}", { organization: preview.name })}</DialogTitle>
-          <DialogDescription>{!signedIn ? t("Sign in to Plural to see the invite and join.") : preview?.member ? t("You are already in it.") : t("You join as a member: you see its channels and sessions, and can ask to write.")}</DialogDescription>
+          <DialogDescription>{!signedIn ? t("Sign in to Plural to see the invite and join.") : preview?.member ? t("You are already in it.") : t("You will see its channels and sessions live, and can write in them.")}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {problem !== null ? (

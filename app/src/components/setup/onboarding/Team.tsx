@@ -97,7 +97,7 @@ export function LiveStep({ actions }: { actions: React.ReactNode }) {
                 <p className="text-sm font-semibold">Lena</p>
                 <p className="text-[15px] leading-snug">{t("I am fixing the sign-in, come and look")}</p>
                 <div className="flex flex-col gap-3.5 rounded-[1.125rem] border border-white/18 bg-white/5 p-4">
-                  <p className="flex items-center gap-2.5 text-[15px] font-semibold"><span className="size-2.5 rounded-full bg-[#46d98a]" /> <span className="min-w-0 flex-1 truncate">{t("Sign-in redirect")}</span> <span className="text-[13px] font-medium text-[#9ff0c4]">{t("Live")}</span></p>
+                  <p className="flex items-center gap-2.5 text-[15px] font-semibold"><span className="size-2.5 rounded-full bg-[#46d98a]" /> <span className="min-w-0 flex-1">{t("Sign-in redirect")}</span> <span className="text-[13px] font-medium text-[#9ff0c4]">{t("Live")}</span></p>
                   <p className="text-sm text-white/80">{t("The agent is editing {file}", { file: "session.ts" })}</p>
                   <div className="flex flex-wrap items-center gap-3">
                     {inside ? <span role="status" className="flex min-h-11 items-center gap-2 text-sm font-semibold text-[#9ff0c4]"><CheckIcon className="size-4" /> {t("You are in: you can write to its agent")}</span> : <MainButton arrow={false} className="min-h-11" onClick={() => setInside(true)}>{t("Step in")}</MainButton>}
@@ -257,7 +257,7 @@ export function CreateStep({ account, onAccount, organizations, made, onMade, on
               <RolePick role={role} onRole={(next) => (setRole(next), setCopied(null))} />
               <button type="button" disabled={busy} onClick={() => void invite()} className="onb-line flex min-h-13 cursor-pointer items-center gap-3 rounded-[0.875rem] px-4 text-start text-[15px] font-semibold">
                 {busy ? <Spinner size="sm" /> : copied === role ? <CheckIcon className="size-4.5 text-[#7ff0b2]" /> : <LinkIcon className="size-4.5" />}
-                <span className="min-w-0 flex-1 truncate" aria-live="polite">{copied === role ? t("Copied. Send it to your team") : t("Copy the invite link")}</span>
+                <span className="min-w-0 flex-1 py-2 leading-snug" aria-live="polite">{copied === role ? t("Copied. Send it to your team") : t("Copy the invite link")}</span>
                 <CopyIcon className="size-4 text-white/70" />
               </button>
               <p className="text-[13px] leading-relaxed text-white/75">{t("Works for {days} days. Treat it like a password.", { days: INVITE.expiresInDays })}</p>
@@ -326,11 +326,11 @@ export function InviteStep({ code, account, onAccount, name, onJoined, onSession
   return (
     <Split
       title={preview === null ? t("Where are you invited?") : t("You are invited to {organization}", { organization: preview.name })}
-      text={preview === null ? t("Paste the link you were sent: to an organization or to a session.") : t("Check where it leads and come in.")}
+      text={preview === null ? t("Paste the link you were sent: to an organization or to a session.") : t("Check that it is the right one and come in.")}
       actions={
         <>
           <MainButton busy={busy} disabled={target === null || (organization !== "" && preview === null)} onClick={() => void enter()}>
-            {preview !== null ? (preview.member ? t("Open {name}", { name: preview.name }) : t("Join {name}", { name: preview.name })) : target !== null && "session" in target ? t("Open the session") : t("Join")}
+            {preview !== null ? (preview.member ? t("Open “{name}”", { name: preview.name }) : t("Join {name}", { name: preview.name })) : target !== null && "session" in target ? t("Open the session") : t("Next")}
           </MainButton>
           <QuietButton onClick={onBack}>{t("Back")}</QuietButton>
         </>

@@ -53,7 +53,7 @@ export function PlanCalculator({ start = 5 }: { start?: number }) {
           </p>
         </div>
         <p className="flex items-baseline gap-2">
-          <span className="font-(family-name:--font-display) text-5xl leading-none font-bold tracking-tight tabular-nums">${paid ? money(month) : 0}</span>
+          <span className="font-(family-name:--font-display) text-5xl leading-none font-bold tracking-tight">${paid ? money(month) : 0}</span>
           <span className="text-[13px] text-foreground/80">{t("a month")}</span>
         </p>
       </div>

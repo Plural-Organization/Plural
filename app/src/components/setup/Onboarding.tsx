@@ -203,7 +203,7 @@ export function Onboarding({ setup, entry = "welcome", organizations, invite, na
               <div className="mt-3 flex w-full flex-wrap justify-center gap-5 text-start">
                 {path !== "invited" || engineReady ? <Go icon={FolderPlusIcon} title={t("Open my project")} note={t("The agent works in the folder you choose.")} onPick={() => (track("onboarding_step_completed", { step }), leave({ to: "folder" }))} /> : null}
                 {open !== null ? (
-                  <Go icon={MessagesSquareIcon} title={t("Open {name}", { name: open.name })} note={t("Channels, chat and your team's sessions.")} onPick={() => (track("onboarding_step_completed", { step }), leave({ to: "organization", id: open.id }))} />
+                  <Go icon={MessagesSquareIcon} title={t("Open “{name}”", { name: open.name })} note={t("Channels, chat and your team's sessions.")} onPick={() => (track("onboarding_step_completed", { step }), leave({ to: "organization", id: open.id }))} />
                 ) : (
                   <Go icon={UsersIcon} title={t("Set up a team")} note={t("How a team works, inviting people and the price.")} onPick={() => (setPath("team"), show("team"))} />
                 )}

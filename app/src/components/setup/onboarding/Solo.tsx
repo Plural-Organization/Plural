@@ -52,7 +52,7 @@ function AgentRow({ logo, title, note, state, on, onPick }: { logo: React.ReactN
     >
       <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white/10">{logo}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-base font-semibold">{title}</span>
+        <span className="text-base leading-snug font-semibold text-pretty">{title}</span>
         <span className="text-sm text-white/75">{note}</span>
       </span>
       {state}
@@ -81,6 +81,10 @@ export function AgentStep({ setup, onNext, onBack }: { setup: Setup; onNext: () 
   const [problem, setProblem] = useState<string | null>(null);
   const chosen = shown.find((preset) => preset.id === picked && preset.readiness.state === READY) ?? current ?? shown.find((preset) => preset.readiness.state === READY) ?? null;
 
+  // Chosen on a provider's own page: back to the list, where it shows as chosen.
+  const inUse = catalog?.current.preset;
+  useEffect(() => setOpen(null), [inUse]);
+
   const use = async () => {
     if (catalog === null || chosen === null) return;
     if (catalog.current.preset === chosen.id) return onNext();
@@ -102,7 +106,8 @@ export function AgentStep({ setup, onNext, onBack }: { setup: Setup; onNext: () 
       title={t("Which agent will do the work?")}
       text={t("Plural does not sell AI. It takes the one you already have and runs it on your computer.")}
       actions={
-        <>
+        // One provider's own page has its own button to press.
+        open !== null ? <QuietButton line onClick={() => setOpen(null)}>{t("Back")}</QuietButton> : <>
           {chosen !== null ? <MainButton busy={busy} onClick={() => void use()}>{t("Use {name}", { name: chosen.label })}</MainButton> : <MainButton onClick={onNext}>{t("Choose later")}</MainButton>}
           <QuietButton onClick={onBack}>{t("Back")}</QuietButton>
         </>
