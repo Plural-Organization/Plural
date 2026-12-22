@@ -49,6 +49,7 @@ export const ru: Record<string, string> = {
   "I decide": "Решаю сам",
   "The host sets who the agent answers and who gets in.": "Кому отвечает агент и кого пускать, решает хост.",
   "{count} sessions in this channel": "Сессий в этом канале: {count}",
+  "Could not load your organizations: {reason}. Press to try again.": "Не удалось загрузить организации: {reason}. Нажмите, чтобы повторить.",
   "Create or join an organization": "Создать организацию или вступить",
   "Channels": "Каналы",
   "New channel": "Новый канал",

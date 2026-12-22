@@ -30,6 +30,7 @@ export const kk: Record<string, string> = {
   // Organizations, channels and shared rooms
   "Organizations": "Ұйымдар",
   "My sessions": "Менің сессияларым",
+  "Could not load your organizations: {reason}. Press to try again.": "Ұйымдарды жүктеу мүмкін болмады: {reason}. Қайталау үшін басыңыз.",
   "Create or join an organization": "Ұйым құру немесе оған қосылу",
   "Channels": "Арналар",
   "New channel": "Жаңа арна",
