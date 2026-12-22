@@ -52,7 +52,10 @@ async def test_the_host_creates_and_removes_agents_for_the_room(tmp_path: Path) 
     async with running_session(tmp_path, relayed=False, provider=FakeProvider()) as session:
         owner = await session.owner()
         guest = await session.guest("Alia")
-        assert [agent.name for agent in guest.client.projection.state.agents] == ["explore"]
+        assert [agent.name for agent in guest.client.projection.state.agents] == [
+            "explore",
+            "review",
+        ]
 
         create = AgentsCreate(
             name="reviewer",
@@ -75,4 +78,7 @@ async def test_the_host_creates_and_removes_agents_for_the_room(tmp_path: Path) 
         assert (tmp_path / "ws" / ".agents" / "agents" / "reviewer.md").exists()
 
         await owner.client.send(AgentsRemove(name="reviewer"))
-        assert [agent.name for agent in (await guest.next(AgentsChanged)).agents] == ["explore"]
+        assert [agent.name for agent in (await guest.next(AgentsChanged)).agents] == [
+            "explore",
+            "review",
+        ]

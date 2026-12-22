@@ -2025,4 +2025,5 @@ export const ru: Record<string, string> = {
   "In its own worktree": "В своём worktree",
   "Plural on this computer is too old to start a session in its own worktree, so nothing was started. Update Plural, then run plural stop: it starts again with the new version.": "Plural на этом компьютере слишком старый, чтобы начать сессию в своём worktree, поэтому ничего не запущено. Обновите Plural, затем выполните plural stop: он запустится заново уже новой версии.",
   "Discard the work": "Выбросить работу",
+  "The agent reviews these changes and reports what it finds. Nothing is changed.": "Агент проверит эти изменения и расскажет, что нашёл. Ничего не меняется.",
 };

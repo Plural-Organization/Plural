@@ -141,6 +141,9 @@ def _builtin(name: str) -> AgentSpec:
 
 
 EXPLORE: Final = _builtin("explore")
+REVIEW: Final = _builtin("review")
+# A sub-agent of the same name in the project or the home folder takes a built-in one's place.
+BUILTIN: Final = {EXPLORE.name: EXPLORE, REVIEW.name: REVIEW}
 
 
 class AgentLibrary:
@@ -149,7 +152,7 @@ class AgentLibrary:
             *((project.joinpath(*parts), SkillScope.PROJECT) for parts in AGENT_DIRS),
             *((home.joinpath(*parts), SkillScope.GLOBAL) for parts in AGENT_DIRS),
         )
-        self._agents: dict[str, AgentSpec] = {EXPLORE.name: EXPLORE}
+        self._agents: dict[str, AgentSpec] = dict(BUILTIN)
         self._off: set[str] = set()
         self._targets = {
             SkillScope.PROJECT: project.joinpath(*AGENT_DIRS[0]),
@@ -190,7 +193,7 @@ class AgentLibrary:
                 spec = read_agent(path, scope)
                 if spec is not None and spec.name not in found:
                     found[spec.name] = spec
-        self._agents = {EXPLORE.name: EXPLORE} | found
+        self._agents = BUILTIN | found
         return self.agents
 
     def describe(self) -> str | None:

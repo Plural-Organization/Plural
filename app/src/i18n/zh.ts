@@ -1971,4 +1971,5 @@ export const zh: Record<string, string> = {
   "In its own worktree": "在独立工作树中",
   "Plural on this computer is too old to start a session in its own worktree, so nothing was started. Update Plural, then run plural stop: it starts again with the new version.": "此电脑上的 Plural 版本过旧，无法在独立工作树中开始会话，因此未启动任何内容。请更新 Plural，然后运行 plural stop：它会以新版本重新启动。",
   "Discard the work": "丢弃工作",
+  "The agent reviews these changes and reports what it finds. Nothing is changed.": "代理会审查这些更改并报告发现的问题。不会更改任何内容。",
 };

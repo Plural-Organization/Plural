@@ -43,7 +43,7 @@ import { CONNECTORS } from "~/lib/connectors";
 import { mcpTarget } from "~/lib/mcpTarget";
 import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
-import { ChangesTab } from "./ChangesTab";
+import { ChangesTab, REVIEW_PROMPT } from "./ChangesTab";
 import { CallGraphView } from "./CallGraph";
 import type { Changes } from "~/session/useChanges";
 import type { Trace, TraceTab } from "~/session/useSession";
@@ -123,7 +123,7 @@ export function DetailsPanel(props: DetailsProps) {
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <h2 className="mb-3 px-1 text-sm font-semibold">{t(TABS.find((item) => item.id === tab)?.label ?? "")}</h2>
         {tab === "people" ? <People {...props} /> : null}
-        {tab === "changes" && props.changes !== null ? <ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onSessionEnded={props.onSessionEnded} /> : null}
+        {tab === "changes" && props.changes !== null ? <ChangesTab changes={props.changes} running={props.projection.state.run !== null} onOpen={props.onOpenDiff} onReview={() => props.send({ type: "prompt.submit", text: REVIEW_PROMPT })} onSessionEnded={props.onSessionEnded} /> : null}
         {tab === "skills" ? <Skills {...props} /> : null}
         {tab === "plugins" ? <Plugins {...props} /> : null}
         {tab === "mcp" ? <Mcp {...props} /> : null}
