@@ -1035,11 +1035,12 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
     if (item.kind === "user") lastPrompt = index;
   });
   const rows: ReactNode[] = [];
-  // The turn being folded: its prompt, its work so far, and the place its line goes.
-  let turn: { id: string; work: FeedItem[]; at: number } | null = null;
+  // The turn being folded: its prompt, its work so far, the place its line goes, and the place of
+  // its latest words, so what the room did after the answer stays below it.
+  let turn: { id: string; work: FeedItem[]; at: number; said: number } | null = null;
   const closeTurn = () => {
     if (turn === null) return;
-    const { id, work, at } = turn;
+    const { id, work, at, said } = turn;
     turn = null;
     if (work.some(isLive)) {
       rows[at] = openRows(work);
@@ -1055,7 +1056,7 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
     else rows[at] = wrap(`turn:${id}`, <TurnFold id={`turn:${id}`} steps={steps} unfolded={groups.isOpen(`turn:${id}`)} onUnfold={groups.toggle} rows={tools} render={folded} />);
     if (reply) {
       const made = row(reply, meId, tools, branching, extras);
-      if (made !== null) rows.push(wrap(`row:${reply.id}`, made));
+      if (made !== null) rows[said] = wrap(`row:${reply.id}`, made);
     }
   };
   // In the open turn, consecutive tool calls read as one block of work, tight together.
@@ -1079,14 +1080,16 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
       const made = row(item, meId, tools, branching, extras);
       if (made !== null) rows.push(wrap(`row:${item.id}`, made));
       if (index < lastPrompt) {
-        turn = { id: item.id, work: [], at: rows.length };
+        turn = { id: item.id, work: [], at: rows.length, said: rows.length };
         rows.push(null);
       }
       return;
     }
     if (turn !== null) {
-      if (isAgentWork(item)) turn.work.push(item);
-      else {
+      if (isAgentWork(item)) {
+        turn.work.push(item);
+        if (item.kind === "assistant") turn.said = rows.push(null) - 1;
+      } else {
         const made = row(item, meId, tools, branching, extras);
         if (made !== null) rows.push(wrap(`row:${item.id}`, made));
       }
