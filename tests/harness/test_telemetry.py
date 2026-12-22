@@ -139,19 +139,19 @@ async def test_a_denied_tool_call_is_logged_without_running(tmp_path: Path) -> N
 async def test_compaction_logs_why_and_how_much_it_saved(tmp_path: Path) -> None:
     provider = ScriptedProvider(
         [
-            (UsageReport(usage=Usage(input_tokens=900)), *use_tool("ls", "c1", path=".")),
+            (UsageReport(usage=Usage(input_tokens=5000)), *use_tool("ls", "c1", path=".")),
             reply("<summary>listed the workspace</summary>"),
             reply("finished"),
         ]
     )
-    limits = LoopLimits(context_window=1000, compact_reserve=500)
+    limits = LoopLimits(context_window=6000, compact_reserve=3000)
     with capture_logs() as logs:
         await collect(make_loop(tmp_path, provider, StubGate(), limits), turn("go"))
 
     [line] = _logged(logs, "context.compacted")
     assert (line["reason"], line["role"]) == ("threshold", "main")
-    assert line["tokens_before"] > 900
-    assert line["tokens_after"] < 900
+    assert line["tokens_before"] > 5000
+    assert line["tokens_after"] < 5000
     assert [call["purpose"] for call in _logged(logs, "llm.call")] == ["turn", "compact", "turn"]
 
 

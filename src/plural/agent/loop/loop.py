@@ -17,7 +17,7 @@ from plural.agent.context.compaction import (
     with_files,
 )
 from plural.agent.context.context import ContextBuilder, system_text
-from plural.agent.context.meter import Sections, context_parts, estimate_tokens
+from plural.agent.context.meter import Sections, context_parts, estimate_tokens, head_tokens
 from plural.agent.context.telemetry import RequestDump, hit_rate
 from plural.agent.context.trimming import trimmed
 from plural.agent.loop.events import (
@@ -240,6 +240,8 @@ class AgentLoop:
         # The share of the latest request read from the provider's cache.
         self._hit: float | None = None
         self._window = self._limits.context_window
+        # Whether somebody said so: the host's settings or the provider. Otherwise it is assumed.
+        self._window_known = self._window is not None
         self._compact_requested = False
         self._compaction_failed = False
         self._verify_compaction = False
@@ -299,6 +301,7 @@ class AgentLoop:
         self._models.swap(provider, helper)
         self._limits = replace(self._limits, context_window=context_window)
         self._window = context_window
+        self._window_known = context_window is not None
         self._conversation = [
             message.model_copy(update={"native": None})
             if isinstance(message, AssistantTurn) and message.native is not None
@@ -338,10 +341,15 @@ class AgentLoop:
         return ttl if isinstance(ttl, (int, float)) and ttl > 0 else None
 
     def fill(self) -> ContextFill:
-        window = self._window or FALLBACK_WINDOW
+        window = self._window or self._assumed_window()
         tokens = self._tokens()
         return ContextFill(
-            tokens, window, self._threshold_of(window) / window, self._parts(tokens), self._hit
+            tokens,
+            window,
+            self._threshold_of(window) / window,
+            self._parts(tokens),
+            self._hit,
+            window_known=self._window_known,
         )
 
     @property
@@ -480,6 +488,9 @@ class AgentLoop:
         self._verify_compaction = False
         recovering = False
         nudges = 0
+        # Known before the first call, a long conversation is summarized before it is sent to a
+        # model it does not fit.
+        await self.learn_window()
         repeats = Repeats(self._limits.repeat_limit)
         try:
             for _ in range(self._limits.max_turns):
@@ -516,7 +527,9 @@ class AgentLoop:
                     yield RunEnd(RunEndReason.ERROR, self._usage, reason)
                     return
                 recovering = False
-                await self._learn_window()
+                if await self.learn_window():
+                    yield self.fill()
+                self._window = self._window or self._assumed_window()
                 assistant = turn.assistant()
                 if assistant.text or assistant.tool_calls or not cancel.is_set():
                     self._conversation.append(assistant)
@@ -748,26 +761,38 @@ class AgentLoop:
         return self._threshold_of(self._window) if self._window is not None else None
 
     def _tokens(self) -> int:
-        """The provider's last count of the prompt, plus an estimate of what came after it."""
+        """The provider's last count of the prompt, plus an estimate of what came after it; before
+        any count, an estimate of all of it."""
+        counted = self._context_tokens or head_tokens(*self._prompt_parts())
         added = self._conversation[self._measured :]
-        return self._context_tokens + sum(estimate_tokens(message) for message in added)
+        return counted + sum(estimate_tokens(message) for message in added)
 
-    async def _learn_window(self) -> None:
+    async def learn_window(self) -> bool:
+        """Ask the provider how much its model takes in; whether that was news. The host's own
+        setting stands."""
         if self._limits.context_window is not None:
-            return
-        ask = getattr(self._models.main.inner, "context_window", None)
+            return False
+        provider = self._models.main.inner
+        ask = getattr(provider, "context_window", None)
         learned = await ask() if ask is not None else None
-        if learned:
-            self._window = learned
-        elif self._window is None:
-            self._window = FALLBACK_WINDOW
+        if not learned or provider is not self._models.main.inner:
+            return False  # it does not know, or the model was changed in the meantime
+        news = (learned, True) != (self._window, self._window_known)
+        self._window, self._window_known = learned, True
+        return news
+
+    def _assumed_window(self) -> int:
+        least = getattr(self._models.main.inner, "least_window", None)
+        return least if isinstance(least, int) else FALLBACK_WINDOW
 
     def _should_compact(self) -> bool:
         if len(self._conversation) < 2:
             return False
         if self._compact_requested:
             return True
-        # Until the first call says how big the window is, only an overflow compacts.
+        if self._verify_compaction:
+            return False  # just done: the next call says what it brought
+        # Until somebody says how big the window is, only an overflow compacts.
         threshold = self._threshold()
         return not self._compaction_failed and threshold is not None and self._tokens() >= threshold
 

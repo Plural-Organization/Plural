@@ -55,9 +55,7 @@ export interface ContextMeter {
 
 export function contextMeter(state: SessionState): ContextMeter | null {
   const context = state.context;
-  // These are the host's canonical labels for the OAuth connection presets.
-  const oauth = /^(Claude Code|Codex CLI)(?: ·|$)/.test(state.agent);
-  if (oauth || context === null || context.window <= 0) {
+  if (context === null || context.window <= 0) {
     return null;
   }
   const share = contextShare(context);

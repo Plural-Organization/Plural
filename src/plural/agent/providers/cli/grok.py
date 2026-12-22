@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import structlog
 
-from plural.agent.providers.base import LlmEvent, LlmImage, LlmMessage, LlmRequest, Stop
+from plural.agent.providers.base import Effort, LlmEvent, LlmImage, LlmMessage, LlmRequest, Stop
 from plural.agent.providers.cli.answer import answer_schema
 from plural.agent.providers.cli.prompt_cli import (
     INSTRUCTIONS,
@@ -123,6 +123,8 @@ class _Session:
 
 
 class GrokCliProvider(ClaudeStreamCli):
+    vendor = "xai"
+    whole_window = True
     """Grok Build's headless mode, the conversation kept in its own session. Images go in
     `--prompt-json` as ACP image blocks; a prompt without one goes in `--prompt-file`."""
 
@@ -136,8 +138,15 @@ class GrokCliProvider(ClaudeStreamCli):
     # The argument holds the new messages' text too; a continuation's is short.
     image_limit = PROMPT_JSON_LIMIT - 16 * 1024
 
-    def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
-        super().__init__(model=model, workspace=workspace, cli=cli)
+    def __init__(
+        self,
+        *,
+        model: str = "",
+        workspace: Path,
+        cli: str | None = None,
+        effort: Effort | None = None,
+    ) -> None:
+        super().__init__(model=model, workspace=workspace, cli=cli, effort=effort)
         self._sessions: OrderedDict[str, _Session] = OrderedDict()
         self._lock = asyncio.Lock()
         # One folder for every call: Grok keeps its sessions by the folder they ran in.

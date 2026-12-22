@@ -74,6 +74,8 @@ class HostSettings(BaseSettings):
     # 0 turns it off.
     idle_compact_at: int = Field(default=200_000, ge=0)
     dump_requests: bool = False
+    # Ask models.dev what models there are and how much each takes in.
+    model_registry: bool = True
     approval_timeout_s: float = Field(default=120, gt=0)
     token_ttl_s: int = Field(default=86_400, gt=0, le=86_400)
     invite_ttl_s: int = Field(default=3600, gt=0, le=86_400)

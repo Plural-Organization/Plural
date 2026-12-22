@@ -36,15 +36,13 @@ test("the run status follows what the run is waiting for", () => {
   expect(status(projection)).toBe("… waiting for host approval");
 });
 
-test.each(["Claude Code · claude-sonnet-5-5", "Codex CLI · gpt-6.1-sol"])("OAuth connections hide the context meter: %s", (agent) => {
-  const state = { ...emptyState(), agent, context: { tokens: 96000, window: 128000, compact_at: 0.75, parts: [], hit: null } };
-  expect(contextMeter(state)).toBeNull();
-  expect(state.context.tokens).toBe(96000);
-  expect(contextMeter({ ...state, agent: "Anthropic · claude-opus-5-5" })).toEqual({ percent: 100, tokens: "96K", window: "96K", level: "danger" });
+test.each(["Claude Code · claude-sonnet-5-5", "Codex CLI · gpt-6.1-sol", "Anthropic · claude-opus-5-5"])("the context meter shows for every agent: %s", (agent) => {
+  const state = { ...emptyState(), agent, context: { tokens: 96000, window: 128000, compact_at: 0.75, parts: [], hit: null, window_known: true } };
+  expect(contextMeter(state)).toEqual({ percent: 100, tokens: "96K", window: "96K", level: "danger" });
 });
 
 test("the context meter measures against the compaction point, not the model's window", () => {
-  const context = { tokens: 139_000, window: 1_000_000, compact_at: 0.16, parts: [], hit: null };
+  const context = { tokens: 139_000, window: 1_000_000, compact_at: 0.16, parts: [], hit: null, window_known: true };
   const state = { ...emptyState(), agent: "Anthropic · claude-opus-5-5", context };
   expect(contextShare(context)).toBeCloseTo(0.8675);
   expect(contextMeter(state)).toEqual({ percent: 87, tokens: "139K", window: "160K", level: "warn" });

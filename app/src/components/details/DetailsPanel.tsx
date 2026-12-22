@@ -2,7 +2,7 @@
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
 import { shell } from "~/platform";
-import { AGENT_MENTION, canBeApprover, canBeTrusted, canHandOver, compactionPoint, contextShare, isTrusted, label, ruleLine, shortTokens, type BriefingSharing, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
+import { AGENT_MENTION, canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type BriefingSharing, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
   ArrowLeftRightIcon,
@@ -28,6 +28,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ContextMap } from "../chat/ContextMap";
 import { cn } from "~/lib/utils";
 import { useShortcutKeys } from "~/state/shortcuts";
 import { Avatar } from "../chat/Timeline";
@@ -626,26 +627,11 @@ function Rules({ projection, isHost, send }: DetailsProps) {
 function UsagePane({ projection, isHost, send }: DetailsProps) {
   const state: SessionState = projection.state;
   const context = state.context;
-  const share = context ? Math.min(1, contextShare(context)) : null;
   return (
     <>
       {context ? (
-        <div className="mb-4 rounded-xl border bg-card p-3">
-          <div className="mb-2 flex items-baseline justify-between text-xs">
-            <span className="font-medium">Context</span>
-            <span className="tabular-nums text-muted-foreground">
-              {shortTokens(context.tokens)} / {shortTokens(compactionPoint(context))}
-            </span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className={cn("h-full rounded-full", share !== null && share >= 1 ? "bg-destructive" : "bg-primary")} style={{ width: `${Math.round((share ?? 0) * 100)}%` }} />
-          </div>
-          <p className="mt-2 text-muted-foreground text-xs">Summarized at {shortTokens(compactionPoint(context))}; the model holds {shortTokens(context.window)}.</p>
-          {isHost ? (
-            <Button size="xs" variant="ghost-muted" className="mt-2" onClick={() => send({ type: "context.compact" })}>
-              Compact now
-            </Button>
-          ) : null}
+        <div className="mb-4 rounded-xl border bg-card p-3 text-xs">
+          <ContextMap context={context} isHost={isHost} send={send} />
         </div>
       ) : null}
       <Heading title="Tokens by model" />

@@ -316,3 +316,22 @@ async def test_codex_calls_plurals_tools_natively_and_gets_their_results(tmp_pat
     assert sum(m.get("method") == "turn/start" for m in sent) == 1
     reply = next(m for m in sent if m.get("id") == "tool-1" and "result" in m)
     assert reply["result"]["success"] is True
+
+
+async def test_codex_window_and_models_come_from_its_own_catalog_before_a_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    models = [
+        {
+            "slug": "gpt-6-luna",
+            "visibility": "list",
+            "context_window": 272_000,
+            "effective_context_window_percent": 95,
+        },
+        {"slug": "codex-auto-review", "visibility": "hide", "context_window": 272_000},
+    ]
+    (tmp_path / "models_cache.json").write_text(json.dumps({"models": models}))
+    provider = CodexCliProvider(model="gpt-6-luna", workspace=tmp_path, cli=sys.executable)
+    assert await provider.context_window() == 258_400
+    assert codex_cli.catalog_models() == ("gpt-6-luna",)

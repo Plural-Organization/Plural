@@ -225,6 +225,11 @@ class PluginLineUpdate:
 
 
 @dataclass(frozen=True, slots=True)
+class WindowLearned:
+    """The provider said how much its model takes in: the room is shown it."""
+
+
+@dataclass(frozen=True, slots=True)
 class IdleCompactionDue:
     """The room has been quiet for most of the prompt cache's life."""
 
@@ -345,6 +350,7 @@ InboxMessage = (
     | PluginLineUpdate
     | PluginLineFlush
     | IdleCompactionDue
+    | WindowLearned
     | QuestionNeeded
     | DelegationNeeded
     | PeopleDropped

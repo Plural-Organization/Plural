@@ -1247,6 +1247,10 @@
         },
         "window": {
           "type": "integer"
+        },
+        "window_known": {
+          "default": true,
+          "type": "boolean"
         }
       },
       "required": [
@@ -1254,7 +1258,8 @@
         "window",
         "compact_at",
         "parts",
-        "hit"
+        "hit",
+        "window_known"
       ],
       "type": "object"
     },

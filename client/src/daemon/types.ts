@@ -190,6 +190,8 @@ export interface AgentProvider {
   editableUrl: boolean;
   contextWindow: boolean;
   models: string[];
+  /** Those of `models` that came out in the last weeks. An older daemon leaves it out. */
+  newModels?: string[];
   /** What `AgentChoice.effort` may be, weakest first. An older daemon leaves it out. */
   efforts?: string[];
   hint: string;

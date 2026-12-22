@@ -39,6 +39,10 @@ class Preset:
     key_env: tuple[str, ...] = ()
     # How hard its models can be told to think; none when the provider has no such choice.
     efforts: tuple[Effort, ...] = ()
+    # Whose models they are, as `registry` names the vendor.
+    vendor: str = ""
+    # Models that came out since are offered too.
+    offers_new: bool = True
 
     def to_json(self) -> dict[str, object]:
         """The client's shape of a preset (camelCase, as `engine/src/presets.ts` types it)."""
