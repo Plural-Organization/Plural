@@ -12,18 +12,18 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/"
     ("settings", "environ", "expected"),
     [
         (HostSettings(provider="anthropic"), NO_ENV, ("anthropic", "claude-haiku-5-5")),
-        (HostSettings(provider="openai", model="gpt-5"), NO_ENV, ("openai", "gpt-5-mini")),
+        (HostSettings(provider="openai", model="gpt-5"), NO_ENV, ("openai", "gpt-6-luna")),
         (
-            HostSettings(provider="openai", model="gemini-2.5-pro", base_url=GEMINI),
+            HostSettings(provider="openai", model="gemini-4-neon", base_url=GEMINI),
             NO_ENV,
-            ("openai", "gemini-2.5-flash"),
+            ("openai", "gemini-3.8-flash"),
         ),
         (
             HostSettings(provider="claude_code"),
             {"ANTHROPIC_API_KEY": "k"},
             ("anthropic", "claude-haiku-5-5"),
         ),
-        (HostSettings(provider="codex_cli"), {"OPENAI_API_KEY": "k"}, ("openai", "gpt-5-mini")),
+        (HostSettings(provider="codex_cli"), {"OPENAI_API_KEY": "k"}, ("openai", "gpt-6-luna")),
     ],
 )
 def test_the_fast_role_uses_a_cheaper_model_the_host_can_reach(
