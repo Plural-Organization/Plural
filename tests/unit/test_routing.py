@@ -12,7 +12,7 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/"
     ("settings", "environ", "expected"),
     [
         (HostSettings(provider="anthropic"), NO_ENV, ("anthropic", "claude-haiku-5-5")),
-        (HostSettings(provider="openai", model="gpt-5"), NO_ENV, ("openai", "gpt-6-luna")),
+        (HostSettings(provider="openai", model="gpt-5"), NO_ENV, ("openai", "gpt-5.4-mini")),
         (
             HostSettings(provider="openai", model="gemini-4-neon", base_url=GEMINI),
             NO_ENV,
@@ -23,7 +23,7 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/"
             {"ANTHROPIC_API_KEY": "k"},
             ("anthropic", "claude-haiku-5-5"),
         ),
-        (HostSettings(provider="codex_cli"), {"OPENAI_API_KEY": "k"}, ("openai", "gpt-6-luna")),
+        (HostSettings(provider="codex_cli"), {"OPENAI_API_KEY": "k"}, ("openai", "gpt-5.4-mini")),
     ],
 )
 def test_the_fast_role_uses_a_cheaper_model_the_host_can_reach(
@@ -75,3 +75,12 @@ def test_a_helper_needs_working_credentials() -> None:
     assert helper is not None
     assert helper.label == "claude-haiku-5-5"
     assert "sk-ant-test-key-123" in helper.secrets
+
+
+def test_the_fast_model_is_not_told_the_main_models_effort() -> None:
+    helper = build_helper(
+        HostSettings(provider="codex_cli", effort="high"), {"OPENAI_API_KEY": "k" * 20}
+    )
+    assert helper is not None
+    assert helper.label == "gpt-5.4-mini"
+    assert helper.provider._effort is None  # type: ignore[attr-defined]  # pyright: ignore

@@ -18,7 +18,8 @@ from plural.host.config import HostSettings
 from plural.host.providers import ConfigError, build_provider, provider_secrets, resolve_api_key
 
 ANTHROPIC_FAST: Final = "claude-haiku-5-5"
-OPENAI_FAST: Final = "gpt-6-luna"
+# It must call tools over Chat Completions: a briefing and a plugin's question carry the agent's.
+OPENAI_FAST: Final = "gpt-5.4-mini"
 OPENAI_COMPATIBLE_FAST: Final[Mapping[str, str]] = {
     "generativelanguage.googleapis.com": "gemini-3.8-flash",
 }
@@ -75,6 +76,8 @@ def build_helper(settings: HostSettings, environ: Mapping[str, str] | None = Non
     fast = fast_settings(settings, variables)
     if fast is None:
         return None
+    # How hard to think was chosen for the main model; this one may not take it.
+    fast = fast.model_copy(update={"effort": None})
     key = resolve_api_key(fast, variables)
     try:
         provider = build_provider(fast, key)
