@@ -11,7 +11,7 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 | `PLURAL_MODEL` | `claude-opus-5-6` for Anthropic API keys; `claude-sonnet-5-6` for Claude Code | Model id, required for `openai` |
 | `PLURAL_API_KEY` | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Provider API key |
 | `PLURAL_BASE_URL` | provider default | Custom endpoint, for example a local server |
-| `PLURAL_EFFORT` | provider default | `low`, `medium`, `high`, `xhigh` or `max` |
+| `PLURAL_EFFORT` | provider default | `low`, `medium`, `high`, `xhigh` or `max`. Leave it unset for OpenAI's `gpt-5.4` and later: over Chat Completions they call tools only with no effort set |
 | `PLURAL_MAX_OUTPUT_TOKENS` | provider default | Output token cap per model response |
 | `PLURAL_PROMPT_MODE` | `open` | `open` or `review`. A resumed room keeps its last mode when unset |
 | `PLURAL_WORKSPACE` | current directory | Directory the agent works in |
