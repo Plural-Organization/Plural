@@ -32,12 +32,14 @@ export function PlanCalculator({ start = 5 }: { start?: number }) {
       </div>
       <div className="flex items-center gap-4">
         <button type="button" aria-label={t("One member less")} disabled={members === 1} onClick={() => setMembers(members - 1)} className={step}><MinusIcon className="size-5" /></button>
-        <div aria-hidden className="grid min-w-0 flex-1 grid-cols-[repeat(10,minmax(0,1fr))] gap-1.5">
-          {CREW.map((letter, index) => (
-            <span key={letter} className={cn("flex aspect-square items-center justify-center rounded-full text-[15px] font-bold transition-colors duration-200", index >= members ? "border-[1.5px] border-dashed border-foreground/35" : paid ? "bg-foreground text-background" : "bg-[#7ff0b2] text-[#06301b]")}>
-              {index < members ? letter : null}
-            </span>
-          ))}
+        <div aria-hidden className="@container min-w-0 flex-1">
+          <div className="mx-auto grid max-w-56 grid-cols-5 gap-1.5 @xs:max-w-none @xs:grid-cols-10">
+            {CREW.map((letter, index) => (
+              <span key={letter} className={cn("flex aspect-square items-center justify-center rounded-full text-[15px] font-bold transition-colors duration-200", index >= members ? "border-[1.5px] border-dashed border-foreground/35" : paid ? "bg-foreground text-background" : "bg-[#7ff0b2] text-[#06301b]")}>
+                {index < members ? letter : null}
+              </span>
+            ))}
+          </div>
         </div>
         <button type="button" aria-label={t("One member more")} disabled={members === SEATS} onClick={() => setMembers(members + 1)} className={step}><PlusIcon className="size-5" /></button>
       </div>
