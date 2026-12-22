@@ -39,10 +39,12 @@ def test_a_config_overrides_the_base_settings_and_keeps_the_rest() -> None:
 
 
 def test_the_effort_reaches_the_provider_and_the_label() -> None:
-    config = AgentConfig(preset="openai", model="gpt-5", effort="high", api_key=SecretStr("k" * 20))
+    config = AgentConfig(
+        preset="anthropic", model="claude-opus-5-6", effort="high", api_key=SecretStr("k" * 20)
+    )
     provider, settings, _ = provider_for(BASE, config)
     assert provider._effort == "high"  # type: ignore[attr-defined]  # pyright: ignore
-    assert settings.agent_label({}) == "OpenAI · gpt-5 · high"
+    assert settings.agent_label({}) == "Anthropic · claude-opus-5-6 · high"
     # Not every provider takes one: it is not claimed where it does nothing.
     groq = AgentConfig(preset="groq", effort="high", api_key=SecretStr("k" * 20))
     assert settings_for(BASE, groq).agent_label({}) == "Groq · llama-3.3-70b-versatile"

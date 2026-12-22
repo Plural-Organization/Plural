@@ -47,6 +47,9 @@ class Hub:
 
 
 class Rooms_:
+    def running(self, room: str) -> None:
+        return None
+
     async def stop(self, room: str) -> None:
         return None
 
