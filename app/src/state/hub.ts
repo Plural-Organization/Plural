@@ -160,6 +160,11 @@ export function useBilling(organization: string | null): Polled<OrgBilling> {
   return usePolled("billing", organization, () => hub().billing(organization!));
 }
 
+/** The same for each of `organizations`, in their order; null where the hub did not say. */
+export function useBillings(organizations: readonly string[]): Polled<(OrgBilling | null)[]> {
+  return usePolled("billings", organizations.join(",") || null, () => Promise.all(organizations.map((id) => hub().billing(id).catch(() => null))));
+}
+
 export type MemberAction = "share" | "unshare" | "admin" | "member" | "owner" | "remove" | "leave" | "agent_writes" | "agent_proposes";
 
 /** Whether `member` may share rooms: the hub calls that a contributor (docs/protocol.md). */

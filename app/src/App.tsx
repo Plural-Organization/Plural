@@ -55,7 +55,8 @@ import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./l
 import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
-import { adoptTour, markTour, TOUR, tourSeen } from "./lib/tour";
+import { keptPlace, type Entry } from "./lib/onboarding";
+import { TOUR } from "./lib/tour";
 import { DEMO_ACCOUNT, DEMO_BUSY_ORGANIZATIONS, DEMO_ORGANIZATIONS, demoCards, demoHomes, demoJoined, demoOrganization, demoPreview } from "./lib/demo";
 import { showFixedCards } from "./state/mission";
 import { noteHomes } from "./state/roomHomes";
@@ -204,16 +205,17 @@ export function App() {
   }, []);
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared, setShared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
-  // An organization's invite is answered from the page itself, before any engine is set up.
-  const [guest, setGuest] = useState(() => browser && (shared !== "" || pendingInvite() !== null || joined().length > 0 || savedRooms().length > 0));
-  const [touring, setTouring] = useState(() => !tourPreview && !onboarded());
-  // The walk through the workspace follows the first setup. Someone set up before it existed is not shown it.
-  const [walking, setWalking] = useState(() => {
-    adoptTour(onboarded());
-    return tourPreview && !demoPreview;
-  });
+  // An organization's invite is answered from the page itself, before any engine is set up; one the first run
+  // was in the middle of (signing in took the page away) is answered there.
+  const [guest, setGuest] = useState(() => browser && (shared !== "" || (pendingInvite() !== null && keptPlace() === null) || joined().length > 0 || savedRooms().length > 0));
+  // The first run, or its chapters about a team opened again; null while the app itself shows.
+  const [firstRun, setFirstRun] = useState<Entry | null>(() => (!tourPreview && !onboarded() ? "welcome" : null));
+  // The walk through the workspace, opened from Settings.
+  const [walking, setWalking] = useState(tourPreview && !demoPreview);
   // A pairing link in the address (kept by `takePairing`) lands on the page that finishes it.
   const [settings, setSettings] = useState<null | SettingsSection>(() => (shell().can.remote && pendingPairing() !== null ? "computers" : null));
+  // The organization the page of plans opens on; null: the first one paid for.
+  const [plansOf, setPlansOf] = useState<string | null>(null);
   const joinedList = useJoined();
   const [joining, setJoining] = useState(shared !== "");
   const clearShared = () => {
@@ -1029,17 +1031,36 @@ export function App() {
       );
     }
   }
-  if ((hosts && touring && !guest) || needsEngine) {
+  if (firstRun === "team" || (hosts && firstRun !== null && !guest) || needsEngine) {
+    const entry = firstRun ?? "engine";
     return (
-      <div className="h-full bg-background">
-        <Suspense fallback={<DeferredScreen />}>
+      <div className="h-full bg-[#050d22]">
+        <Suspense fallback={null}>
         <Onboarding
+          key={entry}
           setup={setup}
-          onFinish={() => {
+          entry={entry}
+          organizations={organizations.data ?? []}
+          invite={invited}
+          name={me?.name || savedName()}
+          onHoldInvite={holdInvite}
+          onOrganization={(id) => {
+            endInvite();
+            chooseOrganization(id);
+            organizations.refresh();
+          }}
+          onLeave={(leave) => {
             markOnboarded(true);
-            setTouring(false);
+            setFirstRun(null);
             firstRunDone();
-            if (!tourSeen()) setWalking(true);
+            // A browser with no engine is let in as a guest, where an organization and a link work without one.
+            if (engineMissing && (leave.to === "organization" || leave.to === "session")) setGuest(true);
+            if (leave.to === "folder") chooseFolder();
+            else if (leave.to === "organization") switchOrganization(leave.id);
+            else if (leave.to === "session") {
+              setShared(leave.link);
+              setJoining(true);
+            }
           }}
           onJoin={
             browser
@@ -1069,14 +1090,11 @@ export function App() {
     <SetupContext.Provider value={setup}>
     <PhoneBack.Provider value={phone ? back : null}>
     <OrgProfiles value={shownProfiles}>
-    {walking && hosts && !guest && !phone && !touring && invited === null ? (
+    {walking && hosts && !guest && !phone && invited === null ? (
       <Suspense fallback={null}>
         <Tour
           steps={TOUR}
-          onClose={(how) => {
-            markTour(how);
-            setWalking(false);
-          }}
+          onClose={() => setWalking(false)}
         />
       </Suspense>
     ) : null}
@@ -1265,8 +1283,20 @@ export function App() {
             <Suspense fallback={<DeferredScreen />}>
               <Settings
                 setup={setup}
+                key={plansOf}
                 initial={settings}
-                onClose={() => setSettings(null)}
+                plans={{
+                  organizations: organizations.data,
+                  initial: plansOf,
+                  onChanged: () => {
+                    organization.refresh();
+                    organizations.refresh();
+                  },
+                }}
+                onClose={() => {
+                  setPlansOf(null);
+                  setSettings(null);
+                }}
                 onOpenRoom={(link) => {
                   addJoined(link, me?.name || savedName());
                   openJoined(link.room);
@@ -1279,7 +1309,7 @@ export function App() {
                 onRunSetup={() => {
                   markOnboarded(false);
                   setSettings(null);
-                  setTouring(true);
+                  setFirstRun("welcome");
                 }}
               />
             </Suspense>
@@ -1398,6 +1428,7 @@ export function App() {
                     organized={organization.data}
                     onAsk={setAsking}
                     onContext={() => setContextFor({ channel: null })}
+                    onLearn={() => setFirstRun("team")}
                     onClose={() => setTeamClosed((count) => count + 1)}
                   />
                 ) : null
@@ -1529,6 +1560,10 @@ export function App() {
         }}
         onShare={shareRoom}
         onPages={() => setContextFor({ channel: null })}
+        onPlan={() => {
+          setPlansOf(view?.organization.id ?? null);
+          setSettings("plans");
+        }}
       />
         </Suspense>
       ) : null}

@@ -15,22 +15,22 @@ import { Spinner } from "./ui/spinner";
 
 const roleName = (role: OrgRole) => (role === "owner" ? t("Owner") : role === "admin" ? t("Admin") : t("Member"));
 
-/** The role, quiet for members and marked for who runs the organization. */
-function RolePill({ role }: { role: OrgRole }) {
-  const Icon = role === "owner" ? CrownIcon : role === "admin" ? ShieldIcon : null;
+/** Who runs the organization; everyone else is told by member or guest under the name. */
+function RolePill({ role }: { role: "owner" | "admin" }) {
+  const Icon = role === "owner" ? CrownIcon : ShieldIcon;
   return (
-    <span className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium", role === "owner" ? "bg-primary/12 text-primary" : role === "admin" ? "bg-muted text-foreground" : "text-muted-foreground")}>
-      {Icon ? <Icon className="size-3" /> : null}
+    <span className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium", role === "owner" ? "bg-primary/12 text-primary" : "bg-muted text-foreground")}>
+      <Icon className="size-3" />
       {roleName(role)}
     </span>
   );
 }
 
 function actionName(action: MemberAction): string {
-  if (action === "share") return t("Allow sharing sessions");
-  if (action === "unshare") return t("Disallow sharing sessions");
+  if (action === "share") return t("Make a member");
+  if (action === "unshare") return t("Make a guest");
   if (action === "admin") return t("Make admin");
-  if (action === "member") return t("Make member");
+  if (action === "member") return t("Remove admin rights");
   if (action === "owner") return t("Make owner");
   if (action === "agent_writes") return t("Let their agents write channel notes");
   if (action === "agent_proposes") return t("Their agents only suggest notes");
@@ -112,7 +112,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {asking ? actionName(asking.action) : t("Members")}
+            {asking ? actionName(asking.action) : t("People")}
             {asking ? null : <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">{members.length}</span>}
           </DialogTitle>
           <DialogDescription>{asking ? warning(asking.action, asking.member, name) : name}</DialogDescription>
@@ -133,11 +133,11 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
                         {me ? <span className="shrink-0 rounded bg-muted px-1 text-2xs font-normal text-muted-foreground">{t("You")}</span> : null}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {canShare(member) ? t("Shares sessions") : t("Joins sessions, does not share")}
+                        {canShare(member) ? t("Member, shares their own sessions") : t("Guest, watches and helps")}
                         {member.agent_writes_context ? ` · ${t("agents write channel notes")}` : null}
                       </p>
                     </div>
-                    <RolePill role={member.role} />
+                    {member.role === "member" ? null : <RolePill role={member.role} />}
                     {actions.length > 0 ? (
                       <Menu>
                         <MenuTrigger render={<Button size="icon-sm" variant="ghost" className="text-muted-foreground opacity-60 group-hover/member:opacity-100 focus-visible:opacity-100 data-[popup-open]:opacity-100" disabled={busy} />} aria-label={t("Actions for {name}", { name: member.name })}>
@@ -161,7 +161,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
             {manages && limit !== null ? (
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-muted-foreground">{t("People who share sessions")}</span>
+                  <span className="text-muted-foreground">{t("Members")}</span>
                   <span className="font-medium tabular-nums">{t("{used} of {limit}", { used: sharing, limit })}</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -192,8 +192,8 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-medium">
-                            {roleName(invite.role)}
-                            {canShare(invite) ? <span className="font-normal text-muted-foreground"> · {t("Shares sessions")}</span> : null}
+                            {canShare(invite) ? t("Member") : t("Guest")}
+                            {invite.role === "member" ? null : <span className="font-normal text-muted-foreground"> · {roleName(invite.role)}</span>}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
                             {t("used {uses} of {max}", { uses: invite.uses, max: invite.max_uses })} · {t("until {date}", { date: new Date(invite.expires_at).toLocaleDateString(lang()) })}

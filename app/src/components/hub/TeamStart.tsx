@@ -1,6 +1,6 @@
 // A team's first steps in Plural, on the start screen. Each step is ticked from what the hub
 // already holds, so the list shows real progress, never a tour; it goes once closed.
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, CompassIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { HubChannel, OrganizationView } from "@plural/client";
 import { t } from "~/i18n";
@@ -47,12 +47,14 @@ function useExtras(organization: string, channels: readonly HubChannel[], tick: 
   return found;
 }
 
-export function TeamStart({ organization, name, organized, onAsk, onContext, onClose }: {
+export function TeamStart({ organization, name, organized, onAsk, onContext, onLearn, onClose }: {
   organization: string;
   name: string;
   organized: Organized;
   onAsk: (ask: HubAsk) => void;
   onContext: () => void;
+  /** Opens the chapters about a team and its plan. */
+  onLearn: () => void;
   onClose: () => void;
 }) {
   const extras = useExtras(organization, organized.channels, organized);
@@ -155,6 +157,9 @@ export function TeamStart({ organization, name, organized, onAsk, onContext, onC
           </ol>
         )}
       </div>
+      <button type="button" onClick={onLearn} className="no-drag flex items-center gap-2 self-start rounded-lg px-1 py-1 text-xs text-foreground/75 underline-offset-4 transition hover:text-foreground hover:underline">
+        <CompassIcon className="size-3.5" /> {t("How a team and its plan work")}
+      </button>
     </section>
   );
 }

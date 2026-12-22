@@ -3,7 +3,7 @@
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
 import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BugIcon, BotIcon, CableIcon, CompassIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BugIcon, BotIcon, CableIcon, CompassIcon, CreditCardIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
@@ -27,13 +27,14 @@ import { AgentPicker } from "./AgentPicker";
 import { Skeleton } from "../ui/skeleton";
 import { ChatApps } from "./ChatApps";
 import { Connectors } from "./Connectors";
+import { Plans, type PlansOf } from "./Plans";
 import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
 import { openReport } from "~/state/bugReport";
 import { askForUpdate, useUpdate } from "~/state/update";
 
-export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "privacy" | "about";
+export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "plans" | "privacy" | "about";
 
 interface Entry {
   id: Section;
@@ -72,6 +73,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     title: null,
     items: [
       { id: "account", label: "Account", icon: UserIcon, words: "sign in google email avatar photo orb profile" },
+      { id: "plans", label: "Plans", icon: CreditCardIcon, words: "plan price pay payment billing subscription invoice card organization members guests team тариф оплата подписка цена счёт карта" },
       { id: "privacy", label: "Privacy", icon: LockIcon, words: "usage data analytics telemetry tracking posthog privacy statistics" },
       { id: "about", label: "About", icon: InfoIcon, words: "version engine setup tour licence license credits update bug report problem help support баг ошибка помощь" },
     ],
@@ -79,12 +81,12 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
 ];
 /** Remote control: the desktop app sets this computer up, a browser build with `VITE_REMOTE=true` also controls others. */
 const remote = () => shell().can.remote || shell().kind === "desktop";
-const available = (item: Entry) => (item.id !== "computers" || remote()) && (shell().can.host || !NEEDS_ENGINE.has(item.id));
+const available = (item: Entry) => (item.id !== "plans" || shell().can.hub) && (item.id !== "computers" || remote()) && (shell().can.host || !NEEDS_ENGINE.has(item.id));
 const NEEDS_ENGINE: ReadonlySet<Section> = new Set(["ai", "apps", "connectors", "messengers"]);
 const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
-export function Settings({ setup, initial = "general", onClose, onRunSetup, onShowTour, onOpenRoom }: { setup: Setup; initial?: Section; onClose: () => void; onRunSetup: () => void; onShowTour?: () => void; onOpenRoom: (link: JoinLink) => void }) {
+export function Settings({ setup, initial = "general", plans, onClose, onRunSetup, onShowTour, onOpenRoom }: { setup: Setup; initial?: Section; plans: PlansOf; onClose: () => void; onRunSetup: () => void; onShowTour?: () => void; onOpenRoom: (link: JoinLink) => void }) {
   const update = useUpdate()?.latest ?? null;
   const [section, setSection] = useState<Section>(() => (ALL.some((item) => item.id === initial && available(item)) ? initial : "general"));
   const [query, setQuery] = useState("");
@@ -202,7 +204,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onSh
             <XIcon />
           </Button>
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <div key={section} className={cn("settings-page mx-auto flex w-full min-w-0 flex-col px-5 pt-6 pb-10 @3xl:px-10 @3xl:pt-8", section === "ai" ? "max-w-5xl" : "max-w-3xl")}>
+            <div key={section} className={cn("settings-page mx-auto flex w-full min-w-0 flex-col px-5 pt-6 pb-10 @3xl:px-10 @3xl:pt-8", section === "ai" || section === "plans" ? "max-w-5xl" : "max-w-3xl")}>
               {section === "general" ? <General /> : null}
               {section === "chat" ? <Chat /> : null}
               {section === "account" ? (
@@ -212,6 +214,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onSh
                   <AvatarPicker seed={setup.account?.email ?? "you"} />
                 </Page>
               ) : null}
+              {section === "plans" ? <Plans {...plans} signedIn={setup.account?.linked === true} onSignIn={() => setSection("account")} /> : null}
               {section === "computers" && remote() ? <Computers setup={setup} onOpen={onOpenRoom} /> : null}
               {section === "ai" ? <AiProvider setup={setup} /> : null}
               {section === "apps" ? <AgentApps setup={setup} /> : null}

@@ -2,11 +2,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { OrgBilling } from "@plural/client";
 import { expect, test, vi } from "vitest";
-import { PlanCard, type PlanCardProps } from "../src/components/hub/PlanDialog.tsx";
+import { PlanCard, type PlanCardProps } from "../src/components/setup/PlanCard.tsx";
 
 vi.mock("~/platform", () => ({ reason: String, shell: vi.fn() }));
 vi.mock("~/state/hub", () => ({ hub: vi.fn(), useBilling: vi.fn() }));
-vi.mock("~/i18n", () => ({ lang: () => "en", t: (text: string, values: Record<string, unknown> = {}) => text.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? "")) }));
+vi.mock("~/i18n", async () => ({ lang: () => "en", ...(await import("./i18nMock.ts")) }));
 
 const END = "2027-01-15T12:00:00Z";
 const paid = (over: object = {}): Partial<OrgBilling> => ({ source: "subscription", until: END, subscription: { status: "active", interval: "year", units: 4, current_period_end: END, cancel_at_period_end: false, ...over } });
@@ -19,10 +19,10 @@ function render(billing: Partial<OrgBilling> = {}, props: Partial<PlanCardProps>
 test("the owner of a free organization sees what paying comes to", () => {
   const html = render();
   expect(html).toContain("Go to payment");
-  expect(html).toContain("4 × $16 × 12 = $768 a year");
+  expect(html).toContain("4 members × $16 × 12 = $768 a year");
   expect(html).not.toContain("Card, invoices");
   // One place is the least that can be bought.
-  expect(render({ contributors: 0 })).toContain("1 × $16 × 12 = $192 a year");
+  expect(render({ contributors: 0 })).toContain("1 member × $16 × 12 = $192 a year");
 });
 
 test("an admin sees the price but cannot pay", () => {

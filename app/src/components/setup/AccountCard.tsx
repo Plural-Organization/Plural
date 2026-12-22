@@ -67,7 +67,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
         <MyAvatar seed={account.email ?? "you"} className="size-10" />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-sm font-medium">
-            <CheckCircle2Icon className="size-4 text-success" /> Signed in
+            <CheckCircle2Icon className="size-4 text-success" /> {t("Signed in")}
           </p>
           <p className="truncate text-xs text-muted-foreground">{account.email}</p>
         </div>
@@ -79,7 +79,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
             await onChanged();
           }}
         >
-          <LogOutIcon /> Sign out
+          <LogOutIcon /> {t("Sign out")}
         </Button>
       </div>
     );
@@ -108,7 +108,7 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
               setWaiting(null);
             }}
           >
-            Cancel
+            {t("Cancel")}
           </Button>
         </div>
       </div>
@@ -123,9 +123,9 @@ export function AccountCard({ account, onChanged }: { account: Account | null; o
         className="h-11 w-full justify-center gap-2.5 rounded-xl text-sm"
         onClick={start}
       >
-        <GoogleMark /> Continue with Google
+        <GoogleMark /> {t("Continue with Google")}
       </Button>
-      {shell().can.host ? <p className="text-center text-2xs text-muted-foreground">Your Plural account links this computer, so your team and relay know it is you.</p> : null}
+      {shell().can.host ? <p className="text-center text-2xs text-muted-foreground">{t("Your Plural account links this computer, so your team knows it is you.")}</p> : null}
       {error !== null ? <p className="rounded-lg bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive-foreground">{error}</p> : null}
     </div>
   );

@@ -233,7 +233,7 @@ export function NewSessionDialog({ organization, organizationName, channels, cha
                 ))}
               </div>
               {!mayShare ? (
-                <p className="font-normal text-muted-foreground">{t("You cannot share sessions in {organization} yet. Ask its owner or an admin to allow it in Members.", { organization: organizationName })}</p>
+                <p className="font-normal text-muted-foreground">{t("You cannot share sessions in {organization} yet. Ask its owner or an admin to make you a member.", { organization: organizationName })}</p>
               ) : limits === false ? (
                 <p className="font-normal text-muted-foreground">{t("Update Plural on this computer to limit who sees a session, or to keep a private one here.")}</p>
               ) : null}

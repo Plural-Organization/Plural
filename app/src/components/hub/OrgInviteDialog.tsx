@@ -10,6 +10,51 @@ import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 
+export interface InviteState {
+  preview: InvitePreview | null;
+  problem: string | null;
+  busy: boolean;
+  /** Joins, and gives the organization's id; one already in it is only told which it is. */
+  join: () => Promise<string | null>;
+}
+
+/** An invite's code asked about and accepted. Asks nothing while signed out, or with no code. */
+export function useInvite(code: string, signedIn: boolean, name: string): InviteState {
+  const [preview, setPreview] = useState<InvitePreview | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const why = (error: unknown) => (expired(error) ? t("This invite has expired or was used up. Ask for a new link.") : t(reason(error)));
+
+  useEffect(() => {
+    setPreview(null);
+    setProblem(null);
+    if (!signedIn || code === "") return;
+    let live = true;
+    hub()
+      .previewInvite(code)
+      .then((seen) => live && setPreview(seen))
+      .catch((error: unknown) => live && setProblem(why(error)));
+    return () => {
+      live = false;
+    };
+  }, [code, signedIn]);
+
+  const join = async () => {
+    if (preview === null) return null;
+    if (preview.member) return preview.organization_id;
+    setBusy(true);
+    try {
+      return (await hub().acceptInvite(code, name)).organization.id;
+    } catch (error) {
+      setProblem(why(error));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { preview, problem, busy, join };
+}
+
 export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClose }: {
   code: string;
   /** Signed in to Plural: only then may the hub be asked where the invite leads. */
@@ -20,34 +65,10 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
   onOpen: (organization: string) => void;
   onClose: () => void;
 }) {
-  const [preview, setPreview] = useState<InvitePreview | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!signedIn) return;
-    let live = true;
-    setProblem(null);
-    hub()
-      .previewInvite(code)
-      .then((seen) => live && setPreview(seen))
-      .catch((error: unknown) => live && setProblem(expired(error) ? t("This invite has expired or was used up. Ask for a new link.") : reason(error)));
-    return () => {
-      live = false;
-    };
-  }, [code, signedIn]);
-
-  const join = async () => {
-    if (preview === null) return;
-    if (preview.member) return onOpen(preview.organization_id);
-    setBusy(true);
-    try {
-      onOpen((await hub().acceptInvite(code, name)).organization.id);
-    } catch (error) {
-      setProblem(expired(error) ? t("This invite has expired or was used up. Ask for a new link.") : reason(error));
-    } finally {
-      setBusy(false);
-    }
+  const { preview, problem, busy, join } = useInvite(code, signedIn, name);
+  const enter = async () => {
+    const organization = await join();
+    if (organization !== null) onOpen(organization);
   };
 
   return (
@@ -84,7 +105,7 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
           {!signedIn ? (
             <Button onClick={onSignIn}>{t("Sign in")}</Button>
           ) : (
-            <Button disabled={preview === null || busy} onClick={() => void join()}>
+            <Button disabled={preview === null || busy} onClick={() => void enter()}>
               {busy ? <Spinner size="xs" /> : null}
               {preview?.member ? t("Open") : t("Join")}
             </Button>

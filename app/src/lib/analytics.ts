@@ -4,7 +4,7 @@
 // allow what is listed.
 import type { Command, Projection } from "@plural/client";
 import { useSyncExternalStore } from "react";
-import type { HeardFrom } from "./analytics-schema";
+import type { HeardFrom, ONBOARDING_STEPS } from "./analytics-schema";
 import { shell, type AnalyticsStatus } from "~/platform";
 
 export { HEARD_FROM, type HeardFrom } from "./analytics-schema";
@@ -12,7 +12,7 @@ export { HEARD_FROM, type HeardFrom } from "./analytics-schema";
 type Role = "host" | "participant" | "viewer";
 
 export type Events = {
-  onboarding_step_completed: { step: "welcome" | "engine" | "account" | "ai" | "done" };
+  onboarding_step_completed: { step: (typeof ONBOARDING_STEPS)[number] };
   prompt_sent: { role: Role; people: number };
   agent_replied: Record<string, never>;
   invite_created: { role: Role };

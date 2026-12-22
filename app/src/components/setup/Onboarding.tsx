@@ -1,281 +1,264 @@
-// First run: the engine, the account, the AI, the chat apps, then a project. Each step says what
-// it is for and can be done later from Settings, except the engine, without which nothing runs. Once the engine
-// works the whole setup can be skipped; the walk through the workspace (Tour) follows it either way.
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, CopyIcon, RefreshCwIcon, TerminalIcon } from "lucide-react";
+// The first run: a welcome, how the person will work, then short chapters for that way (lib/onboarding.ts says
+// which). Every screen can be passed, and the whole of it left, except the engine, without which nothing runs.
+// The same chapters open again from Settings and from a new team's first screen.
 import { TagGroup, Tag, Label, type Key } from "@heroui/react";
-import { useState } from "react";
-import { t } from "~/i18n";
+import type { OrganizationView } from "@plural/client";
+import { ArrowRightIcon, CheckIcon, FolderPlusIcon, MessagesSquareIcon, UsersIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { LANGUAGES, lang, setLang, t, type Lang } from "~/i18n";
 import { HEARD_FROM, setHeardFrom, track, useAnalytics, type HeardFrom } from "~/lib/analytics";
+import { chaptersOf, keepPlace, keptPlace, stepsFor, type Chapter, type Entry, type Needs, type Path, type Step } from "~/lib/onboarding";
 import { cn } from "~/lib/utils";
-import type { Setup } from "~/state/setup";
 import { shell } from "~/platform";
-import { daemonPrompt, manualSteps } from "~/lib/install";
-import { DotBackdrop } from "../dot-cut/backdrop";
-import PixelThresholdCard from "../pixel-threshold/card";
-import { Button } from "../ui/button";
-import { Spinner } from "../ui/spinner";
-import { AccountCard } from "./AccountCard";
-import { AgentPicker } from "./AgentPicker";
-import { CopyBox } from "./CopyBox";
+import { holdDark } from "~/state/appearance";
+import type { Setup } from "~/state/setup";
+import { LogoMark } from "../LogoMark";
+import { Face, Glass, MainButton, QuietButton, Scene, type Mood } from "./onboarding/parts";
+import { PlanStep } from "./onboarding/PlanStep";
+import { AgentStep, EngineStep, MapStep, TryStep } from "./onboarding/Solo";
+import { CreateStep, InviteStep, LiveStep, TeamStep } from "./onboarding/Team";
 
-type Step = "welcome" | "engine" | "account" | "ai" | "done";
-const STEPS: { id: Step; label: string }[] = [
-  { id: "welcome", label: "Welcome" },
-  { id: "engine", label: "Engine" },
-  { id: "account", label: "Account" },
-  { id: "ai", label: "AI" },
-  { id: "done", label: "Start" },
-];
+/** Where the person goes from the first run. */
+export type Leave = { to: "workspace" } | { to: "folder" } | { to: "organization"; id: string } | { to: "session"; link: string };
 
-export function Onboarding({ setup, onFinish, onJoin }: { setup: Setup; onFinish: () => void; onJoin?: () => void }) {
-  const [step, setStepNow] = useState<Step>("welcome");
+const MOOD: Record<Step, Mood> = { welcome: "night", fork: "night", done: "night", engine: "solo", account: "solo", ai: "solo", try: "solo", map: "solo", team: "team", live: "team", create: "team", invite: "team", plan: "plan" };
+const CHAPTERS: Record<Chapter, string> = { solo: "Solo", team: "The team", plan: "The plan" };
+
+export function Onboarding({ setup, entry = "welcome", organizations, invite, name, onHoldInvite, onOrganization, onLeave, onJoin }: {
+  setup: Setup;
+  entry?: Entry;
+  organizations: readonly OrganizationView[];
+  /** An organization's invite the app was opened with: the welcome leads straight to it. */
+  invite: string | null;
+  /** What to call this person in an organization they join. */
+  name: string;
+  onHoldInvite: (code: string) => void;
+  /** An organization was made or joined on the way. */
+  onOrganization: (id: string) => void;
+  onLeave: (leave: Leave) => void;
+  /** A browser with no engine can still open a session by its link. */
+  onJoin?: () => void;
+}) {
+  // The scene is dark whatever the theme is, so the whole window is, menus included.
+  useLayoutEffect(() => holdDark(), []);
+  const engineReady = setup.engine?.installed === true && setup.engine.problem === null;
+  const [kept] = useState(() => (entry === "welcome" ? keptPlace() : null));
+  // Settled when the way is chosen: its screen does not leave the row because the engine arrived meanwhile.
+  const [engineNeeded, setEngineNeeded] = useState(kept?.step === "engine");
+  const needs = (engine: boolean): Needs => ({ engine, hub: shell().can.hub, guest: shell().kind === "browser" });
+  const [path, setPath] = useState<Path>(kept?.path ?? null);
+  const steps = stepsFor(path, entry, needs(engineNeeded));
+  const [step, setStepNow] = useState<Step>(kept !== null && steps.includes(kept.step) ? kept.step : steps[0]!);
   // Which way the last move went, so a step comes in from the side it lies on.
   const [back, setBack] = useState(false);
-  const index = STEPS.findIndex((item) => item.id === step);
-  const setStep = (next: Step) => {
-    setBack(STEPS.findIndex((item) => item.id === next) < index);
+  const [made, setMade] = useState<OrganizationView | null>(null);
+  const [joined, setJoined] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (entry === "welcome") keepPlace(step === "welcome" ? null : { path, step });
+  }, [entry, path, step]);
+
+  const show = (next: Step, backwards = false) => {
+    setBack(backwards);
     setStepNow(next);
   };
-  const go = (offset: number) => {
-    if (offset > 0) track("onboarding_step_completed", { step });
-    setStep(STEPS[Math.min(STEPS.length - 1, Math.max(0, index + offset))]!.id);
+  const leave = (where: Leave) => {
+    keepPlace(null);
+    onLeave(where);
   };
-  const finish = () => {
-    track("onboarding_step_completed", { step: "done" });
-    onFinish();
+  const next = () => {
+    track("onboarding_step_completed", { step });
+    const at = steps[steps.indexOf(step) + 1];
+    if (at === undefined) leave({ to: "workspace" });
+    else show(at);
   };
-  const engineReady = setup.engine?.installed === true && setup.engine.problem === null;
-  const aiReady = setup.catalog?.presets.find((preset) => preset.id === setup.catalog?.current.preset)?.readiness.state === "ready";
-  const canNext = step !== "engine" || engineReady;
+  const previous = () => show(steps[Math.max(0, steps.indexOf(step) - 1)]!, true);
+  const choose = (chosen: Exclude<Path, null>) => {
+    track("onboarding_step_completed", { step });
+    setEngineNeeded(!engineReady);
+    setPath(chosen);
+    show(stepsFor(chosen, "welcome", needs(!engineReady))[2]!);
+  };
+  const chapters = path === "invited" ? [] : chaptersOf(steps, step);
+  const current = chapters.filter((chapter) => chapter.at > 0).at(-1);
+  const open = made?.organization ?? organizations.find((view) => view.organization.id === joined)?.organization ?? organizations[0]?.organization ?? null;
+  const first = steps[0] === step;
+  const walk = (label?: string) => (
+    <>
+      <MainButton onClick={next}>{label ?? t("Next")}</MainButton>
+      {first ? null : <QuietButton onClick={previous}>{t("Back")}</QuietButton>}
+    </>
+  );
 
   return (
-    <div className="onboarding-stage relative isolate flex h-full flex-col overflow-hidden">
-      <DotBackdrop scene={index} />
-      <div className="drag-region relative flex h-(--workspace-topbar-height) shrink-0 items-center justify-center">
-        <ol className="no-drag flex items-center gap-1.5">
-          {STEPS.map((item, position) => (
-            <li key={item.id} className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => position <= index && setStep(item.id)}
-                className={cn(
-                  "flex h-6 items-center gap-1.5 rounded-full px-2.5 text-2xs font-medium transition",
-                  position === index ? "bg-foreground text-background" : position < index ? "text-foreground" : "text-muted-foreground",
-                )}
-              >
-                {position < index ? <CheckIcon className="size-3" /> : null}
-                {t(item.label)}
-              </button>
-              {position < STEPS.length - 1 ? <span className="h-px w-4 bg-border" /> : null}
-            </li>
-          ))}
-        </ol>
-        {engineReady && step !== "done" ? (
-          <Button size="xs" variant="ghost-muted" className="no-drag absolute end-[calc(100vw-env(titlebar-area-width,100vw)-env(titlebar-area-x,0px)+1rem)]" onClick={onFinish}>
-            {t("Skip setup")} <ArrowRightIcon />
-          </Button>
+    <div className="onb dark relative isolate flex h-full flex-col overflow-hidden">
+      <Scene mood={MOOD[step]} />
+      <header className="drag-region relative flex h-(--workspace-topbar-height) min-h-12 shrink-0 items-center justify-center px-4">
+        {chapters.length > 0 && entry !== "engine" ? (
+          <ol className="flex items-center gap-5 sm:gap-7" aria-label={t("Chapters")}>
+            {chapters.map((chapter) => {
+              const now = chapter === current;
+              const passed = chapter.at > 0 && !now;
+              return (
+                <li key={chapter.id} aria-current={now ? "step" : undefined} className={cn("flex items-center gap-2 text-[13px]", now ? "font-semibold" : passed ? "font-medium" : "font-medium text-white/75")}>
+                  {passed ? <CheckIcon className="size-3.5" aria-hidden /> : null}
+                  {t(CHAPTERS[chapter.id])}
+                  <span aria-hidden className="hidden gap-1 sm:flex">
+                    {Array.from({ length: now ? chapter.of : 1 }, (_, index) => (
+                      <span key={index} className={cn("h-[3px] w-5 rounded-full transition-colors", (passed || (now && index < chapter.at)) ? "bg-white" : "bg-white/30")} />
+                    ))}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         ) : null}
-      </div>
+        {step !== "welcome" && step !== "done" && entry !== "engine" ? (
+          <QuietButton className="absolute end-[max(0.75rem,calc(100vw-env(titlebar-area-width,100vw)-env(titlebar-area-x,0px)+0.75rem))] min-h-9 text-[13px]" onClick={() => leave({ to: "workspace" })}>
+            {entry === "team" ? t("Close") : t("Skip")}
+          </QuietButton>
+        ) : null}
+        {step === "welcome" ? <Language /> : null}
+      </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <main className="onb-body flex min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         {/* Keyed by the step, so each one is mounted anew and comes in with the motion of `.onboarding-step`. */}
-        <div key={step} data-back={back || undefined} className={cn("onboarding-body onboarding-step mx-auto flex min-h-full w-full flex-col justify-center px-6 py-8", step === "ai" ? "max-w-4xl" : "max-w-xl")}>
+        <div key={step} data-back={back || undefined} className="onboarding-step m-auto flex min-h-0 w-full">
           {step === "welcome" ? (
-            <div className="flex flex-col items-center gap-6 text-center">
-              {/* The box keeps the poster's own proportions, so nothing moves when it paints. */}
-              <div className="aspect-[1344/620] w-full">
-                <PixelThresholdCard />
+            <div className="onb-in m-auto flex max-w-5xl flex-col items-center gap-6 px-6 py-8 text-center">
+              <LogoMark className="size-28 sm:size-36" />
+              <h1 className="onb-display">{t("Welcome to Plural")}</h1>
+              <p className="max-w-[35rem] text-lg leading-relaxed text-white/88 text-balance sm:text-xl">{t("This is where you work together with AI agents. Alone or with your whole team.")}</p>
+              <div className="mt-3 flex flex-col items-center gap-1.5">
+                <MainButton className="min-h-14 px-8 text-[17px]" autoFocus onClick={() => (invite !== null ? choose("invited") : next())}>{t("Start")}</MainButton>
+                {engineReady || setup.loading ? <QuietButton onClick={() => leave({ to: "workspace" })}>{t("I already know Plural")}</QuietButton> : onJoin ? <QuietButton onClick={onJoin}>{t("I only have a link to join")}</QuietButton> : null}
               </div>
-              <div className="space-y-3">
-                <h1 className="text-4xl font-semibold tracking-tight text-balance">{t("A workspace for your team and its agents.")}</h1>
-                <p className="mx-auto max-w-md text-base text-muted-foreground text-pretty">{t("Everyone keeps their own agent on their own computer, with their own login. Plural gives the agents the team's context, hands tasks from one to another, and opens live sessions in channels, where every risky step waits for a yes.")}</p>
-              </div>
-              <Button size="lg" className="h-11 rounded-xl px-6" onClick={() => go(1)}>
-                {t("Set up Plural")} <ArrowRightIcon />
-              </Button>
-              {onJoin ? (
-                <button type="button" className="text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline" onClick={onJoin}>
-                  {t("I only have a link to join")}
-                </button>
-              ) : null}
             </div>
           ) : null}
 
-          {step === "engine" ? (
-            <Section title="The Plural engine" note="The app drives plural, the part that runs sessions and the agent on this computer.">
-              {setup.loading ? (
-                <Spinner tone="muted" />
-              ) : engineReady ? (
-                <div className="flex items-center gap-3 rounded-2xl border bg-card p-4">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-success/15 text-success">
-                    <CheckIcon />
+          {step === "fork" ? (
+            <div className="onb-in m-auto flex w-full max-w-[78rem] flex-col items-center gap-9 px-6 py-8">
+              <h1 className="onb-title text-center">{t("How will you work?")}</h1>
+              <div className="grid w-full gap-5 md:grid-cols-3">
+                <Way title={t("On my own")} note={t("Your agent works on your computer. There is nothing to pay.")} hint={t("3 short screens")} onPick={() => choose("solo")}>
+                  <span className="flex items-center gap-2.5"><Face letter="A" size={64} /><span className="w-10 border-t-2 border-dashed border-white/45" /><Bot size={64} /></span>
+                </Way>
+                <Way title={t("With a team")} note={t("First try the agent yourself, then set up the team and see how the plan works.")} hint={t("Solo, team and plan")} onPick={() => choose("team")}>
+                  <span className="flex gap-5 rounded-[1.375rem] border-[1.5px] border-white/35 px-6 py-4">
+                    {["A", "L", "M"].map((letter) => <span key={letter} className="flex flex-col items-center gap-2"><Face letter={letter} size={46} /><Bot size={30} /></span>)}
                   </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">{t("Installed and working")}</p>
-                    <p className="truncate font-mono text-2xs text-muted-foreground">{setup.engine?.command}</p>
-                  </div>
-                </div>
-              ) : shell().kind === "browser" ? (
-                <BrowserEngineSetup engine={setup.engine} stuck={setup.stuck} />
-              ) : (
-                <EngineInstall problem={setup.engine?.problem ?? null} onCheck={setup.refresh} />
-              )}
-            </Section>
+                </Way>
+                <Way title={t("I was invited")} note={t("Paste the link. We show where it leads and what you can do there.")} hint={t("One screen and you are in")} onPick={() => choose("invited")}>
+                  <span className="flex items-center gap-3 rounded-2xl bg-white px-4 py-3 text-[15px] font-semibold text-[#0b0c0f]"><Face letter="L" size={32} /> {t("Join us in Acme")}</span>
+                </Way>
+              </div>
+              <p className="text-center text-[15px] text-white/80 text-pretty">{t("Starting alone and building a team later? The team and plan chapters wait on your team's first screen.")}</p>
+            </div>
           ) : null}
 
-          {step === "account" ? (
-            <Section title="Your Plural account" note="Sign in to share sessions through the Plural relay and to join your team. You can do this later.">
-              <AccountCard account={setup.account} onChanged={setup.refresh} />
-            </Section>
+          {step === "engine" ? <EngineStep setup={setup} actions={entry === "engine" ? onJoin ? <QuietButton line onClick={onJoin}>{t("I only have a link to join")}</QuietButton> : null : <><MainButton disabled={!engineReady} onClick={next}>{t("Next")}</MainButton><QuietButton onClick={previous}>{t("Back")}</QuietButton></>} /> : null}
+          {step === "ai" ? <AgentStep setup={setup} onNext={next} onBack={previous} /> : null}
+          {step === "try" ? <TryStep onNext={next} onBack={previous} /> : null}
+          {step === "map" ? <MapStep actions={walk()} /> : null}
+          {step === "team" ? <TeamStep actions={walk()} /> : null}
+          {step === "live" ? <LiveStep actions={walk()} /> : null}
+          {step === "create" ? (
+            <CreateStep
+              account={setup.account}
+              onAccount={setup.refresh}
+              organizations={organizations}
+              made={made}
+              onMade={(view) => {
+                setMade(view);
+                onOrganization(view.organization.id);
+              }}
+              onNext={next}
+              onBack={previous}
+            />
           ) : null}
-
-          {step === "ai" ? (
-            <Section title="Pick the AI" note="The agent can run on an app you already pay for, an API key, or a model on this computer. You can switch any time.">
-              {setup.catalog ? <AgentPicker catalog={setup.catalog} onChanged={setup.refreshCatalog} /> : <p className="text-sm text-muted-foreground">{setup.catalogError ?? t("Loading the providers…")}</p>}
-            </Section>
+          {step === "plan" ? <PlanStep actions={walk(entry === "team" ? t("Got it") : undefined)} /> : null}
+          {step === "invite" ? (
+            <InviteStep
+              key={invite}
+              code={invite}
+              account={setup.account}
+              onAccount={setup.refresh}
+              name={name}
+              onHold={onHoldInvite}
+              onJoined={(id) => {
+                setJoined(id);
+                onOrganization(id);
+                next();
+              }}
+              onSession={(link) => leave({ to: "session", link })}
+              onBack={previous}
+            />
           ) : null}
 
           {step === "done" ? (
-            <div className="flex flex-col items-center gap-5 text-center">
-              <span className="flex size-14 items-center justify-center rounded-2xl bg-success/15 text-success">
-                <CheckIcon className="size-7" />
-              </span>
-              <div className="space-y-2">
-                <h2 className="text-3xl font-semibold tracking-tight">{t("You are set")}</h2>
-                <p className="text-sm text-muted-foreground">{aiReady ? t("Open a project or join a session from the workspace.") : t("Pick an AI in Settings before the first prompt, or start with the demo agent.")}</p>
+            <div className="onb-in m-auto flex w-full max-w-4xl flex-col items-center gap-5 px-6 py-8 text-center">
+              <LogoMark className="size-20" />
+              <h1 className="onb-display !text-[clamp(2.5rem,5vw,4.25rem)]">{t("You are all set")}</h1>
+              <p className="text-lg text-white/88">{t("Where do we start?")}</p>
+              <div className="mt-3 flex w-full flex-wrap justify-center gap-5 text-start">
+                {path !== "invited" || engineReady ? <Go icon={FolderPlusIcon} title={t("Open my project")} note={t("The agent works in the folder you choose.")} onPick={() => (track("onboarding_step_completed", { step }), leave({ to: "folder" }))} /> : null}
+                {open !== null ? (
+                  <Go icon={MessagesSquareIcon} title={t("Open {name}", { name: open.name })} note={t("Channels, chat and your team's sessions.")} onPick={() => (track("onboarding_step_completed", { step }), leave({ to: "organization", id: open.id }))} />
+                ) : (
+                  <Go icon={UsersIcon} title={t("Set up a team")} note={t("How a team works, inviting people and the price.")} onPick={() => (setPath("team"), show("team"))} />
+                )}
               </div>
-              <Button size="lg" className="h-11 rounded-xl px-6" onClick={finish}>
-                {t("Go to Plural")} <ArrowRightIcon />
-              </Button>
+              <QuietButton onClick={() => (track("onboarding_step_completed", { step }), leave({ to: "workspace" }))}>{t("Just look around")} <ArrowRightIcon className="size-4" /></QuietButton>
+              <p className="text-[13px] text-white/75">{t("You can go through this again from Settings, under About.")}</p>
               <HeardFromQuestion />
             </div>
           ) : null}
         </div>
-      </div>
-
-      {step !== "welcome" && step !== "done" ? (
-        <div className="onboarding-footer flex shrink-0 items-center justify-between border-t px-6 py-3">
-          <Button size="sm" variant="ghost-muted" onClick={() => go(-1)}>
-            <ArrowLeftIcon /> {t("Back")}
-          </Button>
-          <div className="flex items-center gap-2">
-            {step === "account" ? (
-              <Button size="sm" variant="ghost-muted" onClick={() => go(1)}>
-                {t("Skip")}
-              </Button>
-            ) : null}
-            <Button size="sm" disabled={!canNext} onClick={() => go(1)}>
-              {t("Continue")} <ArrowRightIcon />
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      </main>
     </div>
   );
 }
 
-function Section({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+function Bot({ size }: { size: number }) {
   return (
-    <div className="flex flex-col gap-5">
-      <div className="space-y-1.5">
-        <h2 className="text-2xl font-semibold tracking-tight">{t(title)}</h2>
-        <p className="text-sm text-muted-foreground">{t(note)}</p>
-      </div>
-      {children}
-    </div>
+    <span aria-hidden className="flex items-center justify-center bg-white text-[#0b0c0f]" style={{ width: size, height: size, borderRadius: size * 0.3 }}>
+      <LogoMark className="size-[62%]" />
+    </span>
   );
 }
 
-function EngineInstall({ problem, onCheck }: { problem: string | null; onCheck: () => Promise<void> }) {
-  const [command, setCommand] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [checking, setChecking] = useState(false);
+function Way({ title, note, hint, onPick, children }: { title: string; note: string; hint: string; onPick: () => void; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
-      <p className="text-sm">{problem ? `plural answered with a problem: ${problem}` : "plural is not on this computer yet. The installer puts it in ~/.local/bin and needs no admin rights."}</p>
-      {command !== null ? (
-        <div className="flex items-center gap-2 rounded-xl bg-code px-3 py-2 font-mono text-2xs">
-          <span className="min-w-0 flex-1 truncate">{command}</span>
-          <Button size="icon-xs" variant="ghost" aria-label={copied ? t("Copied") : t("Copy")} onClick={() => void shell().copy(command).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-          })}>
-            {copied ? <CheckIcon className="text-success" /> : <CopyIcon />}
-          </Button>
-        </div>
-      ) : null}
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          onClick={async () => {
-            const opened = await shell().installEngine();
-            setCommand(opened.command);
-          }}
-        >
-          <TerminalIcon /> Install in Terminal
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={checking}
-          onClick={async () => {
-            setChecking(true);
-            await onCheck();
-            setChecking(false);
-          }}
-        >
-          {checking ? <Spinner size="sm" /> : <RefreshCwIcon />} Check again
-        </Button>
-      </div>
-    </div>
+    <button type="button" onClick={onPick} className="onb-glass onb-card group flex flex-col overflow-hidden text-start">
+      <span className="flex h-36 w-full items-center justify-center border-b border-white/10 bg-white/[0.045] px-4 lg:h-48">{children}</span>
+      <span className="flex w-full flex-1 flex-col gap-2 p-6">
+        <span className="flex items-center justify-between gap-3 font-(family-name:--font-display) text-[1.375rem] font-bold tracking-tight">{title} <ArrowRightIcon className="size-5 shrink-0 transition-transform group-hover:translate-x-1" /></span>
+        <span className="text-[15px] leading-relaxed text-white/85">{note}</span>
+        <span className="mt-auto pt-3 text-[13px] text-white/75">{hint}</span>
+      </span>
+    </button>
   );
 }
 
-/**
- * The engine step in a browser: Plural is not on this computer yet (or does not know the person). The page cannot
- * install anything, so it says what to run or hand to an agent, and notices on its own when it is done.
- */
-function BrowserEngineSetup({ engine, stuck }: { engine: Setup["engine"]; stuck: boolean }) {
-  const [how, setHow] = useState<"agent" | "self">("agent");
-  const unsigned = engine?.installed === true;
-  const steps = unsigned ? manualSteps().slice(1) : manualSteps();
+function Go({ icon: Icon, title, note, onPick }: { icon: typeof UsersIcon; title: string; note: string; onPick: () => void }) {
   return (
-    <div className="flex flex-col gap-4 rounded-2xl border bg-card p-4">
-      <p className="text-sm font-medium">{unsigned ? t("Plural is running on this computer, but is not signed in.") : t("Plural is not running on this computer yet.")}</p>
-      <div className="flex gap-1.5" role="radiogroup" aria-label={t("How to set Plural up")}>
-        {(["agent", "self"] as const).map((id) => (
-          <Button key={id} size="sm" variant={how === id ? "default" : "outline"} role="radio" aria-checked={how === id} onClick={() => setHow(id)}>
-            {id === "agent" ? t("Let my agent do it") : t("I'll do it myself")}
-          </Button>
-        ))}
-      </div>
-      {how === "agent" ? (
-        <div className="flex flex-col gap-2">
-          <CopyBox text={daemonPrompt()} label="Copy the prompt" multiline />
-          <p className="text-xs text-muted-foreground">{t("Paste it into Claude Code, Codex, Cursor or another agent that can run commands. It installs Plural and signs in, and tells you the two things only you can do.")}</p>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          <ol className="flex flex-col gap-3">
-            {steps.map((step, position) => (
-              <li key={step.command} className="flex flex-col gap-1.5">
-                <span className="text-xs text-muted-foreground">{unsigned ? t(step.title) : `${position + 1}. ${t(step.title)}`}</span>
-                <CopyBox text={step.command} label="Copy the command" />
-              </li>
-            ))}
-          </ol>
-          <p className="text-xs text-muted-foreground">{t("Run these in a terminal, one after another (macOS and Linux). Signing in opens your browser to approve this computer and starts Plural in the background; when your browser asks to access the local network, choose Allow.")}</p>
-        </div>
-      )}
-      <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-        <Spinner size="sm" tone="muted" /> {t("Waiting for Plural on this computer…")}
-      </p>
-      {stuck ? (
-        <p role="alert" className="rounded-lg bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning-foreground">
-          {t("Your browser may be waiting for you. Look near the address bar: when it asks to access the local network (devices on your network), choose Allow. Plural talks only to your own computer. Nothing happens? Reload the page.")}
-        </p>
-      ) : null}
-      <p className="text-xs text-muted-foreground">{t("Still not found after signing in? Run `plural daemon` in a terminal and leave it open.")}</p>
+    <button type="button" onClick={onPick} className="onb-glass onb-card flex max-w-md flex-1 basis-72 flex-col gap-2 p-6 text-start">
+      <Icon className="size-6.5" strokeWidth={1.75} />
+      <span className="mt-4 flex items-center justify-between gap-3 font-(family-name:--font-display) text-xl font-bold"><span className="min-w-0 truncate">{title}</span> <ArrowRightIcon className="size-5 shrink-0" /></span>
+      <span className="text-[15px] leading-relaxed text-white/85">{note}</span>
+    </button>
+  );
+}
+
+/** The language, before anything is read. */
+function Language() {
+  return (
+    <div role="group" aria-label={t("Interface language")} className="no-drag absolute end-[max(0.75rem,calc(100vw-env(titlebar-area-width,100vw)-env(titlebar-area-x,0px)+0.75rem))] flex">
+      {LANGUAGES.map((item) => (
+        <button key={item.value} type="button" lang={item.value} aria-pressed={lang() === item.value} onClick={() => setLang(item.value as Lang)} className={cn("h-9 cursor-pointer rounded-lg px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-white", lang() === item.value ? "font-semibold text-white" : "text-white/75 hover:text-white")}>
+          {item.native}
+        </button>
+      ))}
     </div>
   );
 }

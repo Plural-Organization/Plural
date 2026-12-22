@@ -1,5 +1,5 @@
-// The walk through the workspace after the first setup: which part of the window each step lights, in what
-// order, where its card goes, and whether this computer has seen it. Steps point at `data-tour` marks; a step
+// The walk through the workspace, opened from Settings: which part of the window each step lights, in what
+// order, and where its card goes. Steps point at `data-tour` marks; a step
 // whose mark is not on screen (no organization yet, a hidden sidebar) is passed over.
 
 export type TourPlacement = "top" | "bottom" | "left" | "right";
@@ -80,38 +80,4 @@ export function place(box: Box, placement: TourPlacement, card: { width: number;
     if (fits(OPPOSITE[placement], other)) spot = other;
   }
   return { left: clamp(spot.left, EDGE, view.width - EDGE - card.width), top: clamp(spot.top, EDGE, view.height - EDGE - card.height) };
-}
-
-type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-
-const KEY = "plural.desktop.tour";
-
-function storage(): Store | null {
-  try {
-    return localStorage;
-  } catch {
-    return null;
-  }
-}
-
-/** Whether this computer took the tour, skipped it, or was set up before it existed. A browser that keeps nothing counts as seen. */
-export function tourSeen(store: Store | null = storage()): boolean {
-  try {
-    return store === null || store.getItem(KEY) !== null;
-  } catch {
-    return true;
-  }
-}
-
-export function markTour(how: "done" | "skipped" | "returning", store: Store | null = storage()): void {
-  try {
-    store?.setItem(KEY, how);
-  } catch {
-    // Only decides whether the tour shows again.
-  }
-}
-
-/** Read once when the app starts: someone who finished setup before the tour existed is not new and is not shown it. */
-export function adoptTour(onboarded: boolean, store: Store | null = storage()): void {
-  if (onboarded && !tourSeen(store)) markTour("returning", store);
 }
