@@ -984,7 +984,11 @@ class AgentLoop:
     def _answer(self, call: ToolCallRequest, result: ToolResult) -> None:
         self._conversation.append(
             ToolResultTurn(
-                call_id=call.id, name=call.name, content=result.content, is_error=result.is_error
+                call_id=call.id,
+                name=call.name,
+                content=result.content,
+                is_error=result.is_error,
+                images=result.images,
             )
         )
 
@@ -992,10 +996,13 @@ class AgentLoop:
         """Forget every image, so one the model cannot read does not fail each later request."""
         dropped = False
         for index, message in enumerate(self._conversation):
-            if isinstance(message, UserTurn) and message.images:
-                note = f"{message.text}\n\n[{len(message.images)} image(s) removed: unreadable]"
-                self._conversation[index] = message.model_copy(update={"images": (), "text": note})
-                dropped = True
+            if not isinstance(message, UserTurn | ToolResultTurn) or not message.images:
+                continue
+            field = "text" if isinstance(message, UserTurn) else "content"
+            removed = f"[{len(message.images)} image(s) removed: unreadable]"
+            note = f"{getattr(message, field)}\n\n{removed}"
+            self._conversation[index] = message.model_copy(update={"images": (), field: note})
+            dropped = True
         return dropped
 
     def _settle(self) -> None:

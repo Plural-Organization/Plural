@@ -1,5 +1,6 @@
 from collections.abc import Iterable, Mapping
 
+from plural.agent.context.trimming import GONE
 from plural.agent.loop.messages import (
     CHAT_SOURCE,
     HARNESS_SOURCE,
@@ -12,6 +13,7 @@ from plural.agent.loop.messages import (
     UserTurn,
     chat_lines,
 )
+from plural.agent.media import SHOWN
 from plural.agent.providers.base import ToolCallRequest
 from plural.protocol.events import (
     BriefingImported,
@@ -115,7 +117,8 @@ def replay(
                     ToolResultTurn(
                         call_id=call_id,
                         name=tool_names.get(call_id, ""),
-                        content=output,
+                        # The log keeps the text of a result, not the picture it came with.
+                        content=f"{output}\n{GONE}" if SHOWN in output[:500] else output,
                         is_error=not ok,
                     )
                 )

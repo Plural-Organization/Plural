@@ -1,9 +1,10 @@
 """Old tool results, shortened in what the model is sent; the conversation itself keeps them.
 
-Two kinds go:
+Three kinds go:
 
 - A read of a file that was changed or read again the same way later: the model has to read it
   again to see it as it is, so the old copy only takes room and can mislead.
+- The pictures and PDFs of a result: they are large, and a file can be read again.
 - A long result from many tool rounds ago: its head stays, with a note that it was shortened.
 
 Only rounds before a boundary are touched, and the boundary moves in steps of `STEP` rounds.
@@ -30,6 +31,9 @@ STEP: Final = 10
 # A result longer than this is shortened once it is old.
 LONG_CHARS: Final = 2_000
 HEAD_LINES: Final = 12
+# How much base64 the pictures of all results may come to: a request has a limit of its own.
+PICTURE_CHARS: Final = 20_000_000
+GONE: Final = "[What this showed was removed to save room. Read it again if you need it.]"
 
 
 def _path(call: ToolCallRequest) -> str | None:
@@ -92,18 +96,35 @@ def trimmed(conversation: Sequence[Message]) -> list[Message]:
     # Rounds before this one are old; it moves in steps so the cached prefix rarely changes.
     old_before = ((rounds - KEEP_ROUNDS) // STEP) * STEP if rounds > KEEP_ROUNDS else 0
 
+    # The newest pictures that fit one request; what is before them is let go.
+    too_much: set[str] = set()
+    room = PICTURE_CHARS
+    for message in reversed(conversation):
+        if isinstance(message, ToolResultTurn) and message.images:
+            room -= sum(len(image.data) for image in message.images)
+            if room < 0:
+                too_much.add(message.call_id)
+
     out: list[Message] = []
     for message in conversation:
         if isinstance(message, ToolResultTurn) and (call := calls.get(message.call_id)):
             if message.call_id in stale and round_of[message.call_id] < old_before:
-                message = message.model_copy(update={"content": stale_note(_path(call) or "")})
+                message = message.model_copy(
+                    update={"content": stale_note(_path(call) or ""), "images": ()}
+                )
             elif (
                 round_of[message.call_id] < old_before
                 and call.name in SHORTENED
                 and len(message.content) > LONG_CHARS
             ):
                 message = message.model_copy(
-                    update={"content": shortened(message.content, call.name)}
+                    update={"content": shortened(message.content, call.name), "images": ()}
+                )
+            elif message.images and (
+                round_of[message.call_id] < old_before or message.call_id in too_much
+            ):
+                message = message.model_copy(
+                    update={"content": f"{message.content}\n{GONE}", "images": ()}
                 )
         out.append(message)
     return out

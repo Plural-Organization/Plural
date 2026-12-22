@@ -183,6 +183,8 @@ def is_write_protected(path: PurePath) -> bool:
         WRITE_DENIED_DIRECTORIES.intersection(parts)
         or (parts and parts[-1] in WRITE_DENIED_NAMES)
         or (".github", "workflows") in pairwise(parts)
+        # What later sessions are told: a note goes through `remember`, which asks each time.
+        or (".plural", "memory.md") in pairwise(parts)
     )
 
 

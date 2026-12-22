@@ -96,6 +96,8 @@ class HostSettings(BaseSettings):
     max_participants: int = Field(default=20, gt=1)
     browser: str = "launch"
     web_search: bool = True
+    # Tell the agent what the project's checker says of a file right after it changes it.
+    diagnostics: bool = True
     web_search_model: str | None = None
     web_search_context_size: Literal["low", "medium", "high"] = "medium"
     web_search_max_uses: int | None = Field(default=5, gt=0)

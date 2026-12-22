@@ -155,10 +155,10 @@ function setAction(projection: Projection, tool: string, action: PolicyAction, s
 function Running({ commands, isHost, send }: { commands: readonly BackgroundView[]; isHost: boolean; send: (command: Command) => void }) {
   if (commands.length === 0) return null;
   return (
-    <Section icon={<TerminalIcon className="size-3.5" />} title={t("Running in the background")} note={t("The agent is told when one ends and goes on by itself.")}>
+    <Section icon={<span aria-hidden className="block size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />} title={t("Running in the background")} note={t("The agent is told when one ends and goes on by itself.")}>
       {commands.map((command) => (
         <div key={command.id} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-accent/50">
-          <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+          {command.agent ? <Critter name={command.about || command.command} mood="working" size={18} /> : <TerminalIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
           <div className="min-w-0 flex-1" title={command.command}>
             <p className="truncate text-xs text-foreground">{command.about || command.command}</p>
             <p className="text-2xs text-muted-foreground tabular-nums">{t("Since {time}", { time: clock(command.started_at) })}</p>

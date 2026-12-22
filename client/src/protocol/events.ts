@@ -54,7 +54,7 @@ export type GuestAgent = "host" | "own";
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
-export type PermissionMode = "default" | "accept_edits" | "plan" | "auto" | "danger";
+export type PermissionMode = "default" | "accept_edits" | "sandbox" | "plan" | "auto" | "danger";
 /**
  * Which messages the agent answers. mention: only those that tag @plrl, it reads the rest of
  * the room's chat as context; all: every message, /team writes to people only.
@@ -1262,13 +1262,14 @@ export interface BackgroundChanged {
   type: "background.changed";
 }
 /**
- * A command that the agent left running.
+ * A command, or a sub-agent, that the agent left running.
  *
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "BackgroundView".
  */
 export interface BackgroundView {
   about: string;
+  agent: boolean;
   command: string;
   id: string;
   started_at: string;
@@ -1733,6 +1734,7 @@ export interface SessionWelcome {
   base_policy: PolicyRuleView[];
   participant: Participant;
   room: string;
+  sandbox: boolean;
   token: string;
   type: "session.welcome";
 }
@@ -1806,7 +1808,7 @@ export interface SessionState {
   peer_requests: {
     [k: string]: PeerRequestView;
   };
-  permission_mode: "default" | "accept_edits" | "plan" | "auto" | "danger";
+  permission_mode: "default" | "accept_edits" | "sandbox" | "plan" | "auto" | "danger";
   plugin_lines: PluginLine[];
   plugins: PluginView[];
   policy: PolicyRuleView[];

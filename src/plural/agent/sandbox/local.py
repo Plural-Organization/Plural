@@ -10,7 +10,7 @@ from collections import deque
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 from plural.agent.sandbox.base import (
     IGNORED_DIRECTORIES,
@@ -89,7 +89,7 @@ def _shell() -> tuple[str, ...]:
     return (find_bash(), *SHELL_FLAGS)
 
 
-def _kill_tree(pid: int, *, force: bool) -> None:
+def kill_tree(pid: int, *, force: bool) -> None:
     """End a command and everything it started. On Unix the command leads a process group and
     the group is signalled. Windows has no such group, and its own `taskkill` ends the tree; it
     is always by force there, since a console program has no polite way to be asked."""
@@ -105,7 +105,8 @@ def _kill_tree(pid: int, *, force: bool) -> None:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         return
-    with suppress(ProcessLookupError):
+    # macOS answers EPERM, not ESRCH, for a group that has ended and is not reaped yet.
+    with suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
 
 
@@ -181,7 +182,7 @@ class LocalJob:
 
     def kill_now(self) -> None:
         if self._process.returncode is None:
-            _kill_tree(self._process.pid, force=True)
+            kill_tree(self._process.pid, force=True)
 
 
 # Background commands lead their own sessions and would outlive Plural: end them when it exits.
@@ -194,7 +195,34 @@ def _end_all() -> None:
         job.kill_now()
 
 
+class Box(Protocol):
+    """Confines a command: what to run in its place, and with which environment."""
+
+    def wrap(
+        self, argv: tuple[str, ...], env: Mapping[str, str]
+    ) -> tuple[tuple[str, ...], dict[str, str]]: ...
+
+
 class LocalBackend:
+    def __init__(self, box: Box | None = None) -> None:
+        self._box = box
+
+    async def _spawn(
+        self, command: str, cwd: Path, env: Mapping[str, str]
+    ) -> asyncio.subprocess.Process:
+        argv, given = (*_shell(), command), dict(env)
+        if self._box is not None:
+            argv, given = self._box.wrap(argv, given)
+        return await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=cwd,
+            env=given,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+
     async def start(
         self,
         command: str,
@@ -203,16 +231,7 @@ class LocalBackend:
         env: Mapping[str, str],
         on_output: OutputSink | None = None,
     ) -> LocalJob:
-        process = await asyncio.create_subprocess_exec(
-            *_shell(),
-            command,
-            cwd=cwd,
-            env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,
-        )
+        process = await self._spawn(command, cwd, env)
         return LocalJob(process, on_output)
 
     async def run(
@@ -224,16 +243,7 @@ class LocalBackend:
         timeout: float,
         on_output: OutputSink | None = None,
     ) -> ProcResult:
-        process = await asyncio.create_subprocess_exec(
-            *_shell(),
-            command,
-            cwd=cwd,
-            env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,
-        )
+        process = await self._spawn(command, cwd, env)
         captured = _TailCapture(MAX_CAPTURE_BYTES)
         try:
             await asyncio.wait_for(_collect(process, captured, on_output), timeout)
@@ -287,12 +297,12 @@ async def _stop_group(process: asyncio.subprocess.Process) -> None:
     """End the command and everything it started: SIGTERM to its process group, SIGKILL after a
     short grace. The command leads its own session, so a `bash -c` pipeline dies whole."""
     # In a thread: on Windows `taskkill` may take seconds, and the host's loop serves everyone.
-    await asyncio.to_thread(_kill_tree, process.pid, force=False)
+    await asyncio.to_thread(kill_tree, process.pid, force=False)
     with suppress(TimeoutError):
         await asyncio.wait_for(process.wait(), TERMINATE_GRACE_S)
     # The leader may be gone while a child that ignored SIGTERM is not: always finish the group.
     if sys.platform != "win32":
-        _kill_tree(process.pid, force=True)
+        kill_tree(process.pid, force=True)
     await process.wait()
 
 

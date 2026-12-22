@@ -40,4 +40,5 @@ class WriteTool(TypedTool[WriteArgs]):
             ctx.stamps.record(path, data)
         relative = ctx.workspace.relative(path)
         diff = unified_diff(relative, before, args.content)
-        return ToolResult(f"Wrote {relative}\n{diff}", diff=diff)
+        problems = await ctx.problems(path, before, args.content)
+        return ToolResult(f"Wrote {relative}\n{diff}{problems}", diff=diff, aside=problems)

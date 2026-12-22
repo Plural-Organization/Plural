@@ -25,6 +25,11 @@ WINDOWS_ENV_KEYS: Final = (
 )  # fmt: skip
 # How many commands may run on in the background at once; past that a slow command is stopped.
 MAX_BACKGROUND: Final = 8
+BOXED: Final = (
+    "[it ran in the sandbox: no network, not even to this computer, no change outside the project "
+    "or to files that run programs, and no reading of secrets or personal folders. If that is why "
+    "it failed, run it again with outside_sandbox: true]"
+)
 # How much of an ended command's output the agent is told; the rest it can run again for.
 TAIL: Final = 4000
 # How much of a background command the room is shown.
@@ -108,6 +113,13 @@ class BashArgs(ToolArgs):
             "bash_output, stop it with bash_kill."
         ),
     )
+    outside_sandbox: bool = Field(
+        default=False,
+        description=(
+            "Only when a result says it ran in the sandbox and that is why it failed: run it "
+            "outside, which the host is asked about."
+        ),
+    )
     # Shown in the room in place of the command; approvals and policies still match the command.
     description: str = Field(
         default="",
@@ -127,11 +139,12 @@ class _Shell:
     about: str = ""
     provenance: Provenance | None = None
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    agent: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class Ended:
-    """A background command that ended with nobody reading it."""
+    """A background command or sub-agent that ended with nobody reading it."""
 
     key: str
     command: str
@@ -139,6 +152,7 @@ class Ended:
     exit_code: int
     output: str
     provenance: Provenance | None
+    agent: bool = False
 
 
 class Shells:
@@ -156,13 +170,19 @@ class Shells:
         return sum(1 for shell in self._shells.values() if not shell.job.done)
 
     def add(
-        self, command: str, job: Job, *, about: str = "", provenance: Provenance | None = None
+        self,
+        command: str,
+        job: Job,
+        *,
+        about: str = "",
+        provenance: Provenance | None = None,
+        agent: bool = False,
     ) -> str | None:
         if self.running() >= MAX_BACKGROUND:
             return None
         self._made += 1
         key = f"bg_{self._made}"
-        self._shells[key] = _Shell(command, job, about, provenance)
+        self._shells[key] = _Shell(command, job, about, provenance, agent=agent)
         watch = asyncio.create_task(self._watch(key, job), name=f"shell:{key}")
         self._watching.add(watch)
         watch.add_done_callback(self._watching.discard)
@@ -181,6 +201,7 @@ class Shells:
                 command=shell.command[:COMMAND_SHOWN],
                 about=shell.about,
                 started_at=shell.started_at,
+                agent=shell.agent,
             )
             for key, shell in self._shells.items()
             if not shell.job.done
@@ -212,8 +233,12 @@ class Shells:
                 self.forget(key)
                 text, _ = shell.job.take_unread()
                 code = shell.job.exit_code or 0
+                # A command's end is what counts; a sub-agent's report is read whole.
+                said = text if shell.agent else text[-TAIL:]
                 ended.append(
-                    Ended(key, shell.command, shell.about, code, text[-TAIL:], shell.provenance)
+                    Ended(
+                        key, shell.command, shell.about, code, said, shell.provenance, shell.agent
+                    )
                 )
         return ended
 
@@ -243,6 +268,11 @@ def _body(text: str, omitted: int, ctx: ToolCtx) -> str:
         notice = f"[output truncated: {omitted} bytes omitted]"
         body = f"{notice}\n{body}" if body else notice
     return body
+
+
+def _ended(body: str, code: int, ctx: ToolCtx) -> ToolResult:
+    note = f"\n{BOXED}" if ctx.boxed and code != 0 else ""
+    return ToolResult(f"{body}\n[exit {code}]{note}", is_error=code != 0)
 
 
 def _timed_out(body: str, timeout_s: float) -> ToolResult:
@@ -303,7 +333,7 @@ class BashTool(TypedTool[BashArgs]):
         text, omitted = job.output()
         if ended:
             code = job.exit_code or 0
-            return ToolResult(f"{_body(text, omitted, ctx)}\n[exit {code}]", is_error=code != 0)
+            return _ended(_body(text, omitted, ctx), code, ctx)
         key = self._shells.add(
             args.command, job, about=args.description or "", provenance=ctx.provenance
         )
@@ -336,7 +366,7 @@ class BashTool(TypedTool[BashArgs]):
         body = _body(result.output, result.omitted_bytes, ctx)
         if result.timed_out:
             return _timed_out(body, args.timeout_s)
-        return ToolResult(f"{body}\n[exit {result.exit_code}]", is_error=result.exit_code != 0)
+        return _ended(body, result.exit_code, ctx)
 
 
 class BashOutputArgs(ToolArgs):

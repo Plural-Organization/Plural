@@ -442,11 +442,15 @@
       "type": "object"
     },
     "BackgroundView": {
-      "description": "A command that the agent left running.",
+      "description": "A command, or a sub-agent, that the agent left running.",
       "properties": {
         "about": {
           "default": "",
           "type": "string"
+        },
+        "agent": {
+          "default": false,
+          "type": "boolean"
         },
         "command": {
           "type": "string"
@@ -463,7 +467,8 @@
         "id",
         "command",
         "about",
-        "started_at"
+        "started_at",
+        "agent"
       ],
       "type": "object"
     },
@@ -3089,6 +3094,7 @@
       "enum": [
         "default",
         "accept_edits",
+        "sandbox",
         "plan",
         "auto",
         "danger"
@@ -4582,6 +4588,10 @@
         "room": {
           "type": "string"
         },
+        "sandbox": {
+          "default": false,
+          "type": "boolean"
+        },
         "token": {
           "type": "string"
         },
@@ -4597,7 +4607,8 @@
         "token",
         "participant",
         "base_policy",
-        "agent"
+        "agent",
+        "sandbox"
       ],
       "type": "object"
     },

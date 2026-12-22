@@ -153,6 +153,8 @@ class CodeMode:
         # One sandbox session runs one piece of code at a time; the loop runs calls that only read
         # side by side, so two run_code calls of one step take turns.
         self._turn = asyncio.Lock()
+        # What the calls of the code being run want the model to see, whatever the code returns.
+        self._asides: list[str] = []
 
     async def start(self) -> None:
         self._functions.add_function(self._search_tools, name="search_tools")
@@ -237,6 +239,7 @@ class CodeMode:
 
     async def _run_alone(self, args: RunCodeArgs, ctx: ToolCtx) -> ToolResult:
         self._sync()
+        self._asides.clear()
         context = self._context(ctx)
         tools = await self._toolset.get_tools(context)
         try:
@@ -250,7 +253,9 @@ class CodeMode:
             )
         value = returned.return_value if isinstance(returned, ToolReturn) else returned
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        return ToolResult(truncate_tail(text, max_bytes=CODE_MAX_BYTES, full=ctx.outputs))
+        shown = truncate_tail(text, max_bytes=CODE_MAX_BYTES, full=ctx.outputs)
+        unseen = "".join(aside for aside in self._asides if aside.strip() not in shown)
+        return ToolResult(shown + unseen)
 
     def _context(self, ctx: ToolCtx | None) -> RunContext[ToolCtx]:
         return RunContext(
@@ -273,6 +278,8 @@ class CodeMode:
             # A command that exits non-zero still ran: the code reads its output and `[exit N]`,
             # as pi's bash resolves with the exit code. A call that did not run raises.
             ran = name == "bash" and not result.content.startswith(DID_NOT_RUN)
+            if result.aside:
+                self._asides.append(result.aside)
             if result.is_error and not ran:
                 raise CallFailed(result.content)
             return result.content

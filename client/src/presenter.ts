@@ -4,9 +4,15 @@ import type { ContextView, Participant, PermissionMode, PolicyRuleView, SessionS
 // The modes a key press cycles through. "danger" is left out on purpose: it is turned on by name, with a warning, never by one key.
 export const PERMISSION_MODES: readonly PermissionMode[] = ["default", "accept_edits", "plan", "auto"];
 
+/** The modes a host is offered: the sandbox only where its computer has one. */
+export function permissionModes(sandbox: boolean): readonly PermissionMode[] {
+  return sandbox ? ["default", "accept_edits", "sandbox", "plan", "auto"] : PERMISSION_MODES;
+}
+
 export const PERMISSION_LABELS: Record<PermissionMode, string> = {
   default: "ask before changes",
   accept_edits: "accept edits",
+  sandbox: "sandboxed commands",
   plan: "plan mode",
   auto: "auto mode",
   danger: "danger mode",

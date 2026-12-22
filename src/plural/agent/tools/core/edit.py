@@ -71,7 +71,8 @@ async def apply(ctx: ToolCtx, raw_path: str, edits: tuple[Replacement, ...]) -> 
         await ctx.backend.write_file(path, written)
         ctx.stamps.record(path, written)
     diff = unified_diff(ctx.workspace.relative(path), before, after)
-    return ToolResult(diff, diff=diff)
+    problems = await ctx.problems(path, before, after)
+    return ToolResult(diff + problems, diff=diff, aside=problems)
 
 
 class EditTool(TypedTool[EditArgs]):

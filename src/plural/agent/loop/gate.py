@@ -11,6 +11,8 @@ class GateResult:
     reason: str
     # The host was asked and the call waited for the answer.
     asked: bool = False
+    # Allowed only in the box.
+    boxed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

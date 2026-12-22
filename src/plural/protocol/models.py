@@ -55,6 +55,9 @@ class ChatMode(StrEnum):
 class PermissionMode(StrEnum):
     DEFAULT = "default"
     ACCEPT_EDITS = "accept_edits"
+    # Edits go unasked, and so do commands, each in a box: no network, no change outside the
+    # project. A command that has to leave the box asks.
+    SANDBOX = "sandbox"
     PLAN = "plan"
     AUTO = "auto"
     # Like auto, and also for turns a guest started: the host is not asked for each edit or command.
@@ -302,12 +305,14 @@ class McpServerView(Model):
 
 
 class BackgroundView(Model):
-    """A command that the agent left running."""
+    """A command, or a sub-agent, that the agent left running."""
 
     id: str
     command: str
     about: str = ""
     started_at: datetime
+    # A sub-agent, whose task is `command`.
+    agent: bool = False
 
 
 MAX_STEPS: Final = 30

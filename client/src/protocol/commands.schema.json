@@ -1575,6 +1575,7 @@
       "enum": [
         "default",
         "accept_edits",
+        "sandbox",
         "plan",
         "auto",
         "danger"

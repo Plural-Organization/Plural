@@ -78,6 +78,7 @@ DEFAULT_RULES: Final = RuleSet.from_mapping(
         "ask_colleague": {"*": "ask"},
         "skill_install": {"*": "ask"},
         "steps": {"*": "allow"},
+        "remember": {"*": "ask"},
         "write": {"*": "ask"},
         "edit": {"*": "ask"},
         "multi_edit": {"*": "ask"},

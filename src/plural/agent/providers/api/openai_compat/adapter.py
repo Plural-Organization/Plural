@@ -20,6 +20,7 @@ from plural.agent.providers.base import (
     ContextOverflow,
     Effort,
     LlmEvent,
+    LlmImage,
     LlmMessage,
     LlmRequest,
     ProviderActivity,
@@ -158,29 +159,20 @@ class OpenAIProvider:
 
 def to_messages(system: str, messages: Iterable[LlmMessage]) -> list[ChatCompletionMessageParam]:
     converted: list[ChatCompletionMessageParam] = [{"role": "system", "content": system}]
+    # A tool message carries text only, and the results of a turn must follow it with nothing in
+    # between: the pictures they read come in a message of their own after the last of them.
+    read: list[LlmImage] = []
     for message in messages:
+        if message.role != "tool" and read:
+            converted.append(_shown("[Shown by the tool results above]", read))
+            read = []
         match message.role:
             case "user" if message.images:
-                converted.append(
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": message.content},
-                            *(
-                                {
-                                    "type": "image_url",
-                                    "image_url": {
-                                        "url": f"data:{image.media_type};base64,{image.data}"
-                                    },
-                                }
-                                for image in message.images
-                            ),
-                        ],
-                    }
-                )
+                converted.append(_shown(message.content, message.images))
             case "user":
                 converted.append({"role": "user", "content": message.content})
             case "tool":
+                read.extend(message.images)
                 converted.append(
                     {
                         "role": "tool",
@@ -209,7 +201,25 @@ def to_messages(system: str, messages: Iterable[LlmMessage]) -> list[ChatComplet
                     )
                 else:
                     converted.append({"role": "assistant", "content": message.content})
+    if read:
+        converted.append(_shown("[Shown by the tool results above]", read))
     return converted
+
+
+def _shown(text: str, images: Iterable[LlmImage]) -> ChatCompletionMessageParam:
+    return {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": text},
+            *(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{image.media_type};base64,{image.data}"},
+                }
+                for image in images
+            ),
+        ],
+    }
 
 
 def _tool(schema: ToolSchema) -> ChatCompletionToolParam:

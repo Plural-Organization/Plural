@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Final
@@ -31,6 +32,10 @@ from plural.protocol.models import (
 from plural.security.secrets import is_credential_store, is_denied_path
 
 FINAL: Final = "Do not retry this or an equivalent action; ask the user how to proceed instead"
+
+OUTSIDE: Final = (
+    "It would run outside the sandbox: with the network, and with all your account can reach."
+)
 
 # Plugin tool_call hooks: they may ask for an approval or refuse, never allow.
 Guard = Callable[[ToolCallView, Provenance], Awaitable[Verdict | None]]
@@ -109,8 +114,21 @@ class HostPolicyGate:
     async def check(
         self, call: ToolCallView, *, subject: str, provenance: Provenance
     ) -> GateResult:
+        # The agent asks to leave the box with `outside_sandbox`; anything but a plain no is a yes.
+        leaves = call.args.get("outside_sandbox", False) is not False
+        boxed = self._policy.mode is PermissionMode.SANDBOX and call.name == "bash" and not leaves
+        result = await self._judge(call, subject=subject, provenance=provenance, boxed=boxed)
+        return replace(result, boxed=boxed)
+
+    async def _judge(
+        self, call: ToolCallView, *, subject: str, provenance: Provenance, boxed: bool
+    ) -> GateResult:
         invocation = ToolInvocation(
-            name=call.name, risk=call.risk, subject=subject, protected=call.protected
+            name=call.name,
+            risk=call.risk,
+            subject=subject,
+            protected=call.protected,
+            boxed=boxed,
         )
         decision = evaluate(self._policy, invocation, provenance)
         refused = decision.action is PolicyAction.DENY or decision.reason == PLAN_MODE
@@ -136,6 +154,13 @@ class HostPolicyGate:
             suggested_patterns=decision.suggested_patterns,
             host_only=decision.destructive,
             warnings=(
+                *(
+                    (OUTSIDE,)
+                    if self._policy.mode is PermissionMode.SANDBOX
+                    and call.name == "bash"
+                    and not boxed
+                    else ()
+                ),
                 *((f"Asked in every mode: {decision.reason}.",) if decision.destructive else ()),
                 *(() if verdict is None else (f"{verdict.plugin} plugin: {verdict.reason}",)),
             ),

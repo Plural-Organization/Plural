@@ -79,6 +79,16 @@ In the desktop app, a project in the sidebar has two buttons: a new session in t
 
 Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing in it is unmerged. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
 
+## What the agent remembers
+
+Correct the agent, or tell it something that will matter later ("we never deploy on Fridays"), and it offers to remember it. You approve each note, in every permission mode. Notes are lines of `.plural/memory.md` in the project: edit them there, and commit the file to share them with your team's agents. Ask the agent to forget one, or delete the line.
+
+A project's own instructions are read from `AGENTS.md`, or from `CLAUDE.md` where there is no `AGENTS.md`.
+
+## Pictures, PDFs and notebooks
+
+The agent opens these from the project itself: ask it to look at `design/login.png` or to read `docs/contract.pdf`. It sees a picture (PNG, JPEG, GIF, WebP, up to 3.75 MB) and, on models that take them, a PDF (up to 10 MB). A Jupyter notebook is read cell by cell with its output and the pictures it drew. After a restart the agent opens a picture again if it needs it.
+
 ## Putting files back
 
 Under each message after which the agent changed files, the host has **Put files back**: those files go back to how they were before the message, and files the agent made are removed. The conversation stays, and the agent is told. A file that someone changed after the agent is left as it is and named. What commands changed is not undone; for that there is git. Files are kept for the last hundred messages of a session with changes, on the host's computer, and go when the session is deleted.
@@ -265,11 +275,26 @@ The host decides how much the agent may do without asking. The host picks the mo
 |---|---|
 | ask before changes (default) | Reads freely; every edit and command waits for the host, unless a rule allows it |
 | accept edits | Edits files without asking; commands still ask |
+| sandboxed commands (Mac) | Edits files and runs commands without asking, each command in a sandbox; one that has to leave it asks |
 | plan mode | Only reads and researches, then replies with a plan. Edits and commands are refused |
 | auto mode | Edits and runs commands without asking, as long as the run is yours |
 | danger zone | Edits and runs commands without asking, also when a guest started the run |
 
 Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, the danger zone included; one handed the room by another host starts in the default mode.
+
+### Sandboxed commands
+
+On a Mac the host can pick **sandboxed commands** (`plural run --allow sandbox` for one task without a window). A command then runs without asking, and the system keeps it in:
+
+- it changes files only in the project, and not those that make other programs run things (`.git/hooks`, `.git/config`, `.vscode`, CI workflows and the like);
+- it has no network, not even to a server on your own computer, and cannot start or steer other apps;
+- it does not read secrets (`.env`, keys, `~/.ssh` and other credential stores) or your own folders, such as Documents and other projects.
+
+Tests, linters, builds and `git commit` mostly work. Installing packages, `git push` and tests that start a server do not: the agent then asks you to run that one command outside. Deleting what cannot be brought back still asks, and so does every command of a guest's run. Linux and Windows have no such mode yet; there the whole host can run in Docker.
+
+### Problems named right after an edit
+
+On a Mac the agent is told at once when an edit breaks the code, without running a command: TypeScript files are read by the `typescript` in the project's `node_modules`, Python files by `basedpyright` or `pyright` in its `.venv`. It hears only of errors its edit brought. The checkers run in the same sandbox as above; `PLURAL_DIAGNOSTICS=false` turns them off.
 
 ### The danger zone
 
@@ -353,6 +378,7 @@ Each tool call is one line in the conversation with what it did and a short resu
 The agent can hand a self-contained task to a sub-agent that works in its own context and returns a short report, so the main conversation stays small. `explore` is built in: a read-only researcher that searches the code or the web and cites `path:line`. It runs on the fast model when the host has one and on the main model otherwise. `PLURAL_FAST_MODEL` picks the fast model: `auto` takes a cheaper model you can already reach, `off` keeps everything on the main model, or name one. Several sub-agents can run in parallel.
 
 `review` is built in too: it reads a change before it is merged (the uncommitted changes, or a branch against its base) and reports bugs, regressions, missing tests and leaked secrets by severity, with `path:line`. It runs on the main model, looks at the change with `git status` and `git diff` only, and changes nothing. In the desktop app, Review in the Changes tab asks the agent for it. A `review.md` of your own in one of the folders below takes its place.
+A sub-agent that only reads can work in the background: the agent goes on, and is told the report when it is done. It is listed under Agents in the details with a button to stop it. The agent can also ask an earlier sub-agent more, and it still knows what it found; the last eight are kept until the host restarts.
 
 A sub-agent shows up as one `Agent` line in the conversation with what it is doing right now; click it to see everything it looked at. The line ends with the model it used, its tool calls and its tokens.
 
@@ -461,11 +487,22 @@ The key is kept in `~/.plural/credentials.json`, readable only by you, and it is
 
 The model choice is kept in `tui.json` in the data directory.
 
+## Run one task without a window
+
+```bash
+plural run "why does the build fail?"
+git diff | plural run - --allow nothing
+plural run "fix the failing tests" --allow all --json
+```
+
+The answer goes to standard output and the rest to standard error. Nobody is there to be asked, so what `--allow` does not cover is refused and named at the end: `nothing` (the default: the agent reads), `edits` (it changes files too) or `all` (it runs commands too). `--allow all` lets the agent run any command as you: use it where that is fine, such as a CI container. The exit code is 0 when the agent finished, 1 when it failed and 124 when `--timeout` (30 minutes) ran out. The session is saved like any other; `--room <id>` goes on with it.
+
 ## Other commands
 
 | Command | Purpose |
 |---|---|
 | `plural host` | Start a room in this folder, see [Start a session](#start-a-session) |
+| `plural run "<task>"` | Do one task without a window, see [below](#run-one-task-without-a-window) |
 | `plural login [--no-browser]` | Link this computer to your account and start the daemon: opens the browser to approve it |
 | `plural login --code <code>` | The same from a code the web page shows, for a computer with no browser to open |
 | `plural whoami [--json]` | Show the account this computer is linked to |

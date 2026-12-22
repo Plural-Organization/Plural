@@ -1,4 +1,5 @@
 import re
+from collections.abc import Mapping
 from typing import Final, Self
 
 from plural.core.policy.destructive import destroys
@@ -32,6 +33,7 @@ PROTECTED: Final = (
 GUEST_BUDGET: Final = "the token budget for a run started by a guest is used up"
 UNLOCKED: Final[dict[PermissionMode, frozenset[ToolRisk]]] = {
     PermissionMode.ACCEPT_EDITS: frozenset({ToolRisk.WRITE}),
+    PermissionMode.SANDBOX: frozenset({ToolRisk.WRITE}),
     PermissionMode.AUTO: frozenset({ToolRisk.WRITE, ToolRisk.EXEC}),
     PermissionMode.DANGER: frozenset({ToolRisk.WRITE, ToolRisk.EXEC}),
 }
@@ -43,6 +45,8 @@ class ToolInvocation(Model):
     subject: str
     # It changes a file that makes other programs run things.
     protected: bool = False
+    # It would run in the box: no network, no change outside the project.
+    boxed: bool = False
 
 
 class Decision(Model):
@@ -96,6 +100,9 @@ TEAM_CONTENT: frozenset[str] = frozenset(
 # A server on the host's computer answers a guest through the preview as if the host asked it,
 # so a run a guest started asks the host before it shares one.
 HOST_REACH: frozenset[str] = TEAM_CONTENT | {"preview"}
+# What outlives the run: the host answers for each one, in every mode. A yes to what this run does
+# is not a yes to what every later session of the project reads.
+STANDING: Final[Mapping[str, str]] = {"remember": "every later session here will read it"}
 # An MCP server runs on the host's computer with the host's credentials, so only the host adds
 # one: the agent may propose it in a run the host started, and the host answers each time.
 HOST_ONLY: frozenset[str] = frozenset({"mcp_add"})
@@ -142,8 +149,15 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
             reason=f"{harm} and cannot be undone",
             destructive=True,
         )
+    if invocation.name in STANDING:
+        if action is PolicyAction.DENY:
+            return Decision(action=action, reason=reason)
+        return Decision(action=PolicyAction.ASK, reason=STANDING[invocation.name], destructive=True)
     mode = effective_mode(policy, provenance)
     unlocked = invocation.risk in UNLOCKED.get(mode, frozenset())
+    if policy.mode is PermissionMode.SANDBOX and invocation.name == "bash":
+        # The box is why commands go unasked: out of it, a trusted participant's asks too.
+        unlocked = invocation.boxed
     if action is PolicyAction.ASK and unlocked:
         action, reason = (
             (PolicyAction.ALLOW, "trusted participant")

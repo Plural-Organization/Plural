@@ -10,7 +10,7 @@ from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from plural.agent.providers.base import ToolSchema
+from plural.agent.providers.base import LlmImage, ToolSchema
 from plural.agent.sandbox.base import ExecutionBackend, Workspace
 from plural.agent.tools.truncation import FullOutputs
 from plural.agent.tracing import Span
@@ -60,6 +60,10 @@ class ToolResult:
     terminate: bool = False
     # Nothing new yet from something still going on: asking again is waiting, not a circle.
     waiting: bool = False
+    # What the model is to see even when code made the call and did not look at its result.
+    aside: str = ""
+    # Pictures and PDFs the model is shown beside the text; the room and its log keep the text.
+    images: tuple[LlmImage, ...] = ()
 
 
 class FileLocks:
@@ -91,6 +95,10 @@ def _discard(_text: str) -> None:
     return None
 
 
+async def no_problems(_path: Path, _before: str, _after: str) -> str:
+    return ""
+
+
 async def _forget(_path: Path, _before: bytes | None, _after: bytes) -> None:
     return None
 
@@ -99,12 +107,18 @@ async def _forget(_path: Path, _before: bytes | None, _after: bytes) -> None:
 class ToolCtx:
     workspace: Workspace
     backend: ExecutionBackend
+    # Runs a command confined, where the host has a way to (ADR 0052).
+    box: ExecutionBackend | None = None
+    # This call runs in the box: `backend` is `box`.
+    boxed: bool = False
     locks: FileLocks = field(default_factory=FileLocks)
     stamps: FileStamps = field(default_factory=FileStamps)
     outputs: FullOutputs = field(default_factory=FullOutputs)
     emit: Callable[[str], None] = _discard
     # Told of each file before it is written: what it holds, and what it will.
     keep: Callable[[Path, bytes | None, bytes], Awaitable[None]] = _forget
+    # Told of each file after it is written, from what to what: says which problems that brought.
+    problems: Callable[[Path, str, str], Awaitable[str]] = no_problems
     provenance: Provenance | None = None
     cancel: asyncio.Event | None = None
     # The span of the call being run, for a tool that does traced work of its own.
