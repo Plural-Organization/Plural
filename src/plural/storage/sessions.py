@@ -146,6 +146,31 @@ def list_sessions(data_dir: Path, *, workspace: Path | None = None) -> list[Sess
     return sorted(found, key=lambda info: info.updated_at, reverse=True)
 
 
+def hub_channel(data_dir: Path, room: str) -> str | None:
+    """The hub channel the session's host last shared it in; None for a private or missing one."""
+    path = session_path(data_dir, room)
+    if not path.exists():
+        return None
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        value = _scalar(db, "SELECT value FROM meta WHERE key = ?", HUB_CHANNEL)
+    except sqlite3.Error:
+        return None
+    finally:
+        db.close()
+    return value if isinstance(value, str) and value else None
+
+
+def check_free(data_dir: Path, room: str) -> None:
+    """Raises `SessionBusy` while a host serves the session, so nothing is done to it half way."""
+    path = session_path(data_dir, room)
+    if path.exists():
+        SessionLock.take(path).release()
+
+
 def delete_session(data_dir: Path, room: str) -> bool:
     """Removes a saved session. Raises `SessionBusy` while a host serves it."""
     path = session_path(data_dir, room)

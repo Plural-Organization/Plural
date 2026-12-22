@@ -3,7 +3,7 @@
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
 import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BotIcon, CableIcon, CompassIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, KeyboardIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BugIcon, BotIcon, CableIcon, CompassIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, KeyboardIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
@@ -30,8 +30,9 @@ import { Connectors } from "./Connectors";
 import { Choice, Outcome, Page, Pick, ResetButton, Row, Section, Toggle } from "./SettingsKit";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
-import { noteUpdate, useUpdate } from "~/state/update";
+import { openReport } from "~/state/bugReport";
 import { useShortcutKeys } from "~/state/shortcuts";
+import { askForUpdate, useUpdate } from "~/state/update";
 import { Shortcuts } from "./Shortcuts";
 
 export type Section = "general" | "appearance" | "chat" | "shortcuts" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "privacy" | "about";
@@ -75,7 +76,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
     items: [
       { id: "account", label: "Account", icon: UserIcon, words: "sign in google email avatar photo orb profile" },
       { id: "privacy", label: "Privacy", icon: LockIcon, words: "usage data analytics telemetry tracking posthog privacy statistics" },
-      { id: "about", label: "About", icon: InfoIcon, words: "version engine setup tour licence license credits" },
+      { id: "about", label: "About", icon: InfoIcon, words: "version engine setup tour licence license credits update bug report problem help support баг ошибка помощь" },
     ],
   },
 ];
@@ -87,7 +88,7 @@ const ALL = GROUPS.flatMap((group) => group.items);
 
 /** Settings as T3 Code shows them: a sheet over the app, pages on the left, one page on the right. */
 export function Settings({ setup, initial = "general", onClose, onRunSetup, onShowTour, onOpenRoom }: { setup: Setup; initial?: Section; onClose: () => void; onRunSetup: () => void; onShowTour?: () => void; onOpenRoom: (link: JoinLink) => void }) {
-  const update = useUpdate();
+  const update = useUpdate()?.latest ?? null;
   const [section, setSection] = useState<Section>(() => (ALL.some((item) => item.id === initial && available(item)) ? initial : "general"));
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -630,49 +631,36 @@ function Privacy() {
   );
 }
 
-type UpdateState = Awaited<ReturnType<ReturnType<typeof shell>["updateCheck"]>>;
-
-/** The installed desktop app can replace itself with the newest release; nothing is shown where it cannot. */
+/** The installed desktop app downloads the newest release by itself; the restart is the person's. Nothing is shown where it cannot. */
 function Updates() {
-  const [state, setState] = useState<UpdateState | null>(null);
-  const [busy, setBusy] = useState<"checking" | "installing" | null>("checking");
-  const [failed, setFailed] = useState<string | null>(null);
+  const update = useUpdate();
+  const [checking, setChecking] = useState(false);
   const check = async () => {
-    setBusy("checking");
-    setFailed(null);
-    try {
-      const next = await shell().updateCheck();
-      setState(next);
-      noteUpdate(next);
-    } finally {
-      setBusy(null);
-    }
+    setChecking(true);
+    await askForUpdate();
+    setChecking(false);
   };
   useEffect(() => {
     void check();
   }, []);
-  if (state === null || !state.supported) return null;
-  const install = async () => {
-    setBusy("installing");
-    setFailed(null);
-    try {
-      // The app quits when this works; an answer means it did not.
-      setFailed((await shell().updateInstall()).message);
-    } finally {
-      setBusy(null);
-    }
-  };
-  const note = failed ?? state.problem ?? (state.latest === null ? t("Plural is up to date.") : t("Plural {version} is available.", { version: state.latest }));
+  if (update === null) return null;
+  const version = update.latest ?? "";
+  const note =
+    update.stage === "ready"
+      ? t("Plural {version} is downloaded. It installs when you restart or quit.", { version })
+      : update.stage === "downloading"
+        ? t("Plural {version} is downloading. You can keep working.", { version })
+        : (update.problem ?? (update.latest === null ? t("Plural is up to date.") : t("Plural {version} is available.", { version })));
   return (
     <Section title="Updates">
       <Row title="Plural for desktop" note={note}>
-        {state.latest === null ? (
-          <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void check()}>
-            {busy === "checking" ? <Spinner size="xs" tone="muted" /> : <RotateCcwIcon />} {t("Check for updates")}
+        {update.stage === "ready" ? (
+          <Button size="sm" onClick={() => shell().updateRestart()}>
+            <RotateCcwIcon /> {t("Restart to update")}
           </Button>
         ) : (
-          <Button size="sm" disabled={busy !== null} onClick={() => void install()}>
-            {busy === "installing" ? <Spinner size="xs" tone="muted" /> : <DownloadIcon />} {busy === "installing" ? t("Updating…") : t("Update and restart")}
+          <Button size="sm" variant="outline" disabled={checking || update.stage === "downloading"} onClick={() => void check()}>
+            {checking || update.stage === "downloading" ? <Spinner size="xs" tone="muted" /> : <RotateCcwIcon />} {update.stage === "downloading" ? t("Downloading…") : t("Check for updates")}
           </Button>
         )}
       </Row>
@@ -717,6 +705,13 @@ function About({ setup, onRunSetup, onShowTour }: { setup: Setup; onRunSetup: ()
         ) : null}
       </Section> : null}
       <Updates />
+      <Section title="Help">
+        <Row title="Report a problem" note="Something broke or works oddly? You see all that is sent.">
+          <Button size="sm" variant="outline" onClick={() => openReport()}>
+            <BugIcon /> {t("Report")}
+          </Button>
+        </Row>
+      </Section>
       <Section title="Credits">
         <Row title="Interface" note="Adapted from T3 Code (MIT License)." />
       </Section>

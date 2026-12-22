@@ -233,6 +233,21 @@ def test_an_invite_expires_when_its_creator_said() -> None:
     assert hub.send("a_own", "GET", f"/v1/orgs/{org}/invites").json()["items"] == []
 
 
+def test_an_invite_shows_where_it_leads_without_spending_a_use() -> None:
+    hub = Hub()
+    org = hub.org("a_own", "Acme")
+    made = hub.invite("a_own", org, max_uses=1).json()
+    seen = hub.send("a_new", "GET", f"/v1/invites/{made['code']}")
+    assert seen.status_code == 200
+    assert seen.json()["organization_id"] == org
+    assert seen.json()["name"] == "Acme"
+    assert seen.json()["member"] is False
+    assert hub.send("a_own", "GET", f"/v1/invites/{made['code']}").json()["member"] is True
+    assert hub.join("a_new", made["code"]).status_code == 200
+    assert hub.send("a_oth", "GET", f"/v1/invites/{made['code']}").status_code == 404
+    assert hub.send("a_oth", "GET", "/v1/invites/not-a-code-at-all").status_code == 404
+
+
 def test_an_organization_cannot_revoke_anothers_invite() -> None:
     hub = Hub()
     mine, theirs = hub.org("a_own"), hub.org("a_oth")

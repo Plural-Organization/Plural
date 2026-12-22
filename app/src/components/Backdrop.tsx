@@ -3,10 +3,11 @@
 import { WALLPAPERS, wallpaperUrl } from "~/lib/wallpapers";
 import { LiveScene } from "./LiveScene";
 import { cn } from "~/lib/utils";
-import { isDark, useAppearance } from "~/state/appearance";
+import { useAppearance, useDark } from "~/state/appearance";
 
 export function Backdrop({ strength = "full" }: { strength?: "full" | "quiet" }) {
   const appearance = useAppearance();
+  const dark = useDark();
   const live = appearance.wallpaper === "custom" ? undefined : WALLPAPERS.find((item) => item.id === appearance.wallpaper)?.live;
   if (live !== undefined) {
     // A living scene carries its own light and dark colours and is never screened into dots: only a
@@ -28,7 +29,7 @@ export function Backdrop({ strength = "full" }: { strength?: "full" | "quiet" })
         })();
   if (image === null) return null;
   // The scenes are dark; in light mode a heavier wash turns them into a pastel under dark text.
-  const base = isDark(appearance) ? appearance.dim : Math.max(0.66, appearance.dim + 0.4);
+  const base = dark ? appearance.dim : Math.max(0.66, appearance.dim + 0.4);
   const dim = strength === "quiet" ? Math.min(0.92, base + 0.35) : base;
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">

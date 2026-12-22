@@ -1,7 +1,7 @@
 // The app's keyboard shortcuts: what each does, its keys as they come, and how keys are read, checked and
 // written. Keys are kept as "Mod+Shift+M"; Mod is ⌘ on a Mac and Ctrl elsewhere. Which keys the person
 // chose is in state/shortcuts.ts.
-export type Action = "quick-prompt" | "search" | "new-session" | "join-session" | "mission" | "back" | "forward" | "sidebar" | "details" | "board" | "preview" | "voice";
+export type Action = "quick-prompt" | "search" | "new-session" | "join-session" | "mission" | "back" | "forward" | "sidebar" | "details" | "board" | "preview" | "terminal" | "voice";
 
 export const SHORTCUTS: Record<Action, { label: string; keys: string }> = {
   "quick-prompt": { label: "Quick prompt", keys: "Alt+Space" },
@@ -15,10 +15,18 @@ export const SHORTCUTS: Record<Action, { label: string; keys: string }> = {
   details: { label: "Session details", keys: "Mod+I" },
   board: { label: "Board", keys: "Mod+Shift+B" },
   preview: { label: "Preview", keys: "Mod+Shift+P" },
+  // ⌃` on a Mac too: ⌘` goes through the windows there.
+  terminal: { label: "Terminal", keys: "Ctrl+`" },
   voice: { label: "Voice", keys: "Mod+Shift+V" },
 };
 
 export const ACTIONS = Object.keys(SHORTCUTS) as Action[];
+
+/** The keys an action comes with, as `pressed` writes them: away from a Mac Control is Mod. */
+export function defaultKeys(action: Action, mac: boolean): string {
+  const { keys } = SHORTCUTS[action];
+  return mac ? keys : keys.replace(/^Ctrl\+/, "Mod+");
+}
 
 type Press = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
 
@@ -40,6 +48,8 @@ const PUNCTUATION: Record<string, string> = {
 function keyOf(event: Press): string | null {
   if (/^[a-z]$/i.test(event.key)) return event.key.toUpperCase();
   if (/^F([1-9]|1\d|2[0-4])$/.test(event.key)) return event.key;
+  // By its place: layouts put ё, ^ or a bracket there.
+  if (event.code === "Backquote") return "`";
   if (!event.shiftKey && Object.values(PUNCTUATION).includes(event.key)) return event.key;
   if (event.code === "Space") return "Space";
   return /^(?:Key([A-Z])|Digit(\d))$/.exec(event.code)?.slice(1).find(Boolean) ?? PUNCTUATION[event.code] ?? null;

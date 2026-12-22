@@ -2,7 +2,7 @@
 import { RotateCcwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t } from "~/i18n";
-import { ACTIONS, pressed, refusal, SHORTCUTS, keysText, type Action, type Refusal } from "~/lib/shortcuts";
+import { ACTIONS, defaultKeys, pressed, refusal, SHORTCUTS, keysText, type Action, type Refusal } from "~/lib/shortcuts";
 import { isMacPlatform } from "~/lib/utils";
 import { shell } from "~/platform";
 import { setPreferences } from "~/state/preferences";
@@ -20,7 +20,8 @@ function explain(refused: Refusal): string {
 export function Shortcuts() {
   const keys = useShortcutKeys();
   const { quick } = useSystemShortcuts();
-  const desktop = shell().kind === "desktop";
+  const { kind, can } = shell();
+  const desktop = kind === "desktop";
   const [recording, setRecording] = useState<Action | null>(null);
   const [refused, setRefused] = useState<{ action: Action; text: string } | null>(null);
   const current = shortcuts();
@@ -69,8 +70,9 @@ export function Shortcuts() {
       }
     >
       <Section>
-        {ACTIONS.map((action) => {
-          const { label, keys: original } = SHORTCUTS[action];
+        {ACTIONS.filter((action) => action !== "terminal" || can.terminal).map((action) => {
+          const { label } = SHORTCUTS[action];
+          const original = defaultKeys(action, isMacPlatform());
           const problem =
             refused?.action === action
               ? refused.text

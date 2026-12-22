@@ -457,7 +457,8 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
     case "attachment.added":
       return withNotice(feed, "dim", `${nameOf(event.attachment.owner_id)} attached ${event.attachment.name}`, undefined, ATTACHED_NOTICE);
     case "invite.created":
-      return note("ok", `invite for a ${event.role}: ${event.link}`);
+      // The app copies it as a link to its web page and says so; the bare room address would only confuse.
+      return feed;
     case "import.link":
       return note(
         event.url === null ? "warn" : "ok",

@@ -275,4 +275,29 @@ describe.skipIf(ON_WINDOWS)("replacing a daemon that is older than the app's eng
     const yes = await replaceStaleDaemon({ expected: "0.4.0", socket, port: 1, waitMs: 3000, confirm: async () => true, stop: async () => void pids.splice(0).forEach((pid) => process.kill(pid)) });
     expect(yes).toBe("replaced");
   });
+
+  test("another data directory's newer daemon on the usual port does not hold it up", async () => {
+    const other = Bun.serve({ port: 0, fetch: () => Response.json({ daemon: true, version: "0.4.0" }) });
+    try {
+      expect(await run({ FAKE_VERSION: "0.3.1", FAKE_ROOMS: "[]" })).toBeNull();
+      const from = Date.now();
+      expect(await replaceStaleDaemon({ expected: "0.4.0", socket, port: other.port as number, waitMs: 3000, stop: async () => void pids.splice(0).forEach((pid) => process.kill(pid)) })).toBe("replaced");
+      expect(Date.now() - from).toBeLessThan(2000);
+    } finally {
+      await other.stop(true);
+    }
+  });
+
+  test("a call made meanwhile waits, instead of reaching the daemon that is about to end", async () => {
+    expect(await run({ FAKE_VERSION: "0.3.1", FAKE_ROOMS: '[{"room":"a"}]' })).toBeNull();
+    let answer = (_yes: boolean): void => undefined;
+    const replaced = replaceStaleDaemon({ expected: "0.4.0", socket, port: 1, confirm: () => new Promise((resolve) => (answer = resolve)) });
+    let replied = false;
+    const call = sendStarting({ method: "GET", path: "/v1/status" }, { socket }).then((reply) => ((replied = true), reply));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(replied).toBe(false);
+    answer(false);
+    expect(await replaced).toBe("declined");
+    expect((await call).status).toBe(200);
+  });
 });

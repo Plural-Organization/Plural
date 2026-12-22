@@ -3036,6 +3036,69 @@
       ],
       "type": "object"
     },
+    "InvitePreview": {
+      "description": "Where an invite leads, for a signed-in person to see before accepting it. Reading it spends\nno use of the invite.",
+      "properties": {
+        "banner_color": {
+          "default": "#743ed8",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "logo": {
+          "anyOf": [
+            {
+              "maxLength": 48000,
+              "pattern": "^(data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}|https://[a-z0-9.-]+/img/[A-Za-z0-9_-]{16,64}\\.webp)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "member": {
+          "type": "boolean"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "organization_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "pattern": "^[a-z]+_[A-Za-z0-9]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "organization_id",
+        "name",
+        "logo",
+        "description",
+        "banner_color",
+        "expires_at",
+        "member"
+      ],
+      "type": "object"
+    },
     "InviteRole": {
       "enum": [
         "admin",
@@ -5728,6 +5791,9 @@
     "invite_page": {
       "$ref": "#/$defs/InvitePage"
     },
+    "invite_preview": {
+      "$ref": "#/$defs/InvitePreview"
+    },
     "invite_summary": {
       "$ref": "#/$defs/InviteSummary"
     },
@@ -5878,6 +5944,7 @@
     "invite_accept",
     "invite_summary",
     "invite_page",
+    "invite_preview",
     "shared_room",
     "shared_room_publish",
     "shared_room_update",

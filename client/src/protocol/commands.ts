@@ -284,6 +284,7 @@ export interface InviteCreate {
   role?: "host" | "participant" | "viewer";
   ttl_s?: number;
   type?: "invite.create";
+  watching?: boolean;
 }
 /**
  * Ask for the address a chat service sends its chats to.

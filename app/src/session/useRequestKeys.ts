@@ -30,7 +30,7 @@ export function bareKey(event: KeyboardEvent, root: HTMLElement | null): boolean
   if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return false;
   // Hidden sessions stay mounted, and one under a channel is inert: a "y" typed there is not an answer.
   if (root === null || root.offsetParent == null || root.closest("[inert]") !== null) return false;
-  if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]") !== null) return false;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [data-terminal]") !== null) return false;
   return document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') === null;
 }
 

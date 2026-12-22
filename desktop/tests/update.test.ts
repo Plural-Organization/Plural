@@ -1,12 +1,12 @@
 // Updating the app: which release counts as newer, which assets are trusted, and that a download is checked.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkForUpdate, downloadUpdate, isNewer, keptHostCommand, SWAP, swapEnvironment } from "../electron/update.ts";
+import { checkForUpdate, downloadUpdate, isNewer, keptHostCommand, SWAP, swapEnvironment, Updater } from "../electron/update.ts";
 
 // The swap is a shell script for a Mac: the app updates itself there only.
 const ON_WINDOWS = process.platform === "win32";
@@ -46,16 +46,14 @@ test("a download is kept only when it matches its checksum", async () => {
   const info = { version: "0.5.0", zipUrl: `${BASE}a.zip`, sumUrl: `${BASE}a.zip.sha256` };
   const serve = (listed: string) => async (url: string) => (url.endsWith(".sha256") ? new Response(`${listed}  a.zip\n`) : new Response(body, { headers: { "content-length": String(body.length) } }));
   const dir = mkdtempSync(join(tmpdir(), "pl-update-"));
-  const seen: number[] = [];
-  await downloadUpdate(info, join(dir, "good.zip"), (fraction) => seen.push(fraction), serve(sum));
+  await downloadUpdate(info, join(dir, "good.zip"), serve(sum));
   assert.equal(readFileSync(join(dir, "good.zip"), "utf8"), "the app");
-  assert.equal(seen.at(-1), 1);
-  await assert.rejects(downloadUpdate(info, join(dir, "bad.zip"), () => {}, serve("0".repeat(64))), /checksum/);
-  await assert.rejects(downloadUpdate({ ...info, sumUrl: null }, join(dir, "none.zip"), () => {}, serve(sum)), /no checksum/);
+  await assert.rejects(downloadUpdate(info, join(dir, "bad.zip"), serve("0".repeat(64))), /checksum/);
+  await assert.rejects(downloadUpdate({ ...info, sumUrl: null }, join(dir, "none.zip"), serve(sum)), /no checksum/);
 });
 
 // The swap runs after the app has quit; `open` is a stand-in that writes down what it was asked to open.
-function swap(withNew: boolean) {
+function swap(withNew: boolean, reopen = true) {
   const dir = mkdtempSync(join(tmpdir(), "pl-swap-"));
   const bin = join(dir, "bin");
   mkdirSync(bin);
@@ -71,7 +69,7 @@ function swap(withNew: boolean) {
     writeFileSync(join(staging, "Plural.app", "version"), "new");
   }
   // Process 2^31-2 does not exist, so the wait for the app to quit ends at once.
-  const done = spawnSync("/bin/sh", ["-c", SWAP, "sh", "2147483646", app, join(staging, "Plural.app"), staging], { env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}` } });
+  const done = spawnSync("/bin/sh", ["-c", SWAP, "sh", "2147483646", app, join(staging, "Plural.app"), staging, reopen ? "open" : ""], { env: { ...process.env, PATH: `${bin}:${process.env["PATH"]}` } });
   return { done, app, staging, opened: existsSync(join(dir, "opened")) ? readFileSync(join(dir, "opened"), "utf8").trim() : null };
 }
 
@@ -82,6 +80,76 @@ test("the swap puts the new app in place, removes what is left and opens it", { 
   assert.equal(existsSync(`${app}.old`), false);
   assert.equal(existsSync(staging), false);
   assert.equal(opened, app);
+});
+
+test("a swap at an ordinary quit does not open the app again", { skip: ON_WINDOWS }, () => {
+  const { done, app, opened } = swap(true, false);
+  assert.equal(done.status, 0);
+  assert.equal(readFileSync(join(app, "version"), "utf8"), "new");
+  assert.equal(opened, null);
+});
+
+test("an update downloads by itself, waits for the restart, and gives way to a newer or a withdrawn one", { skip: ON_WINDOWS }, async () => {
+  const parent = mkdtempSync(join(tmpdir(), "pl-updater-"));
+  const bundle = join(parent, "Plural.app");
+  mkdirSync(join(parent, ".Plural-update-left"));
+  let newest: string | null = "0.5.0";
+  let downloads = 0;
+  let sum = "";
+  const body = Buffer.from("the app");
+  let told = (): void => undefined;
+  const updater = new Updater({
+    supported: true,
+    current: "0.4.0",
+    arch: "arm64",
+    bundle,
+    unpack: async (_zip, folder) => void mkdirSync(join(folder, "Plural.app", "Contents", "MacOS"), { recursive: true }),
+    onChange: (status) => {
+      if (status.stage === "downloading") return;
+      told();
+    },
+    fetcher: async (url) => {
+      if (url.includes("api.github.com")) {
+        const base = `https://github.com/Plural-Organization/Plural/releases/download/v${newest}/Plural-Code-arm64.zip`;
+        return newest === null ? release([], "v0.4.0") : release([{ name: "Plural-Code-arm64.zip", browser_download_url: base }, { name: "Plural-Code-arm64.zip.sha256", browser_download_url: `${base}.sha256` }], `v${newest}`);
+      }
+      if (url.endsWith(".sha256")) return new Response(sum);
+      downloads += 1;
+      return new Response(body);
+    },
+  });
+  const staged = () => readdirSync(parent).filter((name) => name.startsWith(".Plural-update-"));
+  const next = async () => {
+    const done = new Promise<void>((resolve) => (told = resolve));
+    const status = await updater.check();
+    await done;
+    return status;
+  };
+  await updater.clean();
+  assert.deepEqual(staged(), []);
+  // A download that does not match says so, leaves nothing, and the next check tries again.
+  sum = "0".repeat(64);
+  assert.equal((await next()).stage, "downloading");
+  assert.equal(updater.status().stage, "none");
+  assert.match(updater.status().problem ?? "", /checksum/);
+  assert.deepEqual(staged(), []);
+  sum = createHash("sha256").update(body).digest("hex");
+  await next();
+  assert.deepEqual([updater.status().stage, updater.status().latest, updater.status().problem], ["ready", "0.5.0", null]);
+  // Checked again, it is not downloaded again.
+  await next();
+  assert.equal(downloads, 2);
+  newest = "0.6.0";
+  await next();
+  // The first word is the check's own: a restart still installs the one before until the newer one is there.
+  assert.deepEqual([updater.status().stage, updater.status().latest], ["ready", "0.5.0"]);
+  await new Promise<void>((resolve) => (told = resolve));
+  assert.deepEqual([updater.status().stage, updater.status().latest, downloads], ["ready", "0.6.0", 3]);
+  newest = null;
+  await next();
+  assert.deepEqual([updater.status().stage, updater.status().latest], ["none", null]);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(staged(), []);
 });
 
 test("a swap that cannot move the new app keeps the old one", { skip: ON_WINDOWS }, () => {

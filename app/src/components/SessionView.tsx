@@ -1,6 +1,6 @@
 // One session on screen: T3 Code's chat layout (https://github.com/pingdotgg/t3code, MIT License)
 // over a Plural room: one this app hosts, or one someone else hosts that this person joined.
-import { t } from "~/i18n";
+import { lang, t } from "~/i18n";
 import { notify, usePreferences } from "~/state/preferences";
 import {
   DaemonError,
@@ -12,24 +12,24 @@ import {
   label,
   mentionable,
   parseLink,
+  parsePreviewInput,
   tasksFor,
   questionsFor,
   PERMISSION_LABELS,
   PERMISSION_MODES,
   routeOf,
-  type BriefingSharing,
   type Command,
   type JoinLink,
   type Participant,
   type ProposalView,
   type StartedRoom,
 } from "@plural/client";
-import { DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, EyeIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, UsersIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, TerminalIcon, UsersIcon } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
-import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { atStart } from "~/lib/startOfRoom";
+import { shareLink } from "~/lib/joinLink";
 import { cn, sentenceCase } from "~/lib/utils";
 import { useShortcutKeys, useShortcuts } from "~/state/shortcuts";
 import { usePhone, usePhoneBack } from "~/lib/device";
@@ -37,6 +37,7 @@ import { daemon, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
 import { BackButton } from "./PhoneBack";
 import { rememberFolderId, setReach, startRoom } from "~/state/rooms";
+import { showTerminals, useTerminals } from "~/session/terminals";
 import { useChanges } from "~/session/useChanges";
 import { useSession } from "~/session/useSession";
 import { FeedSkeleton, useLoadingVisible } from "./ui/skeleton";
@@ -139,6 +140,16 @@ function fileProblem(path: string, error: unknown): string {
   if (code === "outside") return t("{path} is outside this session's folder, and only its own files open here.", { path });
   return t("{path} could not be opened.", { path });
 }
+
+// Loads with the first terminal opened; pointing at its button starts that.
+const loadTerminal = () => import("./terminal/TerminalCard");
+const TerminalCard = lazy(loadTerminal);
+
+/** How long the link to watch a session lets people in. */
+const WATCHING_S = 86_400;
+
+/** A link to copy for people: on the hosted web app from the desktop app, on this page in a browser. */
+const shared = (link: string) => shareLink(link, shell().kind === "desktop" ? null : window.location);
 
 export function SessionView(props: SessionViewProps) {
   const { source } = props;
@@ -721,6 +732,11 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, [session.trace?.tab, session.trace?.waiting]);
   // Git in the folder, where it is on this computer; read while the tab or the wide diff shows it.
   const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, details === "changes" || canvas === "changes");
+  // This person's own terminals, in the folder on this computer; a guest has no way to them (ADR 0043).
+  const terminalRoom = shell().can.terminal ? (hosted?.room ?? null) : null;
+  const terminals = useTerminals(terminalRoom);
+  const [terminalUsed, setTerminalUsed] = useState(terminals.shown);
+  if (terminals.shown && !terminalUsed) setTerminalUsed(true);
   const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
   const openDiff = (file: string | null, commit: string | null) => {
     setDiffTarget({ repo: changes?.active?.path ?? "", file, commit });
@@ -754,11 +770,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   // The header's toggles from the keyboard, in the session on screen only (hidden ones stay mounted).
   const root = useRef<HTMLDivElement>(null);
   const onScreen = () => root.current?.offsetParent != null;
+  const toggleTerminal = terminalRoom === null ? null : () => showTerminals(terminalRoom, !terminals.shown);
   const shortcut = useShortcutKeys();
   useShortcuts({
     board: () => onScreen() && toggleCanvas("board"),
     preview: () => onScreen() && (state.preview !== null || isHost) && toggleCanvas("preview"),
     details: () => onScreen() && showDetails(details === null ? "people" : null),
+    // Under a channel the session is not what the person sees.
+    terminal: (event) => toggleTerminal !== null && !event.repeat && onScreen() && root.current?.closest("[inert]") === null && toggleTerminal(),
   });
 
   const requests = waitingRequests(state, isHost, approver, projection.meId);
@@ -799,8 +818,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
 
   useEffect(() => {
     if (invite !== null) {
-      void shell().copy(invite.link);
-      setFlash(`Invite link copied${invite.reusable ? "" : " (one use)"}`);
+      void shell().copy(shared(invite.link));
+      setFlash(
+        !invite.reusable
+          ? t("Invite link copied (one use)")
+          : invite.expiresAt === null
+            ? t("Room link copied")
+            : t("Link copied: anyone with it can watch until {time} and ask to write", { time: new Date(invite.expiresAt).toLocaleString(lang(), { weekday: "short", hour: "numeric", minute: "2-digit" }) }),
+      );
       session.clearInvite();
     }
   }, [invite]);
@@ -923,31 +948,31 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             </button>
           ) : null}
           {isHost && hosted !== null ? (
-            <Menu>
-              <Tip label={t("Invite people")}>
-                <MenuTrigger render={<Button size="sm" variant="outline" className="me-1 max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Invite")} />}>
-                  {reaching ? <Spinner size="xs" /> : <UsersIcon />}
-                  <span className="hidden @lg/chat:inline">{t("Invite")}</span>
-                  <ChevronDownIcon className="hidden size-3 opacity-60 @lg/chat:block" />
-                </MenuTrigger>
+            <div className="me-1 flex">
+              <Tip label={t("Anyone with the link can watch for 24 hours and ask to write")}>
+                <Button size="sm" variant="outline" className="rounded-e-none max-@lg/chat:w-7 max-@lg/chat:px-0" aria-label={t("Copy link")} onClick={() => send({ type: "invite.create", role: "viewer", ttl_s: WATCHING_S, watching: true })}>
+                  {reaching ? <Spinner size="xs" /> : <LinkIcon />}
+                  <span className="hidden @lg/chat:inline">{t("Copy link")}</span>
+                </Button>
               </Tip>
+            <Menu>
+              <MenuTrigger render={<Button size="sm" variant="outline" className="-ms-px rounded-s-none px-1" aria-label={t("More ways to invite")} />}>
+                <ChevronDownIcon className="size-3 opacity-60" />
+              </MenuTrigger>
               <MenuPopup align="end" className="min-w-60">
                 <MenuGroup>
                   <MenuGroupLabel>{t("Share this session")}</MenuGroupLabel>
                   {hosted.relayLink === null ? <p className="max-w-60 px-2 pb-1.5 text-xs text-muted-foreground">{t("Only this computer reaches it now. Copying a link opens it to others.")}</p> : null}
                   <MenuItem onClick={() => { send({ type: "invite.create", role: "participant", ttl_s: 3600 }); }}>
-                    <LinkIcon /> {t("Copy a one-use invite")}
+                    <UsersIcon /> {t("Copy a one-use invite to write")}
                   </MenuItem>
-                  <MenuItem onClick={() => { send({ type: "invite.create", role: "viewer", ttl_s: 3600 }); }}>
-                    <EyeIcon /> {t("Copy a watch-only invite")}
-                  </MenuItem>
-                  <MenuItem onClick={() => void reach(true).then((now) => now !== null && copy(now.guestLink, t("Room link")))}>
+                  <MenuItem onClick={() => void reach(true).then((now) => now !== null && copy(shared(now.guestLink), t("Room link")))}>
                     <CopyIcon /> {t("Copy the room link")}
                   </MenuItem>
                 </MenuGroup>
                 <MenuSeparator />
                 <MenuItem variant="destructive" onClick={() => setRevoking(true)}>
-                  <LinkIcon /> {t("Revoke the links given out…")}
+                  <RotateCcwIcon /> {t("Reset the links…")}
                 </MenuItem>
                 {hosted.relayLink === null || hosted.hostLink === hosted.relayLink || hosted.external || inChannel ? null : (
                   <MenuItem variant="destructive" onClick={() => setClosing(true)}>
@@ -956,6 +981,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 )}
               </MenuPopup>
             </Menu>
+            </div>
           ) : null}
           {state.preview || isHost ? (
             <Tip label={state.preview ? t("Show the site the host shares") : t("Preview a site running on this computer")} keys={shortcut("preview")}>
@@ -970,6 +996,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               <PenToolIcon />
             </Button>
           </Tip>
+          {toggleTerminal !== null ? (
+            <Tip label={t("Terminal, only for you")} keys={shortcut("terminal")}>
+              <Button size="icon-sm" variant="ghost" className={cn(terminals.shown && "bg-accent text-foreground")} aria-label={t("Terminal")} aria-pressed={terminals.shown} onPointerEnter={() => void loadTerminal()} onClick={toggleTerminal}>
+                <TerminalIcon />
+                {!terminals.shown && terminals.list.some((item) => item.busy) ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
+              </Button>
+            </Tip>
+          ) : null}
           <Tip label={t("Session details")} keys={shortcut("details")}>
             <Button size="icon-sm" variant="ghost" className={cn(details !== null && "bg-accent text-foreground")} aria-label={t("Session details")} aria-pressed={details !== null} onClick={() => showDetails(details === null ? "people" : null)}>
               <PanelRightIcon />
@@ -1003,48 +1037,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               ) : null}
               {isHost ? (
                 <>
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Who the agent answers")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.chat_mode} onValueChange={(value) => send({ type: "session.set_chat_mode", mode: value as "mention" | "all" })}>
-                    <MenuRadioItem value="all">{t("Every message")}</MenuRadioItem>
-                    <MenuRadioItem value="mention">{t("Only {tag}, the rest is team chat", { tag: `@${AGENT_MENTION.label}` })}</MenuRadioItem>
-                  </MenuRadioGroup>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Guests' prompts")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.prompt_mode} onValueChange={(value) => send({ type: "session.set_prompt_mode", mode: value as "open" | "review" })}>
-                    <MenuRadioItem value="open">{t("Go straight to the agent")}</MenuRadioItem>
-                    <MenuRadioItem value="review">{t("Wait for my review")}</MenuRadioItem>
-                  </MenuRadioGroup>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Whose agent answers guests")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.guest_agent ?? "host"} onValueChange={(value) => send({ type: "session.set_guest_agent", mode: value as "host" | "own" })}>
-                    <MenuRadioItem value="host">{t("Mine, on this computer")}</MenuRadioItem>
-                    <MenuRadioItem value="own">{t("Their own, if they lend one")}</MenuRadioItem>
-                  </MenuRadioGroup>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Room link")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.admission} onValueChange={(value) => send({ type: "link.set_admission", mode: value as "open" | "approve" })}>
-                    <MenuRadioItem value="approve">{t("Ask me before letting someone in")}</MenuRadioItem>
-                    <MenuRadioItem value="open">{t("Let anyone with the link in")}</MenuRadioItem>
-                  </MenuRadioGroup>
-                  </MenuGroup>
-                  <MenuSeparator />
-                  <MenuGroup>
-                  <MenuGroupLabel>{t("Briefings of this session")}</MenuGroupLabel>
-                  <MenuRadioGroup value={state.briefing_sharing} onValueChange={(value) => send({ type: "session.set_briefing_sharing", mode: value as BriefingSharing })}>
-                    {BRIEFING_CHOICES.map((choice) => (
-                      <MenuRadioItem key={choice.id} value={choice.id}>
-                        {t(choice.label)}
-                      </MenuRadioItem>
-                    ))}
-                  </MenuRadioGroup>
-                  </MenuGroup>
+                  {/* The room's settings sit beside the session, in its details, where they stay in sight. */}
+                  <MenuItem onClick={() => showDetails("people")}>
+                    <Settings2Icon /> {t("Room settings")}
+                  </MenuItem>
                   <MenuSeparator />
                 </>
               ) : null}
@@ -1168,7 +1164,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <div
         ref={scroller}
         data-quotable
-        className={cn("relative min-h-0 flex-1 overflow-y-auto", (empty || waiting || loadingState) && "hidden")}
+        className={cn("relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]", (empty || waiting || loadingState) && "hidden")}
         onScroll={follow.onScroll}
       >
         <SelectionLayer selectors={selectors} version={shownItems} />
@@ -1206,7 +1202,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <Lightbox state={lightbox} onIndex={(index) => setLightbox((current) => (current === null ? null : { ...current, index }))} onClose={() => setLightbox(null)} />
 
       {flash !== null ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-28 z-40 flex justify-center">
+        <div className="pointer-events-none absolute start-0 end-(--terminal,0px) bottom-28 z-40 flex justify-center">
           <div className="dropdown-glass flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs shadow-lg">
             <CheckIcon className="size-3.5 text-success" />
             {flash}
@@ -1216,6 +1212,21 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
 
       {empty || waiting || !prefs.crewStrip ? null : <CrewStrip items={feed.items} />}
       {empty || waiting ? null : composerView}
+      {terminalRoom !== null && terminalUsed ? (
+        <Suspense fallback={null}>
+          <TerminalCard
+            room={terminalRoom}
+            active={active}
+            onQuote={connection === "online" ? (text) => setQuote((current) => ({ text, key: (current?.key ?? 0) + 1 })) : null}
+            onPreview={(server) => {
+              const parsed = parsePreviewInput(`localhost:${server.port}${server.path}`);
+              const now = state.preview;
+              if (parsed.ok && !(now?.url == null && now?.port === server.port && now.path === server.path)) send(parsed.command);
+              setCanvas("preview");
+            }}
+          />
+        </Suspense>
+      ) : null}
       </DropZone>
       {canvas !== null ? (
         <EditorRoom value={hosted?.room ?? null}>
@@ -1327,8 +1338,8 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <Dialog open={revoking} onOpenChange={setRevoking}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>{t("Revoke the links given out?")}</DialogTitle>
-            <DialogDescription>{t("Invite links and the room link stop working. People already in the session stay; anyone new needs a fresh invite.")}</DialogDescription>
+            <DialogTitle>{t("Reset the links?")}</DialogTitle>
+            <DialogDescription>{t("Every link given out stops working: the link to watch, one-use invites and the room link. People already in the session stay; the next copied link is a new one.")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setRevoking(false)}>
@@ -1339,10 +1350,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
               onClick={() => {
                 send({ type: "link.revoke" });
                 setRevoking(false);
-                setFlash(t("Links revoked"));
+                setFlash(t("Links reset"));
               }}
             >
-              {t("Revoke links")}
+              {t("Reset links")}
             </Button>
           </DialogFooter>
         </DialogPopup>

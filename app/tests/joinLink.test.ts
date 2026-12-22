@@ -1,6 +1,6 @@
 // Reading what was pasted, or carried by the page's address, to join a session without the engine.
 import { describe, expect, test } from "vitest";
-import { blockedByMixedContent, readLink, sharedOnLoad, unwrap, webLink, withoutShared } from "../src/lib/joinLink.ts";
+import { appLink, blockedByMixedContent, readLink, shareLink, sharedOnLoad, unwrap, webLink, withoutShared } from "../src/lib/joinLink.ts";
 
 const INVITE = "ws://127.0.0.1:7777/r_1?invite=abc";
 const TEAM = "https://plural.example/?team=join-code&relay=wss%3A%2F%2Frelay.example";
@@ -66,6 +66,17 @@ describe("sharedOnLoad", () => {
     expect(sharedOnLoad(href)).toBe(INVITE);
     expect(unwrap(href.toString())).toBe(INVITE);
     expect(withoutShared(href)).toBe("/app");
+  });
+
+  test("a link copied in the desktop app opens on the hosted web app, one copied in a browser on that page", () => {
+    expect(shareLink(INVITE, null)).toBe(`https://plrl.host/app/#join=${encodeURIComponent(INVITE)}`);
+    expect(shareLink(INVITE, { origin: "http://localhost:5960", pathname: "/" })).toBe(`http://localhost:5960/#join=${encodeURIComponent(INVITE)}`);
+    expect(unwrap(shareLink(INVITE, null))).toBe(INVITE);
+  });
+
+  test("the desktop app gets the same link through plural://", () => {
+    expect(appLink(shareLink(INVITE, null))).toBe(`plural://open#join=${encodeURIComponent(INVITE)}`);
+    expect(sharedOnLoad(new URL(appLink(INVITE)))).toBe(INVITE);
   });
 
   test("offers nothing for a team invite or a plain page", () => {

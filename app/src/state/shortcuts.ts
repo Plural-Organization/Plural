@@ -1,7 +1,7 @@
 // The keys each shortcut has on this computer: the ones the person chose in Settings over the ones it came
 // with. The desktop app's menu and its system-wide quick prompt get them from here (desktop/electron/shortcuts.ts).
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { ACTIONS, pressed, SHORTCUTS, keysText, type Action } from "~/lib/shortcuts";
+import { ACTIONS, defaultKeys, pressed, keysText, type Action } from "~/lib/shortcuts";
 import { isMacPlatform } from "~/lib/utils";
 import { shell } from "~/platform";
 import { preferences, setPreferences, usePreferences } from "./preferences";
@@ -12,13 +12,13 @@ export type QuickKeys = "on" | "taken" | "env";
 /** The keys of every action; "" for one turned off. */
 export function shortcuts(): Record<Action, string> {
   const chosen = preferences().keys;
-  return Object.fromEntries(ACTIONS.map((action) => [action, chosen[action] ?? SHORTCUTS[action].keys])) as Record<Action, string>;
+  return Object.fromEntries(ACTIONS.map((action) => [action, chosen[action] ?? defaultKeys(action, isMacPlatform())])) as Record<Action, string>;
 }
 
 /** `keys` null goes back to the ones it came with. */
 export function setShortcut(action: Action, keys: string | null): void {
   const { [action]: _, ...rest } = preferences().keys;
-  setPreferences({ keys: keys === null || keys === SHORTCUTS[action].keys ? rest : { ...rest, [action]: keys } });
+  setPreferences({ keys: keys === null || keys === defaultKeys(action, isMacPlatform()) ? rest : { ...rest, [action]: keys } });
 }
 
 /** An action's keys as this computer writes them, or null when it has none; the component follows changes. */
@@ -29,7 +29,7 @@ export function useShortcutKeys(): (action: Action) => string | null {
 }
 
 /** Runs what the keys pressed are for. A handler that answers false leaves them to others. */
-export function useShortcuts(handlers: Partial<Record<Action, () => unknown>>): void {
+export function useShortcuts(handlers: Partial<Record<Action, (event: KeyboardEvent) => unknown>>): void {
   const latest = useRef(handlers);
   latest.current = handlers;
   useEffect(() => {
@@ -41,7 +41,7 @@ export function useShortcuts(handlers: Partial<Record<Action, () => unknown>>): 
       const current = shortcuts();
       const action = ACTIONS.find((item) => current[item] === keys);
       const run = action === undefined ? undefined : latest.current[action];
-      if (run !== undefined && run() !== false) event.preventDefault();
+      if (run !== undefined && run(event) !== false) event.preventDefault();
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);

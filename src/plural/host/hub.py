@@ -10,6 +10,7 @@ The record carries the room's address when others can reach it through a relay t
 
 import asyncio
 import ipaddress
+import re
 import secrets
 import time
 from collections.abc import Callable
@@ -53,6 +54,10 @@ RETRY_MAX_S = 60.0
 # Refusals of an update that waiting cannot fix. Anything else, a full plan or an expired
 # sign-in among them, is tried again.
 GONE = frozenset({"not_found", "forbidden", "wrong_machine", "room_archived", "channel_archived"})
+# What says a room is off the hub already. A refusal (`forbidden`, `wrong_machine`) is not.
+UNLISTED = frozenset({"not_found", "room_archived", "channel_archived"})
+# A hub id, as a session remembers its channel: anything else never goes into a path.
+HUB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 Card = dict[str, str | int | None]
 Send = Callable[..., tuple[int, bytes]]
@@ -230,6 +235,18 @@ def activity_of(state: SessionState) -> str | None:
         if entry.kind in (EntryKind.ASSISTANT, EntryKind.PROMPT) and entry.text.strip():
             return _line(entry.text) or None
     return None
+
+
+async def unlist_room(client: HubClient, channel: str, room: str) -> None:
+    """Takes a session being deleted off the hub, so its channel stops showing it.
+    A room the hub no longer shows is already off. Raises `HubUnreachable` or `HubRefused`."""
+    if HUB_ID.fullmatch(channel) is None:
+        return
+    try:
+        await client.forward("DELETE", f"/v1/channels/{channel}/rooms/{room}")
+    except HubRefused as error:
+        if error.code not in UNLISTED:
+            raise
 
 
 class HubPresence:

@@ -61,6 +61,7 @@ export type {
   InboxKind as HubInboxKind,
   InboxState as HubInboxState,
   InboxVerb as HubInboxVerb,
+  InvitePreview,
   InviteRole,
   InviteSummary,
   Organization,

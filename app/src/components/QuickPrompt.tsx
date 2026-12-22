@@ -14,9 +14,9 @@ import "./mission.css";
 import { track } from "~/lib/analytics";
 
 const DOT: Record<Card["status"], string> = {
-  approval: "bg-warning",
+  approval: "bg-attention",
   question: "bg-info",
-  join: "bg-warning",
+  join: "bg-attention",
   running: "bg-success",
   connecting: "bg-muted-foreground/50",
   idle: "bg-muted-foreground/40",

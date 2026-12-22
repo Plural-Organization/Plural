@@ -135,6 +135,8 @@ const FLUSH_FALLBACK_MS = 100;
 export class SessionStore {
   private view: SessionView = { hostKey: null, stranger: null, projection: new Projection(), feed: emptyFeed(), connection: "connecting", refusal: null, invite: null, pictures: {}, missing: {}, promptFiles: {}, attachNotes: {}, asks: [], trace: null, skillHits: null, forked: null };
   private readonly asked = new Set<string>();
+  /** The invites this app asked the host for and has not been given yet. */
+  private readonly invites = new Set<string>();
   private replied = false;
   private joined = false;
   private readonly listeners = new Set<() => void>();
@@ -303,7 +305,7 @@ export class SessionStore {
             this.replied = true;
             if (firstReply(this.link.room)) track("agent_replied");
           }
-          if (event.type === "invite.created") {
+          if (event.type === "invite.created" && this.invites.delete(event.client_request_id ?? "")) {
             this.update({ invite: { link: event.link, role: event.role, expiresAt: event.expires_at, reusable: event.reusable } });
           }
           const feed = absorb(this.view.feed, event, client.projection);
@@ -343,6 +345,12 @@ export class SessionStore {
       return;
     }
     const projection = this.client.projection;
+    // An invite this app asked for is the one it copies; the host also sends one on its own, after resetting the links.
+    if (command.type === "invite.create") {
+      const id = crypto.randomUUID();
+      this.invites.add(id);
+      command = { ...command, client_request_id: id };
+    }
     this.client
       .send(command)
       .then(() => trackCommand(command, projection))
@@ -556,7 +564,7 @@ function describe(error: CommandRejected, viaTeam: boolean): string {
   }
   switch (error.error.code) {
     case "unauthorized":
-      return "This link no longer works. Invites are single-use and expire after an hour, so ask the host for a new one.";
+      return "This link no longer works: it expired or the host reset it. Ask the host for a new one.";
     case "forbidden":
       return "The host removed you from this room.";
     case "version_mismatch":

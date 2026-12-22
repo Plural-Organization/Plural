@@ -5,6 +5,7 @@ import { DaemonError, type ForeignSession, type RoomOptions, type SavedSession a
 import { daemon, shell, type Hosted, type SavedSession } from "~/platform";
 import type { Catalog, Preset } from "~/platform";
 import { choiceFor } from "@plural/client";
+import { remember, remembered } from "~/lib/remembered";
 
 /** The rooms the engine runs at once on one computer (`MAX_ROOMS` in its `daemon/rooms.py`), not counting a terminal's. */
 export const MAX_ROOMS = 30;
@@ -102,6 +103,13 @@ export async function listSessions(): Promise<SavedSession[]> {
   return rows.map(toSession);
 }
 
+/** The sessions shown last. None runs until the engine says so. */
+export const rememberedSessions = (): SavedSession[] => remembered<SavedSession[]>("sessions") ?? [];
+
+export function rememberSessions(sessions: readonly SavedSession[]): void {
+  remember("sessions", sessions.slice(0, 200).map((session) => ({ ...session, running: false })));
+}
+
 /** Claude Code's and Codex's sessions on this computer, to continue here; empty from an older daemon. */
 export async function listForeign(): Promise<ForeignSession[]> {
   const rows = (await daemon().imports()) ?? [];
@@ -138,6 +146,8 @@ export async function startRoom(folder: string, resume: string | null, local = f
     const options = { ...(channel === undefined ? {} : { channel }), ...place, relayOnRequest };
     return toHosted(await (isForeign(resume) ? daemon().openImport(resume, options) : daemon().resumeSession(resume, options)), folder);
   }
+  // A remembered session names a folder the engine has not named yet: its list does.
+  if (!ids.has(folder)) await listSessions();
   const id = ids.get(folder);
   if (id === undefined || id === "") throw new DaemonError(400, "unknown_folder", "Choose the folder again.");
   return toHosted(await daemon().startRoom(id, "", { ...(local ? { local: true } : {}), ...(relayOnRequest ? { relayOnRequest } : {}), ...(channel === undefined ? {} : { channel }), ...place }), folder);

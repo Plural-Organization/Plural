@@ -32,6 +32,7 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: str
   // A smooth way down is under way: what it passes on the way is not the reader leaving the end.
   const chasing = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastId = useRef<string | null>(null);
+  const top = useRef(0);
   const [unseen, setUnseen] = useState(0);
   const [away, setAway] = useState(false);
 
@@ -59,7 +60,11 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: str
     const element = box.current;
     if (element === null) return;
     const near = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_PX;
+    const up = element.scrollTop < top.current;
+    top.current = element.scrollTop;
     if (chasing.current !== null && !near) return;
+    // Laid out anew (a narrower chat is a longer one), the end moves away from the reader: they did not leave it.
+    if (pinned.current && !near && !up) return;
     pinned.current = near;
     setAway(!near);
     if (near) setUnseen(0);

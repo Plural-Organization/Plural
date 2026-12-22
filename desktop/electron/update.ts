@@ -1,11 +1,17 @@
 // Updating the app without an Apple Developer ID. The built-in updater (Squirrel.Mac) needs a signed app, so this one
 // takes the release's zip itself: a file the app downloads has no quarantine mark, which is what Gatekeeper reacts to.
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { spawn } from "node:child_process";
+import { accessSync, constants, createWriteStream, existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 export const RELEASES_API = "https://api.github.com/repos/Plural-Organization/Plural/releases/latest";
 const ASSETS = "https://github.com/Plural-Organization/Plural/releases/download/";
 const MAX_BYTES = 1024 * 1024 * 1024;
+// A download that stalls is given up, so a later check can start it again.
+const DOWNLOAD_MS = 30 * 60_000;
+const STAGING = ".Plural-update-";
 
 export interface UpdateInfo {
   version: string;
@@ -40,12 +46,12 @@ export async function checkForUpdate(current: string, arch: string, fetcher: Fet
 }
 
 /** Downloads the release's zip to `file` and checks it against its published sha256; the file is only good when this returns. */
-export async function downloadUpdate(info: UpdateInfo, file: string, onProgress: (fraction: number) => void, fetcher: Fetcher = fetch): Promise<void> {
+export async function downloadUpdate(info: UpdateInfo, file: string, fetcher: Fetcher = fetch): Promise<void> {
   if (info.sumUrl === null) throw new Error(`Plural ${info.version} has no checksum yet, so the app cannot check the download. Install it from the website.`);
   const sums = await fetcher(info.sumUrl, { signal: AbortSignal.timeout(15_000) });
   const wanted = /^[0-9a-f]{64}/i.exec(sums.ok ? await sums.text() : "")?.[0]?.toLowerCase();
   if (wanted === undefined) throw new Error("The checksum of the update could not be read.");
-  const answer = await fetcher(info.zipUrl);
+  const answer = await fetcher(info.zipUrl, { signal: AbortSignal.timeout(DOWNLOAD_MS) });
   if (!answer.ok || answer.body === null) throw new Error(`The update could not be downloaded (${answer.status}).`);
   const total = Number(answer.headers.get("content-length") ?? 0);
   if (total > MAX_BYTES) throw new Error("The update is larger than expected.");
@@ -58,7 +64,6 @@ export async function downloadUpdate(info: UpdateInfo, file: string, onProgress:
       if (seen > MAX_BYTES) throw new Error("The update is larger than expected.");
       hash.update(chunk);
       if (!out.write(chunk)) await new Promise<void>((resolve) => out.once("drain", () => resolve()));
-      if (total > 0) onProgress(seen / total);
     }
   } finally {
     await new Promise<void>((resolve) => out.end(() => resolve()));
@@ -81,7 +86,7 @@ export function swapEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessE
   return rest;
 }
 
-/** The shell that replaces the app once it has quit: arguments are pid, app, new app, staging folder. A failed swap puts the old app back. */
+/** The shell that replaces the app once it has quit: arguments are pid, app, new app, staging folder, and "open" to start the app again. A failed swap puts the old app back. */
 export const SWAP = `
 while kill -0 "$1" 2>/dev/null; do sleep 0.3; done
 if mv "$2" "$2.old" && mv "$3" "$2"; then
@@ -90,5 +95,116 @@ else
   [ -e "$2.old" ] && [ ! -e "$2" ] && mv "$2.old" "$2"
   rm -rf "$4"
 fi
-open "$2"
+if [ "$5" = open ]; then open "$2"; fi
 `;
+
+export interface UpdateStatus {
+  /** False where the app cannot replace itself: only the installed Mac app can. */
+  supported: boolean;
+  current: string;
+  latest: string | null;
+  /** "ready": downloaded and checked, and in place after a restart. */
+  stage: "none" | "downloading" | "ready";
+  problem: string | null;
+}
+
+interface UpdaterOptions {
+  supported: boolean;
+  current: string;
+  arch: string;
+  /** The app's own bundle: the new one is unpacked beside it, so swapping them is only a rename. */
+  bundle: string;
+  unpack: (zip: string, folder: string) => Promise<void>;
+  onChange: (status: UpdateStatus) => void;
+  fetcher?: Fetcher;
+}
+
+/** Finds a newer release and downloads it while the person works. Nothing restarts by itself: the new app takes its place when this one quits. */
+export class Updater {
+  private latest: string | null = null;
+  private problem: string | null = null;
+  private ready: { version: string; app: string; staging: string } | null = null;
+  private downloading = false;
+  private readonly options: UpdaterOptions;
+
+  // Not a parameter property: the tests run this file on plain Node, which only strips types.
+  constructor(options: UpdaterOptions) {
+    this.options = options;
+  }
+
+  status(): UpdateStatus {
+    const { supported, current } = this.options;
+    // While a newer one downloads, the one a restart installs is still the one before.
+    return { supported, current, latest: this.ready?.version ?? this.latest, stage: this.ready !== null ? "ready" : this.downloading ? "downloading" : "none", problem: this.problem };
+  }
+
+  /** Asks for the newest release; the download it starts goes on after this returns, and `onChange` tells how it ended. */
+  async check(): Promise<UpdateStatus> {
+    if (!this.options.supported || this.downloading) return this.status();
+    try {
+      const info = await checkForUpdate(this.options.current, this.options.arch, this.options.fetcher);
+      if (this.downloading) return this.status();
+      this.problem = null;
+      this.latest = info?.version ?? null;
+      // A release taken back is not installed.
+      if (info === null) this.drop();
+      else if (this.ready?.version !== info.version) void this.download(info);
+    } catch (error) {
+      this.problem = `Could not check for updates: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    this.options.onChange(this.status());
+    return this.status();
+  }
+
+  private async download(info: UpdateInfo): Promise<void> {
+    this.downloading = true;
+    const parent = dirname(this.options.bundle);
+    let staging: string | null = null;
+    try {
+      try {
+        accessSync(parent, constants.W_OK);
+      } catch {
+        throw new Error(`Plural cannot replace itself in ${parent}. Move it to Applications, or install the new version from the website.`);
+      }
+      staging = mkdtempSync(join(parent, STAGING));
+      const zip = join(staging, "update.zip");
+      await downloadUpdate(info, zip, this.options.fetcher);
+      await this.options.unpack(zip, staging);
+      const app = join(staging, "Plural.app");
+      if (!existsSync(join(app, "Contents", "MacOS"))) throw new Error("The update does not contain the app.");
+      await rm(zip, { force: true });
+      this.drop();
+      this.ready = { version: info.version, app, staging };
+    } catch (error) {
+      if (staging !== null) await rm(staging, { recursive: true, force: true }).catch(() => undefined);
+      this.problem = error instanceof Error ? error.message : String(error);
+    } finally {
+      this.downloading = false;
+      this.options.onChange(this.status());
+    }
+  }
+
+  private drop(): void {
+    if (this.ready !== null) void rm(this.ready.staging, { recursive: true, force: true }).catch(() => undefined);
+    this.ready = null;
+  }
+
+  /** Starts the script that puts the new app in place once this one has ended. Called when the app is sure to quit. */
+  install(reopen: boolean): void {
+    if (this.ready === null) return;
+    const { app, staging } = this.ready;
+    spawn("/bin/sh", ["-c", SWAP, "sh", String(process.pid), this.options.bundle, app, staging, reopen ? "open" : ""], { detached: true, stdio: "ignore", env: swapEnvironment(process.env) }).unref();
+  }
+
+  /** Removes what an app that ended mid-way left beside itself. */
+  async clean(): Promise<void> {
+    if (!this.options.supported) return;
+    const parent = dirname(this.options.bundle);
+    try {
+      const left = readdirSync(parent).filter((name) => name.startsWith(STAGING));
+      await Promise.all(left.map((name) => rm(join(parent, name), { recursive: true, force: true })));
+    } catch {
+      // Only space is lost; the next start tries again.
+    }
+  }
+}

@@ -172,6 +172,8 @@
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */
   --animate-status-ping: status-ping 2s infinite;
+  /* A room waiting for you nods, a short lift held still most of the cycle. */
+  --animate-room-nod: room-nod 2.4s ease-in-out infinite;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
   --animate-stash-pulse-row: stash-pulse-row 1400ms;
@@ -188,6 +190,9 @@
   --animate-reveal: reveal 180ms cubic-bezier(0.22, 1, 0.36, 1);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-attention-contrast: var(--attention-contrast);
   --color-warning-surface: var(--warning-surface);
   --color-error-foreground: var(--error-foreground);
   --color-tool-error-icon: var(--tool-error-icon);
@@ -321,6 +326,16 @@
   @keyframes check-draw {
     from {
       stroke-dashoffset: 12;
+    }
+  }
+  @keyframes room-nod {
+    0%,
+    20%,
+    100% {
+      translate: 0 0;
+    }
+    10% {
+      translate: 0 -2px;
     }
   }
   @keyframes status-ping {
@@ -459,6 +474,12 @@
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
+  /* Something waits for this person: an approval, a question, someone asking in. Not a warning, which
+     stays amber. No hue of its own: the strongest ink on the page, so color is left to the states
+     (green works, blue is done, fuchsia is a guest) and a wait is told by its weight and its square dot. */
+  --attention: var(--color-zinc-900);
+  --attention-foreground: var(--color-zinc-900);
+  --attention-contrast: var(--color-white);
   --update: var(--primary);
   --update-foreground: var(--primary);
   /* Keep every sidebar primitive on the same light surface hierarchy, including
@@ -524,6 +545,9 @@
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
+    --attention: var(--color-neutral-100);
+    --attention-foreground: var(--color-neutral-100);
+    --attention-contrast: var(--color-zinc-950);
     --update-foreground: var(--color-blue-400);
     --sidebar: var(--app-chrome-background);
     --sidebar-control-surface: var(--muted);
@@ -731,6 +755,10 @@ body {
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* With a mouse the system draws every scrollbar all the time, on a track as high as the view: only a thin
+       thumb is left of it, the same as the app draws itself. A trackpad's still shows only while scrolling. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-scrollbar-thumb) transparent;
   }
   /* One focus ring the keyboard can see on any surface: 2px in the full ring colour. A control
      that draws its own (outline-none with a ring) keeps it, since utilities come after this layer. */
@@ -827,6 +855,22 @@ code {
 .working-dots circle:nth-child(4) { animation-delay: 0.9s; }
 @media (prefers-reduced-motion: reduce) {
   .working-dots circle { animation: none; opacity: 0.6; }
+}
+
+/* What a working agent does now, with a light running over it while it works. */
+.room-shimmer {
+  background: linear-gradient(90deg, var(--color-success) 0%, color-mix(in oklab, var(--color-success) 35%, white) 45%, var(--color-success) 90%) 0 0 / 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: room-shimmer 2.6s linear infinite;
+}
+@keyframes room-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-shimmer { animation: none; background: none; color: var(--color-success); }
 }
 
 
@@ -1137,31 +1181,6 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .settings-scrim, .settings-panel, .settings-page { animation: none; }
-}
-
-/* First-run intro: the name and the tagline rise into place on a soft glow. Opacity and position
-   only: no blur or shadow filters, which a modest GPU would redraw on every frame. */
-.intro {
-  transition: opacity 400ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-.intro[data-leaving] {
-  opacity: 0;
-}
-.intro-glow {
-  background: radial-gradient(circle, rgb(124 92 255 / 34%), rgb(56 110 255 / 14%) 45%, transparent 70%);
-  animation: settings-fade 900ms ease-out both;
-}
-.intro-word {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 150ms both;
-}
-.intro-tag {
-  animation: intro-rise 700ms cubic-bezier(0.32, 0.72, 0, 1) 400ms both;
-}
-.intro-skip {
-  animation: settings-fade 600ms ease-out 900ms both;
-}
-@keyframes intro-rise {
-  from { opacity: 0; transform: translateY(12px); }
 }
 
 /* Joining someone's session: the link's preview settles in when it reads, and a guest waiting at
@@ -1560,14 +1579,14 @@ body:has(.onboarding-footer) .usage-notice {
   }
 }
 
-/* A problem shown over the app comes in from above. */
+/* A problem comes into its stack at the bottom right from below. */
 @utility toast-in {
   animation: toast-in 180ms ease-out;
 }
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-0.5rem);
+    transform: translateY(0.5rem);
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -2,6 +2,7 @@
 import { InboxIcon, LayoutGridIcon, LinkIcon, SquarePenIcon } from "lucide-react";
 import { t } from "~/i18n";
 import { useShortcutKeys } from "~/state/shortcuts";
+import { cn } from "~/lib/utils";
 
 /** Mission control: whether it is open, and how many things wait for this person. */
 export interface Mission {
@@ -28,10 +29,11 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
   return (
     <>
       {onNew ? (
-        <button type="button" onClick={onNew} className={NAV_ROW} data-tour="new">
+        // The sidebar's one filled button: starting a session is what the app is for.
+        <button type="button" onClick={onNew} className={cn(NAV_ROW, "mb-1 bg-sidebar-foreground font-semibold text-sidebar hover:bg-sidebar-foreground/90 hover:text-sidebar")} data-tour="new">
           <SquarePenIcon className="size-5" />
           <span className={NAV_LABEL}>{t("New session")}</span>
-          <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">{keys("new-session")}</kbd>
+          <kbd className="ms-auto font-sans text-2xs text-sidebar/70 phone:hidden">{keys("new-session")}</kbd>
         </button>
       ) : (
         <button type="button" onClick={onJoin} className={NAV_ROW}>
@@ -45,7 +47,7 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
           <InboxIcon className="size-5" />
           <span className={NAV_LABEL}>{t("Inbox")}</span>
           {inbox.waiting > 0 ? (
-            <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold text-black tabular-nums" aria-label={t("{count} waiting for you", { count: String(inbox.waiting) })}>
+            <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-attention px-1 text-2xs font-semibold text-attention-contrast tabular-nums" aria-label={t("{count} waiting for you", { count: String(inbox.waiting) })}>
               {inbox.waiting}
             </span>
           ) : null}
@@ -62,7 +64,7 @@ export function SidebarActions({ onNew, onJoin, mission, inbox }: { onNew?: () =
           <LayoutGridIcon className="size-5" />
           <span className={NAV_LABEL}>{t("Mission control")}</span>
           {mission.waiting > 0 ? (
-            <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-warning px-1 text-2xs font-semibold text-black tabular-nums" aria-label={t("{count} waiting for you", { count: String(mission.waiting) })}>
+            <span className="ms-auto flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-attention px-1 text-2xs font-semibold text-attention-contrast tabular-nums" aria-label={t("{count} waiting for you", { count: String(mission.waiting) })}>
               {mission.waiting}
             </span>
           ) : (

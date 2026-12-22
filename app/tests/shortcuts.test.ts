@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIONS, pressed, refusal, SHORTCUTS, keysText, type Action } from "../src/lib/shortcuts";
+import { ACTIONS, defaultKeys, pressed, refusal, SHORTCUTS, keysText, type Action } from "../src/lib/shortcuts";
 
 const press = (key: string, code: string, mods: Partial<Record<"shiftKey" | "altKey" | "metaKey" | "ctrlKey", boolean>> = {}) => ({ key, code, shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, ...mods });
 const asTheyCome = Object.fromEntries(ACTIONS.map((action) => [action, SHORTCUTS[action].keys])) as Record<Action, string>;
@@ -19,6 +19,14 @@ describe("shortcuts", () => {
   it("keeps Control apart from Command on a Mac, and leaves the Windows key to the system", () => {
     expect(pressed(press("k", "KeyK", { ctrlKey: true }), true)).toBe("Ctrl+K");
     expect(pressed(press("k", "KeyK", { metaKey: true }), false)).toBeNull();
+  });
+
+  it("opens the terminal by the key's place on every layout and computer", () => {
+    for (const typed of ["`", "ё", "]", "^"]) {
+      expect(pressed(press(typed, "Backquote", { ctrlKey: true }), true)).toBe(defaultKeys("terminal", true));
+      expect(pressed(press(typed, "Backquote", { ctrlKey: true }), false)).toBe(defaultKeys("terminal", false));
+    }
+    expect(keysText(defaultKeys("terminal", false), false)).toBe("Ctrl+`");
   });
 
   it("writes them as the computer does", () => {

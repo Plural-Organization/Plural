@@ -168,6 +168,8 @@ class InviteCreate(Model):
     role: Role = Role.PARTICIPANT
     ttl_s: int = Field(default=3600, ge=60, le=86_400)
     reusable: bool = False
+    # One link for anyone to watch with, the same each time it is asked for until it expires.
+    watching: bool = False
     client_request_id: str | None = Field(default=None, max_length=64)
 
 

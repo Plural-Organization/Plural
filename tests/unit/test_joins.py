@@ -6,7 +6,7 @@ from plural.core import joins, visibility
 from plural.core.errors import Conflict, NotFound, Unauthorized
 from plural.core.state import reduce
 from plural.host.gateway import Admission, Gateway, NeedsApproval
-from plural.host.invites import InviteBook, RoomAddress, RoomLink
+from plural.host.invites import InviteBook, RoomAddress, RoomLink, kept_watching
 from plural.protocol.commands import ClientInfo, SessionHello
 from plural.protocol.events import ChatPosted, Event, EventRecord, JoinRequested, JoinResolved
 from plural.protocol.models import (
@@ -182,6 +182,57 @@ def test_a_saved_token_is_not_asked_about_again() -> None:
 def test_without_an_invite_a_link_or_a_token_nothing_is_admitted() -> None:
     with pytest.raises(Unauthorized, match="required"):
         gateway().admit(hello(), SessionState())
+
+
+class Later:
+    def __init__(self) -> None:
+        self.at = NOW
+
+    def now(self) -> datetime:
+        return self.at
+
+
+def test_the_watching_link_lets_many_people_in_to_watch_until_it_expires() -> None:
+    clock = Later()
+    book = InviteBook(clock=clock, address=ADDRESS)
+    invite, fresh = book.watching(86_400)
+    assert fresh
+    assert invite.role is Role.VIEWER
+    assert invite.link == f"wss://h/r_1?invite={invite.code}&key={ADDRESS.host_key}"
+    assert book.watching(86_400) == (invite, False)
+    assert book.redeem(invite.code).role is Role.VIEWER
+    assert book.redeem(invite.code).role is Role.VIEWER
+    clock.at = NOW + timedelta(days=1)
+    with pytest.raises(Unauthorized, match="expired"):
+        book.redeem(invite.code)
+    renewed, fresh = book.watching(86_400)
+    assert fresh
+    assert renewed.code != invite.code
+
+
+def test_the_watching_link_is_kept_and_can_be_withdrawn() -> None:
+    first = InviteBook(clock=Clock(), address=ADDRESS)
+    invite, _ = first.watching(3600)
+    kept = first.kept
+    assert kept is not None
+    assert kept_watching(f"{kept[0]} {kept[1].isoformat()}") == kept
+    assert kept_watching("") is None
+    again = InviteBook(clock=Clock(), address=ADDRESS, watching=kept)
+    assert again.redeem(invite.code).role is Role.VIEWER
+    once = again.create(Role.PARTICIPANT, 3600)
+    again.withdraw()
+    for code in (invite.code, once.code):
+        with pytest.raises(Unauthorized):
+            again.redeem(code)
+
+
+def test_a_one_time_invite_still_works_once() -> None:
+    book = InviteBook(clock=Clock(), address=ADDRESS)
+    book.watching(3600)
+    invite = book.create(Role.PARTICIPANT, 3600)
+    assert book.redeem(invite.code).role is Role.PARTICIPANT
+    with pytest.raises(Unauthorized):
+        book.redeem(invite.code)
 
 
 def test_a_waiting_request_remembers_when_it_came() -> None:

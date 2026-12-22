@@ -34,6 +34,7 @@ from plural.daemon.terminal import SystemTerminal, Terminal, TerminalUnavailable
 from plural.host import extras, tools
 from plural.host.account import AccountError, AccountStore
 from plural.host.config import DEFAULT_RELAY_URL, HostSettings
+from plural.host.hub import HubClient
 from plural.protocol.commands import ClientInfo
 from plural.protocol.entitlement import EntitlementClaims
 from plural.protocol.hub import RoomVisibility
@@ -604,7 +605,7 @@ def create_app(
     agent = agent or AgentSetup(HostSettings().state_dir)
     folders = folders or Folders()
     confirm = confirm or SystemConfirm()
-    operations = Operations(state, rooms, agent)
+    operations = Operations(state, rooms, agent, HubClient(accounts))
     bridges = bridges or BridgeService(
         HostSettings().state_dir,
         rooms=lambda: running_rooms(HostSettings().state_dir),

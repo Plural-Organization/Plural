@@ -32,6 +32,7 @@ flowchart LR
 | `rooms.ts` | The rooms this app started on the daemon, so it ends them when it quits |
 | `services.ts` | One-shot engine commands: `whoami`, `login`, `logout`, `team …` |
 | `git.ts` | Git for the Changes tab, limited to the repositories of a hosted session's folder |
+| `terminals.ts` | The host's own terminals in a hosted session's folder, never shared (ADR 0043) |
 | `gitHistory.ts` | The same for commits, who wrote each line, and stashes |
 | `voice.ts` | Speech to text: the macOS helper first, Whisper (OpenAI or Groq) as a fallback |
 | `tray.ts` | The menu bar icon: a count of what waits, with approvals answerable from its menu |
@@ -98,6 +99,8 @@ A guest can lend their own agent to a room. When the room's agent hands it a tas
 Both are workspaces of the repository, TypeScript sources bundled into the app; they are not published packages.
 
 ## State stores
+
+The first frame of a start shows what the app showed last (`app/src/lib/remembered.ts`): the lists, the account and the agent, until the engine and the hub answer. The engine starts beside the window, not when the page first asks for it.
 
 Small external stores read with `useSyncExternalStore`, each kept in the window's `localStorage` where it persists:
 

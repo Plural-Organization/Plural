@@ -99,7 +99,7 @@ async function refused(code: "unauthorized" | "forbidden"): Promise<string> {
 }
 
 test("a link that no longer works is explained, and a removed person is told so", async () => {
-  expect(await refused("unauthorized")).toContain("Invites are single-use");
+  expect(await refused("unauthorized")).toContain("expired or the host reset it");
   expect(await refused("forbidden")).toBe("The host removed you from this room.");
 });
 

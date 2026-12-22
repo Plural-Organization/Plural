@@ -113,6 +113,8 @@ export class SessionClient implements Session {
             this.proven = true;
           }
           const hello = await this.hello(wire);
+          // Closed while connecting: saying hello would let in a person nobody is there to be, spending an invite.
+          if (this.closed) return;
           try {
             await wire.request(hello, null);
           } catch (error) {

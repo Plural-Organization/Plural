@@ -83,6 +83,7 @@ export function usePreferences(): Preferences {
       return () => listeners.delete(listener);
     },
     () => current,
+    () => current,
   );
 }
 

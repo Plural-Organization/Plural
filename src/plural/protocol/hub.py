@@ -289,6 +289,20 @@ class InvitePage(Model):
     next_cursor: Cursor | None = None
 
 
+class InvitePreview(Model):
+    """Where an invite leads, for a signed-in person to see before accepting it. Reading it spends
+    no use of the invite."""
+
+    organization_id: ResourceId
+    name: DisplayName
+    logo: Logo | None = None
+    description: str | None = Field(default=None, max_length=300)
+    banner_color: HexColor = "#743ed8"
+    expires_at: AwareDatetime
+    # Already in it: accepting only opens it.
+    member: bool
+
+
 class InviteCreate(HubWrite):
     role: InviteRole = InviteRole.MEMBER
     billing_role: BillingRole = BillingRole.GUEST
@@ -1527,6 +1541,7 @@ class HubContract(BaseModel):
     invite_accept: InviteAccept
     invite_summary: InviteSummary
     invite_page: InvitePage
+    invite_preview: InvitePreview
     shared_room: SharedRoom
     shared_room_publish: SharedRoomPublish
     shared_room_update: SharedRoomUpdate

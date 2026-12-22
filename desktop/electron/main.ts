@@ -1,25 +1,27 @@
 // The Plural desktop app: one window over the sessions this computer hosts. The window layout
 // and titlebar follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, shell, systemPreferences, webFrameMain } from "electron";
-import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, shell, systemPreferences, webFrameMain } from "electron";
+import { existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, isAbsolute, resolve } from "node:path";
-import { ensureDaemon, forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
+import { forwardStarting, replaceStaleDaemon, sendStarting } from "@plural/engine/daemon-start";
 import { sendTrusted } from "@plural/engine/daemon-forward";
-import { StartedHere } from "./rooms";
+import { roomChange, StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
-import { isSignInUrl, opensOnRequest } from "./links";
+import { isSignInUrl, openedLink, opensOnRequest, SCHEME } from "./links";
 import { accelerators, savedKeys, saveKeys } from "./shortcuts";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { checkForUpdate, downloadUpdate, keptHostCommand, SWAP, swapEnvironment, type UpdateInfo } from "./update";
+import { keptHostCommand, Updater } from "./update";
 import * as git from "./git";
 import { installedEditors, openInEditor } from "./editors";
 import * as gitHistory from "./gitHistory";
+import { macLocale, personShell, shellEnvironment, Terminals, type Pty } from "./terminals";
 import { Analytics, analyticsAllowed } from "./analytics";
 import { FROM_PAGE, isEventName, modelFamily, providerKey } from "../../app/src/lib/analytics-schema";
+import { NOT_SENT } from "../../app/src/lib/report-schema";
 
 const DEV_URL = process.env["PLURAL_GUI_DEV_URL"];
 // Whether a page is the app's own: its built page from disk, or the dev server.
@@ -47,64 +49,42 @@ const usesBundledHost = process.env["PLURAL_HOST_CMD"] === bundledHost;
 // Updating itself (update.ts): only the installed app on a Mac, which knows where its own bundle is.
 const bundle = resolve(dirname(app.getPath("exe")), "..", "..");
 const canUpdate = app.isPackaged && process.platform === "darwin" && bundle.endsWith(".app");
-let pending: UpdateInfo | null = null;
-
-async function updateState(): Promise<{ supported: boolean; current: string; latest: string | null; problem: string | null }> {
-  const current = app.getVersion();
-  if (!canUpdate) return { supported: false, current, latest: null, problem: null };
-  try {
-    pending = await checkForUpdate(current, process.arch);
-    return { supported: true, current, latest: pending?.version ?? null, problem: null };
-  } catch (error) {
-    return { supported: true, current, latest: null, problem: `Could not check for updates: ${error instanceof Error ? error.message : String(error)}` };
-  }
-}
-
-/** Downloads, checks and unpacks the update beside this app, then quits; a script swaps the apps once this one has ended. Answers only when it failed. */
-async function installUpdate(): Promise<{ ok: false; message: string }> {
-  const info = pending;
-  if (!canUpdate || info === null) return { ok: false, message: "There is no update to install." };
-  const parent = dirname(bundle);
-  try {
-    accessSync(parent, constants.W_OK);
-  } catch {
-    return { ok: false, message: `Plural cannot replace itself in ${parent}. Move it to Applications, or install the new version from the website.` };
-  }
-  const staging = mkdtempSync(join(parent, ".Plural-update-"));
-  try {
-    const zip = join(staging, "update.zip");
-    await downloadUpdate(info, zip, (fraction) => main?.setProgressBar(fraction));
-    await promisify(execFile)("/usr/bin/ditto", ["-x", "-k", zip, staging]);
-    const next = join(staging, "Plural.app");
-    if (!existsSync(join(next, "Contents", "MacOS"))) throw new Error("The update does not contain the app.");
-    spawn("/bin/sh", ["-c", SWAP, "sh", String(process.pid), bundle, next, staging], { detached: true, stdio: "ignore", env: swapEnvironment(process.env) }).unref();
-    app.quit();
-    return { ok: false, message: "" };
-  } catch (error) {
-    rmSync(staging, { recursive: true, force: true });
-    main?.setProgressBar(-1);
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
-  }
+const updater = new Updater({
+  supported: canUpdate,
+  current: app.getVersion(),
+  arch: process.arch,
+  bundle,
+  unpack: async (zip, folder) => void (await promisify(execFile)("/usr/bin/ditto", ["-x", "-k", zip, folder])),
+  onChange: (status) => {
+    if (main && !main.isDestroyed()) main.webContents.send("plural:update", status);
+  },
+});
+/** Whether the app opens again once the new one is in place: only when the person asked for the restart. */
+let reopen = false;
+function restartToUpdate(): void {
+  if (updater.status().stage !== "ready") return;
+  reopen = true;
+  app.quit();
 }
 
 async function updateFromMenu(): Promise<void> {
-  const state = await updateState();
+  const state = await updater.check();
   const window = main && !main.isDestroyed() ? main : undefined;
   const say = (options: Electron.MessageBoxOptions) => (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
-  if (state.problem !== null) {
-    await say({ type: "warning", message: "Plural could not check for updates", detail: state.problem });
-  } else if (state.latest === null) {
-    await say({ type: "info", message: "Plural is up to date", detail: `Version ${state.current}.` });
+  if (state.stage === "ready") {
+    const answer = await say({ type: "question", message: `Plural ${state.latest} is ready`, detail: "Restart now, or it installs when you quit Plural.", buttons: ["Restart", "Later"], defaultId: 0, cancelId: 1 });
+    if (answer.response === 0) restartToUpdate();
+  } else if (state.stage === "downloading") {
+    await say({ type: "info", message: `Plural ${state.latest} is downloading`, detail: "You can keep working. Plural says when it is ready." });
+  } else if (state.problem !== null) {
+    await say({ type: "warning", message: "Plural could not update", detail: state.problem });
   } else {
-    const answer = await say({ type: "question", message: `Plural ${state.latest} is available`, detail: `You have ${state.current}. The app restarts to finish the update.`, buttons: ["Update and restart", "Later"], defaultId: 0, cancelId: 1 });
-    if (answer.response !== 0) return;
-    const failed = await installUpdate();
-    if (failed.message !== "") await say({ type: "warning", message: "Plural could not update", detail: failed.message });
+    await say({ type: "info", message: "Plural is up to date", detail: `Version ${state.current}.` });
   }
 }
 
-ipcMain.handle("plural:update-check", () => updateState());
-ipcMain.handle("plural:update-install", () => installUpdate());
+ipcMain.handle("plural:update-check", () => updater.check());
+ipcMain.on("plural:update-restart", () => restartToUpdate());
 
 // The rooms this app started on the daemon: they end with the app (ADR 0022).
 const started = new StartedHere();
@@ -155,6 +135,38 @@ function toPage(action: string, detail?: unknown): void {
   else send();
 }
 
+// A `plural://` link from a web page: the page says what it opens and asks before anything happens.
+// It waits here until the page takes it, so a link that starts the app is not sent before the page listens.
+let linkWaiting: string | null = null;
+function openLink(arg: unknown): void {
+  const asked = openedLink(arg);
+  if (asked === null) return;
+  linkWaiting = asked;
+  if (app.isReady()) toPage("open-link");
+}
+ipcMain.handle("plural:opened-link", () => {
+  const link = linkWaiting;
+  linkWaiting = null;
+  return link;
+});
+// Only the installed app takes the scheme: a development build taking it would steal it from the installed one.
+if (app.isPackaged) {
+  // Windows and Linux start a second copy for a link; it hands the link over and leaves.
+  if (!app.requestSingleInstanceLock()) app.exit(0);
+  app.setAsDefaultProtocolClient(SCHEME);
+}
+app.on("second-instance", (_event, argv) => {
+  const link = argv.find((arg) => openedLink(arg) !== null);
+  if (link === undefined) showMain();
+  else openLink(link);
+});
+// macOS hands the link to the running app, before it is ready too when the link started it.
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  openLink(url);
+});
+openLink(process.argv.find((arg) => openedLink(arg) !== null));
+
 app.setName("Plural");
 // The relay serves Plural clients only and knows them by their User-Agent; a browser page cannot
 // set one, but the app can, for every request its window makes.
@@ -192,10 +204,18 @@ function createWindow(): BrowserWindow {
   window.webContents.on("did-finish-load", fullScreen);
   window.on("closed", () => {
     if (main === window) main = null;
+    terminals.detachAll();
     // The page that watched approvals is gone; the tray must not offer stale ones.
     tray?.update({ items: [], strings: undefined } as unknown as TrayPayload);
   });
-  window.webContents.on("render-process-gone", () => tray?.update({ items: [], strings: undefined } as unknown as TrayPayload));
+  window.webContents.on("render-process-gone", () => {
+    tray?.update({ items: [], strings: undefined } as unknown as TrayPayload);
+    terminals.detachAll();
+  });
+  // A page that starts over attaches to its terminals again; until then no program waits for it to read.
+  window.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) terminals.detachAll();
+  });
   // Only the app itself may use the microphone (voice) and show alerts; a previewed site gets nothing.
   const forApp = (permission: string) => permission === "media" || permission === "notifications";
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
@@ -274,6 +294,7 @@ function menu(): void {
     { role: "editMenu" },
     { role: "viewMenu" },
     { role: "windowMenu" },
+    { role: "help", submenu: [{ label: "Report a Problem…", click: () => toPage("report") }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -329,6 +350,8 @@ ipcMain.handle("plural:daemon", async (event, request: unknown) => {
   }
   const reply = await forwardStarting(request);
   const begun = started.observe(request as Record<string, unknown>, reply);
+  const change = roomChange(request as Record<string, unknown>, reply);
+  if (change !== null) terminals.follow(change);
   if (begun !== null) analytics?.track("session_started", { share: begun.local ? "local" : "relay", resumed: begun.resumed });
   return reply;
 });
@@ -399,6 +422,42 @@ ipcMain.handle("plural:git-stashes", async (_event, room: string, repo: string) 
 ipcMain.handle("plural:git-stash", async (_event, room: string, repo: string, message: string) => gitHistory.stash(await repository(room, repo), String(message)));
 ipcMain.handle("plural:git-apply-stash", async (_event, room: string, repo: string, sha: string, drop: boolean) => gitHistory.applyStash(await repository(room, repo), String(sha), drop === true));
 ipcMain.handle("plural:git-drop-stash", async (_event, room: string, repo: string, sha: string) => gitHistory.dropStash(await repository(room, repo), String(sha)));
+// The terminals of the sessions hosted here (ADR 0043). They are this process's: the engine, which other pages and
+// paired devices reach, does not know of them. node-pty is loaded with the first one, from beside the app.
+let pty: { spawn(file: string, args: string[], options: Record<string, unknown>): Pty } | null = null;
+const terminals = new Terminals({
+  spawn: (command, at) => {
+    pty ??= require(app.isPackaged ? join(process.resourcesPath, "pty") : join(__dirname, "pty")) as NonNullable<typeof pty>;
+    const locale = process.platform === "darwin" ? macLocale(app.getSystemLocale(), existsSync) : null;
+    // On Windows its own console program ends what runs in it; the system's needs a helper this app does not allow.
+    return pty.spawn(command.file, command.args, { name: "xterm-256color", ...at, env: shellEnvironment(process.env, app.getVersion(), locale), useConptyDll: true });
+  },
+  shell: () => {
+    let login: string | null = null;
+    try {
+      login = userInfo().shell;
+    } catch {
+      // No entry for this person: the environment names the shell.
+    }
+    return personShell(process.platform, process.env, login, existsSync);
+  },
+  folder: (room) => roomFolder(room),
+  send: (event) => {
+    if (main !== null && !main.isDestroyed()) main.webContents.send("plural:terminal", event);
+  },
+});
+/** A shell is everything this person may do here, so each call is checked to be the app's own page, like the engine's. */
+function fromOwnPage(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean {
+  return main !== null && event.senderFrame === main.webContents.mainFrame && own(event.senderFrame?.url ?? "");
+}
+ipcMain.handle("plural:terminal-list", (event, room: unknown) => (fromOwnPage(event) ? terminals.list(String(room)) : []));
+ipcMain.handle("plural:terminal-open", (event, room: unknown, cols: unknown, rows: unknown) => (fromOwnPage(event) ? terminals.open(String(room), cols, rows) : { ok: false, problem: "failed", detail: "" }));
+ipcMain.handle("plural:terminal-attach", (event, id: unknown) => (fromOwnPage(event) ? terminals.attach(String(id)) : null));
+ipcMain.on("plural:terminal-write", (event, id: unknown, data: unknown) => fromOwnPage(event) && terminals.write(String(id), data));
+ipcMain.on("plural:terminal-resize", (event, id: unknown, cols: unknown, rows: unknown) => fromOwnPage(event) && terminals.resize(String(id), cols, rows));
+ipcMain.on("plural:terminal-seen", (event, id: unknown, count: unknown) => fromOwnPage(event) && terminals.seen(String(id), count));
+ipcMain.on("plural:terminal-close", (event, id: unknown) => fromOwnPage(event) && terminals.close(String(id)));
+ipcMain.on("plural:terminal-detach", (event, id: unknown) => fromOwnPage(event) && terminals.detach(String(id)));
 ipcMain.handle("plural:copy", (_event, text: string) => clipboard.writeText(text));
 // Read only when the join window opens, to offer a link the person just copied.
 ipcMain.handle("plural:paste", async () => (await clipboard.readText()).slice(0, 4096));
@@ -478,6 +537,7 @@ const login = new Login();
 // engine of the same version.
 const INSTALL = `curl -fsSL https://raw.githubusercontent.com/Plural-Organization/Plural/v${app.getVersion()}/install.sh | PLURAL_VERSION=${app.getVersion()} sh`;
 ipcMain.handle("plural:engine", async () => {
+  await engineChecked;
   const found = await engine();
   // A check that failed says nothing about the account.
   if (found.engine.installed && found.account !== null) analytics?.setAccount(found.account);
@@ -522,8 +582,15 @@ ipcMain.on("plural:track", (_event, name: unknown, properties: unknown) => {
   if (isEventName(name) && FROM_PAGE.has(name)) analytics?.track(name, properties);
 });
 
+ipcMain.handle("plural:report", (event, report: unknown) => {
+  const allowed = main !== null && event.senderFrame === main.webContents.mainFrame && own(event.senderFrame?.url ?? "");
+  return (allowed ? analytics?.sendReport(report) : undefined) ?? { ok: false, message: NOT_SENT };
+});
+
 nativeTheme.on("updated", () => main?.setBackgroundColor(backgroundColor()));
 
+/** Settles once the engine that runs is this app's own. Calls to the daemon wait for it by themselves (daemon-start). */
+let engineChecked: Promise<unknown> = Promise.resolve();
 // The daemon outlives the app, so after an update the one running may be the old engine: it is ended, after a yes when
 // rooms run on it, and the engine this app carries starts on the first call.
 async function replaceOldEngine(): Promise<void> {
@@ -531,7 +598,11 @@ async function replaceOldEngine(): Promise<void> {
     expected: app.getVersion(),
     confirm: async (rooms) => {
       const detail = rooms === null ? "The engine that was running is older than this app. Restarting it ends the sessions open on it." : `The engine that was running is older than this app. Restarting it ends the ${rooms} session${rooms === 1 ? "" : "s"} open on it; you can continue them afterwards.`;
-      const answer = await dialog.showMessageBox({ type: "question", message: "Plural was updated", detail, buttons: ["Restart", "Not now"], defaultId: 0, cancelId: 1 });
+      // The question belongs to the window, so it waits for one still opening.
+      const window = main;
+      if (window !== null && !window.isDestroyed() && !window.isVisible()) await new Promise<void>((resolve) => void window.once("show", resolve).once("closed", resolve));
+      const options: Electron.MessageBoxOptions = { type: "question", message: "Plural was updated", detail, buttons: ["Restart", "Not now"], defaultId: 0, cancelId: 1 };
+      const answer = await (main && !main.isDestroyed() ? dialog.showMessageBox(main, options) : dialog.showMessageBox(options));
       return answer.response === 0;
     },
   });
@@ -544,14 +615,15 @@ app.whenReady().then(async () => {
   analytics = new Analytics(join(app.getPath("userData"), "analytics.json"), app.getVersion(), analyticsAllowed(app.isPackaged), { os: process.platform, arch: process.arch });
   keys = accelerators(savedKeys(keysFile()));
   menu();
-  if (usesBundledHost) await replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
+  void updater.clean();
   // Started at login, the app only brings the engine up for the web page and waits in the menu bar:
   // no window yet, so no renderer in memory until it is opened (the tray, the dock, a shortcut).
-  if (startedAtLogin) {
-    void ensureDaemon().then((problem) => {
-      if (problem !== null) console.warn(`could not start the engine: ${problem}`);
-    });
-  } else main = createWindow();
+  if (!startedAtLogin) main = createWindow();
+  if (usesBundledHost) engineChecked = replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
+  // The engine takes longer to start than the window: it starts beside it, not once the page asks for it.
+  void forwardStarting({ method: "GET", path: "/v1/status" }).then((reply) => {
+    if (reply.status === 0) console.warn(`could not start the engine: ${JSON.stringify(reply.body)}`);
+  });
   tray = new PluralTray(
     (action: TrayAction) => {
       if (action.action === "mission") toPage("mission");
@@ -581,13 +653,44 @@ app.on("window-all-closed", () => {
 });
 
 // Stopped from a terminal, the app still stops the hosts it started.
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
+// Electron sets its own handlers as it starts, over any that were there: these come after them.
+let ending = false;
+void app.whenReady().then(() => {
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.on(signal, () => {
+      ending = true;
+      app.quit();
+    });
+  powerMonitor.on("shutdown", () => (ending = true));
+});
+
+// What runs in a terminal ends with the app, so quitting over it is asked first. Not when the system or a signal ends the app.
+function endsRunning(): boolean {
+  const running = terminals.busy();
+  if (running.length === 0) return true;
+  const options: Electron.MessageBoxSyncOptions = {
+    type: "question",
+    message: running.length === 1 ? `“${running[0]}” is still running in a terminal` : `${running.length} programs are still running in terminals`,
+    detail: "Quitting Plural ends what runs in its terminals.",
+    buttons: ["Quit", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  return (main && !main.isDestroyed() ? dialog.showMessageBoxSync(main, options) : dialog.showMessageBoxSync(options)) === 0;
+}
 
 let quitting = false;
 app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
+  if (!ending && !endsRunning()) {
+    reopen = false;
+    return;
+  }
   quitting = true;
+  // Not while the computer shuts down: it could cut the swap in half. The next start downloads it again.
+  if (!ending) updater.install(reopen);
+  terminals.closeAll();
   // Ending the rooms this app started gets a few seconds; a part that hangs must not
   // keep the app from quitting.
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, 5000));

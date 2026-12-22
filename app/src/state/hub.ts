@@ -1,9 +1,12 @@
 // Organizations, channels and shared rooms, as the hub tells them (ADR 0021, 0025). The page asks, and
 // asks again while it is looked at; the last answers are kept for the page's life, so going back to
-// something shows it at once while it is asked again. Nothing is written to disk.
+// something shows it at once while it is asked again. Of all this the desktop app writes down only which
+// organizations there are, for its next start.
 import { useCallback, useEffect, useState } from "react";
 import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom } from "@plural/client";
-import { shell, type Hosted, type SavedSession } from "~/platform";
+import { remember, remembered } from "~/lib/remembered";
+import { reason, shell, type Hosted, type SavedSession } from "~/platform";
+import { report, resolve } from "./problems";
 import { signingKey } from "~/shell/keystore";
 import { noteHomes } from "./roomHomes";
 
@@ -25,8 +28,10 @@ export interface Polled<T> {
 const answers = new Map<string, unknown>();
 
 /** `load` once, then again every little while the page is looked at (`unseen`: also while it is not); `key` null asks nothing.
- * Until the first answer for `key`, the last one this page had for it shows. */
-function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, unseen = false): Polled<T> {
+ * Until the first answer for `key`, the last one this page had for it shows. The hub not answering is
+ * reported (state/problems); any other refusal only when `tells`, as most are expected (a member asking
+ * for the plan). */
+function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, unseen = false, tells = false): Polled<T> {
   const [state, setState] = useState<{ key: string | null; data: T | null; error: Error | null }>({ key, data: null, error: null });
   const [asked, setAsked] = useState(0);
   const refresh = useCallback(() => setAsked((count) => count + 1), []);
@@ -44,8 +49,13 @@ function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, 
           const data = await load();
           answers.set(`${name}:${key}`, data);
           if (alive) setState({ key, data, error: null });
+          resolve("hub");
+          resolve(`${name}:${key}`);
         } catch (error) {
           const status = (error as { status?: number }).status;
+          // The hub not answering is one problem however many asks fail, shown until one gets through.
+          if (status === undefined || status === 0 || status >= 500) report(reason(error), { key: "hub", sticky: true });
+          else if (tells) report(reason(error), { key: `${name}:${key}` });
           if (status === 401 || status === 404) wait = RETRY_MS;
           if (alive) setState((before) => ({ key, data: before.key === key ? before.data : null, error: error instanceof Error ? error : new Error(String(error)) }));
         }
@@ -66,8 +76,13 @@ function usePolled<T>(name: string, key: string | null, load: () => Promise<T>, 
 
 /** The organizations of this account. `who` changes with the sign-in; null while there is none. */
 export function useOrganizations(who: string | null): Polled<OrganizationView[]> {
+  if (who !== null && answers.size === 0) {
+    const last = remembered<{ who: string; list: OrganizationView[] }>("organizations");
+    if (last?.who === who) answers.set(`organizations:${who}`, last.list);
+  }
   return usePolled("organizations", who, async () => {
     const found = await hub().organizations();
+    remember("organizations", { who, list: found });
     // Each organization is read once in the background, so switching to it shows it at once.
     for (const { organization } of found) {
       if (!answers.has(`organization:${organization.id}`)) void loadOrganization(organization.id).then((data) => answers.set(`organization:${organization.id}`, data), () => undefined);
@@ -137,7 +152,7 @@ async function loadOrganization(id: string): Promise<Organized> {
 }
 
 export function useOrganization(id: string | null): Polled<Organized> {
-  return usePolled("organization", id, () => loadOrganization(id!));
+  return usePolled("organization", id, () => loadOrganization(id!), false, true);
 }
 
 /** The plan and what is paid for; the hub tells only an owner or admin. */

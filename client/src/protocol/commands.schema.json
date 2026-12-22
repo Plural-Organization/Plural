@@ -1268,6 +1268,10 @@
           "const": "invite.create",
           "default": "invite.create",
           "type": "string"
+        },
+        "watching": {
+          "default": false,
+          "type": "boolean"
         }
       },
       "type": "object"

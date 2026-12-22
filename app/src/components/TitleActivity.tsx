@@ -117,7 +117,7 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
       }}
     >
       <PopoverTrigger
-        render={<Button size="xs" variant="ghost-muted" className={cn("relative", blocking.length > 0 && "bg-warning/15 text-warning-foreground")} />}
+        render={<Button size="xs" variant="ghost-muted" className={cn("relative", blocking.length > 0 && "bg-attention/15 text-attention-foreground")} />}
         title={label}
         aria-label={label}
       >
@@ -151,7 +151,7 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
                       if (card) onOpen(card);
                     }}
                   >
-                    <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" />
+                    <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-attention" />
                     <span className="line-clamp-3 min-w-0 flex-1 break-words">{item.label}</span>
                   </button>
                 ))}
@@ -181,7 +181,7 @@ function BellButton({ cards, onOpen, bell }: { cards: Card[]; onOpen: (card: Car
 }
 
 function Count({ n, warn }: { n: number; warn: boolean }) {
-  return <span className={cn("flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-semibold tabular-nums", warn ? "bg-warning text-black" : "bg-foreground/15")}>{n}</span>;
+  return <span className={cn("flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-2xs font-semibold tabular-nums", warn ? "bg-attention text-attention-contrast" : "bg-foreground/15")}>{n}</span>;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
