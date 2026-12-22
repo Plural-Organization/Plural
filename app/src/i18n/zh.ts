@@ -1987,4 +1987,10 @@ export const zh: Record<string, string> = {
   "Projects from other agents": "来自其他代理的项目",
   "1 session": "1 个会话",
   "{count} sessions": "{count} 个会话",
+  "Text of {path}": "{path} 的文本",
+  "{path} cannot be changed here. Open it in your editor.": "无法在此处修改 {path}。请在编辑器中打开。",
+  "The file changed after you opened it, perhaps by the agent. Your changes are not saved.": "文件在你打开后已被更改，可能是智能体所为。你的更改尚未保存。",
+  "Drop mine, show the new one": "放弃我的更改，显示新版本",
+  "Replace it with mine": "用我的版本替换",
+  "This computer could not write that file. Check that it is not read-only.": "无法写入该文件。请检查它是否为只读。",
 };

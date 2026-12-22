@@ -1,17 +1,21 @@
 // One document of the session beside the chat: a reply that reads as a document, a long piece of code, a file
 // the agent wrote or changed, or the site built from its files. Everyone's feed makes the same list.
-import { CheckIcon, CopyIcon, DownloadIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon } from "lucide-react";
 import { memo, use, useEffect, useRef, useState } from "react";
 import { cn } from "~/lib/utils";
 import { t } from "~/i18n";
 import { fileName, lineCount, type CanvasDoc } from "~/lib/canvas";
-import { shell } from "~/platform";
+import { reason, shell } from "~/platform";
+import { changeEdit, isConflict, isUnsaved, saveEdit, useFileEdit } from "~/state/fileEdits";
+import { CodeLine, useHighlight } from "../chat/CodeBlock";
 import { DiffView } from "../chat/DiffView";
+import { OpenFile } from "../chat/FileLink";
 import { Markdown } from "../chat/Markdown";
 import { SelectionLayer, type Selector } from "../chat/SelectionLayer";
 import { Button } from "../ui/button";
 import { EditorRoom, OpenInEditor } from "../OpenInEditor";
 import { Tip } from "../ui/tip";
+import { CodeEditor } from "./CodeEditor";
 import { SiteDoc, type SiteDocProps } from "./SiteDoc";
 
 export interface DocPaneProps {
@@ -24,6 +28,13 @@ export interface DocPaneProps {
 
 export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
   const room = use(EditorRoom);
+  const openFile = use(OpenFile);
+  // What the agent wrote or changed is that moment's text: changing it opens the file as it is now.
+  const file = doc.id.startsWith("file:") ? doc.path! : null;
+  const edit = useFileEdit(room, file);
+  const unsaved = edit !== null && isUnsaved(edit);
+  const text = edit?.text ?? doc.text;
+  const save = (over = false) => room !== null && file !== null && void saveEdit(room, file, over);
   const body = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -72,13 +83,28 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
         ) : (
           <span className="min-w-0 truncate text-xs font-medium">{doc.title}</span>
         )}
-        {room !== null && doc.path ? <OpenInEditor room={room} file={doc.path} line={doc.line ?? null} compact /> : null}
+        {room !== null && doc.path && edit === null ? <OpenInEditor room={room} file={doc.path} line={doc.line ?? null} compact /> : null}
         <span aria-live="polite" className="shrink-0 text-2xs text-muted-foreground">
-          {doc.live ? t("agent is writing") : doc.kind === "site" ? t("live preview") : t("{count} lines", { count: String(lineCount(doc.text)) })}
+          {doc.live ? t("agent is writing") : doc.kind === "site" ? t("live preview") : edit?.saving ? t("Saving…") : unsaved ? t("Not saved") : t("{count} lines", { count: String(lineCount(text)) })}
         </span>
         <span className="grow" />
-        {doc.kind === "site" ? null : (
+        {doc.kind === "site" ? null : edit !== null ? (
           <>
+            <Button size="xs" variant="ghost-muted" onClick={() => openFile?.(file!, doc.line ?? null, "done")}>
+              {unsaved ? t("Discard changes") : t("Done")}
+            </Button>
+            <Button size="xs" disabled={!unsaved || edit.saving} onClick={() => save()}>
+              {t("Save")}
+            </Button>
+          </>
+        ) : (
+          <>
+            {openFile !== null && doc.path && !doc.live ? (
+              <Button size="xs" variant="ghost-muted" onClick={() => openFile(doc.path!, doc.line ?? null, "edit")}>
+                <PencilIcon />
+                {t("Edit")}
+              </Button>
+            ) : null}
             <Button size="xs" variant="ghost-muted" onClick={copy}>
               {copied ? <CheckIcon /> : <CopyIcon />}
               {copied ? t("Copied") : t("Copy")}
@@ -91,8 +117,37 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
           </>
         )}
       </div>
+      {edit?.problem ? (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
+          <span className="min-w-0 grow basis-48">{isConflict(edit) ? t("The file changed after you opened it, perhaps by the agent. Your changes are not saved.") : t(reason(edit.problem))}</span>
+          {isConflict(edit) ? (
+            <>
+              <Button size="xs" variant="outline" onClick={() => openFile?.(file!, doc.line ?? null, "done")}>
+                {t("Drop mine, show the new one")}
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => save(true)}>
+                {t("Replace it with mine")}
+              </Button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {doc.kind === "site" ? (
         <SiteDoc key={doc.id} entry={doc.text} {...site} />
+      ) : edit !== null ? (
+        <div
+          ref={body}
+          data-doc-body
+          className="min-h-0 flex-1 overflow-auto"
+          onKeyDown={(event) => {
+            // By place, so that it saves in any layout.
+            if (event.code !== "KeyS" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (unsaved) save();
+          }}
+        >
+          <CodeEditor key={doc.id} text={edit.text} name={file!} line={doc.line} onChange={(next) => changeEdit(room!, file!, next)} />
+        </div>
       ) : (
         <div ref={body} data-quotable className="relative min-h-0 flex-1 overflow-auto">
           <SelectionLayer selectors={selectors} version={doc.text} />
@@ -102,7 +157,7 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
             ) : doc.kind === "text" ? (
               <Markdown text={doc.text} streaming={doc.live} className="mx-auto max-w-3xl px-5 py-4" />
             ) : (
-              <CodeLines text={doc.text} line={doc.line} />
+              <CodeLines text={doc.text} name={doc.live ? null : (doc.path ?? (doc.lang || null))} line={doc.line} />
             )}
           </div>
         </div>
@@ -111,8 +166,9 @@ export function DocPane({ doc, docs, onPick, selectors, site }: DocPaneProps) {
   );
 }
 
-/** Code with its line numbers, the line a reply named marked. */
-const CodeLines = memo(function CodeLines({ text, line }: { text: string; line: number | undefined }) {
+/** Code in its colours with its line numbers, the line a reply named marked. */
+const CodeLines = memo(function CodeLines({ text, name, line }: { text: string; name: string | null; line: number | undefined }) {
+  const tokens = useHighlight(text, name);
   const lines = text.split("\n");
   return (
     <table className="my-3 border-collapse font-mono text-xs leading-relaxed">
@@ -120,7 +176,7 @@ const CodeLines = memo(function CodeLines({ text, line }: { text: string; line: 
         {lines.map((content, index) => (
           <tr key={index} data-line={index + 1} className={cn(line === index + 1 && "bg-primary/12")}>
             <td className="w-0 ps-4 pe-4 text-right align-top text-muted-foreground/55 tabular-nums select-none">{index + 1}</td>
-            <td className="pe-4 whitespace-pre text-foreground/90">{content || " "}</td>
+            <td className="pe-4 whitespace-pre text-foreground/90">{content === "" ? " " : <CodeLine text={content} tokens={tokens?.[index]} />}</td>
           </tr>
         ))}
       </tbody>

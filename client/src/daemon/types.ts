@@ -17,6 +17,16 @@ export interface SessionWorktree {
   repo: DaemonProject;
 }
 
+/** A text file of the folder a session works in. */
+export interface SessionFile {
+  path: string;
+  text: string;
+  /** Only its beginning: it is too long to show. */
+  truncated: boolean;
+  /** What a change of it is saved against; null for one that cannot be changed as text, missing from an older daemon. */
+  version?: string | null;
+}
+
 /** How far a session's worktree is from the branch it was cut from. */
 export interface WorktreeStanding {
   branch: string;
