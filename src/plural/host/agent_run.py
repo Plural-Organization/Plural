@@ -64,6 +64,9 @@ class AgentRun:
     def fill(self) -> ContextFill:
         return self._loop.fill()
 
+    async def learn_window(self) -> bool:
+        return await self._loop.learn_window()
+
     def take_spending(self) -> tuple[Spend, ...]:
         return self._loop.take_spending()
 

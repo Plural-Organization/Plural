@@ -8,6 +8,7 @@ import pytest
 from tests.system_env import unix_only
 
 from plural.agent.providers.base import (
+    ContextOverflow,
     LlmImage,
     LlmMessage,
     LlmRequest,
@@ -21,6 +22,7 @@ from plural.agent.providers.base import (
 )
 from plural.agent.providers.cli import claude_code
 from plural.agent.providers.cli.claude_code import ClaudeCodeProvider
+from plural.agent.providers.windows import Windows
 
 pytestmark = unix_only
 
@@ -269,9 +271,7 @@ async def test_a_process_that_ended_is_started_again_with_everything(tmp_path: P
     assert "again" in prompt
 
 
-async def test_claude_code_reports_the_window_of_its_model(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_claude_code_reports_the_window_of_its_model(tmp_path: Path) -> None:
     cli = fake_cli(
         tmp_path,
         {
@@ -279,19 +279,30 @@ async def test_claude_code_reports_the_window_of_its_model(
             "modelUsage": {"claude-sonnet-5-5": {"contextWindow": 1_000_000}},
         },
     )
-    monkeypatch.setattr(claude_code, "_WINDOWS", {})
+    book = tmp_path / "windows.json"
     provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
-    # Before any full answer: the least a Claude model takes, never the loop's fallback for
-    # unknown models, which read a first prompt with files as a full context.
-    assert await provider.context_window() == claude_code.LEAST_WINDOW == 200_000
+    provider.windows = Windows(book)
+    # Nobody has said yet; the loop assumes the least a Claude model takes.
+    assert await provider.context_window() is None
+    assert provider.least_window == 200_000
     request = LlmRequest(system="", messages=(LlmMessage(role="user", content="hi"),))
     [event async for event in provider.stream(request, cancel=asyncio.Event())]
     assert await provider.context_window() == 1_000_000
     # A session that starts after knows it at once; another model does not borrow it.
     later = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
+    later.windows = Windows(book)
     assert await later.context_window() == 1_000_000
     other = ClaudeCodeProvider(model="claude-haiku-5-5", workspace=tmp_path, cli=str(cli))
-    assert await other.context_window() == 200_000
+    other.windows = Windows(book)
+    assert await other.context_window() is None
+
+
+async def test_claude_code_says_when_a_conversation_no_longer_fits(tmp_path: Path) -> None:
+    cli = fake_cli(tmp_path, {"is_error": True, "result": "Prompt is too long"})
+    provider = ClaudeCodeProvider(workspace=tmp_path, cli=str(cli))
+    request = LlmRequest(system="", messages=(LlmMessage(role="user", content="hi"),))
+    with pytest.raises(ContextOverflow):
+        [event async for event in provider.stream(request, cancel=asyncio.Event())]
 
 
 async def test_text_written_beside_the_structured_answer_is_not_shown_twice(

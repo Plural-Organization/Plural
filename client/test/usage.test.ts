@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { cacheHit, cacheHitLabel, contextLines, missedCache } from "../src";
+import { cacheHit, cacheHitLabel, contextGroups, contextLines, missedCache } from "../src";
 import type { ContextView } from "../src/protocol";
 
 describe("cache hits", () => {
@@ -22,6 +22,7 @@ describe("the context breakdown", () => {
     window: 200_000,
     compact_at: 0.9,
     hit: 0.2,
+    window_known: true,
     parts: [
       { kind: "system", name: null, tokens: 2_000 },
       { kind: "tool_results", name: "read", tokens: 30_000 },
@@ -34,6 +35,15 @@ describe("the context breakdown", () => {
       { label: "read results", tokens: 30_000, share: 0.15 },
       { label: "messages", tokens: 8_000, share: 0.04 },
       { label: "system prompt", tokens: 2_000, share: 0.01 },
+    ]);
+  });
+
+  test("folds into a few groups that keep their order, with the tools behind the results", () => {
+    const parts: ContextView["parts"] = [...context.parts, { kind: "tool_results", name: "bash", tokens: 31_000 }, { kind: "notes", name: null, tokens: 500 }];
+    expect(contextGroups({ ...context, parts })).toEqual([
+      { id: "conversation", tokens: 8_500, tools: [] },
+      { id: "results", tokens: 61_000, tools: [{ name: "bash", tokens: 31_000 }, { name: "read", tokens: 30_000 }] },
+      { id: "system", tokens: 2_000, tools: [] },
     ]);
   });
 

@@ -75,29 +75,33 @@ async def test_host_can_request_compaction_and_guests_cannot(tmp_path: Path) -> 
         assert provider.requests[1].messages[-1].content == IN_PLACE_PROMPT
 
 
+# Room for the system prompt and the tools, which count too.
+ROOMY = {"context_window": 30_000, "compact_reserve": 10_000}
+
+
 async def test_an_idle_compaction_runs_now_and_everyone_watches_it(tmp_path: Path) -> None:
     provider = FakeProvider(
         [
-            (UsageReport(usage=Usage(input_tokens=400)), *reply("first")),
+            (UsageReport(usage=Usage(input_tokens=12_000)), *reply("first")),
             reply("<summary>talked about the repo</summary>"),
         ]
     )
     async with running_session(
-        tmp_path, relayed=False, provider=provider, overrides=SMALL_WINDOW
+        tmp_path, relayed=False, provider=provider, overrides=ROOMY
     ) as session:
         owner = await session.owner()
         guest = await session.guest("Alia")
         await owner.client.send(PromptSubmit(text="one"))
         usage = await guest.next(ContextUsage)
-        assert (usage.context.tokens, usage.context.window) == (400, 1000)
+        assert (usage.context.tokens, usage.context.window) == (12_000, 30_000)
         await guest.next(RunEnded)
 
         await owner.client.send(ContextCompact())
         compacting = await guest.next(ContextCompacting)
-        assert 400 <= compacting.tokens_before <= 405
+        assert 12_000 <= compacting.tokens_before <= 12_005
         assert (await guest.next(ContextCompacted)).summary == "talked about the repo"
         after = await guest.next(ContextUsage)
-        assert after.context.tokens < 400
+        assert after.context.tokens < 12_000
         ended = await guest.next(RunEnded)
         assert ended.error is None
         assert guest.client.projection.state.context == after.context

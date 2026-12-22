@@ -8,6 +8,7 @@ describe("/context", () => {
       window: 200_000,
       compact_at: 0.9,
       hit: 0.2,
+      window_known: true,
       parts: [
         { kind: "system", name: null, tokens: 2_000 },
         { kind: "tool_results", name: "read", tokens: 30_000 },

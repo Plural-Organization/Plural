@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
 from tests.doubles import STALL, FakeProvider, ScriptedProvider, reply, use_tool
 from tests.loop_support import StubGate, collect, make_loop, turn
 
@@ -11,6 +12,7 @@ from plural.agent.context.compaction import (
     SUMMARY_SYSTEM,
     extract_summary,
 )
+from plural.agent.context.meter import estimate_tokens
 from plural.agent.loop.events import AgentEvent, Compacted, MessageEnd, RunEnd
 from plural.agent.loop.hooks import NoHooks
 from plural.agent.loop.loop import FALLBACK_WINDOW, AgentLoop, LoopLimits
@@ -275,7 +277,8 @@ async def test_a_provider_without_a_window_gets_the_fallback(tmp_path: Path) -> 
     loop = make_loop(tmp_path, provider, StubGate(), LoopLimits())
     events = await collect(loop, turn("go"))
     assert compacted(events) == []
-    assert loop.fill().window == FALLBACK_WINDOW
+    fill = loop.fill()
+    assert (fill.window, fill.window_known) == (FALLBACK_WINDOW, False)
 
 
 async def test_nothing_is_summarized_before_the_window_is_known(tmp_path: Path) -> None:
@@ -287,6 +290,32 @@ async def test_nothing_is_summarized_before_the_window_is_known(tmp_path: Path) 
     events = await collect(loop, turn("go"))
     assert compacted(events) == []
     assert loop.fill().window == 1_000_000
+
+
+async def test_a_conversation_the_model_cannot_hold_is_summarized_before_it_is_sent(
+    tmp_path: Path,
+) -> None:
+    # As after a switch to a model with a smaller window: it says so before the first call.
+    provider = WindowedProvider(200_000, [reply("<summary>long</summary>"), reply("here")])
+    loop = make_loop(tmp_path, provider, StubGate(), LoopLimits())
+    loop.restore([turn("x" * 1_000_000), AssistantTurn(text="ok")])
+    events = await collect(loop, turn("go"))
+    assert [event.summary for event in compacted(events)] == ["long"]
+    assert last(events).reason is RunEndReason.STOP
+
+
+async def test_before_the_first_answer_the_whole_prompt_is_estimated(tmp_path: Path) -> None:
+    loop = make_loop(tmp_path, FakeProvider([]), StubGate(), LoopLimits())
+    empty = loop.fill()
+    assert empty.tokens == pytest.approx(sum(part.tokens for part in empty.parts), abs=5)
+    assert empty.tokens > 100  # the system prompt and the tools
+    loop.restore([turn("y" * 4000)])
+    assert loop.fill().tokens >= empty.tokens + 1000
+
+
+def test_russian_is_estimated_at_twice_the_tokens_of_as_much_english() -> None:
+    assert estimate_tokens(AssistantTurn(text="a" * 400)) == 100
+    assert estimate_tokens(AssistantTurn(text="я" * 400)) == 200
 
 
 async def test_the_newest_turns_are_kept_and_their_thinking_is_dropped(tmp_path: Path) -> None:

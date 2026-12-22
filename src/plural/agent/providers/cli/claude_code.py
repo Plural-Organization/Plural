@@ -16,6 +16,7 @@ import structlog
 from pydantic import JsonValue
 
 from plural.agent.providers.base import (
+    ContextOverflow,
     Effort,
     LlmEvent,
     LlmMessage,
@@ -171,12 +172,6 @@ def _native_calls(message: dict[str, object], names: set[str]) -> tuple[str, lis
     return "".join(text).strip(), calls
 
 
-# What Claude Code said of each model's window, kept for the sessions that start after.
-_WINDOWS: dict[str, int] = {}
-# No model Claude Code runs takes less; the real window replaces it with the first full answer.
-LEAST_WINDOW: Final = 200_000
-
-
 def _window(result: dict[str, object]) -> int | None:
     """The context window in a result's per-model usage, the largest if several models ran."""
     models = result.get("modelUsage")
@@ -189,6 +184,11 @@ def _window(result: dict[str, object]) -> int | None:
         and isinstance(window := cast("dict[str, object]", usage).get("contextWindow"), int)
     ]
     return max(windows, default=None)
+
+
+# How Claude Code says that a conversation no longer fits. Its own compaction is off, so Plural's
+# has to hear of it.
+TOO_LONG: Final = "prompt is too long"
 
 
 class _Gone(Exception):
@@ -279,6 +279,10 @@ class ClaudeCodeProvider(CliProvider):
     )
     hint = "Uses the installed Claude Code CLI; sign in with claude auth login"
     supports_documents = True
+    # Claude Code names the window only in a finished answer, and a turn that calls one of Plural's
+    # tools natively is cut short before that.
+    least_window = 200_000
+    vendor = "anthropic"
     efforts = EFFORTS
 
     def __init__(
@@ -290,7 +294,6 @@ class ClaudeCodeProvider(CliProvider):
         effort: Effort | None = None,
     ) -> None:
         super().__init__(model=model, workspace=workspace, cli=cli, effort=effort)
-        self._window: int | None = None
         # None until an answer writes to the prompt cache and so says how long it lasts.
         self.cache_ttl_s: float | None = None
         self._sessions: OrderedDict[str, _Session] = OrderedDict()
@@ -424,17 +427,6 @@ class ClaudeCodeProvider(CliProvider):
             if held is session:
                 del self._sessions[key]
         await session.close()
-
-    async def context_window(self) -> int | None:
-        """The window Claude Code reported with an answer for this model, in this session or an
-        earlier one of this process; until any did, the least a Claude model takes.
-
-        Claude Code names the window only in a finished answer. A turn that calls one of
-        Plural's own tools is cut short before that, so a session that starts with such calls
-        would otherwise sit on the loop's fallback for unknown models, far under the real
-        window, and read as full after one prompt with files.
-        """
-        return self._window or _WINDOWS.get(self._model) or LEAST_WINDOW
 
     async def stream(
         self, request: LlmRequest, *, cancel: asyncio.Event
@@ -595,6 +587,8 @@ class ClaudeCodeProvider(CliProvider):
             await self._forget(session)
             result_detail = result.get("result")
             detail = (result_detail if isinstance(result_detail, str) else _tail(session))[:300]
+            if TOO_LONG in detail.lower():
+                raise ContextOverflow(f"Claude Code: {detail}")
             raise ProviderError(f"Claude Code: {detail or 'run claude auth login'}")
         decoded_answer = result.get("structured_output")
         if not isinstance(decoded_answer, dict):
@@ -621,15 +615,14 @@ class ClaudeCodeProvider(CliProvider):
         fresh = request.messages[len(session.sent) :]
         session.images += sum(len(message.images) for message in fresh)
         session.sent = request.messages
-        self._window = _window(result) or self._window
-        if self._window is not None:
-            _WINDOWS[self._model] = self._window
+        self._told_window(_window(result))
         self.cache_ttl_s = _cache_ttl(result.get("usage")) or self.cache_ttl_s
         # A result sums every request Claude Code made for this answer; the last one holds the
         # conversation as it now stands.
         usage = _usage(result.get("usage"))
         if usage is not None:
-            yield UsageReport(usage=usage, last=_last_usage(result.get("usage")))
+            last = _last_usage(result.get("usage")) or next(reversed(requests.values()), None)
+            yield UsageReport(usage=usage, last=last)
         yield Stop(reason="tool_use" if calls else "end_turn")
 
 

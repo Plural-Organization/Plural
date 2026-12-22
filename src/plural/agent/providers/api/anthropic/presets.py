@@ -7,6 +7,7 @@ from plural.agent.providers.preset import EFFORTS, Preset
 PRESETS: Final[tuple[Preset, ...]] = (
     Preset(
         id="anthropic",
+        vendor="anthropic",
         label="Anthropic",
         adapter="anthropic",
         needs_key=True,

@@ -78,6 +78,10 @@ def _is_anthropic(base_url: str) -> bool:
     return host == "anthropic.com" or host.endswith(".anthropic.com")
 
 
+# A run waits for the answer, so a slow one goes without.
+WINDOW_TIMEOUT_S: Final = 5.0
+
+
 class AnthropicProvider:
     """Anthropic's Messages API, or a service that speaks it."""
 
@@ -104,11 +108,16 @@ class AnthropicProvider:
     async def context_window(self) -> int | None:
         """How many tokens the model takes in, as the Models API says; asked once."""
         if not self._window_asked:
-            self._window_asked = True
             try:
-                info = await self._client.beta.models.retrieve(self._model)
+                info = await self._client.with_options(
+                    timeout=WINDOW_TIMEOUT_S, max_retries=0
+                ).beta.models.retrieve(self._model)
+            except anthropic.APIConnectionError:
+                return None  # asked again before the next call
             except anthropic.APIError:
+                self._window_asked = True
                 return None
+            self._window_asked = True
             self._window = info.max_input_tokens
         return self._window
 

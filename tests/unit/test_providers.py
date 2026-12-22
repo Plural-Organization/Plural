@@ -481,3 +481,37 @@ async def test_anthropic_window_comes_from_the_models_api_once() -> None:
 async def test_anthropic_window_is_unknown_when_the_models_api_fails() -> None:
     provider = anthropic_provider(lambda _: httpx2.Response(404, json={"error": {}}))
     assert await provider.context_window() is None
+
+
+@pytest.mark.parametrize(
+    ("entry", "window"),
+    [
+        ({"context_length": 262_144, "top_provider": {"context_length": 131_072}}, 131_072),
+        ({"context_window": 1_048_576}, 1_048_576),
+        ({"max_model_len": 32_768}, 32_768),
+        ({}, None),
+    ],
+)
+async def test_openai_compatible_window_comes_from_the_list_of_models(
+    entry: dict[str, object], window: int | None
+) -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        return httpx2.Response(200, json={"data": [{"id": "other"}, {"id": "qwen", **entry}]})
+
+    provider = openai_provider(handler)
+    assert await provider.context_window() == window
+    assert await provider.context_window() == window
+    assert asked == ["/v1/models"]
+
+
+async def test_a_service_without_a_list_leaves_the_window_to_what_its_vendor_publishes() -> None:
+    provider = openai_provider(lambda _: httpx2.Response(404, json={}))
+
+    async def published() -> int | None:
+        return 922_000
+
+    provider.published = published
+    assert await provider.context_window() == 922_000

@@ -1180,6 +1180,7 @@ export interface ContextView {
   parts: ContextPart[];
   tokens: number;
   window: number;
+  window_known: boolean;
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema

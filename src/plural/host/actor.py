@@ -114,6 +114,7 @@ from plural.host.inbox import (
     SkillsReply,
     SkillsUpdated,
     TypingExpired,
+    WindowLearned,
 )
 from plural.host.inbox_text import item_text
 from plural.host.invites import WATCHING, InviteBook, RoomLink
@@ -696,6 +697,7 @@ class SessionActor:
             await self._skills.refresh()
             await self._sync_skills()
         await self._sync_context(self._agent.fill())
+        self._background(self._learn_window())
         await self._sync_mcp()
         await self._sync_agents()
         if self._plugins is not None:
@@ -991,6 +993,8 @@ class SessionActor:
                 await self._plugin_line(plugin, text)
             case IdleCompactionDue():
                 await self._compact_while_idle()
+            case WindowLearned():
+                await self._sync_context(self._agent.fill())
             case PluginLineFlush(plugin=plugin):
                 text = self._lines_waiting.pop(plugin, None)
                 if text is not None:
@@ -1859,6 +1863,7 @@ class SessionActor:
                 AgentChanged(agent=change.label, fast=change.helper_label), actor_id=self._host.id
             )
         await self._sync_context(self._agent.fill())
+        self._background(self._learn_window())
         change.reply.set_result(None)
 
     async def _set_selection(self, participant_id: str, command: SelectionSet) -> None:
@@ -2285,6 +2290,11 @@ class SessionActor:
         if lines:
             await self._emit(UsageRecorded(lines=lines))
 
+    async def _learn_window(self) -> None:
+        """Asks a service over the network, so the room does not wait for it."""
+        if await self._agent.learn_window():
+            self._inbox.put(WindowLearned())
+
     async def _sync_context(self, fill: agent.ContextFill) -> None:
         context = ContextView(
             tokens=fill.tokens,
@@ -2292,6 +2302,7 @@ class SessionActor:
             compact_at=fill.compact_at,
             parts=fill.parts,
             hit=fill.hit,
+            window_known=fill.window_known,
         )
         if context != self._state.context:
             await self._emit(ContextUsage(context=context))

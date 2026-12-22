@@ -5,6 +5,7 @@ import { useState } from "react";
 import { t } from "~/i18n";
 import { EFFORTS, parseAgent } from "~/lib/agentLabel";
 import { cn } from "~/lib/utils";
+import { Badge } from "../ui/badge";
 import { Tip } from "../ui/tip";
 import type { Preset } from "~/platform";
 import { useSetupContext } from "~/state/context";
@@ -43,7 +44,7 @@ export function ModelPicker({ room, agent, disabled, onDone, onSetUp }: { room: 
   };
 
   return (
-    <Menu>
+    <Menu onOpenChange={(open) => void (open && setup?.refreshCatalog().catch(() => undefined))}>
       <Tip label={disabled ? t("{agent}. The host picks the model.", { agent: agent || t("No agent yet") }) : t("Switch the model for this session")} side="top">
         <MenuTrigger
           disabled={disabled || busy}
@@ -76,6 +77,7 @@ export function ModelPicker({ room, agent, disabled, onDone, onSetUp }: { room: 
                       {preset.models.map((model) => (
                         <MenuItem key={model} onClick={() => void pick(preset, model)}>
                           <span className={cn("flex-1 truncate font-mono text-xs", current?.id === preset.id && now.model === model && "text-primary")}>{model}</span>
+                          {preset.newModels?.includes(model) ? <Badge size="sm" variant="info">{t("New")}</Badge> : null}
                           {current?.id === preset.id && now.model === model ? <CheckIcon className="size-3.5 text-primary" /> : null}
                         </MenuItem>
                       ))}

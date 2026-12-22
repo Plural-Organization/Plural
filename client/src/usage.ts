@@ -52,6 +52,43 @@ export function contextLines(context: ContextView): ContextLine[] {
     }));
 }
 
+export type ContextGroupId = "conversation" | "results" | "summary" | "system" | "tools" | "project";
+
+const GROUP_OF: Record<ContextPartKind, ContextGroupId> = {
+  messages: "conversation",
+  notes: "conversation",
+  tool_results: "results",
+  summary: "summary",
+  system: "system",
+  tool_rules: "system",
+  environment: "system",
+  tools: "tools",
+  project_notes: "project",
+  skills: "project",
+  agents: "project",
+  plugins: "project",
+  team_context: "project",
+};
+
+// Always in this order, so a group keeps its place and its color while the context fills.
+export const CONTEXT_GROUPS: readonly ContextGroupId[] = ["conversation", "results", "summary", "system", "tools", "project"];
+
+export interface ContextGroup {
+  id: ContextGroupId;
+  tokens: number;
+  /** The tools whose results take the most, largest first; only of `results`. */
+  tools: { name: string; tokens: number }[];
+}
+
+/** What fills the context, in the few groups a person thinks in; empty ones are left out. */
+export function contextGroups(context: ContextView): ContextGroup[] {
+  return CONTEXT_GROUPS.map((id) => {
+    const parts = context.parts.filter((part) => GROUP_OF[part.kind] === id);
+    const tools = id === "results" ? parts.flatMap((part) => (part.name ? [{ name: part.name, tokens: part.tokens }] : [])) : [];
+    return { id, tokens: parts.reduce((sum, part) => sum + part.tokens, 0), tools: tools.sort((a, b) => b.tokens - a.tokens) };
+  }).filter((group) => group.tokens > 0);
+}
+
 /** The latest request was mostly sent at full price although the context is large. */
 export function missedCache(context: ContextView): boolean {
   return context.hit !== null && context.hit < 0.5 && context.tokens > 10_000;

@@ -439,6 +439,8 @@ class ContextView(Model):
     parts: tuple[ContextPart, ...] = ()
     # The share of the latest request the provider read from its cache.
     hit: float | None = None
+    # False while nobody has said how much the model takes, and `window` is assumed.
+    window_known: bool = True
 
 
 class RunView(Model):

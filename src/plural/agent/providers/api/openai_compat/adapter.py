@@ -36,8 +36,11 @@ from plural.agent.providers.base import (
     is_retryable_status,
     retry_after_s,
 )
+from plural.agent.providers.windows import Published, listed
 from plural.protocol.models import Usage
 
+# A run waits for the answer, so a service slow to list its models goes without.
+WINDOW_TIMEOUT_S: Final = 5.0
 REASONING_FIELDS: Final = ("reasoning_content", "reasoning")
 
 _STOP_REASONS: Final[dict[str, StopReason]] = {
@@ -82,6 +85,28 @@ class OpenAIProvider:
         self._model = model
         self._max_tokens = max_tokens
         self._effort: Effort | None = effort
+        self._window: int | None = None
+        self._window_asked = False
+        # What the vendor publishes of this model's window; the host puts it in.
+        self.published: Published | None = None
+
+    async def context_window(self) -> int | None:
+        """How many tokens the model takes: as the service's list of models says, or as its
+        vendor publishes it. Asked once, or again while the service cannot be reached."""
+        if not self._window_asked:
+            try:
+                answer = await self._client.with_options(
+                    timeout=WINDOW_TIMEOUT_S, max_retries=0
+                ).models.with_raw_response.list()
+                self._window = listed(json.loads(answer.http_response.text), self._model)
+                self._window_asked = True
+            except openai.APIConnectionError:
+                pass  # asked again before the next call
+            except (openai.APIError, ValueError):
+                self._window_asked = True  # it has no such list, or keeps it from this key
+        if self._window is None and self.published is not None:
+            self._window = await self.published()
+        return self._window
 
     async def stream(
         self, request: LlmRequest, *, cancel: asyncio.Event
