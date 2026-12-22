@@ -116,6 +116,11 @@ class McpUpdated:
 
 
 @dataclass(frozen=True, slots=True)
+class ShellsChanged:
+    """The agent left a command in the background, or one there ended."""
+
+
+@dataclass(frozen=True, slots=True)
 class StepsShown:
     """The agent's list of steps, as it stands now."""
 
@@ -340,6 +345,7 @@ InboxMessage = (
     | SkillsUpdated
     | McpUpdated
     | StepsShown
+    | ShellsChanged
     | BriefingReady
     | ChatAccepted
     | HubSweep

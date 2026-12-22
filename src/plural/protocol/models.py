@@ -301,6 +301,15 @@ class McpServerView(Model):
     launch: str = ""
 
 
+class BackgroundView(Model):
+    """A command that the agent left running."""
+
+    id: str
+    command: str
+    about: str = ""
+    started_at: datetime
+
+
 MAX_STEPS: Final = 30
 STEP_CHARS: Final = 200
 
@@ -776,6 +785,7 @@ class SessionState(Model):
     usage: tuple[UsageLine, ...] = ()
     agents: tuple[AgentView, ...] = ()
     steps: tuple[StepView, ...] = ()
+    background: tuple[BackgroundView, ...] = ()
     loaded_tools: tuple[str, ...] = ()
     plugins: tuple[PluginView, ...] = ()
     commands: tuple[PluginCommandView, ...] = ()

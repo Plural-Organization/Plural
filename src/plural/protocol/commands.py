@@ -337,6 +337,13 @@ class McpImport(Model):
     type: Literal["mcp.import"] = "mcp.import"
 
 
+class BackgroundStop(Model):
+    """Stops a command the agent left running."""
+
+    type: Literal["background.stop"] = "background.stop"
+    id: str = Field(min_length=1, max_length=20)
+
+
 class AgentsCreate(Model):
     type: Literal["agents.create"] = "agents.create"
     name: str = Field(min_length=1, max_length=64)
@@ -636,6 +643,7 @@ Command = Annotated[
     | AgentsCreate
     | AgentsRemove
     | AgentsToggle
+    | BackgroundStop
     | CommandRun
     | PluginsReload
     | PluginsCreate

@@ -20,7 +20,7 @@ from plural.agent.sandbox.local import LocalBackend
 from plural.agent.skills import SkillLibrary
 from plural.agent.subagents import AgentLibrary
 from plural.agent.tools.base import ToolCtx
-from plural.agent.tools.core.bash import read_login_path
+from plural.agent.tools.core.bash import Shells, read_login_path
 from plural.agent.tools.core.discovery import ToolSearchTool
 from plural.agent.tools.core.skill import SkillTool
 from plural.agent.tools.extra.agent import AgentTool
@@ -69,6 +69,7 @@ from plural.host.inbox import (
     Inbox,
     McpUpdated,
     RelayStateChanged,
+    ShellsChanged,
     SkillsUpdated,
     StepsShown,
 )
@@ -430,7 +431,9 @@ async def _assemble(
         switches=state_dir / "skills_on.json",
     )
     read_login_path()
-    tools = builtin_tools()
+    shells = Shells()
+    shells.on_change = lambda: inbox.put(ShellsChanged())
+    tools = builtin_tools(shells)
     agent = provider or build_provider(settings, api_key)
     web_search = WebSearchSlot()
     web_search.use(build_web_search(settings, api_key, agent))
@@ -733,6 +736,7 @@ async def _assemble(
         idle_compact_at=settings.idle_compact_at,
         briefing=briefing,
         ledger=ledger,
+        shells=shells,
         imported=imported,
         import_url=import_url,
         handover_desk=handover_desk,

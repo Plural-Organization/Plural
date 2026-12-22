@@ -228,6 +228,25 @@
       ],
       "type": "object"
     },
+    "BackgroundStop": {
+      "description": "Stops a command the agent left running.",
+      "properties": {
+        "id": {
+          "maxLength": 20,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "const": "background.stop",
+          "default": "background.stop",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "BoardClear": {
       "description": "Clears the board; with mine, only the sender's own marks, which anyone who draws may do.",
       "properties": {
@@ -2344,6 +2363,7 @@
           "approval.respond": "#/$defs/ApprovalRespond",
           "approver.set": "#/$defs/ApproverSet",
           "attachment.fetch": "#/$defs/AttachmentFetch",
+          "background.stop": "#/$defs/BackgroundStop",
           "board.clear": "#/$defs/BoardClear",
           "board.draw": "#/$defs/BoardDraw",
           "board.erase": "#/$defs/BoardErase",
@@ -2551,6 +2571,9 @@
         },
         {
           "$ref": "#/$defs/AgentsToggle"
+        },
+        {
+          "$ref": "#/$defs/BackgroundStop"
         },
         {
           "$ref": "#/$defs/CommandRun"

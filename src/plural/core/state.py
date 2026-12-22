@@ -10,6 +10,7 @@ from plural.protocol.events import (
     ApprovalResolved,
     ApproverChanged,
     AttachmentAdded,
+    BackgroundChanged,
     BoardCleared,
     BoardErased,
     BoardMoved,
@@ -269,6 +270,8 @@ def _apply(state: SessionState, record: EventRecord) -> SessionState:
             return state.model_copy(update={"agents": agents})
         case UsageRecorded(lines=lines):
             return state.model_copy(update={"usage": _add_usage(state.usage, lines)})
+        case BackgroundChanged(commands=commands):
+            return state.model_copy(update={"background": commands})
         case StepsChanged(steps=steps):
             return state.model_copy(update={"steps": steps})
         case McpChanged(servers=servers):

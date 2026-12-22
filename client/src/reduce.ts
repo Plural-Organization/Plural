@@ -33,6 +33,7 @@ export function emptyState(): SessionState {
     context: null,
     mcp: [],
     steps: [],
+    background: [],
     usage: [],
     agents: [],
     loaded_tools: [],
@@ -189,6 +190,8 @@ function apply(state: SessionState, record: EventRecord): SessionState {
       return { ...state, agents: event.agents };
     case "usage.recorded":
       return { ...state, usage: addUsage(state.usage, event.lines) };
+    case "background.changed":
+      return { ...state, background: event.commands };
     case "steps.changed":
       return { ...state, steps: event.steps };
     case "mcp.changed":

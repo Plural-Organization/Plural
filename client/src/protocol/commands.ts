@@ -139,6 +139,7 @@ export interface CommandsSchema {
     | AgentsCreate
     | AgentsRemove
     | AgentsToggle
+    | BackgroundStop
     | CommandRun
     | PluginsReload
     | PluginsCreate
@@ -630,6 +631,16 @@ export interface AgentsToggle {
   enabled: boolean;
   name: string;
   type?: "agents.toggle";
+}
+/**
+ * Stops a command the agent left running.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundStop".
+ */
+export interface BackgroundStop {
+  id: string;
+  type?: "background.stop";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

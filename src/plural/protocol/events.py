@@ -13,6 +13,7 @@ from plural.protocol.models import (
     ApprovalView,
     AskKind,
     AttachmentMeta,
+    BackgroundView,
     BoardCursor,
     BoardStroke,
     BriefingDecision,
@@ -508,6 +509,11 @@ class McpChanged(EventBase):
     servers: tuple[McpServerView, ...]
 
 
+class BackgroundChanged(EventBase):
+    type: Literal["background.changed"] = "background.changed"
+    commands: tuple[BackgroundView, ...]
+
+
 class StepsChanged(EventBase):
     type: Literal["steps.changed"] = "steps.changed"
     steps: tuple[StepView, ...]
@@ -794,6 +800,7 @@ Event = Annotated[
     | ContextUsage
     | McpChanged
     | StepsChanged
+    | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded

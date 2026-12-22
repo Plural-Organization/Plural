@@ -2,11 +2,11 @@
 // off, add one from a template), teammates' agents lent to this session, and the team's other
 // sessions. For the last two the host picks how much the agent may do on its own: ask first,
 // go ahead, or never.
-import { t } from "~/i18n";
-import type { AgentView, Command, FeedItem, PolicyRuleView, Projection } from "@plural/client";
+import { lang, t } from "~/i18n";
+import type { AgentView, BackgroundView, Command, FeedItem, PolicyRuleView, Projection } from "@plural/client";
 
 type PolicyAction = PolicyRuleView["action"];
-import { EllipsisIcon, GlobeIcon, PlusIcon, Trash2Icon, UsersRoundIcon } from "lucide-react";
+import { EllipsisIcon, GlobeIcon, PlusIcon, SquareIcon, TerminalIcon, Trash2Icon, UsersRoundIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "~/lib/utils";
 import { Avatar } from "../chat/Timeline";
@@ -151,6 +151,33 @@ function setAction(projection: Projection, tool: string, action: PolicyAction, s
   send({ type: "policy.add", tool, pattern: "*", action });
 }
 
+/** What the agent left running, since when, and the way to stop it. */
+function Running({ commands, isHost, send }: { commands: readonly BackgroundView[]; isHost: boolean; send: (command: Command) => void }) {
+  if (commands.length === 0) return null;
+  return (
+    <Section icon={<TerminalIcon className="size-3.5" />} title={t("Running in the background")} note={t("The agent is told when one ends and goes on by itself.")}>
+      {commands.map((command) => (
+        <div key={command.id} className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition hover:bg-accent/50">
+          <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+          <div className="min-w-0 flex-1" title={command.command}>
+            <p className="truncate text-xs text-foreground">{command.about || command.command}</p>
+            <p className="text-2xs text-muted-foreground tabular-nums">{t("Since {time}", { time: clock(command.started_at) })}</p>
+          </div>
+          {isHost ? (
+            <Button size="icon-xs" variant="ghost-muted" aria-label={t("Stop")} title={t("Stop")} onClick={() => send({ type: "background.stop", id: command.id })}>
+              <SquareIcon className="size-3 fill-current" />
+            </Button>
+          ) : null}
+        </div>
+      ))}
+    </Section>
+  );
+}
+
+function clock(at: string): string {
+  return new Intl.DateTimeFormat(lang(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(at));
+}
+
 export function CrewTab({ projection, isHost, send, items }: { projection: Projection; isHost: boolean; send: (command: Command) => void; items: FeedItem[] }) {
   const state = projection.state;
   const [made, setMade] = useState<string | null>(null);
@@ -159,6 +186,8 @@ export function CrewTab({ projection, isHost, send, items }: { projection: Proje
   return (
     <>
       <CrewStage agents={state.agents.filter((agent) => agent.enabled !== false)} items={items} />
+
+      <Running commands={state.background ?? []} isHost={isHost} send={send} />
 
       <Section
         icon={<UsersRoundIcon className="size-3.5" />}

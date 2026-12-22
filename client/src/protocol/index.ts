@@ -43,6 +43,7 @@ export type {
   JsonValue,
   McpServerView,
   StepView,
+  BackgroundView,
   Participant,
   PermissionMode,
   PluginAsked,

@@ -83,6 +83,10 @@ Its Changes tab shows the branch and how far it is from yours. Merge commits wha
 
 For longer work the agent keeps a list of its steps. The one it is at stands above the message box with how many are done; click it for the whole list. Everyone in the session sees it.
 
+## Commands in the background
+
+The agent can leave a server, a build or a test run going and carry on. Agents in the details lists what runs, for everyone in the session; the host can stop each. When one ends the agent is told and goes on by itself, at most ten times in a row without a word from you. After you stop the agent, nothing it left running starts it again.
+
 ## Continue a session from another agent
 
 Work that began in Claude Code can go on in Plural:

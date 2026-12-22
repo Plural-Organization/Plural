@@ -421,6 +421,52 @@
       ],
       "type": "object"
     },
+    "BackgroundChanged": {
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/BackgroundView"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "background.changed",
+          "default": "background.changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "commands"
+      ],
+      "type": "object"
+    },
+    "BackgroundView": {
+      "description": "A command that the agent left running.",
+      "properties": {
+        "about": {
+          "default": "",
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "command",
+        "about",
+        "started_at"
+      ],
+      "type": "object"
+    },
     "BoardCleared": {
       "description": "The board lost every mark, or only the marks of author_id when it is set.",
       "properties": {
@@ -1632,6 +1678,7 @@
               "approver.changed": "#/$defs/ApproverChanged",
               "attachment.added": "#/$defs/AttachmentAdded",
               "attachment.data": "#/$defs/AttachmentData",
+              "background.changed": "#/$defs/BackgroundChanged",
               "board.cleared": "#/$defs/BoardCleared",
               "board.erased": "#/$defs/BoardErased",
               "board.moved": "#/$defs/BoardMoved",
@@ -1920,6 +1967,9 @@
             },
             {
               "$ref": "#/$defs/StepsChanged"
+            },
+            {
+              "$ref": "#/$defs/BackgroundChanged"
             },
             {
               "$ref": "#/$defs/UsageRecorded"
@@ -4162,6 +4212,13 @@
           },
           "type": "object"
         },
+        "background": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BackgroundView"
+          },
+          "type": "array"
+        },
         "board": {
           "$ref": "#/$defs/BoardView"
         },
@@ -4431,6 +4488,7 @@
         "usage",
         "agents",
         "steps",
+        "background",
         "loaded_tools",
         "plugins",
         "commands",
@@ -5248,6 +5306,7 @@
           "approver.changed": "#/$defs/ApproverChanged",
           "attachment.added": "#/$defs/AttachmentAdded",
           "attachment.data": "#/$defs/AttachmentData",
+          "background.changed": "#/$defs/BackgroundChanged",
           "board.cleared": "#/$defs/BoardCleared",
           "board.erased": "#/$defs/BoardErased",
           "board.moved": "#/$defs/BoardMoved",
@@ -5536,6 +5595,9 @@
         },
         {
           "$ref": "#/$defs/StepsChanged"
+        },
+        {
+          "$ref": "#/$defs/BackgroundChanged"
         },
         {
           "$ref": "#/$defs/UsageRecorded"

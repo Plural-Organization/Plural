@@ -279,6 +279,7 @@ export interface EventsSchema {
     | ContextUsage
     | McpChanged
     | StepsChanged
+    | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded
@@ -1241,6 +1242,26 @@ export interface StepView {
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundChanged".
+ */
+export interface BackgroundChanged {
+  commands: BackgroundView[];
+  type: "background.changed";
+}
+/**
+ * A command that the agent left running.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundView".
+ */
+export interface BackgroundView {
+  about: string;
+  command: string;
+  id: string;
+  started_at: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "UsageRecorded".
  */
 export interface UsageRecorded {
@@ -1732,6 +1753,7 @@ export interface SessionState {
   attachments: {
     [k: string]: AttachmentMeta;
   };
+  background: BackgroundView[];
   board: BoardView;
   briefing_requests: {
     [k: string]: BriefingRequestView;
@@ -1972,6 +1994,7 @@ export interface EventRecord {
     | ContextUsage
     | McpChanged
     | StepsChanged
+    | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded

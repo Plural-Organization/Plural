@@ -143,12 +143,22 @@ export function roomAccounts(host: string | null): (participant: string) => stri
   return found;
 }
 
+const CHIP = "inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 align-middle text-xs leading-4 font-medium text-foreground/80 ring-1 ring-foreground/10 ring-inset";
+
 /** The command a message came from: a skill by its name, a plugin's command as typed. */
 export function CommandChip({ via, className }: { via: string; className?: string }) {
   const skill = via.startsWith("skill:") ? via.slice("skill:".length) : null;
+  if (via === "job") {
+    return (
+      <span title={t("A command it left running ended, nobody typed this")} className={cn(CHIP, className)}>
+        <SquareTerminalIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        {t("Finished in the background")}
+      </span>
+    );
+  }
   const Icon = skill === null ? SquareTerminalIcon : SparklesIcon;
   return (
-    <span title={skill === null ? `/${via}` : t("The {name} skill", { name: skill })} className={cn("inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 align-middle text-xs leading-4 font-medium text-foreground/80 ring-1 ring-foreground/10 ring-inset", className)}>
+    <span title={skill === null ? `/${via}` : t("The {name} skill", { name: skill })} className={cn(CHIP, className)}>
       <Icon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
       <span className={cn("min-w-0 truncate", skill === null && "font-mono text-[11px]")}>{skill ?? `/${via}`}</span>
     </span>
