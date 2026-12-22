@@ -3,7 +3,10 @@
 import { FileCodeIcon } from "lucide-react";
 import { createContext, use, type ReactNode } from "react";
 
-export const OpenFile = createContext<((path: string, line: number | null) => void) | null>(null);
+/** Opens a file beside the chat: to read, or `edit` to change it there. `done` ends a change, and shows what is on disk. */
+export type FileOpener = (path: string, line: number | null, how?: "edit" | "done") => void;
+
+export const OpenFile = createContext<FileOpener | null>(null);
 
 // A path with a file name that has an extension, and maybe a line: `a/b.ts`, `./b.py:12`, `/x/y.md:3-9`.
 const FILE = /^(?:~?\/|\.{1,2}\/)?(?:[\w.@+-]+\/)*[\w@+-][\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,7}(?::(\d+)(?:[-:]\d+)?)?$/;

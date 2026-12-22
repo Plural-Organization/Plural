@@ -1,6 +1,7 @@
 // One session on screen: T3 Code's chat layout (https://github.com/pingdotgg/t3code, MIT License)
 // over a Plural room: one this app hosts, or one someone else hosts that this person joined.
 import { lang, t } from "~/i18n";
+import { beginEdit, editOf, endEdit } from "~/state/fileEdits";
 import { notify, usePreferences } from "~/state/preferences";
 import {
   DaemonError,
@@ -71,7 +72,7 @@ import type { DiffTarget } from "./canvas/ChangesPane";
 import { DiscardDialog } from "./details/ChangesTab";
 import { canvasDocs, langOf, type CanvasDoc } from "~/lib/canvas";
 import { FileChoice, type SeveralFiles } from "./chat/FileChoice";
-import { OpenFile } from "./chat/FileLink";
+import { OpenFile, type FileOpener } from "./chat/FileLink";
 import { siteFiles } from "~/lib/site";
 import { Requests, waitingRequests } from "./chat/Requests";
 import { QuoteButton } from "./chat/QuoteButton";
@@ -233,10 +234,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   const runningRef = useRef(false);
   runningRef.current = projection.state.run !== null;
   const openFile = useMemo(
-    () =>
+    (): FileOpener | null =>
       hosted === null
         ? null
-        : (path: string, line: number | null) => {
+        : (path, line, how) => {
             void daemon()
               .sessionFile(room, path)
               .then((found) => {
@@ -245,10 +246,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
                 const text = found.truncated ? `${found.text}\n…` : found.text;
                 const doc: CanvasDoc = { id, title: found.path, kind: lang === "md" && line === null ? "text" : "code", lang, text, live: false, auto: false, path: found.path, ...(line === null ? {} : { line }) };
                 setFiles((current) => [...current.filter((item) => item.id !== id), doc]);
+                if (how === "done") endEdit(room, found.path);
                 openDoc(id);
+                if ((how === "edit" || editOf(room, found.path) !== null) && !beginEdit(room, found)) notifyRef.current("dim", t("{path} cannot be changed here. Open it in your editor.", { path: found.path }));
               })
               .catch((error: unknown) => {
-                if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches });
+                if (how === "done") endEdit(room, path);
+                if (error instanceof DaemonError && error.matches.length > 0) setSeveralFiles({ asked: path, line, matches: error.matches, edit: how === "edit" });
                 else if (error instanceof DaemonError && error.code === "no_file" && runningRef.current)
                   notifyRef.current("dim", t("That file is not there yet. The agent may still be writing it."));
                 else notifyRef.current("dim", fileProblem(path, error));
@@ -1204,9 +1208,9 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       <FileChoice
         files={severalFiles}
         onClose={() => setSeveralFiles(null)}
-        onPick={(path, line) => {
+        onPick={(path, asked) => {
           setSeveralFiles(null);
-          openFile?.(path, line);
+          openFile?.(path, asked.line, asked.edit ? "edit" : undefined);
         }}
       />
       <Lightbox state={lightbox} onIndex={(index) => setLightbox((current) => (current === null ? null : { ...current, index }))} onClose={() => setLightbox(null)} />

@@ -1977,4 +1977,10 @@ export const kk: Record<string, string> = {
   "Remember": "Есте сақтау",
   "Remembering": "Есте сақтап жатыр",
   "Remembered": "Есте сақтады",
+  "Text of {path}": "{path} мәтіні",
+  "{path} cannot be changed here. Open it in your editor.": "{path} файлын мұнда өзгертуге болмайды. Оны редакторда ашыңыз.",
+  "The file changed after you opened it, perhaps by the agent. Your changes are not saved.": "Файл сіз ашқаннан кейін өзгерді, мүмкін оны агент өзгерткен. Сіздің өзгерістеріңіз сақталмады.",
+  "Drop mine, show the new one": "Менікін тастап, жаңасын көрсету",
+  "Replace it with mine": "Менікімен ауыстыру",
+  "This computer could not write that file. Check that it is not read-only.": "Файлды жазу мүмкін болмады. Оның тек оқуға арналмағанын тексеріңіз.",
 };

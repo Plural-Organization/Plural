@@ -135,6 +135,7 @@ describe("the shared client and the list agree", () => {
     () => daemon.resumeSession("r"),
     () => daemon.deleteSession("r"),
     () => daemon.sessionFile("r", "src/a b.ts"),
+    () => daemon.saveSessionFile("r", { path: "src/a b.ts", text: "x", version: "v" }),
     () => daemon.worktree("r"),
     () => daemon.mergeWorktree("r"),
     () => daemon.discardWorktree("r"),

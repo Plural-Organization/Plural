@@ -414,6 +414,29 @@ async def test_a_file_named_from_a_folder_below_opens_or_says_which_ones_it_coul
         assert (status, refused["error"]["code"]) == (403, "protected")
 
 
+async def test_the_app_changes_a_file_of_a_session_and_a_web_page_cannot(tmp_path: Path) -> None:
+    state, project = tmp_path / "state", tmp_path / "market"
+    project.mkdir()
+    (project / "basket.go").write_text("package cart\n")
+    await keep_session(state, "r_kept1", workspace=project)
+    async with running_daemon(tmp_path, local_socket=True) as daemon:
+        path = "/v1/sessions/r_kept1/file"
+        _, shown = await daemon.local("GET", f"{path}?path=basket.go")
+        change = {"path": shown["path"], "text": "package basket\n", "version": shown["version"]}
+        status, saved = await daemon.local("PUT", path, change)
+        assert status == 200
+        assert (project / "basket.go").read_text() == "package basket\n"
+        _, again = await daemon.local("GET", f"{path}?path=basket.go")
+        assert again["version"] == saved["version"]
+        # The version it was opened at is gone: a second save from it would undo the first.
+        status, refused = await daemon.local("PUT", path, change)
+        assert (status, refused["error"]["code"]) == (409, "file_changed")
+        status, body, _ = await daemon.call(
+            "PUT", path, origin=WEB, ticket=daemon.ticket(), body=change
+        )
+        assert (status, body["error"]["code"]) == (403, "local_only")
+
+
 async def test_the_app_starts_a_room_off_the_relay_until_it_is_opened(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
