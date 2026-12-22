@@ -2318,6 +2318,7 @@ class SessionActor:
         self, plugins: PluginHost, *, actor_id: str | None = None, force: bool = False
     ) -> None:
         await asyncio.to_thread(plugins.load)
+        plugins.connect_servers()
         await self._sync_plugins(actor_id=actor_id, force=force)
         if plugins.hooks("session_start"):
             self._background(plugins.session_started(self._publisher.room))

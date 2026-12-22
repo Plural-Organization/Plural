@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -23,8 +24,10 @@ from plural.agent.mcp import (
     write_tool_cache,
 )
 from plural.agent.tools.base import ToolError
+from plural.agent.tools.core.bash import use_login_path
 from plural.protocol.models import McpStatus, SkillScope, ToolRisk
 
+GLOBAL = SkillScope.GLOBAL
 ECHO = str(Path(__file__).parents[1] / "fixtures" / "echo_mcp.py")
 
 
@@ -193,6 +196,46 @@ async def test_a_server_that_cannot_start_reports_why(tmp_path: Path) -> None:
         assert view.scope is SkillScope.GLOBAL
         assert (tmp_path / "home" / ".plural" / "mcp.json").exists()
     finally:
+        await hub.close()
+
+
+async def test_a_server_that_stops_at_once_says_what_it_wrote(tmp_path: Path) -> None:
+    (tmp_path / "ws").mkdir()
+    hub = hub_at(tmp_path)
+    hub.start()
+    dying = "import sys; print('TELEGRAM_TOKEN is not set', file=sys.stderr); sys.exit(1)"
+    try:
+        await hub.add("mute", ServerSpec(command=sys.executable, args=["-c", dying]), GLOBAL)
+        assert await settled(hub, "mute") is McpStatus.FAILED
+        # "Connection closed" alone left the person guessing; the server's own line does not.
+        assert "TELEGRAM_TOKEN is not set" in (hub.views()[0].error or "")
+
+        # What an earlier start wrote is not read back as the reason for this one.
+        await hub.remove("mute")
+        await hub.add("mute", ServerSpec(command=sys.executable, args=["-c", "pass"]), GLOBAL)
+        assert await settled(hub, "mute") is McpStatus.FAILED
+        assert "TELEGRAM_TOKEN" not in (hub.views()[0].error or "")
+    finally:
+        await hub.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no login shell")
+async def test_a_command_is_found_on_the_login_shells_path(tmp_path: Path) -> None:
+    tools = tmp_path / "nvm" / "bin"
+    tools.mkdir(parents=True)
+    launcher = tools / "echo-mcp"
+    launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{ECHO}"\n')
+    launcher.chmod(0o755)
+    (tmp_path / "ws").mkdir()
+    hub = hub_at(tmp_path)
+    hub.start()
+    # Opened from the Dock the host's own PATH has no such folder; the login shell's has.
+    use_login_path(f"{tools}{os.pathsep}{os.environ['PATH']}")
+    try:
+        await hub.add("echo", ServerSpec(command="echo-mcp"), GLOBAL)
+        assert await settled(hub, "echo") is McpStatus.READY
+    finally:
+        use_login_path(None)
         await hub.close()
 
 

@@ -1911,4 +1911,7 @@ export const kk: Record<string, string> = {
   "{path} was moved, renamed or deleted. Put it back, or start a session in the new place.": "{path} қалтасы жылжытылған, атауы өзгертілген немесе жойылған. Оны орнына қайтарыңыз немесе жаңа жерде сессия бастаңыз.",
   "That is as many terminals as Plural runs at once. Close one first.": "Plural бір мезгілде бұдан көп терминал іске қоспайды. Алдымен біреуін жабыңыз.",
   "The session was closed.": "Сессия жабылды.",
+  "A quote is left open: close it, or the command reaches the server in pieces.": "Тырнақша жабылмаған: оны жабыңыз, әйтпесе команда серверге бөлшектеліп жетеді.",
+  "After a URL only headers go, each as -H \"Name: value\".": "URL-ден кейін тек тақырыптар жазылады, әрқайсысы -H \"Аты: мәні\" түрінде.",
+  "There are only variables here: add the command to run after them.": "Мұнда тек айнымалылар бар: олардан кейін іске қосылатын команданы қосыңыз.",
 };

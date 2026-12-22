@@ -1945,4 +1945,7 @@ export const zh: Record<string, string> = {
   "{path} was moved, renamed or deleted. Put it back, or start a session in the new place.": "{path} 已被移动、重命名或删除。请将其放回原处，或在新位置开始会话。",
   "That is as many terminals as Plural runs at once. Close one first.": "Plural 同时运行的终端数已达上限。请先关闭一个。",
   "The session was closed.": "会话已关闭。",
+  "A quote is left open: close it, or the command reaches the server in pieces.": "引号没有闭合：请补上，否则命令会被拆开传给服务器。",
+  "After a URL only headers go, each as -H \"Name: value\".": "URL 之后只能写请求头，每个写成 -H \"名称: 值\"。",
+  "There are only variables here: add the command to run after them.": "这里只有变量：请在后面加上要运行的命令。",
 };

@@ -1999,4 +1999,7 @@ export const ru: Record<string, string> = {
   "{path} was moved, renamed or deleted. Put it back, or start a session in the new place.": "Папку {path} перенесли, переименовали или удалили. Верните её на место или начните сессию в новом месте.",
   "That is as many terminals as Plural runs at once. Close one first.": "Больше терминалов одновременно Plural не запускает. Сначала закройте один.",
   "The session was closed.": "Сессию закрыли.",
+  "A quote is left open: close it, or the command reaches the server in pieces.": "Кавычка не закрыта: закройте её, иначе команда дойдёт до сервера по кускам.",
+  "After a URL only headers go, each as -H \"Name: value\".": "После URL идут только заголовки, каждый как -H \"Имя: значение\".",
+  "There are only variables here: add the command to run after them.": "Здесь только переменные: после них нужна команда для запуска.",
 };

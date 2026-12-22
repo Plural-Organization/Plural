@@ -40,6 +40,7 @@ import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { Spinner } from "../ui/spinner";
 import { ResizeHandle } from "../ResizeHandle";
 import { CONNECTORS } from "~/lib/connectors";
+import { mcpTarget } from "~/lib/mcpTarget";
 import { CrewStage } from "./Crew";
 import { CrewTab } from "./CrewTab";
 import { ChangesTab } from "./ChangesTab";
@@ -161,8 +162,8 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">{children}</p>;
 }
 
-function Field({ value, onChange, placeholder, mono = false }: { value: string; onChange: (value: string) => void; placeholder: string; mono?: boolean }) {
-  return <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} className={cn("h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring", mono && "font-mono")} />;
+function Field({ value, onChange, placeholder, mono = false, invalid = false }: { value: string; onChange: (value: string) => void; placeholder: string; mono?: boolean; invalid?: boolean }) {
+  return <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} aria-invalid={invalid || undefined} className={cn("h-8 w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive", mono && "font-mono")} />;
 }
 
 /** One of the room's settings: what it is, its choices side by side, and what the picked one means. */
@@ -191,6 +192,13 @@ function RoomSettings({ projection, send }: DetailsProps) {
     </section>
   );
 }
+
+/** Why what was typed under "Add by hand" cannot be sent, in the person's language. */
+const MCP_PROBLEMS = {
+  quote: () => t("A quote is left open: close it, or the command reaches the server in pieces."),
+  header: () => t('After a URL only headers go, each as -H "Name: value".'),
+  command: () => t("There are only variables here: add the command to run after them."),
+} as const;
 
 function People(props: DetailsProps) {
   const { projection, isHost, send, onHandover } = props;
@@ -392,14 +400,18 @@ function Mcp({ projection, isHost, send }: DetailsProps) {
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
   const servers = projection.state.mcp;
+  const [problem, setProblem] = useState<string | null>(null);
   const add = () => {
-    const where = target.trim();
-    if (!name.trim() || !where) return;
-    const remote = /^https?:\/\//.test(where);
-    const [command, ...args] = where.split(/\s+/);
-    send(remote ? { type: "mcp.add", name: name.trim(), url: where, scope: "project" } : { type: "mcp.add", name: name.trim(), command: command ?? where, args, scope: "project" });
+    if (!name.trim()) return;
+    const parsed = mcpTarget(target);
+    if (!parsed.ok) {
+      setProblem(parsed.problem === "empty" ? null : MCP_PROBLEMS[parsed.problem]());
+      return;
+    }
+    send("url" in parsed ? { type: "mcp.add", name: name.trim(), url: parsed.url, headers: parsed.headers, scope: "project" } : { type: "mcp.add", name: name.trim(), command: parsed.command, args: parsed.args, env: parsed.env, scope: "project" });
     setName("");
     setTarget("");
+    setProblem(null);
   };
   return (
     <>
@@ -437,14 +449,34 @@ function Mcp({ projection, isHost, send }: DetailsProps) {
         </>
       ) : null}
       {isHost ? (
-        <div className="mb-4 flex flex-col gap-1.5">
+        <form
+          className="mb-4 flex flex-col gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            add();
+          }}
+        >
           <Heading title="Add by hand" />
           <Field value={name} onChange={setName} placeholder="name" mono />
-          <Field value={target} onChange={setTarget} placeholder="https://… or npx -y @scope/server" mono />
-          <Button size="sm" className="self-end" onClick={add}>
+          <Field
+            value={target}
+            onChange={(value) => {
+              setTarget(value);
+              setProblem(null);
+            }}
+            placeholder={`https://… -H "Authorization: Bearer …" or KEY=… npx -y @scope/server`}
+            mono
+            invalid={problem !== null}
+          />
+          {problem ? (
+            <p role="alert" className="text-2xs text-destructive">
+              {problem}
+            </p>
+          ) : null}
+          <Button type="submit" size="sm" className="self-end" disabled={!name.trim() || !target.trim()}>
             <PlusIcon /> Add
           </Button>
-        </div>
+        </form>
       ) : null}
       <Heading title={servers.length === 1 ? t("1 server") : t("{count} servers", { count: servers.length })} />
       {servers.length === 0 ? <Empty>No MCP servers.</Empty> : null}
