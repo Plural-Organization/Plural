@@ -547,7 +547,7 @@ export function App() {
   const organizations = demoPreview ? DEMO_BUSY_ORGANIZATIONS : tourPreview ? DEMO_ORGANIZATIONS : polledOrganizations;
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   // What to call this person where they join: the hub takes no nameless member.
-  const joinAs = organizations.data?.[0]?.me.name || setup.account?.email?.split("@")[0] || t("Member");
+  const joinAs = organizations.data?.[0]?.me.name || savedName() || setup.account?.email?.split("@")[0] || t("Member");
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const polledOrganization = useOrganization(demoPreview ? null : (view?.organization.id ?? null));
   const organization = demoPreview ? demoOrganization(view?.organization.id ?? null) : polledOrganization;

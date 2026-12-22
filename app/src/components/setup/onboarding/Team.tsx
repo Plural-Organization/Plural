@@ -173,7 +173,7 @@ export function CreateStep({ account, onAccount, organizations, made, onMade, on
 }) {
   const [name, setName] = useState("");
   const [another, setAnother] = useState(false);
-  const [role, setRole] = useState<"contributor" | "guest">("contributor");
+  const [picked, setRole] = useState<"contributor" | "guest" | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [links, setLinks] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -185,6 +185,9 @@ export function CreateStep({ account, onAccount, organizations, made, onMade, on
   const own = organizations.filter((view) => view.me.role !== "member");
   const linked = account?.linked === true;
   const view = made ?? (another ? null : (own[0] ?? null));
+  // Somewhere they run already a member may be a paid place, given on purpose, as in the organization's own invite window.
+  const paid = view?.organization.plan === "team_pro";
+  const role = picked ?? (made === null ? "guest" : "contributor");
   const title = name.trim();
 
   const run = async (work: () => Promise<void>) => {
@@ -255,6 +258,7 @@ export function CreateStep({ account, onAccount, organizations, made, onMade, on
                 {made === null ? <QuietButton line onClick={() => setAnother(true)}>{t("New one")}</QuietButton> : null}
               </div>
               <RolePick role={role} onRole={(next) => (setRole(next), setCopied(null))} />
+              {paid && role === "contributor" ? <p className="text-sm text-[#ffe0a3]">{t("Each member who joins is added to the subscription.")}</p> : null}
               <button type="button" disabled={busy} onClick={() => void invite()} className="onb-line flex min-h-13 cursor-pointer items-center gap-3 rounded-[0.875rem] px-4 text-start text-[15px] font-semibold">
                 {busy ? <Spinner size="sm" /> : copied === role ? <CheckIcon className="size-4.5 text-[#7ff0b2]" /> : <LinkIcon className="size-4.5" />}
                 <span className="min-w-0 flex-1 py-2 leading-snug" aria-live="polite">{copied === role ? t("Copied. Send it to your team") : t("Copy the invite link")}</span>
