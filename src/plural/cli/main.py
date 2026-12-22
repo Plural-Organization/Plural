@@ -70,6 +70,11 @@ class _Group(LazyGroup):
             "relay_report",
             "Who used a relay, who came back and who brought someone else.",
         ),
+        "run": LazyCommand(
+            "plural.cli.run",
+            "run",
+            "Do one task without a window, print the answer and quit: for scripts and CI.",
+        ),
         "agent": LazyCommand("plural.cli.agent", "agent_app"),
         "remote": LazyCommand("plural.cli.remote", "remote_app"),
         "bridge": LazyCommand(
@@ -238,7 +243,7 @@ def host(
     if local and channel is not None:
         raise typer.BadParameter("a room that stays on this computer cannot be shared")
     if room is not None and workspace is None and "PLURAL_WORKSPACE" not in os.environ:
-        options["workspace"] = _saved_workspace(room)
+        options["workspace"] = saved_workspace(room)
     if name is None and "PLURAL_HOST_NAME" not in os.environ:
         options["host_name"] = getpass.getuser()
     settings = HostSettings(**options)
@@ -336,7 +341,7 @@ async def _reached_by_others(settings: HostSettings) -> bool:
     return info is not None and (info.shared or info.open)
 
 
-def _saved_workspace(room: str) -> Path:
+def saved_workspace(room: str) -> Path:
     data_dir = HostSettings().state_dir
     try:
         path = session_path(data_dir, room)
@@ -399,7 +404,7 @@ async def _host(settings: HostSettings, *, machine: bool) -> None:
     from plural.host.bootstrap import build_host
     from plural.host.takeover import Takeover
 
-    _configure_logging(settings.state_dir / "logs" / "host.log" if machine else None)
+    configure_logging(settings.state_dir / "logs" / "host.log" if machine else None)
     taking = (
         Takeover(settings.takeover, settings, notice=_progress(machine))
         if settings.takeover
@@ -944,7 +949,7 @@ def _writable(path: Path) -> bool:
     return True
 
 
-def _configure_logging(path: Path | None) -> None:
+def configure_logging(path: Path | None) -> None:
     import structlog
 
     processors: list[Any] = [

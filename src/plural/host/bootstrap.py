@@ -864,8 +864,10 @@ async def _hub_admission(
 
 
 async def _project_notes(workspace: Workspace) -> str | None:
-    path = workspace.root / "AGENTS.md"
-    try:
-        return await asyncio.to_thread(path.read_text, encoding="utf-8")
-    except FileNotFoundError:
-        return None
+    """What the project tells every agent: AGENTS.md, or CLAUDE.md where there is only that."""
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        try:
+            return await asyncio.to_thread((workspace.root / name).read_text, encoding="utf-8")
+        except FileNotFoundError:
+            continue
+    return None

@@ -465,11 +465,22 @@ The key is kept in `~/.plural/credentials.json`, readable only by you, and it is
 
 The model choice is kept in `tui.json` in the data directory.
 
+## Run one task without a window
+
+```bash
+plural run "why does the build fail?"
+git diff | plural run - --allow nothing
+plural run "fix the failing tests" --allow all --json
+```
+
+The answer goes to standard output and the rest to standard error. Nobody is there to be asked, so what `--allow` does not cover is refused and named at the end: `nothing` (the default: the agent reads), `edits` (it changes files too) or `all` (it runs commands too). `--allow all` lets the agent run any command as you: use it where that is fine, such as a CI container. The exit code is 0 when the agent finished, 1 when it failed and 124 when `--timeout` (30 minutes) ran out. The session is saved like any other; `--room <id>` goes on with it.
+
 ## Other commands
 
 | Command | Purpose |
 |---|---|
 | `plural host` | Start a room in this folder, see [Start a session](#start-a-session) |
+| `plural run "<task>"` | Do one task without a window, see [below](#run-one-task-without-a-window) |
 | `plural login [--no-browser]` | Link this computer to your account and start the daemon: opens the browser to approve it |
 | `plural login --code <code>` | The same from a code the web page shows, for a computer with no browser to open |
 | `plural whoami [--json]` | Show the account this computer is linked to |
