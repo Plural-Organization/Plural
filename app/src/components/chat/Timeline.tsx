@@ -1,12 +1,14 @@
 // The session's feed laid out like T3 Code's timeline (https://github.com/pingdotgg/t3code, MIT
 // License): the host's own turns right-aligned in a bubble, the agent's answers as open prose,
 // tool calls as compact work rows, and the room's people with their names.
+import { restoredFiles } from "~/lib/restore";
 import { segments, type Activity as Current, type FeedItem } from "@plural/client";
 import {
   AlertTriangleIcon,
   BookOpenIcon,
   CheckIcon,
   ChevronRightIcon,
+  FileClockIcon,
   FileDiffIcon,
   FileTextIcon,
   FoldVerticalIcon,
@@ -50,6 +52,12 @@ export interface Branching {
   pending: { promptId: string; retry: boolean } | null;
 }
 
+/** The host's way back for files: the prompts after which the agent changed some, and the asking about it. */
+export interface Restoring {
+  after: ReadonlySet<string>;
+  onRestore: (promptId: string) => void;
+}
+
 /** Editing your own prompt into a new version; null where you cannot (a guest of someone else's session). */
 export interface Editing {
   editingId: string | null;
@@ -72,6 +80,7 @@ export interface MessageExtras {
   openPictures: (pictures: FileRef[], index: number) => void;
   versionsOf: (promptId: string) => VersionStep | null;
   editing: Editing | null;
+  restoring: Restoring | null;
   /** Opens a document of the session in the canvas beside the chat. */
   openDoc: (id: string) => void;
   /** Answers a colleague's message: tags them and quotes it in the box; null where this person cannot write. */
@@ -143,12 +152,22 @@ export function roomAccounts(host: string | null): (participant: string) => stri
   return found;
 }
 
+const CHIP = "inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 align-middle text-xs leading-4 font-medium text-foreground/80 ring-1 ring-foreground/10 ring-inset";
+
 /** The command a message came from: a skill by its name, a plugin's command as typed. */
 export function CommandChip({ via, className }: { via: string; className?: string }) {
   const skill = via.startsWith("skill:") ? via.slice("skill:".length) : null;
+  if (via === "job") {
+    return (
+      <span title={t("A command it left running ended, nobody typed this")} className={cn(CHIP, className)}>
+        <SquareTerminalIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        {t("Finished in the background")}
+      </span>
+    );
+  }
   const Icon = skill === null ? SquareTerminalIcon : SparklesIcon;
   return (
-    <span title={skill === null ? `/${via}` : t("The {name} skill", { name: skill })} className={cn("inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 align-middle text-xs leading-4 font-medium text-foreground/80 ring-1 ring-foreground/10 ring-inset", className)}>
+    <span title={skill === null ? `/${via}` : t("The {name} skill", { name: skill })} className={cn(CHIP, className)}>
       <Icon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
       <span className={cn("min-w-0 truncate", skill === null && "font-mono text-[11px]")}>{skill ?? `/${via}`}</span>
     </span>
@@ -175,6 +194,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
   const bubble = useRef<HTMLDivElement>(null);
   const editing = mine && item.via == null ? (extras?.editing ?? null) : null;
   const pending = editing?.pending?.promptId === item.id ? editing.pending : null;
+  const canRestore = extras?.restoring?.after.has(item.id) === true;
   const text = item.full ?? item.text;
   const ids = files.filter((file) => !file.id.startsWith(`${item.id}:`)).map((file) => file.id);
   if (editing !== null && (editing.editingId === item.id || pending?.error)) {
@@ -252,7 +272,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
           <Spinner size="xs" />
           {t("Starting a new version…")}
         </p>
-      ) : branching !== null || editing !== null || (versions !== null && versions.total > 1) ? (
+      ) : branching !== null || canRestore || editing !== null || (versions !== null && versions.total > 1) ? (
         <PromptActions
           promptId={item.id}
           text={text}
@@ -260,6 +280,7 @@ const UserRow = memo(function UserRow({ item, mine, branching, extras }: { item:
           busy={branching?.pending?.promptId === item.id ? (branching.pending.retry ? "retry" : "branch") : null}
           locked={(branching?.pending ?? null) !== null || (editing?.pending ?? null) !== null || editing?.online === false}
           onBranch={branching?.onBranch ?? null}
+          onRestore={canRestore ? () => extras?.restoring?.onRestore(item.id) : null}
           onEdit={editing !== null ? () => editing.onStart(item.id) : null}
           versions={versions}
         />
@@ -760,6 +781,20 @@ const NoticeRow = memo(function NoticeRow({ item }: { item: Item<"notice"> }) {
   );
 });
 
+/** Files the host put back: which ones, and which stayed as they are. */
+const RestoredRow = memo(function RestoredRow({ item }: { item: Item<"notice"> }) {
+  const { restored, left } = restoredFiles(item.text);
+  return (
+    <div className="flex items-start gap-2 text-xs text-muted-foreground">
+      <FileClockIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0 wrap-break-word">
+        {restored.length > 0 ? <span className="block">{t("Files put back: {files}", { files: restored.join(", ") })}</span> : null}
+        {left.length > 0 ? <span className="block text-warning-foreground">{t("Left as they are, changed since: {files}", { files: left.join(", ") })}</span> : null}
+      </span>
+    </div>
+  );
+});
+
 /** How many tokens a compaction summarized, from its note ("120k tokens" live, "120000 tokens" in history). */
 export function compactedTokens(text: string): string | null {
   const found = /(\d[\d.,]*)(k|m)?\s*tokens/i.exec(text);
@@ -900,7 +935,7 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
       return <ChatRow key={item.id} item={item} onReply={extras?.reply ?? null} names={extras?.names} />;
     case "notice":
       if (extras?.hidden.has(item.id)) return null;
-      return item.code === "compacted" ? <CompactionRow key={item.id} item={item} /> : <NoticeRow key={item.id} item={item} />;
+      return item.code === "restored" ? <RestoredRow key={item.id} item={item} /> : item.code === "compacted" ? <CompactionRow key={item.id} item={item} /> : <NoticeRow key={item.id} item={item} />;
     case "briefing":
       return <CardRow key={item.id} anchor={item.id} title={item.update ? t("Briefing from {name} (update)", { name: item.from }) : t("Briefing from {name}", { name: item.from })} text={item.text} />;
     case "shown":
@@ -996,11 +1031,12 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
     if (item.kind === "user") lastPrompt = index;
   });
   const rows: ReactNode[] = [];
-  // The turn being folded: its prompt, its work so far, and the place its line goes.
-  let turn: { id: string; work: FeedItem[]; at: number } | null = null;
+  // The turn being folded: its prompt, its work so far, the place its line goes, and the place of
+  // its latest words, so what the room did after the answer stays below it.
+  let turn: { id: string; work: FeedItem[]; at: number; said: number } | null = null;
   const closeTurn = () => {
     if (turn === null) return;
-    const { id, work, at } = turn;
+    const { id, work, at, said } = turn;
     turn = null;
     if (work.some(isLive)) {
       rows[at] = openRows(work);
@@ -1016,7 +1052,7 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
     else rows[at] = wrap(`turn:${id}`, <TurnFold id={`turn:${id}`} steps={steps} unfolded={groups.isOpen(`turn:${id}`)} onUnfold={groups.toggle} rows={tools} render={folded} />);
     if (reply) {
       const made = row(reply, meId, tools, branching, extras);
-      if (made !== null) rows.push(wrap(`row:${reply.id}`, made));
+      if (made !== null) rows[said] = wrap(`row:${reply.id}`, made);
     }
   };
   // In the open turn, consecutive tool calls read as one block of work, tight together.
@@ -1040,14 +1076,16 @@ function TimelineView({ items, meId, activity, branching = null, extras = null, 
       const made = row(item, meId, tools, branching, extras);
       if (made !== null) rows.push(wrap(`row:${item.id}`, made));
       if (index < lastPrompt) {
-        turn = { id: item.id, work: [], at: rows.length };
+        turn = { id: item.id, work: [], at: rows.length, said: rows.length };
         rows.push(null);
       }
       return;
     }
     if (turn !== null) {
-      if (isAgentWork(item)) turn.work.push(item);
-      else {
+      if (isAgentWork(item)) {
+        turn.work.push(item);
+        if (item.kind === "assistant") turn.said = rows.push(null) - 1;
+      } else {
         const made = row(item, meId, tools, branching, extras);
         if (made !== null) rows.push(wrap(`row:${item.id}`, made));
       }

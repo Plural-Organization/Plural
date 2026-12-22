@@ -134,11 +134,13 @@ export interface CommandsSchema {
     | McpAdd
     | McpRemove
     | McpToggle
+    | FilesRestore
     | McpRestart
     | McpImport
     | AgentsCreate
     | AgentsRemove
     | AgentsToggle
+    | BackgroundStop
     | CommandRun
     | PluginsReload
     | PluginsCreate
@@ -587,6 +589,16 @@ export interface McpToggle {
   type?: "mcp.toggle";
 }
 /**
+ * Puts the files the agent changed back to how they were before a prompt.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "FilesRestore".
+ */
+export interface FilesRestore {
+  before_prompt_id: string;
+  type?: "files.restore";
+}
+/**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema
  * via the `definition` "McpRestart".
  */
@@ -630,6 +642,16 @@ export interface AgentsToggle {
   enabled: boolean;
   name: string;
   type?: "agents.toggle";
+}
+/**
+ * Stops a command the agent left running.
+ *
+ * This interface was referenced by `CommandsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundStop".
+ */
+export interface BackgroundStop {
+  id: string;
+  type?: "background.stop";
 }
 /**
  * This interface was referenced by `CommandsSchema`'s JSON-Schema

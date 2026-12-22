@@ -29,13 +29,28 @@ class EditArgs(Replacement):
 def replace(text: str, edit: Replacement) -> str:
     occurrences = text.count(edit.old)
     if occurrences == 0:
-        raise ToolError("old text was not found")
+        raise ToolError(f"old text was not found{_near(text, edit.old)}")
     if occurrences > 1 and not edit.replace_all:
         raise ToolError(
             f"old text matches {occurrences} times; add context to make it unique "
             "or set replace_all"
         )
     return text.replace(edit.old, edit.new, -1 if edit.replace_all else 1)
+
+
+def _near(text: str, old: str) -> str:
+    """Where the text is with other spaces: the usual miss, cheaper to say than to read again."""
+    wanted = [line.strip() for line in old.strip("\n").splitlines()]
+    lines = [line.strip() for line in text.splitlines()]
+    if not any(wanted):
+        return ""
+    for start in range(len(lines) - len(wanted) + 1):
+        if lines[start : start + len(wanted)] == wanted:
+            return (
+                f"; lines {start + 1}-{start + len(wanted)} differ from it only in indentation or "
+                "spaces at the ends: copy them as they are in the file"
+            )
+    return ""
 
 
 async def apply(ctx: ToolCtx, raw_path: str, edits: tuple[Replacement, ...]) -> ToolResult:
@@ -52,6 +67,7 @@ async def apply(ctx: ToolCtx, raw_path: str, edits: tuple[Replacement, ...]) -> 
                 prefix = f"edit {index}: " if len(edits) > 1 else ""
                 raise ToolError(f"{prefix}{error}; nothing was changed") from None
         written = after.encode()
+        await ctx.keep(path, data, written)
         await ctx.backend.write_file(path, written)
         ctx.stamps.record(path, written)
     diff = unified_diff(ctx.workspace.relative(path), before, after)

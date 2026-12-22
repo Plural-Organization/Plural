@@ -138,3 +138,11 @@ test("a message sent with a skill names the skill in a chip, not as a raw comman
   expect(html).toContain(">caveman<");
   expect(html).not.toContain("/skill:caveman");
 });
+
+test("files put back after an answer are told below it, also once the turn is folded", () => {
+  const restored: FeedItem = { kind: "notice", id: "n1", tone: "dim", text: "restored shop.py", code: "restored" };
+  const html = renderToStaticMarkup(<Timeline items={[prompt("a", "first"), said("b", "the answer"), restored, prompt("c", "second")]} meId="me" activity={null} />);
+  const places = ["first", "the answer", "shop.py", "second"].map((text) => html.indexOf(text));
+  expect(places).not.toContain(-1);
+  expect([...places].sort((x, y) => x - y)).toEqual(places);
+});

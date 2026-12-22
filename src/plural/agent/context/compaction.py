@@ -38,6 +38,8 @@ READS: Final = frozenset({"read"})
 CHANGES: Final = frozenset({"write", "edit", "multi_edit"})
 READ_FILES: Final = "read-files"
 MODIFIED_FILES: Final = "modified-files"
+# What goes on whatever the summary says of it: the steps left and the commands still running.
+STILL_OPEN: Final = "still-open"
 
 
 def extract_tagged(text: str, tag: str) -> str:
@@ -103,13 +105,16 @@ def _listed(text: str, name: str) -> list[str]:
 
 
 def _without_files(summary: str) -> str:
-    for name in (READ_FILES, MODIFIED_FILES):
+    for name in (READ_FILES, MODIFIED_FILES, STILL_OPEN):
         summary = re.sub(rf"\n*<{name}>\n.*?\n</{name}>", "", summary, flags=re.DOTALL)
     return summary.strip()
 
 
-def with_files(summary: str, history: Iterable[Message], previous: str | None) -> str:
-    """The summary followed by the files read and changed, the earlier summary's included."""
+def with_files(
+    summary: str, history: Iterable[Message], previous: str | None, still_open: str = ""
+) -> str:
+    """The summary followed by the files read and changed, the earlier summary's included, and by
+    what is still open now."""
     read = set(_listed(previous, READ_FILES)) if previous else set[str]()
     changed = set(_listed(previous, MODIFIED_FILES)) if previous else set[str]()
     for message in history:
@@ -128,6 +133,8 @@ def with_files(summary: str, history: Iterable[Message], previous: str | None) -
         for name, paths in ((READ_FILES, read - changed), (MODIFIED_FILES, changed))
         if paths
     ]
+    if still_open:
+        sections.append(f"<{STILL_OPEN}>\n{still_open}\n</{STILL_OPEN}>")
     return "\n\n".join([_without_files(summary), *sections])
 
 

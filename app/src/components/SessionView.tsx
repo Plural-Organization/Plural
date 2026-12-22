@@ -62,6 +62,11 @@ import { ChatModeBadge } from "./chat/ChatModeBadge";
 import { useDefaultChatMode } from "~/session/useDefaultChatMode";
 import { Critter, CrewStrip } from "./details/Crew";
 import { DetailsPanel, type DetailsTab } from "./details/DetailsPanel";
+import { StepsBar } from "./StepsBar";
+import { showsSteps } from "~/lib/steps";
+import { filesAfter, promptsBeforeChanges } from "~/lib/restore";
+import { RestoreDialog } from "./chat/RestoreDialog";
+import type { Restoring } from "./chat/Timeline";
 import { CanvasPane, type CanvasTab } from "./canvas/CanvasPane";
 import type { DiffTarget } from "./canvas/ChangesPane";
 import { DiscardDialog } from "./details/ChangesTab";
@@ -676,6 +681,10 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
     }, 30_000);
     return () => clearTimeout(timer);
   }, [editPending?.busy]);
+  // Putting files back: offered to the host on each message the agent changed files after.
+  const [restoreBefore, setRestoreBefore] = useState<string | null>(null);
+  const changedAfter = isHost && !running ? promptsBeforeChanges(feed.items).join(" ") : "";
+  const restoring = useMemo<Restoring | null>(() => (changedAfter === "" ? null : { after: new Set(changedAfter.split(" ")), onRestore: setRestoreBefore }), [changedAfter]);
   const extras = useMemo<MessageExtras>(
     () => ({
       filesOf,
@@ -686,6 +695,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
       openDoc,
       openPictures: (pictures, index) => setLightbox({ pictures, index }),
       versionsOf: versionStep,
+      restoring,
       editing: canEdit
         ? {
             editingId,
@@ -704,7 +714,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
           }
         : null,
     }),
-    [filesOf, hiddenNotes, versionStep, canEdit, editingId, editPending, running, state.run, connection, me?.role, mentionNames],
+    [filesOf, hiddenNotes, versionStep, restoring, canEdit, editingId, editPending, running, state.run, connection, me?.role, mentionNames],
   );
   const meter = contextMeter(state);
   const others = Object.values(state.participants).filter((person) => person.id !== projection.meId);
@@ -1214,6 +1224,7 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         </div>
       ) : null}
 
+      {!waiting && showsSteps(state.steps ?? [], state.run !== null) ? <StepsBar steps={state.steps ?? []} working={state.run !== null} /> : null}
       {empty || waiting || !prefs.crewStrip ? null : <CrewStrip items={feed.items} />}
       {empty || waiting ? null : composerView}
       {terminalRoom !== null && terminalUsed ? (
@@ -1294,6 +1305,14 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
         />
       ) : null}
       {changes !== null ? <DiscardDialog changes={changes} /> : null}
+      <RestoreDialog
+        files={restoreBefore === null ? null : filesAfter(feed.items, restoreBefore)}
+        onClose={() => setRestoreBefore(null)}
+        onRestore={() => {
+          if (restoreBefore !== null) send({ type: "files.restore", before_prompt_id: restoreBefore });
+          setRestoreBefore(null);
+        }}
+      />
       <Dialog open={isHost && handing !== null} onOpenChange={(open) => !open && setHanding(null)}>
         <DialogPopup className="max-w-sm">
           <DialogHeader>

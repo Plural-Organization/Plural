@@ -204,6 +204,11 @@ export type DelegationStatus = "waiting" | "working";
  * via the `definition` "SpanStatus".
  */
 export type SpanStatus = "running" | "ok" | "error" | "denied" | "cancelled";
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "StepState".
+ */
+export type StepState = "todo" | "doing" | "done";
 
 export interface EventsSchema {
   envelope: Envelope;
@@ -273,6 +278,9 @@ export interface EventsSchema {
     | ContextCompacted
     | ContextUsage
     | McpChanged
+    | StepsChanged
+    | FilesRestored
+    | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded
@@ -1214,6 +1222,59 @@ export interface McpServerView {
 }
 /**
  * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "StepsChanged".
+ */
+export interface StepsChanged {
+  steps: StepView[];
+  type: "steps.changed";
+}
+/**
+ * One step of what the agent is going to do (ADR 0049).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "StepView".
+ */
+export interface StepView {
+  state: "todo" | "doing" | "done";
+  /**
+   * A few words on what is done, in the language of the conversation.
+   */
+  text: string;
+}
+/**
+ * The host put the agent's files back to before a prompt (ADR 0050).
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "FilesRestored".
+ */
+export interface FilesRestored {
+  before_prompt_id: string;
+  left: string[];
+  restored: string[];
+  type: "files.restored";
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundChanged".
+ */
+export interface BackgroundChanged {
+  commands: BackgroundView[];
+  type: "background.changed";
+}
+/**
+ * A command that the agent left running.
+ *
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
+ * via the `definition` "BackgroundView".
+ */
+export interface BackgroundView {
+  about: string;
+  command: string;
+  id: string;
+  started_at: string;
+}
+/**
+ * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "UsageRecorded".
  */
 export interface UsageRecorded {
@@ -1705,6 +1766,7 @@ export interface SessionState {
   attachments: {
     [k: string]: AttachmentMeta;
   };
+  background: BackgroundView[];
   board: BoardView;
   briefing_requests: {
     [k: string]: BriefingRequestView;
@@ -1759,6 +1821,7 @@ export interface SessionState {
   queue: QueuedPrompt[];
   run: RunView | null;
   skills: SkillView[];
+  steps: StepView[];
   summary: string | null;
   transcript: TranscriptEntry[];
   trusted: string[];
@@ -1943,6 +2006,9 @@ export interface EventRecord {
     | ContextCompacted
     | ContextUsage
     | McpChanged
+    | StepsChanged
+    | FilesRestored
+    | BackgroundChanged
     | UsageRecorded
     | AgentsChanged
     | ToolsLoaded

@@ -60,6 +60,31 @@ async def test_edit_requires_unique_match(ctx: ToolCtx) -> None:
         await run(ctx, "edit", path="src/app.py", old="missing", new="x")
 
 
+async def test_a_miss_by_indentation_says_where_the_text_is(ctx: ToolCtx) -> None:
+    (ctx.workspace.root / "src" / "deep.py").write_text("def f():\n        if x:\n        go()\n")
+    with pytest.raises(ToolError, match="lines 2-3 differ from it only in indentation"):
+        await run(ctx, "edit", path="src/deep.py", old="    if x:\n    go()", new="go()")
+
+
+async def test_grep_shows_what_is_around_a_match_or_only_the_files(ctx: ToolCtx) -> None:
+    lines = [f"line {number}" for number in range(1, 21)]
+    lines[4] = lines[6] = lines[15] = "needle"
+    (ctx.workspace.root / "long.txt").write_text("\n".join(lines))
+    around = await run(ctx, "grep", pattern="needle", context=1)
+    assert around.splitlines() == [
+        "long.txt-4: line 4",
+        "long.txt:5: needle",
+        "long.txt-6: line 6",
+        "long.txt:7: needle",
+        "long.txt-8: line 8",
+        "--",
+        "long.txt-15: line 15",
+        "long.txt:16: needle",
+        "long.txt-17: line 17",
+    ]
+    assert await run(ctx, "grep", pattern="needle", files_only=True) == "long.txt (3)"
+
+
 async def test_edit_replace_all(ctx: ToolCtx) -> None:
     (ctx.workspace.root / "src" / "names.py").write_text("a = 1\nb = a\nc = a\n")
     with pytest.raises(ToolError, match="matches 3 times"):

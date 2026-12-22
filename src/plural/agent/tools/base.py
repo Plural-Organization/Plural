@@ -91,6 +91,10 @@ def _discard(_text: str) -> None:
     return None
 
 
+async def _forget(_path: Path, _before: bytes | None, _after: bytes) -> None:
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class ToolCtx:
     workspace: Workspace
@@ -99,6 +103,8 @@ class ToolCtx:
     stamps: FileStamps = field(default_factory=FileStamps)
     outputs: FullOutputs = field(default_factory=FullOutputs)
     emit: Callable[[str], None] = _discard
+    # Told of each file before it is written: what it holds, and what it will.
+    keep: Callable[[Path, bytes | None, bytes], Awaitable[None]] = _forget
     provenance: Provenance | None = None
     cancel: asyncio.Event | None = None
     # The span of the call being run, for a tool that does traced work of its own.

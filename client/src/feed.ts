@@ -454,6 +454,11 @@ export function absorb(feed: Feed, event: Event, projection: Projection): Feed {
     case "context.compacted":
       // Coded, so a screen can draw it as a quiet divider in the transcript rather than as a line of the answer.
       return withNotice(feed, "dim", `context compacted: ${shortTokens(event.tokens_before)} tokens summarized`, undefined, "compacted");
+    case "files.restored": {
+      // Coded, so a screen can say it in its own language; the names stand one to a line.
+      const text = [...event.restored.map((path) => `restored ${path}`), ...event.left.map((path) => `left ${path}`)].join("\n");
+      return withNotice(feed, "dim", text, undefined, "restored");
+    }
     case "attachment.added":
       return withNotice(feed, "dim", `${nameOf(event.attachment.owner_id)} attached ${event.attachment.name}`, undefined, ATTACHED_NOTICE);
     case "invite.created":

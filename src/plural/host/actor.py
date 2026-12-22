@@ -24,6 +24,7 @@ from plural.agent.providers.base import LlmImage
 from plural.agent.skills import SKILL_COMMAND, Package, SkillError, SkillLibrary, parse_package
 from plural.agent.subagents import AgentError, AgentLibrary, AgentSpec, agent_tools
 from plural.agent.tools.base import ToolError
+from plural.agent.tools.core.bash import Shells
 from plural.agent.tools.extra.board import AGENT_AUTHOR, BoardRefused
 from plural.agent.tools.extra.people import Helper
 from plural.core import (
@@ -70,6 +71,7 @@ from plural.host.briefing import BriefingService
 from plural.host.follow import Follower
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
+from plural.host.history import restored_note
 from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, account_of
 from plural.host.hub_admission import participant_id_of as hub_participant_id
 from plural.host.inbox import (
@@ -111,13 +113,16 @@ from plural.host.inbox import (
     Reconfigure,
     RelayStateChanged,
     RenewTokens,
+    ShellsChanged,
     SkillsReply,
     SkillsUpdated,
+    StepsShown,
     TypingExpired,
     WindowLearned,
 )
 from plural.host.inbox_text import item_text
 from plural.host.invites import WATCHING, InviteBook, RoomLink
+from plural.host.jobs import JOB, JOBS_IN_A_ROW, job_text, job_title
 from plural.host.ledger import ChangeLedger
 from plural.host.people_desk import InboxPeople, lent_run
 from plural.host.plugins import (
@@ -133,6 +138,7 @@ from plural.host.preview import PreviewProxy
 from plural.host.publisher import Publisher
 from plural.host.room_questions import PLURAL_PEER, RoomQuestions
 from plural.host.transport.base import Connection
+from plural.host.undo import FileUndo
 from plural.protocol.codec import ProtocolError, decode_command
 from plural.protocol.commands import (
     MAX_PROMPT_CHARS,
@@ -145,6 +151,7 @@ from plural.protocol.commands import (
     ApprovalRespond,
     ApproverSet,
     AttachmentFetch,
+    BackgroundStop,
     BoardClear,
     BoardDraw,
     BoardErase,
@@ -164,6 +171,7 @@ from plural.protocol.commands import (
     DelegationFinish,
     DelegationProgress,
     FileAttach,
+    FilesRestore,
     GuestAgentSet,
     HelperSet,
     HistoryGet,
@@ -221,6 +229,7 @@ from plural.protocol.events import (
     ApproverChanged,
     AttachmentAdded,
     AttachmentData,
+    BackgroundChanged,
     BoardCleared,
     BoardErased,
     BoardMoved,
@@ -241,6 +250,7 @@ from plural.protocol.events import (
     ErrorRaised,
     Event,
     EventRecord,
+    FilesRestored,
     GuestAgentChanged,
     HelperChanged,
     HostHandedOver,
@@ -289,6 +299,7 @@ from plural.protocol.events import (
     SessionWelcome,
     SkillsChanged,
     SkillsFound,
+    StepsChanged,
     ToolEnded,
     ToolOutput,
     ToolsLoaded,
@@ -336,6 +347,8 @@ from plural.protocol.models import (
     SkillScope,
     Span,
     SpanKind,
+    StepState,
+    StepView,
     Usage,
     UsageLine,
 )
@@ -473,6 +486,7 @@ class SessionActor:
         plugins: PluginHost | None = None,
         # Where sessions are kept, for forking this one; None on a host that cannot fork.
         data_dir: Path | None = None,
+        undo: FileUndo | None = None,
         confirm: Confirm | None = None,
         typing_ttl_s: float = 6.0,
         disconnect_grace_s: float = 5.0,
@@ -487,6 +501,7 @@ class SessionActor:
         idle_compact_at: int = 0,
         briefing: BriefingService | None = None,
         ledger: ChangeLedger | None = None,
+        shells: Shells | None = None,
         imported: BriefingImport | None = None,
         import_url: str | None = None,
         handover_desk: HandoverDesk | None = None,
@@ -507,9 +522,12 @@ class SessionActor:
         self._import_url = import_url
         self._briefing = briefing
         self._ledger = ledger
+        self._shells = shells
         # What the agent changed in the current run, for run_end hooks.
         self._run_changes: ChangeLedger | None = None
         self._hook_prompts: set[str] = set()
+        # How often its own commands may still wake the agent; none once a person stopped it.
+        self._job_wakes = JOBS_IN_A_ROW
         # Plugin status lines waiting for their one-a-second slot, and when each last changed.
         self._lines_waiting: dict[str, str] = {}
         self._lines_at: dict[str, float] = {}
@@ -594,6 +612,7 @@ class SessionActor:
         self._idle_timer: asyncio.TimerHandle | None = None
         self._idle_run: str | None = None
         self._timers: dict[str, asyncio.TimerHandle] = {}
+        self._undo = undo
 
     @property
     def state(self) -> SessionState:
@@ -766,6 +785,40 @@ class SessionActor:
             await asyncio.sleep(every_s)
             self._inbox.put(RenewTokens())
 
+    async def _sync_background(self) -> None:
+        commands = () if self._shells is None else self._shells.views()
+        if commands != self._state.background:
+            await self._emit(BackgroundChanged(commands=commands), actor_id=self._host.id)
+
+    async def _shells_ended(self) -> None:
+        """Wake the agent with what it left in the background, once it is free: a run that goes on
+        may read it by itself."""
+        if self._shells is None or self._state.run is not None or self._job_wakes == 0:
+            return
+        if self._desk is not None and self._desk.frozen:
+            return
+        if not self._shells.any_ended():
+            return
+        self._job_wakes -= 1
+        ended = self._shells.take_ended()
+        provenance = direct(self._host.id, self._host.role)
+        for item in ended:
+            if item.provenance is not None:
+                provenance = merge(provenance, item.provenance)
+        await self._accept(
+            self._host,
+            text=self._redactor.redact(job_text(ended, last=self._job_wakes == 0)),
+            delivery=Delivery.FOLLOW_UP,
+            attachments=(),
+            provenance=provenance,
+            via=JOB,
+            display=job_title(ended),
+        )
+
+    async def _show_steps(self, steps: tuple[StepView, ...]) -> None:
+        if steps != self._state.steps and not (self._desk is not None and self._desk.frozen):
+            await self._emit(StepsChanged(steps=steps), actor_id=self._host.id)
+
     async def _renew_tokens(self) -> None:
         """A token lives `token_ttl_s`; a connection outlives it, so each one here gets a fresh
         token in a second welcome, which every client takes as its token from then on."""
@@ -912,6 +965,11 @@ class SessionActor:
                 self._timers[approval.id] = asyncio.get_running_loop().call_later(
                     delay, self._inbox.put, ApprovalExpired(approval.id)
                 )
+            case ShellsChanged():
+                await self._sync_background()
+                await self._shells_ended()
+            case StepsShown(steps=steps):
+                await self._show_steps(steps)
             case HubSweep():
                 self._ask_hub()
             case RenewTokens():
@@ -1120,6 +1178,9 @@ class SessionActor:
                 if self._state.run is None:
                     raise Conflict("no active run")
                 self._agent.abort()
+            case BackgroundStop(id=key):
+                if self._shells is None or not await self._shells.stop(key):
+                    raise NotFound("that command has ended already")
             case SessionFork(title=title, before_prompt_id=before):
                 await self.fork(title=title, before_prompt_id=before, actor_id=participant.id)
             case ContextCompact():
@@ -1160,6 +1221,8 @@ class SessionActor:
                 await self._sync_agents(actor_id=participant.id)
             case AgentsCreate() | AgentsRemove():
                 await self._agents_command(command, actor_id=participant.id)
+            case FilesRestore(before_prompt_id=before):
+                await self._restore_files(before, actor_id=participant.id)
             case McpAdd() | McpRemove() | McpToggle() | McpRestart() | McpImport():
                 await self._mcp_command(command, actor_id=participant.id)
             case TraceGet(run_id=wanted, everything=everything):
@@ -2550,6 +2613,8 @@ class SessionActor:
             client_request_id=client_request_id,
         )
         await self._emit(accepted, actor_id=author.id)
+        if via != JOB:
+            self._job_wakes = JOBS_IN_A_ROW
         await self._set_typing(author.id, typing=False)
         body, images, unread = await self._with_attachments(
             text, attachments, documents=self._agent.sees_documents
@@ -2592,6 +2657,30 @@ class SessionActor:
             self._agent.follow_up(turn)
         else:
             self._agent.steer(turn)
+
+    async def _restore_files(self, before: str, *, actor_id: str) -> None:
+        if self._undo is None:
+            raise Conflict("this host keeps no earlier versions of files")
+        if self._state.run is not None or self._state.queue:
+            raise Conflict("stop the agent first: it may be changing these files now")
+        prompts = [
+            record.event.prompt_id
+            for record in await self._store.read()
+            if isinstance(record.event, PromptAccepted)
+        ]
+        if before not in prompts:
+            raise NotFound(f"no prompt {before} in this session")
+        undone = await self._undo.back_before(set(prompts[prompts.index(before) :]), before)
+        if not undone.restored and not undone.left:
+            raise Conflict("nothing to put back: no earlier versions of files are kept since then")
+        event = FilesRestored(
+            before_prompt_id=before,
+            restored=undone.restored,
+            left=undone.left,
+        )
+        if event.restored:
+            self._agent.tell(restored_note(event))
+        await self._emit(event, actor_id=actor_id)
 
     async def fork(
         self,
@@ -2673,6 +2762,9 @@ class SessionActor:
 
     async def _start_run(self, turn: UserTurn) -> None:
         run_id = self._ids.new("run_")
+        if all(step.state is StepState.DONE for step in self._state.steps):
+            # A list that is done says nothing of the next piece of work.
+            await self._show_steps(())
         if self._plugins is not None and self._plugins.hooks("run_end"):
             self._run_changes = ChangeLedger(self._plugins.workspace)
         await self._emit(RunStarted(run_id=run_id, prompt_id=turn.id, provenance=turn.provenance))
@@ -2826,8 +2918,14 @@ class SessionActor:
         if reason is RunEndReason.ABORTED:
             for turn in pending:
                 await self._emit(PromptDequeued(prompt_id=turn.id, reason=DequeueReason.DROPPED))
+            # Stopped by a person: what it left running does not start it again, also when a
+            # command ends only later.
+            self._job_wakes = 0
+            if self._shells is not None:
+                self._shells.take_ended()
             return
         if not pending:
+            await self._shells_ended()
             return
         first, *rest = pending
         await self._emit(PromptDequeued(prompt_id=first.id, reason=DequeueReason.DELIVERED))

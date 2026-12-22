@@ -421,6 +421,52 @@
       ],
       "type": "object"
     },
+    "BackgroundChanged": {
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/BackgroundView"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "background.changed",
+          "default": "background.changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "commands"
+      ],
+      "type": "object"
+    },
+    "BackgroundView": {
+      "description": "A command that the agent left running.",
+      "properties": {
+        "about": {
+          "default": "",
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "command",
+        "about",
+        "started_at"
+      ],
+      "type": "object"
+    },
     "BoardCleared": {
       "description": "The board lost every mark, or only the marks of author_id when it is set.",
       "properties": {
@@ -1632,6 +1678,7 @@
               "approver.changed": "#/$defs/ApproverChanged",
               "attachment.added": "#/$defs/AttachmentAdded",
               "attachment.data": "#/$defs/AttachmentData",
+              "background.changed": "#/$defs/BackgroundChanged",
               "board.cleared": "#/$defs/BoardCleared",
               "board.erased": "#/$defs/BoardErased",
               "board.moved": "#/$defs/BoardMoved",
@@ -1652,6 +1699,7 @@
               "delegation.finished": "#/$defs/DelegationFinished",
               "delegation.requested": "#/$defs/DelegationRequested",
               "error": "#/$defs/ErrorRaised",
+              "files.restored": "#/$defs/FilesRestored",
               "helper.changed": "#/$defs/HelperChanged",
               "host.handed_over": "#/$defs/HostHandedOver",
               "host.handover_accepted": "#/$defs/HostHandoverAccepted",
@@ -1711,6 +1759,7 @@
               "session.welcome": "#/$defs/SessionWelcome",
               "skills.changed": "#/$defs/SkillsChanged",
               "skills.found": "#/$defs/SkillsFound",
+              "steps.changed": "#/$defs/StepsChanged",
               "tool.ended": "#/$defs/ToolEnded",
               "tool.output": "#/$defs/ToolOutput",
               "tool.started": "#/$defs/ToolStarted",
@@ -1918,6 +1967,15 @@
               "$ref": "#/$defs/McpChanged"
             },
             {
+              "$ref": "#/$defs/StepsChanged"
+            },
+            {
+              "$ref": "#/$defs/FilesRestored"
+            },
+            {
+              "$ref": "#/$defs/BackgroundChanged"
+            },
+            {
               "$ref": "#/$defs/UsageRecorded"
             },
             {
@@ -2026,6 +2084,39 @@
         "ts",
         "actor_id",
         "event"
+      ],
+      "type": "object"
+    },
+    "FilesRestored": {
+      "description": "The host put the agent's files back to before a prompt (ADR 0050).",
+      "properties": {
+        "before_prompt_id": {
+          "type": "string"
+        },
+        "left": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "restored": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "files.restored",
+          "default": "files.restored",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "before_prompt_id",
+        "restored",
+        "left"
       ],
       "type": "object"
     },
@@ -4158,6 +4249,13 @@
           },
           "type": "object"
         },
+        "background": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BackgroundView"
+          },
+          "type": "array"
+        },
         "board": {
           "$ref": "#/$defs/BoardView"
         },
@@ -4355,6 +4453,13 @@
           },
           "type": "array"
         },
+        "steps": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StepView"
+          },
+          "type": "array"
+        },
         "summary": {
           "anyOf": [
             {
@@ -4419,6 +4524,8 @@
         "mcp",
         "usage",
         "agents",
+        "steps",
+        "background",
         "loaded_tools",
         "plugins",
         "commands",
@@ -4761,6 +4868,54 @@
         "cancelled"
       ],
       "type": "string"
+    },
+    "StepState": {
+      "enum": [
+        "todo",
+        "doing",
+        "done"
+      ],
+      "type": "string"
+    },
+    "StepView": {
+      "description": "One step of what the agent is going to do (ADR 0049).",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/StepState",
+          "default": "todo"
+        },
+        "text": {
+          "description": "A few words on what is done, in the language of the conversation.",
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "state"
+      ],
+      "type": "object"
+    },
+    "StepsChanged": {
+      "properties": {
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/StepView"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "steps.changed",
+          "default": "steps.changed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "steps"
+      ],
+      "type": "object"
     },
     "TextSelection": {
       "description": "Text someone has selected, as offsets into the text of one item on screen.\n\nThe anchor names the item (a feed entry or a canvas document); every client lays\nout the same items, so the offsets point at the same words for everyone.",
@@ -5188,6 +5343,7 @@
           "approver.changed": "#/$defs/ApproverChanged",
           "attachment.added": "#/$defs/AttachmentAdded",
           "attachment.data": "#/$defs/AttachmentData",
+          "background.changed": "#/$defs/BackgroundChanged",
           "board.cleared": "#/$defs/BoardCleared",
           "board.erased": "#/$defs/BoardErased",
           "board.moved": "#/$defs/BoardMoved",
@@ -5208,6 +5364,7 @@
           "delegation.finished": "#/$defs/DelegationFinished",
           "delegation.requested": "#/$defs/DelegationRequested",
           "error": "#/$defs/ErrorRaised",
+          "files.restored": "#/$defs/FilesRestored",
           "helper.changed": "#/$defs/HelperChanged",
           "host.handed_over": "#/$defs/HostHandedOver",
           "host.handover_accepted": "#/$defs/HostHandoverAccepted",
@@ -5267,6 +5424,7 @@
           "session.welcome": "#/$defs/SessionWelcome",
           "skills.changed": "#/$defs/SkillsChanged",
           "skills.found": "#/$defs/SkillsFound",
+          "steps.changed": "#/$defs/StepsChanged",
           "tool.ended": "#/$defs/ToolEnded",
           "tool.output": "#/$defs/ToolOutput",
           "tool.started": "#/$defs/ToolStarted",
@@ -5472,6 +5630,15 @@
         },
         {
           "$ref": "#/$defs/McpChanged"
+        },
+        {
+          "$ref": "#/$defs/StepsChanged"
+        },
+        {
+          "$ref": "#/$defs/FilesRestored"
+        },
+        {
+          "$ref": "#/$defs/BackgroundChanged"
         },
         {
           "$ref": "#/$defs/UsageRecorded"

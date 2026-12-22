@@ -8,6 +8,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
+from plural.storage.checkpoints import drop_checkpoints
 from plural.storage.session_lock import SessionLock
 
 ROOM_ID: Final = re.compile(r"^r_[0-9A-Za-z_-]{4,64}$")
@@ -186,6 +187,7 @@ def delete_session(data_dir: Path, room: str) -> bool:
         lock.release()
     with suppress(FileNotFoundError):
         path.with_suffix(".lock").unlink()
+    drop_checkpoints(data_dir, room)
     return removed
 
 
