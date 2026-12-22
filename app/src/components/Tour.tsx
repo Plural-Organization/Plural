@@ -5,7 +5,9 @@ import { ArrowLeftIcon, ArrowRightIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { t } from "~/i18n";
-import { clip, place, SHORTCUTS, type Box, type TourStep } from "~/lib/tour";
+import { clip, KEYS, place, type Box, type TourStep } from "~/lib/tour";
+import { SHORTCUTS } from "~/lib/shortcuts";
+import { useShortcutKeys } from "~/state/shortcuts";
 import { LogoMark } from "./LogoMark";
 import { Button } from "./ui/button";
 
@@ -42,6 +44,7 @@ const same = (a: Box | null, b: Box | null) => a === b || (a !== null && b !== n
 const two = (value: number) => String(value).padStart(2, "0");
 
 export function Tour({ steps, onClose }: { steps: TourStep[]; onClose: (how: "done" | "skipped") => void }) {
+  const keys = useShortcutKeys();
   const [index, setIndex] = useState(0);
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [box, setBox] = useState<Box | null>(null);
@@ -148,10 +151,10 @@ export function Tour({ steps, onClose }: { steps: TourStep[]; onClose: (how: "do
           <p className="mt-1 text-sm leading-relaxed text-pretty text-muted-foreground">{t(step.body)}</p>
           {last ? (
             <ul className="mt-4 grid grid-cols-2 gap-1.5">
-              {SHORTCUTS.map((shortcut) => (
-                <li key={shortcut.keys} className="flex items-center gap-2 rounded-lg bg-foreground/[0.04] px-2.5 py-1.5 text-xs">
-                  <kbd className="rounded-md border bg-background px-1.5 py-0.5 font-sans text-2xs text-foreground">{shortcut.keys}</kbd>
-                  <span className="min-w-0 truncate text-muted-foreground">{t(shortcut.label)}</span>
+              {KEYS.filter((action) => keys(action)).map((action) => (
+                <li key={action} className="flex items-center gap-2 rounded-lg bg-foreground/[0.04] px-2.5 py-1.5 text-xs">
+                  <kbd className="rounded-md border bg-background px-1.5 py-0.5 font-sans text-2xs text-foreground">{keys(action)}</kbd>
+                  <span className="min-w-0 truncate text-muted-foreground">{t(SHORTCUTS[action].label)}</span>
                 </li>
               ))}
             </ul>

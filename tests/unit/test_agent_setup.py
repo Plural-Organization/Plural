@@ -431,3 +431,13 @@ def test_a_kept_key_goes_only_to_the_address_it_was_used_with(tmp_path: Path) ->
     setup.use(elsewhere)
     with pytest.raises(AgentSetupError, match="typed again"):
         setup.config(first)
+
+
+def test_an_effort_is_kept_and_sent_only_where_the_provider_takes_it(tmp_path: Path) -> None:
+    setup = AgentSetup(tmp_path, environ={})
+    choice = Choice(preset="codex_cli", model="gpt-6.1-sol", effort="xhigh")
+    setup.use(choice)
+    assert setup.current() == choice
+    assert setup.config(choice).effort == "xhigh"
+    assert "effort" not in Choice(preset="codex_cli").stored()
+    assert setup.config(Choice(preset="gemini_cli", effort="high")).effort is None

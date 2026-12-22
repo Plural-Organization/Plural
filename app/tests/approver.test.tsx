@@ -50,9 +50,12 @@ test("an approver is not asked about their own prompt or about a folder outside 
   expect(html).not.toContain("outside the session");
 });
 
-test("a guest nobody named sees no calls to answer, and the host sees every one", () => {
+test("a guest nobody named sees no calls to answer, and the host sees them one at a time", () => {
   expect(render({})).not.toContain("The agent wants to run");
-  expect(render({ isHost: true }).match(/The agent wants to run/g)).toHaveLength(2);
+  const host = render({ isHost: true });
+  expect(host.match(/The agent wants to run/g)).toHaveLength(1);
+  // The rest wait behind it, counted: two calls and the other request in this state.
+  expect(host).toContain("1 of 3");
 });
 
 test("the host sees who it waits for, and may take the offer back until they say yes", () => {

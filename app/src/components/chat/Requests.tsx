@@ -4,7 +4,7 @@
 import { t, tx } from "~/i18n";
 import { approvalChoices, approverRequests, inboxRequests, questionsFor, participantName, type ApprovalDecision, type ApprovalView, type Command, type InboxRequest, type PluginAsked, type ProposalView, type SessionState } from "@plural/client";
 import { DoorOpenIcon, NetworkIcon, FileQuestionIcon, FolderOpenIcon, HandIcon, MessageSquareQuoteIcon, ShieldAlertIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
@@ -20,9 +20,13 @@ function timeLeft(timeoutAt: string, now: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+// How many requests wait in all, when only the first one is shown. Each card reads it to say "1 of N".
+const Waiting = createContext(0);
+
 /** One thing that waits for an answer: what is asked, why, what it touches, then the answers at
  * the end of the card with the one that goes ahead last. */
 function Card({ icon, tone = "neutral", title, detail, actions, children }: { icon: ReactNode; tone?: "neutral" | "warning"; title: ReactNode; detail?: ReactNode; actions: ReactNode; children?: ReactNode }) {
+  const waiting = useContext(Waiting);
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root density="spacious" className="ask-banner">
@@ -35,6 +39,7 @@ function Card({ icon, tone = "neutral", title, detail, actions, children }: { ic
               <div className="text-sm leading-snug text-pretty text-foreground">{title}</div>
               {detail ? <div className="text-xs leading-relaxed text-muted-foreground">{detail}</div> : null}
             </div>
+            {waiting > 1 ? <span className="shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs text-muted-foreground tabular-nums">{t("1 of {n}", { n: waiting })}</span> : null}
           </div>
           {children ? <div className="flex min-w-0 flex-col gap-2 ps-7.5">{children}</div> : null}
           <div className="flex flex-wrap items-center justify-end gap-1.5">{actions}</div>
@@ -281,9 +286,13 @@ export function Requests({ state, isHost, approver = false, meId = null, asks, s
       {asks.map((ask) => (
         <Ask key={ask.ask_id} ask={ask} answer={answer} />
       ))}
-      {requests.map((request) => (
-        <Request key={`${request.kind}:${request.id}`} request={request} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
-      ))}
+      {/* Only the first request, the one the keys answer: a run of parallel tool calls would otherwise
+          stack a card each and push the composer off the screen. The next one rises in its place. */}
+      {requests.length > 0 ? (
+        <Waiting.Provider value={requests.length}>
+          <Request key={`${requests[0].kind}:${requests[0].id}`} request={requests[0]} state={state} now={now} approver={approver} send={send} onEdit={onEdit} />
+        </Waiting.Provider>
+      ) : null}
     </>
   );
 }

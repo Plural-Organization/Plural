@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import ClassVar
 
-from plural.agent.providers.base import LlmEvent, LlmRequest, ProviderError
+from plural.agent.providers.base import Effort, LlmEvent, LlmRequest, ProviderError
 from plural.agent.providers.cli.launch import CannotStart, command
 from plural.agent.providers.preset import CliAdapter, Preset
 from plural.security.programs import find
@@ -35,8 +35,17 @@ class CliProvider(ABC):
     image_limit: ClassVar[int | None] = None
     # The model reads an attached PDF itself. When not, it is told only that one was attached.
     supports_documents: ClassVar[bool] = False
+    # How hard the model can be told to think; none when the CLI has no such choice.
+    efforts: ClassVar[tuple[Effort, ...]] = ()
 
-    def __init__(self, *, model: str = "", workspace: Path, cli: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        model: str = "",
+        workspace: Path,
+        cli: str | None = None,
+        effort: Effort | None = None,
+    ) -> None:
         path = cli or find(self.binary)
         if path is None:
             raise ProviderError(
@@ -50,6 +59,7 @@ class CliProvider(ABC):
             raise ProviderError(f"{self.label} cannot be started: {error}") from error
         self._model = model or (self.models[0] if self.models else "")
         self._workspace = workspace
+        self._effort = effort if effort in self.efforts else None
 
     @abstractmethod
     def stream(self, request: LlmRequest, *, cancel: asyncio.Event) -> AsyncIterator[LlmEvent]:
@@ -64,4 +74,5 @@ class CliProvider(ABC):
             models=cls.models,
             hint=cls.hint or f"Uses the installed {cls.label} and its own sign-in ({cls.login})",
             connection="oauth",
+            efforts=cls.efforts,
         )

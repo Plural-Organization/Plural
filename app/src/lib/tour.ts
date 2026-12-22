@@ -26,12 +26,7 @@ export const TOUR: TourStep[] = [
 ];
 
 /** Keys worth knowing, on the last step. */
-export const SHORTCUTS: { keys: string; label: string }[] = [
-  { keys: "⌘N", label: "New session" },
-  { keys: "⌘K", label: "Search" },
-  { keys: "⌘B", label: "Show or hide the sidebar" },
-  { keys: "⌘⇧M", label: "Mission control" },
-];
+export const KEYS = ["new-session", "search", "sidebar", "mission"] as const;
 
 export interface Box {
   top: number;

@@ -31,6 +31,7 @@ import { pluginHints, skillHints } from "~/lib/commands";
 import { BRIEFING_CHOICES } from "~/lib/roomSettings";
 import { atStart } from "~/lib/startOfRoom";
 import { cn, sentenceCase } from "~/lib/utils";
+import { useShortcutKeys, useShortcuts } from "~/state/shortcuts";
 import { usePhone, usePhoneBack } from "~/lib/device";
 import { daemon, shell, folderName, type Hosted } from "~/platform";
 import { TakeOverDialog } from "./TakeOverDialog";
@@ -752,22 +753,13 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, []);
   // The header's toggles from the keyboard, in the session on screen only (hidden ones stay mounted).
   const root = useRef<HTMLDivElement>(null);
-  const keys = useRef({ toggleCanvas, showDetails, details, canPreview: state.preview !== null || isHost });
-  keys.current = { toggleCanvas, showDetails, details, canPreview: state.preview !== null || isHost };
-  useEffect(() => {
-    const down = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || root.current?.offsetParent == null) return;
-      const key = event.key.toLowerCase();
-      const now = keys.current;
-      if (event.shiftKey && key === "b") now.toggleCanvas("board");
-      else if (event.shiftKey && key === "p" && now.canPreview) now.toggleCanvas("preview");
-      else if (!event.shiftKey && key === "i") now.showDetails(now.details === null ? "people" : null);
-      else return;
-      event.preventDefault();
-    };
-    window.addEventListener("keydown", down);
-    return () => window.removeEventListener("keydown", down);
-  }, []);
+  const onScreen = () => root.current?.offsetParent != null;
+  const shortcut = useShortcutKeys();
+  useShortcuts({
+    board: () => onScreen() && toggleCanvas("board"),
+    preview: () => onScreen() && (state.preview !== null || isHost) && toggleCanvas("preview"),
+    details: () => onScreen() && showDetails(details === null ? "people" : null),
+  });
 
   const requests = waitingRequests(state, isHost, approver, projection.meId);
   const questioned = questionsFor(state, projection.meId).length > 0 || session.asks.length > 0;
@@ -966,19 +958,19 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
             </Menu>
           ) : null}
           {state.preview || isHost ? (
-            <Tip label={state.preview ? t("Show the site the host shares") : t("Preview a site running on this computer")} keys="⌘⇧P">
+            <Tip label={state.preview ? t("Show the site the host shares") : t("Preview a site running on this computer")} keys={shortcut("preview")}>
               <Button size="icon-sm" variant="ghost" className={cn(canvas === "preview" && "bg-accent text-foreground")} aria-label={t("Preview")} aria-pressed={canvas === "preview"} onClick={() => toggleCanvas("preview")}>
                 <AppWindowIcon />
                 {state.preview ? <span className="absolute end-1 top-1 size-1.5 rounded-full bg-success ring-2 ring-background" aria-hidden /> : null}
               </Button>
             </Tip>
           ) : null}
-          <Tip label={state.board.open ? t("Board") : t("Open the board")} keys="⌘⇧B">
+          <Tip label={state.board.open ? t("Board") : t("Open the board")} keys={shortcut("board")}>
             <Button size="icon-sm" variant="ghost" className={cn(canvas === "board" && "bg-accent text-foreground")} aria-label={t("Board")} aria-pressed={canvas === "board"} onClick={() => toggleCanvas("board")}>
               <PenToolIcon />
             </Button>
           </Tip>
-          <Tip label={t("Session details")} keys="⌘I">
+          <Tip label={t("Session details")} keys={shortcut("details")}>
             <Button size="icon-sm" variant="ghost" className={cn(details !== null && "bg-accent text-foreground")} aria-label={t("Session details")} aria-pressed={details !== null} onClick={() => showDetails(details === null ? "people" : null)}>
               <PanelRightIcon />
             </Button>

@@ -9,6 +9,7 @@ import { t } from "~/i18n";
 import { ChevronRightIcon, DoorOpenIcon, EllipsisIcon, FolderIcon, PowerIcon, Trash2Icon, FolderPlusIcon, PlusIcon, SquarePenIcon, GitBranchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
+import { useShortcutKeys } from "~/state/shortcuts";
 import { shell, ago, folderName } from "~/platform";
 import { LogoMark } from "./LogoMark";
 import { NAV_LABEL, NAV_ROW, SidebarActions, type InboxEntry, type Mission } from "./SidebarActions";
@@ -66,6 +67,7 @@ interface AppSidebarProps {
 
 
 export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onClone, onNewSession, onOpen, onStop, onDelete, joined, onJoin, onOpenJoined, onLeave, mission, inbox, loading = false, pending = null }: AppSidebarProps) {
+  const keys = useShortcutKeys();
   const prefs = usePreferences();
   const SHOWN = prefs.perProject;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -110,7 +112,7 @@ export function AppSidebar({ projects, active, width, onWidth, onOpenFolder, onC
           >
             <SquarePenIcon className="size-5" />
             <span className={NAV_LABEL}>{t("New session")}</span>
-            <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">⌘N</kbd>
+            <kbd className="ms-auto font-sans text-2xs text-sidebar-muted-foreground phone:hidden">{keys("new-session")}</kbd>
           </button>
         ) : null}
         <SidebarActions onJoin={onJoin} mission={mission} inbox={inbox} />

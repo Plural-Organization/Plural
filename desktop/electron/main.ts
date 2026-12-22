@@ -9,6 +9,7 @@ import { sendTrusted } from "@plural/engine/daemon-forward";
 import { StartedHere } from "./rooms";
 import { engine, Login, logout, run } from "./services";
 import { isSignInUrl, opensOnRequest } from "./links";
+import { accelerators, savedKeys, saveKeys } from "./shortcuts";
 import { PluralTray, type TrayAction, type TrayPayload } from "./tray";
 import { transcribe, voiceStatus } from "./voice";
 import { execFile, spawn } from "node:child_process";
@@ -113,8 +114,28 @@ const canOpenAtLogin = app.isPackaged && (process.platform === "darwin" || proce
 let main: BrowserWindow | null = null;
 let tray: PluralTray | null = null;
 let analytics: Analytics | null = null;
-// The quick prompt's global shortcut; PLURAL_QUICK_SHORTCUT picks another, "off" turns it off.
-const QUICK = process.env["PLURAL_QUICK_SHORTCUT"] === "off" ? null : process.env["PLURAL_QUICK_SHORTCUT"] || "Alt+Space";
+// PLURAL_QUICK_SHORTCUT picks the quick prompt's global shortcut over the one in Settings; "off" turns it off.
+const QUICK_ENV = process.env["PLURAL_QUICK_SHORTCUT"] || null;
+let keys = accelerators(null);
+let globalQuick: string | null = null;
+const keysFile = () => join(app.getPath("userData"), "shortcuts.json");
+const quickKeys = () => (QUICK_ENV === null ? keys["quick-prompt"] : QUICK_ENV === "off" ? null : QUICK_ENV);
+
+/** Has the system open the quick prompt on its keys, from any app; false when it would not. */
+function registerQuick(): boolean {
+  const wanted = quickKeys();
+  if (wanted === globalQuick) return true;
+  if (globalQuick !== null) globalShortcut.unregister(globalQuick);
+  globalQuick = null;
+  if (wanted === null) return true;
+  try {
+    if (globalShortcut.register(wanted, () => toPage("quick-prompt"))) globalQuick = wanted;
+  } catch {
+    // Not a shortcut Electron knows (PLURAL_QUICK_SHORTCUT is taken as it is).
+  }
+  if (globalQuick === null) console.warn(`could not register ${wanted} for the quick prompt`);
+  return globalQuick !== null;
+}
 
 /** Brings the window to the front, making it again when it was closed. */
 function showMain(): BrowserWindow {
@@ -223,17 +244,19 @@ function createWindow(): BrowserWindow {
 }
 
 function menu(): void {
+  const key = (accelerator: string | null) => (accelerator === null ? {} : { accelerator });
+  const quick = quickKeys();
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
     {
       label: "File",
       submenu: [
-        { label: "New Session…", accelerator: "CmdOrCtrl+N", click: () => main?.webContents.send("plural:menu", "new-session") },
-        { label: "Join a Session…", accelerator: "CmdOrCtrl+J", click: () => main?.webContents.send("plural:menu", "join-session") },
+        { label: "New Session…", ...key(keys["new-session"]), click: () => main?.webContents.send("plural:menu", "new-session") },
+        { label: "Join a Session…", ...key(keys["join-session"]), click: () => main?.webContents.send("plural:menu", "join-session") },
         ...(canUpdate ? [{ label: "Check for Updates…", click: () => void updateFromMenu() }] : []),
         { type: "separator" },
-        { label: "Mission Control", accelerator: "CmdOrCtrl+Shift+M", click: () => main?.webContents.send("plural:menu", "mission") },
-        { label: "Quick Prompt…", ...(QUICK ? { accelerator: QUICK, registerAccelerator: false } : {}), click: () => toPage("quick-prompt") },
+        { label: "Mission Control", ...key(keys.mission), click: () => main?.webContents.send("plural:menu", "mission") },
+        { label: "Quick Prompt…", ...(quick === null ? {} : { accelerator: quick, registerAccelerator: false }), click: () => toPage("quick-prompt") },
         ...(canOpenAtLogin
           ? [
               {
@@ -254,6 +277,22 @@ function menu(): void {
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
+
+// The shortcuts as Settings has them; `recording` lets the system-wide one go while new keys are pressed there.
+ipcMain.handle("plural:shortcuts", (event, chosen: unknown, recording: unknown) => {
+  event.sender.setIgnoreMenuShortcuts(recording === true);
+  if (recording === true) {
+    if (globalQuick !== null) globalShortcut.unregister(globalQuick);
+    globalQuick = null;
+    return "on";
+  }
+  keys = accelerators(chosen);
+  saveKeys(keysFile(), chosen);
+  menu();
+  tray?.setKeys(quickKeys(), keys.mission);
+  const registered = registerQuick();
+  return QUICK_ENV !== null ? "env" : registered ? "on" : "taken";
+});
 
 // What waits for the person, for the menu bar icon.
 ipcMain.on("plural:tray", (_event, payload: unknown) => {
@@ -503,6 +542,7 @@ app.whenReady().then(async () => {
   const devIcon = join(__dirname, "..", "build", "icon.png");
   if (!app.isPackaged && process.platform === "darwin" && existsSync(devIcon)) app.dock?.setIcon(devIcon);
   analytics = new Analytics(join(app.getPath("userData"), "analytics.json"), app.getVersion(), analyticsAllowed(app.isPackaged), { os: process.platform, arch: process.arch });
+  keys = accelerators(savedKeys(keysFile()));
   menu();
   if (usesBundledHost) await replaceOldEngine().catch((error) => console.warn(`could not check the running engine: ${error instanceof Error ? error.message : String(error)}`));
   // Started at login, the app only brings the engine up for the web page and waits in the menu bar:
@@ -523,9 +563,9 @@ app.whenReady().then(async () => {
     },
     () => void showMain(),
     () => app.quit(),
-    QUICK,
   );
-  if (QUICK && !globalShortcut.register(QUICK, () => toPage("quick-prompt"))) console.warn(`could not register ${QUICK} for the quick prompt`);
+  tray.setKeys(quickKeys(), keys.mission);
+  registerQuick();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) main = createWindow();
   });

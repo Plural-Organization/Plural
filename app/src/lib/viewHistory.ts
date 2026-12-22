@@ -1,6 +1,6 @@
 // Where one has been in the app, for the back and forward arrows. A place is what the main area shows,
 // under which organization. A phone has its own way back (device.ts) and no arrows.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Section } from "~/components/setup/Settings";
 
 export type Place = { org: string | null } & (
@@ -45,14 +45,6 @@ export function move(trail: Trail, by: 1 | -1, reachable: (place: Place) => bool
   return null;
 }
 
-/** ⌘[ and ⌘] (Ctrl elsewhere): by the character typed, or by the key's place in a layout that types another there. */
-export function arrowKey(event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): 1 | -1 | null {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return null;
-  if (event.key === "[") return -1;
-  if (event.key === "]") return 1;
-  return event.code === "BracketLeft" ? -1 : event.code === "BracketRight" ? 1 : null;
-}
-
 /** `place` is null while the screen is on its way somewhere, so the way there is not recorded. */
 export function useViewHistory(place: Place | null, reachable: (place: Place) => boolean, show: (place: Place) => void) {
   const [trail, setTrail] = useState(NOWHERE);
@@ -68,19 +60,5 @@ export function useViewHistory(place: Place | null, reachable: (place: Place) =>
   };
   const back = () => go(behind);
   const forward = () => go(ahead);
-  const keys = useRef({ back, forward });
-  keys.current = { back, forward };
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      // An editor that uses these keys has already taken them.
-      const by = event.defaultPrevented ? null : arrowKey(event);
-      if (by === null) return;
-      event.preventDefault();
-      if (by === -1) keys.current.back();
-      else keys.current.forward();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
   return { back, forward, canBack: behind !== null, canForward: ahead !== null };
 }

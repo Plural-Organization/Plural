@@ -55,7 +55,7 @@ def test_the_provider_follows_the_keys_in_the_environment() -> None:
 
 def test_the_agent_label_says_what_answers() -> None:
     assert HostSettings(provider="fake").agent_label({}) == "demo agent (scripted)"
-    assert HostSettings(provider="anthropic").agent_label({}) == "anthropic · claude-opus-5-5"
+    assert HostSettings(provider="anthropic").agent_label({}) == "anthropic · claude-opus-5-6"
     assert HostSettings(provider="openai", model="gpt-5").agent_label({}) == "openai · gpt-5"
     local = HostSettings(provider="openai", model="qwen3:4b", base_url="http://localhost:11434/v1")
     assert local.agent_label({}) == "openai · qwen3:4b · local"

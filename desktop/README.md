@@ -84,7 +84,7 @@ Every session this app hosts or joined, on one screen. Each card says what the a
 
 ### Quick prompt
 
-`⌥Space` opens a prompt box from anywhere on the Mac. Type, pick the session, press Enter.
+`⌥Space` opens a prompt box from anywhere on the computer. Type, pick the session, press Enter.
 
 ![The quick prompt over mission control, with two sessions to send to](docs/images/quick-prompt.png)
 
@@ -199,14 +199,14 @@ English, Russian (Русский), Kazakh (Қазақша) and Chinese (中文).
 
 ## Keyboard shortcuts
 
-On Windows and Linux, `⌘` is `Ctrl`.
+On Windows and Linux, `⌘` is `Ctrl` and `⌥` is `Alt`. Settings, Shortcuts gives other keys to the first ones here: the quick prompt, search (`⌘K`), a new session, joining, mission control, back and forward (`⌘[` `⌘]`), the sidebar, session details, the board, the preview and the microphone.
 
 | Shortcut | Where | What it does |
 | --- | --- | --- |
 | `⌘N` | Anywhere | New session in the most recent project (or pick a folder) |
 | `⌘J` | Anywhere | Join a session with a link |
 | `⌘⇧M` | Anywhere | Show or hide mission control |
-| `⌥Space` | Anywhere on the Mac | Quick prompt. `PLURAL_QUICK_SHORTCUT` picks another accelerator, `off` turns it off |
+| `⌥Space` | Any app | Quick prompt. `PLURAL_QUICK_SHORTCUT` picks another accelerator over the one in Settings, `off` turns it off |
 | `⌘B` | Anywhere | Show or hide the sidebar |
 | `⌥↑` `⌥↓` | Anywhere | Previous or next channel, discussion, session or message in the sidebar; it opens when you let go, `Esc` cancels |
 | `⇧↑` `⇧↓` | Outside a field with text | The same |

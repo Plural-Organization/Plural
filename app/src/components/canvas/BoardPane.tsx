@@ -33,7 +33,8 @@ import { colorFor } from "~/lib/colors";
 import { Popover } from "@base-ui/react/popover";
 import { BrushCleaningIcon, ChevronDownIcon, MinusIcon, PlusIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { t } from "~/i18n";
-import { cn } from "~/lib/utils";
+import { keysText } from "~/lib/shortcuts";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { isDark, useAppearance } from "~/state/appearance";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -910,7 +911,7 @@ export function BoardPane(props: BoardProps) {
                 </Popover.Portal>
               </Popover.Root>
             )}
-            <Tip label={t("Undo your last mark")} keys="⌘Z">
+            <Tip label={t("Undo your last mark")} keys={keysText("Mod+Z", isMacPlatform())}>
               <button type="button" className={iconButton(false)} onClick={undo} disabled={mine.length === 0} aria-label={t("Undo")}>
                 <Undo2Icon className="size-3.5" />
               </button>

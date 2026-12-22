@@ -26,6 +26,7 @@ import { createContext, memo, use, useCallback, useMemo, useEffect, useId, useRe
 import { cn } from "~/lib/utils";
 import { Spinner } from "../ui/spinner";
 import { Markdown } from "./Markdown";
+import { useSmoothText } from "./smoothText";
 import { DocCard, OpenDoc } from "./DocCard";
 import { docTitle, isDocument, lineCount, toolDoc } from "~/lib/canvas";
 import { CONTEXT_TOOLS, toolKind, workSummary } from "~/lib/work";
@@ -867,6 +868,12 @@ const SubAgentRow = memo(function SubAgentRow({ item }: { item: Item<"tool"> }) 
   );
 });
 
+/** A reply as it is written: revealed at an even pace instead of in the bursts it arrives in. */
+function ReplyText({ id, text, streaming }: { id: string; text: string; streaming: boolean }) {
+  const { shown, revealing } = useSmoothText(text);
+  return <Markdown text={shown} streaming={streaming || revealing} className="px-1" docId={id} />;
+}
+
 function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: Branching | null, extras: MessageExtras | null): ReactNode {
   switch (item.kind) {
     case "banner":
@@ -881,7 +888,7 @@ function row(item: FeedItem, meId: string | null, rows: Disclosure, branching: B
       }
       return (
         <div key={item.id} data-anchor={item.id}>
-          <Markdown text={item.text} streaming={item.streaming} className="px-1" docId={item.id} />
+          <ReplyText id={item.id} text={item.text} streaming={item.streaming} />
         </div>
       );
     }

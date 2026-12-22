@@ -172,9 +172,9 @@ class LoopLimits:
     compact_reserve: int = 16_384
     # Summarized at this size even when the window holds far more: every model call reads the
     # whole conversation again, so a large window filled to its end costs the most per step.
-    compact_at: int = 160_000
+    compact_at: int = 400_000
     # The newest part of the conversation a compaction keeps as it is, in estimated tokens.
-    keep_recent: int = 20_000
+    keep_recent: int = 48_000
     retries: int = 3
     retry_delay_s: float = 2.0
 

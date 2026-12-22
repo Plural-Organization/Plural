@@ -5,6 +5,10 @@ import { cn } from "~/lib/utils";
 
 // How close to the end still counts as being at it.
 const NEAR_PX = 80;
+// Growth up to this glides instead of jumping; well inside NEAR_PX, so the glide never reads as the reader leaving the end.
+const GLIDE_PX = 40;
+// The share of the way left that each frame of a glide covers.
+const GLIDE_SHARE = 0.35;
 
 export interface FollowEnd {
   /** Whether the reader is at the end; the feed follows it only then. */
@@ -82,12 +86,26 @@ export function useFollowEnd(box: RefObject<HTMLElement | null>, last: { id: str
   useEffect(() => {
     const element = box.current;
     if (element === null) return;
+    // A line or two more (a reply being written) glides down over a few frames; more than that (a
+    // picture, a tool row) jumps, so the end never drifts out of reach.
+    let glide: number | null = null;
+    const step = () => {
+      glide = null;
+      if (!pinned.current) return;
+      const gap = element.scrollHeight - element.clientHeight - element.scrollTop;
+      if (gap <= 1) return;
+      element.scrollTop += gap > GLIDE_PX ? gap : Math.max(1, Math.ceil(gap * GLIDE_SHARE));
+      glide = requestAnimationFrame(step);
+    };
     const follow = new ResizeObserver(() => {
-      if (pinned.current) element.scrollTop = element.scrollHeight;
+      if (pinned.current && glide === null) step();
     });
     follow.observe(element);
     for (const child of element.children) follow.observe(child);
-    return () => follow.disconnect();
+    return () => {
+      follow.disconnect();
+      if (glide !== null) cancelAnimationFrame(glide);
+    };
   }, [box, reset]);
 
   return { pinned, unseen, away, onScroll, toEnd };

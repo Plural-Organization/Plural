@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from plural.agent.loop.events import AgentEvent
 from plural.agent.providers.base import LLMProvider
@@ -19,6 +20,7 @@ from plural.protocol.models import (
     QuestionItem,
 )
 from plural.protocol.preview import PreviewTarget
+from plural.storage.imports import News
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +97,16 @@ class Reconfigure:
     reply: "asyncio.Future[None]"
     helper: LLMProvider | None = None
     helper_label: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ForeignNews:
+    """The agent this session was continued from went on with it (host/follow.py)."""
+
+    news: News
+    since: datetime
+    # Its file's time of change when it was read.
+    changed: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -311,6 +323,7 @@ InboxMessage = (
     | TypingExpired
     | JoinExpired
     | Reconfigure
+    | ForeignNews
     | SkillsUpdated
     | McpUpdated
     | BriefingReady

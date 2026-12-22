@@ -52,7 +52,7 @@ def build_provider(settings: HostSettings, api_key: str | None) -> LLMProvider:
     adapter = settings.resolved_provider()
     cli = CLI_PROVIDERS.get(adapter)
     if cli is not None:
-        return cli(model=settings.model or "", workspace=settings.workspace)
+        return cli(model=settings.model or "", workspace=settings.workspace, effort=settings.effort)
     match adapter:
         case "fake":
             return DemoProvider()

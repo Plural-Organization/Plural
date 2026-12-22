@@ -67,12 +67,12 @@ class HostSettings(BaseSettings):
     # None: the provider says how much its model takes; set it for a model that cannot.
     context_window: int | None = Field(default=None, gt=0)
     compact_reserve: int = Field(default=16_384, ge=0)
-    compact_keep: int = Field(default=20_000, ge=0)
+    compact_keep: int = Field(default=48_000, ge=0)
     # Below this a conversation is never summarized on its own: too little to be worth a summary.
-    compact_at: int = Field(default=160_000, ge=100_000)
+    compact_at: int = Field(default=400_000, ge=100_000)
     # A quiet room is summarized before its prompt cache lapses once the conversation is this big;
     # 0 turns it off.
-    idle_compact_at: int = Field(default=100_000, ge=0)
+    idle_compact_at: int = Field(default=200_000, ge=0)
     dump_requests: bool = False
     approval_timeout_s: float = Field(default=120, gt=0)
     token_ttl_s: int = Field(default=86_400, gt=0, le=86_400)
@@ -139,17 +139,24 @@ class HostSettings(BaseSettings):
             return "openai"
         return "fake"
 
+    def with_effort(self, label: str) -> str:
+        """An agent's label with how hard it was told to think, when its provider takes that."""
+        entry = self.catalog_entry or preset(self.resolved_provider())
+        shown = entry is not None and self.effort in entry.efforts
+        return f"{label} · {self.effort}" if shown else label
+
     def agent_label(self, environ: Mapping[str, str] | None = None) -> str:
         entry = self.catalog_entry
         if entry is not None and entry.adapter != "fake":
-            return f"{entry.label} · {self.model or 'default'}"
+            return self.with_effort(f"{entry.label} · {self.model or 'default'}")
         provider = self.resolved_provider(environ)
         if provider == "fake":
             return "demo agent (scripted)"
         cli = CLI_PROVIDERS.get(provider)
         if cli is not None:
-            return f"{cli.label} · {self.model or next(iter(cli.models), 'default')}"
-        model = self.model or ("claude-opus-5-5" if provider == "anthropic" else "")
+            model = self.model or next(iter(cli.models), "default")
+            return self.with_effort(f"{cli.label} · {model}")
+        model = self.model or ("claude-opus-5-6" if provider == "anthropic" else "")
         where = " · local" if provider == "openai" and self.base_url else ""
         return f"{provider} · {model}{where}" if model else provider
 

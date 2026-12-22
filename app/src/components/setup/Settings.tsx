@@ -3,7 +3,7 @@
 import { LANGUAGES, setLang, t, useLang, type Lang } from "~/i18n";
 import type { JoinLink } from "@plural/client";
 import { NumberField } from "@heroui/react";
-import { BotIcon, CableIcon, CompassIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
+import { BotIcon, CableIcon, CompassIcon, ExternalLinkIcon, LockIcon, CheckIcon, CopyIcon, DownloadIcon, GaugeIcon, InfoIcon, KeyboardIcon, LogInIcon, MessageSquareIcon, MonitorIcon, SendIcon, PaletteIcon, RotateCcwIcon, SearchIcon, ShieldCheckIcon, SlidersHorizontalIcon, UserIcon, WrenchIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_APPEARANCE, setAppearance } from "~/state/appearance";
 import { DEFAULTS, setPreferences, usePreferences } from "~/state/preferences";
@@ -27,12 +27,14 @@ import { AgentPicker } from "./AgentPicker";
 import { Skeleton } from "../ui/skeleton";
 import { ChatApps } from "./ChatApps";
 import { Connectors } from "./Connectors";
-import { Choice, Outcome, Page, Pick, Row, Section, Toggle } from "./SettingsKit";
+import { Choice, Outcome, Page, Pick, ResetButton, Row, Section, Toggle } from "./SettingsKit";
 import { firstRunDone, PRIVACY_URL, setAnalytics, useAnalytics } from "~/lib/analytics";
 import { USAGE_TEXT } from "../UsageNotice";
 import { noteUpdate, useUpdate } from "~/state/update";
+import { useShortcutKeys } from "~/state/shortcuts";
+import { Shortcuts } from "./Shortcuts";
 
-export type Section = "general" | "appearance" | "chat" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "privacy" | "about";
+export type Section = "general" | "appearance" | "chat" | "shortcuts" | "ai" | "apps" | "usage" | "connectors" | "messengers" | "computers" | "account" | "privacy" | "about";
 
 interface Entry {
   id: Section;
@@ -49,6 +51,7 @@ const GROUPS: { title: string | null; items: Entry[] }[] = [
       { id: "general", label: "General", icon: SlidersHorizontalIcon, words: "language язык тіл 语言 русский қазақша 中文 notifications alerts sidebar projects fold confirmations delete" },
       { id: "appearance", label: "Appearance", icon: PaletteIcon, words: "theme dark light accent colour color wallpaper halftone background" },
       { id: "chat", label: "Chat", icon: MessageSquareIcon, words: "agent answers every message mention @plrl plrl team chat send enter composer crew tools steps timeline voice mic option hold talk dictate dictation speech" },
+      { id: "shortcuts", label: "Shortcuts", icon: KeyboardIcon, words: "keys keyboard hotkeys bindings rebind клавиши пернелер 快捷键" },
     ],
   },
   {
@@ -204,6 +207,7 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onSh
             <div key={section} className={cn("settings-page mx-auto flex w-full min-w-0 flex-col px-5 pt-6 pb-10 @3xl:px-10 @3xl:pt-8", section === "ai" ? "max-w-5xl" : "max-w-3xl")}>
               {section === "general" ? <General /> : null}
               {section === "chat" ? <Chat /> : null}
+              {section === "shortcuts" ? <Shortcuts /> : null}
               {section === "account" ? (
                 <Page title="Account" note="Your Plural account links this computer to you, so your team and the relay know who is hosting.">
                   <AccountSection account={setup.account} onChanged={setup.refresh} loading={setup.loading} />
@@ -228,29 +232,6 @@ export function Settings({ setup, initial = "general", onClose, onRunSetup, onSh
           </div>
         </div>
     </DialogSheet>
-  );
-}
-
-/** Puts this page's settings back as they came. Cheap to redo, so it asks nothing. */
-function ResetButton({ onReset }: { onReset: () => void }) {
-  const [done, setDone] = useState(false);
-  useEffect(() => {
-    if (!done) return;
-    const timer = setTimeout(() => setDone(false), 1600);
-    return () => clearTimeout(timer);
-  }, [done]);
-  return (
-    <Button
-      size="sm"
-      variant="ghost-muted"
-      onClick={() => {
-        onReset();
-        setDone(true);
-      }}
-    >
-      {done ? <CheckIcon className="text-success" /> : <RotateCcwIcon />}
-      {t("Reset this page")}
-    </Button>
   );
 }
 
@@ -319,6 +300,7 @@ const VIA: Record<string, string> = {
 };
 
 function Chat() {
+  const keys = useShortcutKeys();
   const prefs = usePreferences();
   const [voice, setVoice] = useState<{ ready: boolean; via: string | null } | null | "failed">(null);
   useEffect(() => {
@@ -391,11 +373,7 @@ function Chat() {
                   : t("Save an OpenAI or Groq key under AI provider to dictate.")
           }
         >
-          <span className="flex items-center gap-1" aria-label={t("Shortcut: {keys}", { keys: "⌘⇧V" })}>
-            <Kbd>⌘</Kbd>
-            <Kbd>⇧</Kbd>
-            <Kbd>V</Kbd>
-          </span>
+          {keys("voice") ? <Kbd aria-label={t("Shortcut: {keys}", { keys: keys("voice")! })}>{keys("voice")}</Kbd> : null}
         </Row>
         <Row title="Hold ⌥ to talk" note="While the message box has focus, hold Option to dictate and let go to stop.">
           <Toggle label="Hold ⌥ to talk" on={prefs.holdToTalk} onChange={(holdToTalk) => setPreferences({ holdToTalk })} />

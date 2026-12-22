@@ -54,6 +54,7 @@ from plural.host.colleagues import HubColleagues
 from plural.host.config import DEFAULT_ACCOUNTS_URL, HostSettings
 from plural.host.connectors import RoomConnectors
 from plural.host.extras import extra_for
+from plural.host.follow import Follower
 from plural.host.gateway import Gateway
 from plural.host.handover import HandedAway, HandoverDesk
 from plural.host.hub import HubClient, HubPresence, open_hub_presence
@@ -728,6 +729,8 @@ async def _assemble(
         handover_desk=handover_desk,
         handed_over=handed_over,
         on_displaced=displaced.set,
+        follower=await Follower.of(store, Path.home()),
+        private=lambda: relay.link is None and (shown is None or shown.channel is None),
     )
     desk.attach(actor.board)
     people.attach(lambda: actor.state)

@@ -3,9 +3,11 @@
 // row a title, a sentence, and its control. Controls are HeroUI's, so only the control slot sits
 // inside `.hero`: the rest of a row keeps the app's own tokens (a T3 Badge reads them).
 import { Description, ListBox, Radio, RadioGroup, Select, Switch, type Key } from "@heroui/react";
-import { useId, type ReactNode } from "react";
+import { CheckIcon, RotateCcwIcon } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
+import { Button } from "../ui/button";
 
 /** The top of a settings page: its name, a sentence on what it is for, and an optional action. */
 export function Page({ title, note, action, children }: { title: string; note?: ReactNode; action?: ReactNode; children: ReactNode }) {
@@ -164,5 +166,28 @@ export function Choice<T extends string>({ label, value, options, onChange }: { 
         </Radio>
       ))}
     </RadioGroup>
+  );
+}
+
+/** Puts this page's settings back as they came. Cheap to redo, so it asks nothing. */
+export function ResetButton({ onReset }: { onReset: () => void }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(false), 1600);
+    return () => clearTimeout(timer);
+  }, [done]);
+  return (
+    <Button
+      size="sm"
+      variant="ghost-muted"
+      onClick={() => {
+        onReset();
+        setDone(true);
+      }}
+    >
+      {done ? <CheckIcon className="text-success" /> : <RotateCcwIcon />}
+      {t("Reset this page")}
+    </Button>
   );
 }

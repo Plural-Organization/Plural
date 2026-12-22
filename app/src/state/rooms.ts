@@ -192,10 +192,16 @@ export function deleteSession(room: string): Promise<void> {
 }
 
 /** Switches the agent of a running room, as the model picker does. */
-export async function setRoomAgent(room: string, catalog: Catalog, preset: Preset, model: string | null): Promise<{ ok: boolean; error?: string }> {
+/** `effort` null keeps what the provider was last set to; "" goes back to its own default. */
+export async function setRoomAgent(room: string, catalog: Catalog, preset: Preset, model: string | null, effort: string | null): Promise<{ ok: boolean; error?: string }> {
   const base = choiceFor(preset, catalog.current);
   try {
-    await daemon().setRoomAgent(room, model === null || model === "" ? base : { ...base, model });
+    await daemon().setRoomAgent(room, {
+      ...base,
+      ...(model ? { model } : null),
+      // A daemon that lists no efforts may be one that refuses the field.
+      ...(effort !== null && preset.efforts?.length ? { effort } : null),
+    });
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof DaemonError ? error.message : String(error) };

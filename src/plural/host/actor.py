@@ -67,6 +67,7 @@ from plural.host.attachments import (
     size_text,
 )
 from plural.host.briefing import BriefingService
+from plural.host.follow import Follower
 from plural.host.gateway import Admission, Gateway, NeedsApproval
 from plural.host.handover import GRANT_PATIENCE, OFFER_TTL, HandoverDesk
 from plural.host.hub_admission import HubAdmission, HubAnswer, HubMember, account_of
@@ -84,6 +85,7 @@ from plural.host.inbox import (
     DevicePairAnswered,
     Disconnected,
     DisconnectExpired,
+    ForeignNews,
     HandoverLapsed,
     HostDisplaced,
     HubAnswered,
@@ -344,6 +346,7 @@ from plural.protocol.preview import (
 )
 from plural.security import device_proof
 from plural.security.secrets import RedactedStreams, Redactor, is_denied_path
+from plural.storage.imports import IMPORTED_AS_OF, exchange_events, newest
 from plural.storage.sessions import fork_session, read_session, session_path
 
 log = structlog.get_logger(__name__)
@@ -488,7 +491,13 @@ class SessionActor:
         handover_desk: HandoverDesk | None = None,
         handed_over: HostHandedOver | None = None,
         on_displaced: Callable[[], None] | None = None,
+        # The other agent's session this one was continued from, and whether the room is seen by
+        # nobody but the host: what the person does there is theirs until they share it.
+        follower: Follower | None = None,
+        private: Callable[[], bool] = lambda: False,
     ) -> None:
+        self._follower = follower
+        self._private = private
         self._desk = handover_desk
         self._handed_over = handed_over
         self._on_displaced = on_displaced
@@ -606,18 +615,8 @@ class SessionActor:
         if self._state.preview is not None:
             await self._emit(PreviewChanged(preview=None))
         self._sync_policy()
-        # Chat the agent had not read yet still goes with the next prompt, as its author's words.
-        self._unheard = [
-            (author, posted.text)
-            for posted in history.unheard(records)
-            if (author := self._state.participants.get(posted.author_id)) is not None
-        ]
-        if conversation := await self._history(records):
-            self._agent.restore(conversation)
+        await self._recall(records)
         self._agent.load_tools(self._state.loaded_tools)
-        if self._state.briefings_imported or self._state.handovers:
-            # What an earlier host wrote is, to this one, what a guest wrote (ADR 0019).
-            self._agent.mark_shared()
         if self._ledger is not None:
             for record in records:
                 self._ledger.observe(record.event)
@@ -702,12 +701,47 @@ class SessionActor:
         if self._plugins is not None:
             await self._load_plugins(self._plugins)
 
+    async def _recall(self, records: Sequence[EventRecord]) -> None:
+        """Gives the agent the conversation the records hold."""
+        # Chat the agent had not read yet still goes with the next prompt, as its author's words.
+        self._unheard = [
+            (author, posted.text)
+            for posted in history.unheard(records)
+            if (author := self._state.participants.get(posted.author_id)) is not None
+        ]
+        if conversation := await self._history(records):
+            self._agent.restore(conversation)
+        if self._state.briefings_imported or self._state.handovers:
+            # What an earlier host wrote is, to this one, what a guest wrote (ADR 0019).
+            self._agent.mark_shared()
+
+    def _may_follow(self) -> bool:
+        return self._state.run is None and not self._agent.active and self._private()
+
+    async def _follow(self, follower: Follower, message: ForeignNews) -> None:
+        """Records what was said in the other agent's session as this session's own turns."""
+        if message.since != follower.since or not self._may_follow():
+            return
+        for exchange in newest(message.news.exchanges):
+            events = exchange_events(
+                exchange, self._ids.new("pm_"), run_id := self._ids.new("run_"), f"{run_id}_msg"
+            )
+            for event in events:
+                await self._emit(event, actor_id=self._host.id)
+        follower.took(message)
+        await self._store.set_meta(IMPORTED_AS_OF, follower.since.isoformat())
+        await self._recall(await self._store.read())
+        await self._sync_context(self._agent.fill())
+
     async def run(self) -> None:
         sweepers: list[asyncio.Task[None]] = []
         if self._hub is not None:
             self._hub.start()
             sweepers.append(asyncio.create_task(self._sweep_hub_loop(self._hub.sweep_s)))
         sweepers.append(asyncio.create_task(self._renew_tokens_loop(self._gateway.ttl_s / 2)))
+        if self._follower is not None:
+            following = self._follower.run(self._inbox.put, self._may_follow)
+            sweepers.append(asyncio.create_task(following, name="follow"))
         try:
             while True:
                 message = await self._inbox.get()
@@ -900,6 +934,9 @@ class SessionActor:
                 )
             case Reconfigure() as change:
                 await self._reconfigure(change)
+            case ForeignNews() as found:
+                if self._follower is not None:
+                    await self._follow(self._follower, found)
             case McpUpdated():
                 # A server a plugin connected brings its own env and headers to mask.
                 if self._mcp is not None:

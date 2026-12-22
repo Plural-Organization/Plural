@@ -212,16 +212,19 @@ async def test_codex_adds_none_of_its_own_prompt(tmp_path: Path) -> None:
         "    result = {'thread': {'id': 't'}} if msg['method'] == 'thread/start' else {}\n"
         "    print(json.dumps({'id': msg['id'], 'result': result}), flush=True)\n"
         "    if msg['method'] != 'turn/start': continue\n"
-        "    answer = json.dumps({'text': 'ok', 'tool_calls': []})\n"
+        "    for item, delta in (('m1', 'Look'), ('m1', 'ing.'), ('m2', 'ok')):\n"
+        "        print(json.dumps({'method': 'item/agentMessage/delta', 'params': {\n"
+        "            'itemId': item, 'delta': delta}}), flush=True)\n"
+        "    answer = 'ok'\n"
         "    print(json.dumps({'method': 'turn/completed', 'params': {'turn': {\n"
         "        'status': 'completed', 'items': [{'type': 'agentMessage', 'text': answer}]}}}),\n"
         "        flush=True)\n"
     )
     cli.chmod(0o755)
-    provider = CodexCliProvider(workspace=tmp_path, cli=str(cli))
+    provider = CodexCliProvider(workspace=tmp_path, cli=str(cli), effort="low")
     request = LlmRequest(system="", messages=(LlmMessage(role="user", content="say ok"),))
     try:
-        _ = [event async for event in provider.stream(request, cancel=asyncio.Event())]
+        events = [event async for event in provider.stream(request, cancel=asyncio.Event())]
     finally:
         await provider.close()
     lines = [json.loads(line) for line in record.read_text().splitlines()]
@@ -238,6 +241,11 @@ async def test_codex_adds_none_of_its_own_prompt(tmp_path: Path) -> None:
     assert "--disable" not in argv
     start = next(line for line in lines[1:] if line.get("method") == "thread/start")
     assert start["params"]["baseInstructions"] == codex_cli.BASE_INSTRUCTIONS
+    turn = next(line for line in lines[1:] if line.get("method") == "turn/start")
+    assert turn["params"]["effort"] == "low"
+    # What it is doing and its answer are two messages, and do not run together.
+    text = "".join(event.text for event in events if isinstance(event, TextDelta))
+    assert text == "Looking.\n\nok"
 
 
 async def test_codex_calls_plurals_tools_natively_and_gets_their_results(tmp_path: Path) -> None:

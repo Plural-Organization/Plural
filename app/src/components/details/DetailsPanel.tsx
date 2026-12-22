@@ -2,7 +2,7 @@
 // who is here, and what the agent can use (skills, plugins, MCP servers, sub-agents, rules), what
 // it spent, and the trace of what it did.
 import { shell } from "~/platform";
-import { canBeApprover, canBeTrusted, canHandOver, isTrusted, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
+import { canBeApprover, canBeTrusted, canHandOver, compactionPoint, contextShare, isTrusted, label, ruleLine, shortTokens, type FeedItem, type Command, type Participant, type Projection, type SessionState, type SkillHit, type Span } from "@plural/client";
 import {
   ActivityIcon,
   ArrowLeftRightIcon,
@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
+import { useShortcutKeys } from "~/state/shortcuts";
 import { Avatar } from "../chat/Timeline";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -81,6 +82,7 @@ interface DetailsProps {
 }
 
 export function DetailsPanel(props: DetailsProps) {
+  const keys = useShortcutKeys();
   const { onTab } = props;
   // A joined session has no folder here, so it has no Changes tab.
   const tabs = props.changes === null ? TABS.filter((item) => item.id !== "changes") : TABS;
@@ -108,7 +110,7 @@ export function DetailsPanel(props: DetailsProps) {
             </Tip>
           ))}
         </div>
-        <Tip label={t("Close")} keys="⌘I">
+        <Tip label={t("Close")} keys={keys("details")}>
           <Button size="icon-xs" variant="ghost-muted" className="no-drag" aria-label={t("Close")} onClick={props.onClose}>
             <XIcon />
           </Button>
@@ -553,7 +555,7 @@ function Rules({ projection, isHost, send }: DetailsProps) {
 function UsagePane({ projection, isHost, send }: DetailsProps) {
   const state: SessionState = projection.state;
   const context = state.context;
-  const share = context && context.window > 0 ? Math.min(1, context.tokens / context.window) : null;
+  const share = context ? Math.min(1, contextShare(context)) : null;
   return (
     <>
       {context ? (
@@ -561,12 +563,13 @@ function UsagePane({ projection, isHost, send }: DetailsProps) {
           <div className="mb-2 flex items-baseline justify-between text-xs">
             <span className="font-medium">Context</span>
             <span className="tabular-nums text-muted-foreground">
-              {shortTokens(context.tokens)} / {shortTokens(context.window)}
+              {shortTokens(context.tokens)} / {shortTokens(compactionPoint(context))}
             </span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className={cn("h-full rounded-full", share !== null && share >= context.compact_at ? "bg-destructive" : "bg-primary")} style={{ width: `${Math.round((share ?? 0) * 100)}%` }} />
+            <div className={cn("h-full rounded-full", share !== null && share >= 1 ? "bg-destructive" : "bg-primary")} style={{ width: `${Math.round((share ?? 0) * 100)}%` }} />
           </div>
+          <p className="mt-2 text-muted-foreground text-xs">Summarized at {shortTokens(compactionPoint(context))}; the model holds {shortTokens(context.window)}.</p>
           {isHost ? (
             <Button size="xs" variant="ghost-muted" className="mt-2" onClick={() => send({ type: "context.compact" })}>
               Compact now
@@ -581,7 +584,7 @@ function UsagePane({ projection, isHost, send }: DetailsProps) {
           key={`${line.agent}:${line.model}:${line.role}`}
           icon={<CoinsIcon className="size-4" />}
           title={line.model || line.agent}
-          detail={`${line.role} · ${line.uses} calls · in ${shortTokens(line.usage.input_tokens)} · out ${shortTokens(line.usage.output_tokens)} · cache ${shortTokens(line.usage.cache_read_tokens)}`}
+          detail={`${line.role} · ${line.uses} calls · in ${shortTokens(line.usage.input_tokens + line.usage.cache_write_tokens)} · out ${shortTokens(line.usage.output_tokens)} · cache ${shortTokens(line.usage.cache_read_tokens)}`}
         />
       ))}
     </>
