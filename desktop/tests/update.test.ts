@@ -109,7 +109,7 @@ test("an update downloads by itself, waits for the restart, and gives way to a n
       told();
     },
     fetcher: async (url) => {
-      if (url.includes("api.github.com")) {
+      if (new URL(url).hostname === "api.github.com") {
         const base = `https://github.com/Plural-Organization/Plural/releases/download/v${newest}/Plural-Code-arm64.zip`;
         return newest === null ? release([], "v0.4.0") : release([{ name: "Plural-Code-arm64.zip", browser_download_url: base }, { name: "Plural-Code-arm64.zip.sha256", browser_download_url: `${base}.sha256` }], `v${newest}`);
       }
