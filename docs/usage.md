@@ -79,6 +79,10 @@ In the desktop app, a project in the sidebar has two buttons: a new session in t
 
 Its Changes tab shows the branch and how far it is from yours. Merge commits what the agent left and merges the branch into the one it was cut from; your repository must be on that branch, and a merge that conflicts changes nothing. Discard removes the worktree and its branch and stops the session; it asks first. Deleting a session removes its worktree only when nothing in it is unmerged. A worktree starts without untracked files such as `node_modules` or `.env`. See ADR 0044.
 
+## Pictures, PDFs and notebooks
+
+The agent opens these from the project itself: ask it to look at `design/login.png` or to read `docs/contract.pdf`. It sees a picture (PNG, JPEG, GIF, WebP, up to 3.75 MB) and, on models that take them, a PDF (up to 10 MB). A Jupyter notebook is read cell by cell with its output and the pictures it drew. After a restart the agent opens a picture again if it needs it.
+
 ## Putting files back
 
 Under each message after which the agent changed files, the host has **Put files back**: those files go back to how they were before the message, and files the agent made are removed. The conversation stays, and the agent is told. A file that someone changed after the agent is left as it is and named. What commands changed is not undone; for that there is git. Files are kept for the last hundred messages of a session with changes, on the host's computer, and go when the session is deleted.

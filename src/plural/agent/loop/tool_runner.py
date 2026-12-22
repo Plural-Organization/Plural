@@ -262,6 +262,10 @@ class ToolRunner:
                     emit(text)
                 case ToolEnd(result=ended):
                     result = ended
+                    if ended.images:
+                        # The code that made the call gets text only.
+                        note = f"{ended.content}\n[not shown here: call {name} itself to see it]"
+                        result = replace(ended, content=note, images=())
                 case _:
                     pass
         return result

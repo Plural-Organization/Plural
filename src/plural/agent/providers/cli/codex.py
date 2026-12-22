@@ -492,7 +492,14 @@ class CodexCliProvider(CliProvider):
                                 {
                                     "type": "inputText",
                                     "text": result.content if result else "Not run.",
-                                }
+                                },
+                                *(
+                                    {
+                                        "type": "inputImage",
+                                        "imageUrl": f"data:{image.media_type};base64,{image.data}",
+                                    }
+                                    for image in (result.images if result else ())
+                                ),
                             ],
                             "success": result is not None and not result.is_error,
                         },

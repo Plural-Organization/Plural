@@ -36,7 +36,9 @@ def estimate_tokens(message: Message) -> int:
     match message:
         case UserTurn(text=text, images=images):
             return text_tokens(text) + IMAGE_TOKENS * len(images)
-        case ToolResultTurn(content=text) | SummaryTurn(text=text) | NotesTurn(text=text):
+        case ToolResultTurn(content=text, images=images):
+            return text_tokens(text) + IMAGE_TOKENS * len(images)
+        case SummaryTurn(text=text) | NotesTurn(text=text):
             return text_tokens(text)
         case AssistantTurn(text=text, tool_calls=calls):
             return text_tokens(text) + sum(text_tokens(signature(call)) for call in calls)

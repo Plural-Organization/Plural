@@ -215,7 +215,11 @@ def _blocks(message: LlmMessage) -> list[BetaContentBlockParam]:
                 {
                     "type": "tool_result",
                     "tool_use_id": message.tool_call_id or "",
-                    "content": message.content,
+                    "content": (
+                        [{"type": "text", "text": message.content}, *map(_image, message.images)]
+                        if message.images
+                        else message.content
+                    ),
                     "is_error": message.is_error,
                 }
             ]

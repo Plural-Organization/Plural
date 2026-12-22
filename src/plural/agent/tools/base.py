@@ -10,7 +10,7 @@ from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from plural.agent.providers.base import ToolSchema
+from plural.agent.providers.base import LlmImage, ToolSchema
 from plural.agent.sandbox.base import ExecutionBackend, Workspace
 from plural.agent.tools.truncation import FullOutputs
 from plural.agent.tracing import Span
@@ -60,6 +60,8 @@ class ToolResult:
     terminate: bool = False
     # Nothing new yet from something still going on: asking again is waiting, not a circle.
     waiting: bool = False
+    # Pictures and PDFs the model is shown beside the text; the room and its log keep the text.
+    images: tuple[LlmImage, ...] = ()
 
 
 class FileLocks:
