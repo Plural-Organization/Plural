@@ -54,7 +54,7 @@ export type GuestAgent = "host" | "own";
  * This interface was referenced by `EventsSchema`'s JSON-Schema
  * via the `definition` "PermissionMode".
  */
-export type PermissionMode = "default" | "accept_edits" | "plan" | "auto" | "danger";
+export type PermissionMode = "default" | "accept_edits" | "sandbox" | "plan" | "auto" | "danger";
 /**
  * Which messages the agent answers. mention: only those that tag @plrl, it reads the rest of
  * the room's chat as context; all: every message, /team writes to people only.
@@ -1734,6 +1734,7 @@ export interface SessionWelcome {
   base_policy: PolicyRuleView[];
   participant: Participant;
   room: string;
+  sandbox: boolean;
   token: string;
   type: "session.welcome";
 }
@@ -1807,7 +1808,7 @@ export interface SessionState {
   peer_requests: {
     [k: string]: PeerRequestView;
   };
-  permission_mode: "default" | "accept_edits" | "plan" | "auto" | "danger";
+  permission_mode: "default" | "accept_edits" | "sandbox" | "plan" | "auto" | "danger";
   plugin_lines: PluginLine[];
   plugins: PluginView[];
   policy: PolicyRuleView[];

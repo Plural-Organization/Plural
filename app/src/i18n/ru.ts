@@ -719,6 +719,8 @@ export const ru: Record<string, string> = {
   "Your picture": "Ваша картинка",
   "accept edits": "принимать правки",
   "ask before changes": "спрашивать перед правками",
+  "sandboxed commands": "команды в песочнице",
+  "It would run outside the sandbox: with the network, and with all your account can reach.": "Выполнится вне песочницы: с сетью и со всем, к чему есть доступ у вашей учётной записи.",
   "auto mode": "авторежим",
   "danger mode": "опасный режим",
   "every message": "каждое сообщение",

@@ -55,6 +55,9 @@ class ChatMode(StrEnum):
 class PermissionMode(StrEnum):
     DEFAULT = "default"
     ACCEPT_EDITS = "accept_edits"
+    # Edits go unasked, and so do commands, each in a box: no network, no change outside the
+    # project. A command that has to leave the box asks.
+    SANDBOX = "sandbox"
     PLAN = "plan"
     AUTO = "auto"
     # Like auto, and also for turns a guest started: the host is not asked for each edit or command.

@@ -3094,6 +3094,7 @@
       "enum": [
         "default",
         "accept_edits",
+        "sandbox",
         "plan",
         "auto",
         "danger"
@@ -4587,6 +4588,10 @@
         "room": {
           "type": "string"
         },
+        "sandbox": {
+          "default": false,
+          "type": "boolean"
+        },
         "token": {
           "type": "string"
         },
@@ -4602,7 +4607,8 @@
         "token",
         "participant",
         "base_policy",
-        "agent"
+        "agent",
+        "sandbox"
       ],
       "type": "object"
     },

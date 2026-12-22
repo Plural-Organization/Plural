@@ -15,7 +15,7 @@ from plural.agent.loop.gate import GateResult, PolicyGate
 from plural.agent.loop.hooks import LoopHooks, NoHooks
 from plural.agent.loop.interrupt import Interrupted, TimedOut, interruptible
 from plural.agent.providers.base import ToolCallRequest
-from plural.agent.sandbox.base import SandboxError, Workspace
+from plural.agent.sandbox.base import ExecutionBackend, SandboxError, Workspace
 from plural.agent.tools.base import PreparedCall, ToolCtx, ToolError, ToolResult
 from plural.agent.tools.registry import ToolRegistry, UnknownTool
 from plural.agent.tracing import OUTPUT_CHARS, Span, args_input, clip
@@ -99,6 +99,14 @@ class ToolRunner:
             if isinstance(outcome, Exception):
                 raise outcome
 
+    def _backend(self, verdict: GateResult) -> ExecutionBackend:
+        if not verdict.boxed:
+            return self._tool_ctx.backend
+        if self._tool_ctx.box is None:
+            # Never outside instead: that is not what was allowed.
+            raise RuntimeError("the call was allowed in the sandbox, and there is none")
+        return self._tool_ctx.box
+
     async def _execute(
         self,
         call: ToolCallRequest,
@@ -181,6 +189,8 @@ class ToolRunner:
                         replace(
                             self._tool_ctx,
                             workspace=workspace,
+                            backend=self._backend(verdict),
+                            boxed=verdict.boxed,
                             emit=queue.put_nowait,
                             provenance=provenance,
                             cancel=cancel,

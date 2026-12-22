@@ -13,6 +13,8 @@ export class Projection {
   compacting: { tokens: number; since: number } | null = null;
   basePolicy: PolicyRuleView[] = [];
   agent = "";
+  /** The host's computer can keep commands in a box. */
+  sandbox = false;
   waiting = false;
   /** What it waits for is a yes on the host's own computer, to pair this device there (ADR 0039). */
   pairing = false;

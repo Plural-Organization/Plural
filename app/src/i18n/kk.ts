@@ -731,6 +731,8 @@ export const kk: Record<string, string> = {
   "Your picture": "Сіздің суретіңіз",
   "accept edits": "түзетулерді қабылдау",
   "ask before changes": "өзгерту алдында сұрау",
+  "sandboxed commands": "командалар құмсалғышта",
+  "It would run outside the sandbox: with the network, and with all your account can reach.": "Құмсалғыштан тыс орындалады: желімен және есептік жазбаңыз қол жеткізе алатын барлық нәрсемен.",
   "auto mode": "авто режим",
   "danger mode": "қауіпті режим",
   "every message": "әр хабарлама",

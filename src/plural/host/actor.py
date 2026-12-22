@@ -486,6 +486,7 @@ class SessionActor:
         plugins: PluginHost | None = None,
         # Where sessions are kept, for forking this one; None on a host that cannot fork.
         data_dir: Path | None = None,
+        sandbox: bool = False,
         undo: FileUndo | None = None,
         confirm: Confirm | None = None,
         typing_ttl_s: float = 6.0,
@@ -612,6 +613,8 @@ class SessionActor:
         self._idle_timer: asyncio.TimerHandle | None = None
         self._idle_run: str | None = None
         self._timers: dict[str, asyncio.TimerHandle] = {}
+        # Whether this computer can keep commands in a box.
+        self._sandbox = sandbox
         self._undo = undo
 
     @property
@@ -703,6 +706,9 @@ class SessionActor:
             # A host continuing its own session keeps the mode it left, except danger: that one is
             # turned on by name for the time the host watches, never left on across a restart. One
             # handed the room by another host starts in default, as the mode was that host's choice.
+            await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
+        elif self._state.permission_mode is PermissionMode.SANDBOX and not self._sandbox:
+            # The session came from a computer that had one.
             await self._set_permission_mode(PermissionMode.DEFAULT, actor_id=self._host.id)
         # Like danger mode, trust never survives a restart.
         for person in self._state.trusted:
@@ -838,6 +844,7 @@ class SessionActor:
                     participant=participant,
                     base_policy=policies.to_views(self._gate.policy.rules, prefix="base"),
                     agent=self._agent_label,
+                    sandbox=self._sandbox,
                 ),
             )
 
@@ -1745,6 +1752,7 @@ class SessionActor:
             participant=self._state.participants[participant_id],
             base_policy=policies.to_views(self._gate.policy.rules, prefix="base"),
             agent=self._agent_label,
+            sandbox=self._sandbox,
         )
         self._publisher.deliver(connection, welcome)
         if since is None:
@@ -2206,6 +2214,8 @@ class SessionActor:
             await self._emit(ChatModeChanged(mode=mode), actor_id=actor_id)
 
     async def _set_permission_mode(self, mode: PermissionMode, *, actor_id: str) -> None:
+        if mode is PermissionMode.SANDBOX and not self._sandbox:
+            raise Conflict("this computer cannot keep commands in a sandbox")
         if mode is not self._state.permission_mode:
             await self._emit(PermissionModeChanged(mode=mode), actor_id=actor_id)
 

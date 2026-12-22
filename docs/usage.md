@@ -275,11 +275,22 @@ The host decides how much the agent may do without asking. The host picks the mo
 |---|---|
 | ask before changes (default) | Reads freely; every edit and command waits for the host, unless a rule allows it |
 | accept edits | Edits files without asking; commands still ask |
+| sandboxed commands (Mac) | Edits files and runs commands without asking, each command in a sandbox; one that has to leave it asks |
 | plan mode | Only reads and researches, then replies with a plan. Edits and commands are refused |
 | auto mode | Edits and runs commands without asking, as long as the run is yours |
 | danger zone | Edits and runs commands without asking, also when a guest started the run |
 
 Deny rules hold in every mode, and a run that contains a participant's prompt still asks before edits and commands, even in auto mode. When a plan is ready the host picks how to start it: in auto mode, accepting edits, asking before changes, or not yet, to keep planning. A host that continues its own session comes back in the mode it had, the danger zone included; one handed the room by another host starts in the default mode.
+
+### Sandboxed commands
+
+On a Mac the host can pick **sandboxed commands** (`plural run --allow sandbox` for one task without a window). A command then runs without asking, and the system keeps it in:
+
+- it changes files only in the project, and not those that make other programs run things (`.git/hooks`, `.git/config`, `.vscode`, CI workflows and the like);
+- it has no network, not even to a server on your own computer, and cannot start or steer other apps;
+- it does not read secrets (`.env`, keys, `~/.ssh` and other credential stores) or your own folders, such as Documents and other projects.
+
+Tests, linters, builds and `git commit` mostly work. Installing packages, `git push` and tests that start a server do not: the agent then asks you to run that one command outside. Deleting what cannot be brought back still asks, and so does every command of a guest's run. Linux and Windows have no such mode yet; there the whole host can run in Docker.
 
 ### The danger zone
 

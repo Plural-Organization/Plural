@@ -10,7 +10,7 @@ from collections import deque
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 from plural.agent.sandbox.base import (
     IGNORED_DIRECTORIES,
@@ -195,7 +195,34 @@ def _end_all() -> None:
         job.kill_now()
 
 
+class Box(Protocol):
+    """Confines a command: what to run in its place, and with which environment."""
+
+    def wrap(
+        self, argv: tuple[str, ...], env: Mapping[str, str]
+    ) -> tuple[tuple[str, ...], dict[str, str]]: ...
+
+
 class LocalBackend:
+    def __init__(self, box: Box | None = None) -> None:
+        self._box = box
+
+    async def _spawn(
+        self, command: str, cwd: Path, env: Mapping[str, str]
+    ) -> asyncio.subprocess.Process:
+        argv, given = (*_shell(), command), dict(env)
+        if self._box is not None:
+            argv, given = self._box.wrap(argv, given)
+        return await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=cwd,
+            env=given,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+
     async def start(
         self,
         command: str,
@@ -204,16 +231,7 @@ class LocalBackend:
         env: Mapping[str, str],
         on_output: OutputSink | None = None,
     ) -> LocalJob:
-        process = await asyncio.create_subprocess_exec(
-            *_shell(),
-            command,
-            cwd=cwd,
-            env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,
-        )
+        process = await self._spawn(command, cwd, env)
         return LocalJob(process, on_output)
 
     async def run(
@@ -225,16 +243,7 @@ class LocalBackend:
         timeout: float,
         on_output: OutputSink | None = None,
     ) -> ProcResult:
-        process = await asyncio.create_subprocess_exec(
-            *_shell(),
-            command,
-            cwd=cwd,
-            env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,
-        )
+        process = await self._spawn(command, cwd, env)
         captured = _TailCapture(MAX_CAPTURE_BYTES)
         try:
             await asyncio.wait_for(_collect(process, captured, on_output), timeout)

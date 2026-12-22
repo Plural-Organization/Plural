@@ -25,6 +25,11 @@ WINDOWS_ENV_KEYS: Final = (
 )  # fmt: skip
 # How many commands may run on in the background at once; past that a slow command is stopped.
 MAX_BACKGROUND: Final = 8
+BOXED: Final = (
+    "[it ran in the sandbox: no network, not even to this computer, no change outside the project "
+    "or to files that run programs, and no reading of secrets or personal folders. If that is why "
+    "it failed, run it again with outside_sandbox: true]"
+)
 # How much of an ended command's output the agent is told; the rest it can run again for.
 TAIL: Final = 4000
 # How much of a background command the room is shown.
@@ -106,6 +111,13 @@ class BashArgs(ToolArgs):
         description=(
             "Start it in the background at once, for a server or a watcher: read it with "
             "bash_output, stop it with bash_kill."
+        ),
+    )
+    outside_sandbox: bool = Field(
+        default=False,
+        description=(
+            "Only when a result says it ran in the sandbox and that is why it failed: run it "
+            "outside, which the host is asked about."
         ),
     )
     # Shown in the room in place of the command; approvals and policies still match the command.
@@ -258,6 +270,11 @@ def _body(text: str, omitted: int, ctx: ToolCtx) -> str:
     return body
 
 
+def _ended(body: str, code: int, ctx: ToolCtx) -> ToolResult:
+    note = f"\n{BOXED}" if ctx.boxed and code != 0 else ""
+    return ToolResult(f"{body}\n[exit {code}]{note}", is_error=code != 0)
+
+
 def _timed_out(body: str, timeout_s: float) -> ToolResult:
     notice = (
         f"[command timed out after {timeout_s:g}s and was stopped; for long waits, "
@@ -316,7 +333,7 @@ class BashTool(TypedTool[BashArgs]):
         text, omitted = job.output()
         if ended:
             code = job.exit_code or 0
-            return ToolResult(f"{_body(text, omitted, ctx)}\n[exit {code}]", is_error=code != 0)
+            return _ended(_body(text, omitted, ctx), code, ctx)
         key = self._shells.add(
             args.command, job, about=args.description or "", provenance=ctx.provenance
         )
@@ -349,7 +366,7 @@ class BashTool(TypedTool[BashArgs]):
         body = _body(result.output, result.omitted_bytes, ctx)
         if result.timed_out:
             return _timed_out(body, args.timeout_s)
-        return ToolResult(f"{body}\n[exit {result.exit_code}]", is_error=result.exit_code != 0)
+        return _ended(body, result.exit_code, ctx)
 
 
 class BashOutputArgs(ToolArgs):

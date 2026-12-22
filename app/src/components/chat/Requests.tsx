@@ -139,7 +139,7 @@ function Approval({ approval, state, now, approver, send }: { approval: Approval
       <pre className="max-h-40 overflow-auto rounded-lg border border-foreground/[0.08] bg-foreground/[0.03] px-2.5 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{call.subject || JSON.stringify(call.args, null, 2)}</pre>
       {approval.warnings.map((warning) => (
         <p key={warning} className="text-xs text-destructive-foreground">
-          {warning}
+          {t(warning)}
         </p>
       ))}
     </Card>

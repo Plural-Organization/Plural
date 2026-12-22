@@ -213,6 +213,7 @@ export class SessionClient implements Session {
         this.projection.meId = event.participant.id;
         this.projection.basePolicy = event.base_policy;
         this.projection.agent = event.agent;
+        this.projection.sandbox = event.sandbox ?? false;
         break;
       case "session.snapshot":
         this.projection.load(withDefaults(event.state), event.streaming, event.typing);

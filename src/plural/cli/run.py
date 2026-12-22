@@ -30,12 +30,14 @@ TIMED_OUT: Final = 124
 class Allow(StrEnum):
     NOTHING = "nothing"
     EDITS = "edits"
+    SANDBOX = "sandbox"
     ALL = "all"
 
 
 MODES: Final = {
     Allow.NOTHING: PermissionMode.DEFAULT,
     Allow.EDITS: PermissionMode.ACCEPT_EDITS,
+    Allow.SANDBOX: PermissionMode.SANDBOX,
     Allow.ALL: PermissionMode.AUTO,
 }
 
@@ -166,7 +168,8 @@ def run(
         Allow,
         typer.Option(
             help="What the agent may do unasked: nothing (it reads), edits (it changes files "
-            "too), all (commands too). The rest is refused."
+            "too), sandbox (commands too, with no network and no change outside the project; on "
+            "a Mac), all (any command). The rest is refused."
         ),
     ] = Allow.NOTHING,
     room: Annotated[str | None, typer.Option(help="Go on with this session.")] = None,
@@ -179,6 +182,8 @@ def run(
     text = sys.stdin.read() if task == "-" else task
     if not text.strip():
         raise typer.BadParameter("the task is empty")
+    if allow is Allow.SANDBOX and sys.platform != "darwin":
+        raise typer.BadParameter("the sandbox works on a Mac only")
     from plural.cli.main import configure_logging, saved_workspace
     from plural.host.providers import ConfigError
     from plural.storage.session_lock import SessionBusy

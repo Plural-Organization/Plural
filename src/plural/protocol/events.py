@@ -643,6 +643,8 @@ class SessionWelcome(TransientEvent):
     participant: Participant
     base_policy: tuple[PolicyRuleView, ...] = ()
     agent: str = ""
+    # Whether this host can keep commands in a box, so whether the sandbox mode is offered.
+    sandbox: bool = False
 
 
 class SessionSnapshot(TransientEvent):

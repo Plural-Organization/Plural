@@ -17,6 +17,7 @@ from plural.agent.mcp import BROWSER_IDLE_S, BROWSER_SERVER, McpHub, browser_spe
 from plural.agent.providers.base import LLMProvider
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
+from plural.agent.sandbox.seatbelt import build_box
 from plural.agent.skills import SkillLibrary
 from plural.agent.subagents import AgentLibrary
 from plural.agent.tools.base import FileLocks, ToolCtx
@@ -434,6 +435,7 @@ async def _assemble(
         switches=state_dir / "skills_on.json",
     )
     read_login_path()
+    box = await asyncio.to_thread(build_box, workspace.root)
     shells = Shells()
     shells.on_change = lambda: inbox.put(ShellsChanged())
     tools = builtin_tools(shells)
@@ -594,7 +596,13 @@ async def _assemble(
             org=Briefs(org_context, channel_chat) if org_context is not None else None,
             tool_rules=tools.guidelines(),
         ),
-        tool_ctx=ToolCtx(workspace=workspace, backend=LocalBackend(), locks=locks, keep=undo.keep),
+        tool_ctx=ToolCtx(
+            workspace=workspace,
+            backend=LocalBackend(),
+            box=None if box is None else LocalBackend(box),
+            locks=locks,
+            keep=undo.keep,
+        ),
         ids=ids,
         hooks=plugins,
         dump=RequestDump(state_dir / "logs" / "requests" / room)
@@ -739,6 +747,7 @@ async def _assemble(
         agents=agents,
         plugins=plugins,
         data_dir=settings.state_dir,
+        sandbox=box is not None,
         undo=undo,
         confirm=SystemConfirm(),
         typing_ttl_s=settings.typing_ttl_s,

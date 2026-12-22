@@ -33,6 +33,7 @@ PROTECTED: Final = (
 GUEST_BUDGET: Final = "the token budget for a run started by a guest is used up"
 UNLOCKED: Final[dict[PermissionMode, frozenset[ToolRisk]]] = {
     PermissionMode.ACCEPT_EDITS: frozenset({ToolRisk.WRITE}),
+    PermissionMode.SANDBOX: frozenset({ToolRisk.WRITE}),
     PermissionMode.AUTO: frozenset({ToolRisk.WRITE, ToolRisk.EXEC}),
     PermissionMode.DANGER: frozenset({ToolRisk.WRITE, ToolRisk.EXEC}),
 }
@@ -44,6 +45,8 @@ class ToolInvocation(Model):
     subject: str
     # It changes a file that makes other programs run things.
     protected: bool = False
+    # It would run in the box: no network, no change outside the project.
+    boxed: bool = False
 
 
 class Decision(Model):
@@ -152,6 +155,9 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         return Decision(action=PolicyAction.ASK, reason=STANDING[invocation.name], destructive=True)
     mode = effective_mode(policy, provenance)
     unlocked = invocation.risk in UNLOCKED.get(mode, frozenset())
+    if policy.mode is PermissionMode.SANDBOX and invocation.name == "bash":
+        # The box is why commands go unasked: out of it, a trusted participant's asks too.
+        unlocked = invocation.boxed
     if action is PolicyAction.ASK and unlocked:
         action, reason = (
             (PolicyAction.ALLOW, "trusted participant")

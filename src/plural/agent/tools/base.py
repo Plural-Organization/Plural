@@ -101,6 +101,10 @@ async def _forget(_path: Path, _before: bytes | None, _after: bytes) -> None:
 class ToolCtx:
     workspace: Workspace
     backend: ExecutionBackend
+    # Runs a command confined, where the host has a way to (ADR 0052).
+    box: ExecutionBackend | None = None
+    # This call runs in the box: `backend` is `box`.
+    boxed: bool = False
     locks: FileLocks = field(default_factory=FileLocks)
     stamps: FileStamps = field(default_factory=FileStamps)
     outputs: FullOutputs = field(default_factory=FullOutputs)
