@@ -27,6 +27,7 @@ from plural.agent.tools.extra.agent import AgentTool
 from plural.agent.tools.extra.board import board_tools
 from plural.agent.tools.extra.channel_chat import ChannelReadTool
 from plural.agent.tools.extra.colleagues import AskColleagueTool
+from plural.agent.tools.extra.mcp_add import McpAddTool
 from plural.agent.tools.extra.org_context import (
     ContextProposeTool,
     ContextReadTool,
@@ -451,6 +452,7 @@ async def _assemble(
         idle={BROWSER_SERVER: BROWSER_IDLE_S} if settings.browser == "launch" else None,
     )
     tools.add_source(mcp, exposure=Exposure.DEFERRED)
+    tools.register(McpAddTool(mcp), exposure=Exposure.DEFERRED)
     mcp.start()
     plugins = PluginHost(
         state_dir / "plugins",

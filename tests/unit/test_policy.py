@@ -1,10 +1,13 @@
 import string
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from plural.agent.tools.extra.mcp_add import MCP_ADD
 from plural.core.policy.engine import (
     GUEST_BUDGET,
+    HOST_ONLY,
     PLAN_MODE,
     Policy,
     ToolInvocation,
@@ -225,3 +228,16 @@ def test_every_built_in_tool_that_only_reads_has_a_rule() -> None:
                 reading.add(spec.name)
     assert {"read", "grep", "context_search"} <= reading
     assert [name for name in sorted(reading) if DEFAULT_RULES.resolve(name, "x") is None] == []
+
+
+@pytest.mark.parametrize("mode", list(PermissionMode))
+def test_connecting_a_server_asks_the_host_in_every_mode_and_is_never_a_guests(
+    mode: PermissionMode,
+) -> None:
+    add = ToolInvocation(name=MCP_ADD, risk=ToolRisk.EXEC, subject="notes: npx -y notes-mcp")
+    policy = Policy(mode=mode)
+    asked = evaluate(policy, add, HOST)
+    assert asked.action is (PolicyAction.DENY if mode is PermissionMode.PLAN else PolicyAction.ASK)
+    refused = evaluate(policy, add, GUEST)
+    assert refused.action is PolicyAction.DENY
+    assert MCP_ADD in HOST_ONLY

@@ -96,6 +96,13 @@ TEAM_CONTENT: frozenset[str] = frozenset(
 # A server on the host's computer answers a guest through the preview as if the host asked it,
 # so a run a guest started asks the host before it shares one.
 HOST_REACH: frozenset[str] = TEAM_CONTENT | {"preview"}
+# An MCP server runs on the host's computer with the host's credentials, so only the host adds
+# one: the agent may propose it in a run the host started, and the host answers each time.
+HOST_ONLY: frozenset[str] = frozenset({"mcp_add"})
+HOST_ONLY_REFUSED: Final = (
+    "only a run the host started may connect an MCP server. Tell the host which server and "
+    "why, and they can add it in the MCP panel"
+)
 
 
 def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance) -> Decision:
@@ -117,6 +124,13 @@ def evaluate(policy: Policy, invocation: ToolInvocation, provenance: Provenance)
         if action is PolicyAction.DENY:
             return Decision(action=action, reason=reason)
         return Decision(action=PolicyAction.ASK, reason="protected file")
+    if invocation.name in HOST_ONLY:
+        # Like a protected file: no mode, rule or trust answers for the host.
+        if is_guest_originated(provenance):
+            return Decision(action=PolicyAction.DENY, reason=HOST_ONLY_REFUSED)
+        if action is PolicyAction.DENY:
+            return Decision(action=action, reason=reason)
+        return Decision(action=PolicyAction.ASK, reason="connects a server to this computer")
     # Only bash runs its subject: a sub-agent's or a teammate's task is prose that may speak of it.
     if invocation.name == "bash" and (harm := destroys(invocation.subject)) is not None:
         # Like a protected file: no mode, rule or trust carries it past the host. No pattern is
