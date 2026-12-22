@@ -1967,4 +1967,10 @@ export const kk: Record<string, string> = {
   "Left as they are, changed since: {files}": "Сол күйінде қалды, кейін өзгертілген: {files}",
   "Put files back?": "Файлдарды қайтару керек пе?",
   "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "Олар осы хабарламаға дейінгі күйіне оралады. Әңгіме сақталады. Командалар жасаған өзгерістер қайтарылмайды, ал кейін басқа біреу өзгерткен файл сол күйінде қалады.",
+  "Text of {path}": "{path} мәтіні",
+  "{path} cannot be changed here. Open it in your editor.": "{path} файлын мұнда өзгертуге болмайды. Оны редакторда ашыңыз.",
+  "The file changed after you opened it, perhaps by the agent. Your changes are not saved.": "Файл сіз ашқаннан кейін өзгерді, мүмкін оны агент өзгерткен. Сіздің өзгерістеріңіз сақталмады.",
+  "Drop mine, show the new one": "Менікін тастап, жаңасын көрсету",
+  "Replace it with mine": "Менікімен ауыстыру",
+  "This computer could not write that file. Check that it is not read-only.": "Файлды жазу мүмкін болмады. Оның тек оқуға арналмағанын тексеріңіз.",
 };

@@ -10,7 +10,7 @@ import { Button } from "../ui/button";
 import { Tip } from "../ui/tip";
 
 /** Past this the colours cost more than they are worth: the text shows plain. */
-const MAX_COLORED = 60_000;
+export const MAX_COLORED = 60_000;
 
 /** Each line's colours, worked out off the first paint; null until they are, or when the language is unknown. */
 export function useHighlight(code: string, name: string | null, enabled = true): Token[][] | null {

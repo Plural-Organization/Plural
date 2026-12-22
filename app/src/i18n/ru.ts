@@ -2055,4 +2055,10 @@ export const ru: Record<string, string> = {
   "Left as they are, changed since: {files}": "Оставлены как есть, их меняли после: {files}",
   "Put files back?": "Вернуть файлы?",
   "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "Они станут такими, какими были до этого сообщения. Переписка останется. Изменения от команд не отменятся, а файл, который потом менял кто-то другой, останется как есть.",
+  "Text of {path}": "Текст {path}",
+  "{path} cannot be changed here. Open it in your editor.": "{path} нельзя изменить здесь. Откройте его в редакторе.",
+  "The file changed after you opened it, perhaps by the agent. Your changes are not saved.": "Файл изменился после того, как вы его открыли: возможно, его поправил агент. Ваши правки не сохранены.",
+  "Drop mine, show the new one": "Отбросить мои, показать новый",
+  "Replace it with mine": "Заменить моим",
+  "This computer could not write that file. Check that it is not read-only.": "Не удалось записать файл. Проверьте, что он не только для чтения.",
 };

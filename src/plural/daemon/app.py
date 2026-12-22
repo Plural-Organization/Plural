@@ -124,6 +124,12 @@ class RegisterFolder(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
 
 
+class SaveFile(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+    text: str
+    version: str
+
+
 class Clone(BaseModel):
     repo: str = Field(min_length=1, max_length=300)
 
@@ -554,8 +560,16 @@ class Daemon:
         return JSONResponse(await self._operations.worktree(room))
 
     async def session_file(self, request: Request) -> Response:
-        """`?path=` a file of the session's folder, as text, for the app to show."""
+        """`?path=` a file of the session's folder, as text, for the app to show; PUT writes it back
+        after its host changed it."""
         _require_local(request)
+        if request.method == "PUT":
+            asked = await _body(request, SaveFile)
+            return JSONResponse(
+                await self._operations.save_workspace_file(
+                    str(request.path_params["room"]), asked.path, asked.text, asked.version
+                )
+            )
         found = await self._operations.workspace_file(
             str(request.path_params["room"]), request.query_params.get("path", "")
         )
@@ -697,7 +711,9 @@ def create_app(
             Route("/v1/sessions", _guarded(daemon.list_sessions)),
             Route("/v1/sessions/{room}", _guarded(daemon.delete_session), methods=["DELETE"]),
             Route("/v1/sessions/{room}/resume", _guarded(daemon.resume_session), methods=["POST"]),
-            Route("/v1/sessions/{room}/file", _guarded(daemon.session_file)),
+            Route(
+                "/v1/sessions/{room}/file", _guarded(daemon.session_file), methods=["GET", "PUT"]
+            ),
             Route(
                 "/v1/sessions/{room}/worktree",
                 _guarded(daemon.session_worktree),

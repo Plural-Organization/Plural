@@ -2001,4 +2001,10 @@ export const zh: Record<string, string> = {
   "Left as they are, changed since: {files}": "保持不变（之后被修改过）：{files}",
   "Put files back?": "还原文件？",
   "They go back to how they were before this message. The conversation stays. What commands changed is not undone, and a file someone else changed since is left as it is.": "文件将恢复到此消息之前的状态，对话保留。命令造成的更改不会撤销，之后被他人修改过的文件保持不变。",
+  "Text of {path}": "{path} 的文本",
+  "{path} cannot be changed here. Open it in your editor.": "无法在此处修改 {path}。请在编辑器中打开。",
+  "The file changed after you opened it, perhaps by the agent. Your changes are not saved.": "文件在你打开后已被更改，可能是智能体所为。你的更改尚未保存。",
+  "Drop mine, show the new one": "放弃我的更改，显示新版本",
+  "Replace it with mine": "用我的版本替换",
+  "This computer could not write that file. Check that it is not read-only.": "无法写入该文件。请检查它是否为只读。",
 };

@@ -1,5 +1,7 @@
-"""A file of a session's folder, read for the app to show beside the chat."""
+"""A file of a session's folder, read for the app to show beside the chat, and written back after
+its host changed it there."""
 
+import hashlib
 import os
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -29,6 +31,9 @@ class Shown:
     path: str
     text: str
     truncated: bool
+    # What `write_in` is given back to change this very content; None for a file that would lose
+    # something on the way: one shown in part, or not in UTF-8.
+    version: str | None
 
 
 def read_in(workspace: Path, asked: str) -> Shown:
@@ -37,12 +42,8 @@ def read_in(workspace: Path, asked: str) -> Shown:
 
     An agent that works in a folder below names files from there (`go.mod`, `internal/app.go`), so
     a path the folder does not have is looked for below it."""
-    if not asked or "\0" in asked:
-        raise NotShown("bad_path", "that is not a path")
     root = workspace.resolve()
-    target = (root / asked).resolve()
-    if not target.is_relative_to(root):
-        raise NotShown("outside", "only files of the session's folder are shown")
+    target = _inside(root, asked)
     if not target.is_file():
         matches = _ending_in(root, PurePosixPath(asked))
         if not matches:
@@ -58,8 +59,46 @@ def read_in(workspace: Path, asked: str) -> Shown:
     if b"\0" in data[:8192]:
         raise NotShown("binary", "this file is not text")
     truncated = len(data) > SHOWN_BYTES
-    text = data[:SHOWN_BYTES].decode("utf-8", errors="replace")
-    return Shown(path=target.relative_to(root).as_posix(), text=text, truncated=truncated)
+    version = None if truncated else _version(data)
+    try:
+        text = data[:SHOWN_BYTES].decode("utf-8")
+    except UnicodeDecodeError:
+        text = data[:SHOWN_BYTES].decode("utf-8", errors="replace")
+        version = None
+    return Shown(
+        path=target.relative_to(root).as_posix(), text=text, truncated=truncated, version=version
+    )
+
+
+def write_in(workspace: Path, path: str, text: str, version: str) -> str:
+    """Puts `text` in a file `read_in` showed, named by the path it answered with. Answers the new
+    version. A file that is no longer what `version` says, because the agent or an editor changed
+    it meanwhile, is left as it is."""
+    root = workspace.resolve()
+    target = _inside(root, path)
+    if not target.is_file():
+        raise NotShown("no_file", "the folder has no such file")
+    if _denied(root, target):
+        raise NotShown("protected", "this file is protected and not changed")
+    if _version(target.read_bytes()) != version:
+        raise NotShown("file_changed", "the file changed after it was opened")
+    data = text.encode()
+    # Written in place, as the agent's own tools do: the file keeps its mode and its links.
+    target.write_bytes(data)
+    return _version(data)
+
+
+def _inside(root: Path, asked: str) -> Path:
+    if not asked or "\0" in asked:
+        raise NotShown("bad_path", "that is not a path")
+    target = (root / asked).resolve()
+    if not target.is_relative_to(root):
+        raise NotShown("outside", "only files of the session's folder are shown")
+    return target
+
+
+def _version(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def _ending_in(root: Path, asked: PurePosixPath) -> list[Path]:

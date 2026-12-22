@@ -1,7 +1,7 @@
 import { DaemonError, errorFrom } from "./error";
 import type { DaemonMethod, DaemonTransport } from "./transport";
 import type { Pairing } from "../remote";
-import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, StartedRoom, WorktreeStanding } from "./types";
+import type { AgentCatalog, AgentChoice, AgentTool, BridgeProvider, ClonedFolder, DaemonStatus, GitHubRepos, PickedFolder, RemoteStatus, RoomOptions, ForeignSession, SavedSession, SessionFile, StartedRoom, WorktreeStanding } from "./types";
 
 type Continued = Pick<RoomOptions, "channel" | "audience" | "organization" | "relayOnRequest">;
 
@@ -146,8 +146,9 @@ export function createDaemon(transport: DaemonTransport) {
     /** Throws the session's work away with its worktree and branch, and stops it. */
     discardWorktree: (id: string) => call<void>("DELETE", `${session(id)}/worktree`),
     /** A text file of the folder a session works in. */
-    sessionFile: (id: string, path: string) => call<{ path: string; text: string; truncated: boolean }>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
-
+    sessionFile: (id: string, path: string) => call<SessionFile>("GET", `${session(id)}/file?path=${encodeURIComponent(path)}`),
+    /** Writes it back (the app's socket only). Refused as `file_changed` when it is no longer what `version` was read from. */
+    saveSessionFile: (id: string, file: { path: string; text: string; version: string }) => call<{ version: string }>("PUT", `${session(id)}/file`, file),
 
     // The agent this computer runs.
     agentCatalog: () => call<AgentCatalog>("GET", "/v1/agent"),
