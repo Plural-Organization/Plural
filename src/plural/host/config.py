@@ -156,7 +156,7 @@ class HostSettings(BaseSettings):
         if cli is not None:
             model = self.model or next(iter(cli.models), "default")
             return self.with_effort(f"{cli.label} · {model}")
-        model = self.model or ("claude-opus-5-5" if provider == "anthropic" else "")
+        model = self.model or ("claude-opus-5-6" if provider == "anthropic" else "")
         where = " · local" if provider == "openai" and self.base_url else ""
         return f"{provider} · {model}{where}" if model else provider
 

@@ -259,10 +259,12 @@ class ClaudeCodeProvider(CliProvider):
     install = "npm install -g @anthropic-ai/claude-code"
     login = "claude auth login"
     models = (
-        "claude-sonnet-5-5",
-        "claude-opus-5-5",
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
         "claude-haiku-5-5",
         "claude-fable-5-2",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
         "claude-fable-5-1",
         "claude-sonnet-5",
         "claude-opus-5",

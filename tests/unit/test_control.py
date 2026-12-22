@@ -75,7 +75,7 @@ def test_providers_are_built_from_a_config_and_missing_pieces_are_named(
 
     _, cli_settings, cli_key = provider_for(BASE, AgentConfig(provider="claude_code"))
     assert cli_key is None
-    assert cli_settings.agent_label({}) == "Claude Code · claude-sonnet-5-5"
+    assert cli_settings.agent_label({}) == "Claude Code · claude-sonnet-5-6"
 
     with pytest.raises(ConfigError, match="ANTHROPIC_API_KEY"):
         provider_for(HostSettings(), AgentConfig(provider="anthropic"))

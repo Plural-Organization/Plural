@@ -8,7 +8,7 @@ Every host setting can be passed as an environment variable with the `PLURAL_` p
 |---|---|---|
 | `PLURAL_PRESET` | none | A provider from the catalog, for example `nvidia`, `groq`, `deepseek`, `openrouter` or `ollama`. It sets the provider, endpoint and default model, and reads the key from the preset's own variable (`NVIDIA_API_KEY`, `GROQ_API_KEY`, …) or `PLURAL_API_KEY`, never another vendor's key. The list is in `src/plural/agent/providers/catalog.py` |
 | `PLURAL_PROVIDER` | by key | `fake`, `anthropic`, `claude_code` or `openai`. When unset it follows `ANTHROPIC_API_KEY`, then `OPENAI_API_KEY` or `PLURAL_BASE_URL` with `PLURAL_MODEL`, and falls back to the demo agent |
-| `PLURAL_MODEL` | `claude-opus-5-5` for Anthropic API keys; `claude-sonnet-5-5` for Claude Code | Model id, required for `openai` |
+| `PLURAL_MODEL` | `claude-opus-5-6` for Anthropic API keys; `claude-sonnet-5-6` for Claude Code | Model id, required for `openai` |
 | `PLURAL_API_KEY` | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Provider API key |
 | `PLURAL_BASE_URL` | provider default | Custom endpoint, for example a local server |
 | `PLURAL_EFFORT` | provider default | `low`, `medium`, `high`, `xhigh` or `max` |
@@ -63,7 +63,7 @@ The list of Claude model IDs is a catalog, not proof of access: `plural agent te
 ```bash
 ANTHROPIC_API_KEY=sk-ant-… plural host
 
-PLURAL_PROVIDER=claude_code PLURAL_MODEL=claude-sonnet-5-5 plural host
+PLURAL_PROVIDER=claude_code PLURAL_MODEL=claude-sonnet-5-6 plural host
 
 PLURAL_PROVIDER=openai PLURAL_MODEL=gpt-5 OPENAI_API_KEY=sk-… plural host
 

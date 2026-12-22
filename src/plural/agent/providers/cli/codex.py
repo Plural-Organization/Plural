@@ -136,7 +136,21 @@ class CodexCliProvider(CliProvider):
     binary = "codex"
     install = "npm install -g @openai/codex"
     login = "codex login"
-    models = ("gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.5")
+    # The first is the default, so it is one that an older Codex CLI knows too.
+    models = (
+        "gpt-6.1-sol",
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "gpt-5.5",
+    )
     efforts = EFFORTS
     hint = "Streams replies from Codex CLI and keeps one session for this room"
 

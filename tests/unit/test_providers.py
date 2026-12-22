@@ -8,7 +8,11 @@ import httpx2
 import openai
 import pytest
 
-from plural.agent.providers.api.anthropic.adapter import FALLBACK_BETA, AnthropicProvider
+from plural.agent.providers.api.anthropic.adapter import (
+    BINDING_BETA,
+    FALLBACK_BETA,
+    AnthropicProvider,
+)
 from plural.agent.providers.api.anthropic.adapter import to_messages as anthropic_messages
 from plural.agent.providers.api.openai_compat.adapter import OpenAIProvider
 from plural.agent.providers.api.openai_compat.adapter import to_messages as openai_messages
@@ -185,9 +189,15 @@ async def test_anthropic_request_shape() -> None:
 
     assert payload["model"] == "claude-opus-5-5"
     assert payload["cache_control"] == {"type": "ephemeral"}
-    assert payload["thinking"] == {"type": "adaptive", "display": "summarized"}
+    assert payload["thinking"] == {
+        "type": "adaptive",
+        "display": "summarized",
+        "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+    }
     assert payload["fallbacks"] == "default"
-    assert FALLBACK_BETA in recorder.headers[0]["anthropic-beta"]
+    sent = recorder.headers[0]["anthropic-beta"]
+    assert FALLBACK_BETA in sent
+    assert BINDING_BETA in sent
     assert payload["tools"][0]["input_schema"]["properties"] == {"path": {"type": "string"}}
     assert "temperature" not in payload
     assert recorder.headers[0]["authorization"] == "Bearer test"
@@ -210,6 +220,22 @@ async def test_anthropic_fallbacks_only_for_supported_models() -> None:
     recorder = Recorder(200, ANTHROPIC_TOOL_TURN)
     await drain(anthropic_provider(recorder, model="claude-haiku-5-5"))
     assert "fallbacks" not in recorder.payloads[0]
+    assert FALLBACK_BETA not in recorder.headers[0]["anthropic-beta"]
+
+
+async def test_a_service_that_only_speaks_the_api_gets_no_thinking_controls() -> None:
+    recorder = Recorder(200, ANTHROPIC_TOOL_TURN)
+    url = "https://api.minimax.io/anthropic"
+    client = anthropic.AsyncAnthropic(
+        api_key="test",
+        base_url=url,
+        max_retries=0,
+        http_client=anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(recorder)),
+    )
+    await drain(
+        AnthropicProvider(api_key="test", model="MiniMax-M2.7", base_url=url, client=client)
+    )
+    assert recorder.payloads[0]["thinking"] == {"type": "adaptive", "display": "summarized"}
     assert "anthropic-beta" not in recorder.headers[0]
 
 
