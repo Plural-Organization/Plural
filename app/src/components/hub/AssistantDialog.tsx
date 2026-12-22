@@ -15,7 +15,7 @@ import { Spinner } from "../ui/spinner";
 // The hub asks Anthropic's model below when none is set; OpenAI has no default, so one is required.
 const PROVIDERS: { id: AssistantProvider; label: string; model: string; required: boolean }[] = [
   { id: "anthropic", label: "Anthropic", model: "claude-opus-5-5", required: false },
-  { id: "openai", label: "OpenAI", model: "gpt-6.3-astra", required: true },
+  { id: "openai", label: "OpenAI", model: "gpt-5.4", required: true },
 ];
 
 export function AssistantDialog({ organization, may, onClose }: { organization: string; may: boolean; onClose: () => void }) {

@@ -65,7 +65,7 @@ ANTHROPIC_API_KEY=sk-ant-… plural host
 
 PLURAL_PROVIDER=claude_code PLURAL_MODEL=claude-sonnet-5-6 plural host
 
-PLURAL_PROVIDER=openai PLURAL_MODEL=gpt-6.3-astra OPENAI_API_KEY=sk-… plural host
+PLURAL_PROVIDER=openai PLURAL_MODEL=gpt-5.4 OPENAI_API_KEY=sk-… plural host
 
 PLURAL_MODEL=qwen3:4b PLURAL_BASE_URL=http://127.0.0.1:11434/v1 PLURAL_CONTEXT_WINDOW=4096 plural host
 # NVIDIA NIM from the catalog

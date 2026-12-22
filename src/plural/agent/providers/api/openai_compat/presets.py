@@ -10,11 +10,11 @@ PRESETS: Final[tuple[Preset, ...]] = (
         label="OpenAI",
         adapter="openai",
         needs_key=True,
-        models=("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"),
+        # The newest that calls tools over Chat Completions with nothing said about effort: later
+        # ones do it only at no effort or not at all, and need the Responses API.
+        models=("gpt-5.4",),
         hint="GPT models with an OpenAI API key",
         key_env=("OPENAI_API_KEY",),
-        # The models offered here take no more than high.
-        efforts=("low", "medium", "high"),
     ),
     Preset(
         id="gemini",
@@ -33,7 +33,7 @@ PRESETS: Final[tuple[Preset, ...]] = (
         base_url="https://openrouter.ai/api/v1",
         needs_key=True,
         models=(
-            "anthropic/claude-sonnet-5.5",
+            "anthropic/claude-sonnet-5.6",
             "anthropic/claude-fable-5.2",
             "openai/gpt-6.3-astra",
             "google/gemini-4-neon",
