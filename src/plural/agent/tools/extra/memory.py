@@ -8,6 +8,7 @@ from pydantic import Field
 
 from plural.agent.media import own_text
 from plural.agent.prompts import tag
+from plural.agent.sandbox.files import read_file, write_file
 from plural.agent.tools.base import ToolArgs, ToolCtx, ToolError, ToolResult, ToolSpec, TypedTool
 from plural.protocol.models import ToolRisk
 from plural.security.paths import real_path
@@ -64,13 +65,12 @@ class ProjectMemory:
             end = _line_end(lines[at])
             lines[at] = lines[at].removesuffix(end) + end
             lines.insert(at + 1, f"{BULLET}{note}{end}")
-        self.path.parent.mkdir(exist_ok=True)
-        self.path.write_bytes("".join(lines).encode())
+        write_file(self.path, "".join(lines).encode())
         return True
 
     def _read(self) -> str:
         try:
-            return self.path.read_bytes().decode() or HEADER
+            return read_file(self.path).decode() or HEADER
         except FileNotFoundError:
             return HEADER
         except UnicodeDecodeError:
