@@ -3,6 +3,7 @@ import json
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from typing import Final, cast
+from uuid import uuid4
 
 import openai
 from openai import AsyncOpenAI, omit
@@ -89,6 +90,8 @@ class OpenAIProvider:
         self._effort: Effort | None = effort
         self._window: int | None = None
         self._window_asked = False
+        # The ids its tool calls have had: they tell one result from another for a whole session.
+        self._call_ids: set[str] = set()
         # What the vendor publishes of this model's window; the host puts it in.
         self.published: Published | None = None
 
@@ -154,10 +157,20 @@ class OpenAIProvider:
             raise ProviderError(_describe(error)) from error
         except ValueError as error:
             raise ProviderError(f"openai: the answer cannot be read: {error}") from error
+        for message in request.messages:
+            self._call_ids.update(call.id for call in message.tool_calls)
         for index in sorted(calls):
-            yield ToolCallReady(call=calls[index].request())
+            yield ToolCallReady(call=self._with_own_id(calls[index].request()))
         yield UsageReport(usage=usage)
         yield Stop(reason="tool_use" if calls and stop == "end_turn" else stop)
+
+    def _with_own_id(self, call: ToolCallRequest) -> ToolCallRequest:
+        """Some services send no ids, or count from zero in every answer. Those get one here, of
+        nine letters and digits: one of them takes no other kind."""
+        if not call.id or call.id in self._call_ids:
+            call = call.model_copy(update={"id": uuid4().hex[:9]})
+        self._call_ids.add(call.id)
+        return call
 
 
 def to_messages(system: str, messages: Iterable[LlmMessage]) -> list[ChatCompletionMessageParam]:

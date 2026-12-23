@@ -444,6 +444,34 @@ async def test_an_error_inside_the_stream_keeps_its_words() -> None:
         await drain(openai_provider(Recorder(200, body)))
 
 
+async def test_tool_calls_without_an_id_of_their_own_get_one() -> None:
+    def call(index: int, given: str | None) -> dict[str, Any]:
+        named = {"index": index, "function": {"name": "ls", "arguments": "{}"}}
+        return named | ({"id": given} if given is not None else {})
+
+    # The first is counted from zero again, as in the answer the conversation holds already.
+    body = chunks(chunk({"tool_calls": [call(0, "call_0"), call(1, None), call(2, "call_2")]}))
+    provider = openai_provider(Recorder(200, body))
+    had = ToolCallRequest(id="call_0", name="ls")
+    request = LlmRequest(
+        system="s",
+        messages=(
+            LlmMessage(role="user", content="hi"),
+            LlmMessage(role="assistant", content="", tool_calls=(had,)),
+            LlmMessage(role="tool", content="alpha", tool_call_id="call_0"),
+        ),
+    )
+
+    async def ids() -> list[str]:
+        events = [event async for event in provider.stream(request, cancel=asyncio.Event())]
+        return [event.call.id for event in events if isinstance(event, ToolCallReady)]
+
+    first, second = await ids(), await ids()
+    assert first[2] == "call_2"
+    assert len({"call_0", *first, *second}) == 7
+    assert all(len(name) == 9 and name.isalnum() for name in (*first[:2], *second))
+
+
 def test_openai_messages_round_trip_tool_calls() -> None:
     call = ToolCallRequest(id="call_1", name="read", args={"path": "a.txt"})
     history = [
