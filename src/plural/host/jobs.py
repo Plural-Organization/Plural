@@ -2,6 +2,7 @@
 
 from typing import Final
 
+from plural.agent.prompts import tag
 from plural.agent.tools.core.bash import Ended
 
 # How the prompt that says so is marked: nobody typed it.
@@ -20,9 +21,13 @@ def job_text(ended: list[Ended], *, last: bool = False) -> str:
     """What the agent reads when commands it left in the background have ended. The `last` time
     in a row it is told to stop here and say where things stand."""
     parts = [
-        f'<ended id="{item.key}" exit="{item.exit_code}">\n'
-        f"{'' if item.agent else '$ '}{item.command}\n"
-        f"{item.output.strip() or '(it printed nothing more)'}\n</ended>"
+        tag(
+            "ended",
+            f"{'' if item.agent else '$ '}{item.command}\n"
+            f"{item.output.strip() or '(it printed nothing more)'}",
+            id=item.key,
+            exit=str(item.exit_code),
+        )
         for item in ended
     ]
     return "\n".join(

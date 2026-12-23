@@ -2,7 +2,7 @@ import asyncio
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Final
@@ -207,14 +207,14 @@ class Shells:
             if not shell.job.done
         )
 
-    async def stop(self, key: str) -> bool:
-        """Stop one for the person: the agent is not woken with it."""
+    def stop(self, key: str) -> Coroutine[None, None, None] | None:
+        """What stops one for the person, or None when it has ended: the agent is not woken with
+        it. It leaves the list at once and may take seconds to go."""
         shell = self._shells.pop(key, None)
         if shell is None:
-            return False
-        await shell.job.stop()
+            return None
         self._changed()
-        return True
+        return shell.job.stop()
 
     async def _watch(self, key: str, job: Job) -> None:
         while not await job.wait(3600):
@@ -258,8 +258,7 @@ class Shells:
         shells, self._shells = list(self._shells.values()), {}
         for watch in list(self._watching):
             watch.cancel()
-        for shell in shells:
-            await shell.job.stop()
+        await asyncio.gather(*(shell.job.stop() for shell in shells))
 
 
 def _body(text: str, omitted: int, ctx: ToolCtx) -> str:

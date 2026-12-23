@@ -170,6 +170,8 @@ class Host:
     room_questions: RoomQuestions | None = None
     lock: SessionLock | None = None
     code_mode: Closable | None = None
+    # What the agent left running in the background: it ends with the session.
+    shells: Shells | None = None
     # The checkers that read what the agent edits; None where they cannot be kept in a box.
     diagnostics: Diagnostics | None = None
     # Set when the relay gave this host's room to another host (ADR 0019).
@@ -284,6 +286,8 @@ class Host:
         if self.mcp is not None:
             await self.mcp.close()
         await self.agent_run.close()
+        if self.shells is not None:
+            await self.shells.close()
         if self.code_mode is not None:
             await self.code_mode.close()
         if self.diagnostics is not None:
@@ -816,6 +820,7 @@ async def _assemble(
         handover=handover_desk,
         mcp=mcp,
         code_mode=code_mode,
+        shells=shells,
         diagnostics=diagnostics,
         web_search=web_search,
         import_url=import_url,

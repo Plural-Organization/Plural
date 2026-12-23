@@ -177,11 +177,14 @@ class LocalJob:
     async def stop(self) -> None:
         if not self._task.done():
             await _stop_group(self._process)
+            await asyncio.wait({self._task}, timeout=TERMINATE_GRACE_S)
+            _let_go(self._process)
         with suppress(Exception):
             await self._task
 
     def kill_now(self) -> None:
-        if self._process.returncode is None:
+        # The shell may be gone while a server it left with `&` still prints here.
+        if not self._task.done():
             kill_tree(self._process.pid, force=True)
 
 
@@ -303,7 +306,14 @@ async def _stop_group(process: asyncio.subprocess.Process) -> None:
     # The leader may be gone while a child that ignored SIGTERM is not: always finish the group.
     if sys.platform != "win32":
         kill_tree(process.pid, force=True)
-    await process.wait()
+    with suppress(TimeoutError):
+        await asyncio.wait_for(process.wait(), TERMINATE_GRACE_S)
+
+
+def _let_go(process: asyncio.subprocess.Process) -> None:
+    """Stop reading what the command prints. A program that made a session of its own is in no
+    group we may kill, and would hold the output open for as long as it runs."""
+    process._transport.close()  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
 
 
 def _write(path: Path, data: bytes) -> None:

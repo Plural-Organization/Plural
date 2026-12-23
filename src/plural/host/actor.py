@@ -1187,8 +1187,10 @@ class SessionActor:
                     raise Conflict("no active run")
                 self._agent.abort()
             case BackgroundStop(id=key):
-                if self._shells is None or not await self._shells.stop(key):
+                stopping = None if self._shells is None else self._shells.stop(key)
+                if stopping is None:
                     raise NotFound("that command has ended already")
+                self._background(stopping)
             case SessionFork(title=title, before_prompt_id=before):
                 await self.fork(title=title, before_prompt_id=before, actor_id=participant.id)
             case ContextCompact():
@@ -2176,6 +2178,8 @@ class SessionActor:
             self._desk.reset()
         if (ended := handovers.end(self._state, reason)) is not None:
             await self._emit(ended, actor_id=actor_id)
+        # What ended while the room was frozen has waited for this.
+        await self._shells_ended()
 
     async def _handover_lapsed(self, participant_id: str) -> None:
         offer = self._state.handover
@@ -2886,7 +2890,7 @@ class SessionActor:
         if asked is not None and self._hub_asked.pop(asked.id, None) is not None:
             if self._hub_answers is not None:
                 said = answer or f"the session could not answer: {error or reason}"
-                await self._hub_answers.answer(asked.id, said)
+                self._background(self._hub_answers.answer(asked.id, said))
             asked = None
         if asked is not None:
             failed = reason is not RunEndReason.STOP or not answer

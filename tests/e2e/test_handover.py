@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from plural.agent.sandbox.local import LocalBackend
+from plural.agent.tools.core.bash import sandbox_env
 from plural.client.connection import CommandRejected
 from plural.client.reconnect import JoinLink, SessionClient
 from plural.host.bootstrap import Host, build_host
@@ -38,6 +40,7 @@ from plural.protocol.events import (
     HostHandoverEnded,
     HostHandoverGrant,
     HostHandoverOffered,
+    PromptAccepted,
     RunEnded,
     SessionWelcome,
 )
@@ -250,6 +253,24 @@ async def test_a_packed_session_takes_nothing_the_successor_would_miss(room: Roo
     assert len(room.host.actor.state.participants) == before
     await owner.client.send(HostHandoverCancel())
     await watcher.next(SessionWelcome)
+
+
+async def test_what_ended_during_a_handover_that_fell_through_is_told(room: Room) -> None:
+    owner, alia, _ = await offered(room)
+    key = SealKey().public_b64
+    await alia.client.send(HostHandoverAnswer(accept=True, seal_key=key, host_key="k" * 43))
+    await alia.client.send(HostHandoverFetch(part=0))
+    shells = room.host.shells
+    assert shells is not None
+    job = await LocalBackend().start("echo built", cwd=room.tmp, env=sandbox_env())
+    shells.add("make", job)
+    assert await job.wait(5)
+    await asyncio.sleep(0.1)
+    await owner.client.send(HostHandoverCancel())
+    woken = await owner.next(PromptAccepted)
+    while woken.via != "job":
+        woken = await owner.next(PromptAccepted)
+    assert "built" in woken.text
 
 
 async def test_after_a_handover_the_old_key_vouches_for_nobody_new(room: Room) -> None:
