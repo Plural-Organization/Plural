@@ -849,6 +849,8 @@ export const ru: Record<string, string> = {
   "They belong to a project, and the ones with a key to every session here. Open a session, then MCP in its side panel, to add servers from the store.": "Они относятся к проекту, а серверы с ключом — ко всем сессиям на этом компьютере. Откройте сессию, затем MCP на боковой панели, чтобы добавить серверы из каталога.",
   "The key is kept on this computer and not in the project, so every session here gets this server.": "Ключ хранится на этом компьютере, а не в проекте, поэтому сервер будет во всех сессиях на нём.",
   "The configuration of {name} has changed since you saw it, so it was not turned on. Look at what it runs now, then turn it on again.": "Настройки {name} изменились с тех пор, как вы их видели, поэтому сервер не включён. Посмотрите, что он запускает теперь, и включите его снова.",
+  "All places for members in this organization are taken. Ask whoever invited you for a guest link, or for one more place.": "Все места участников в этой организации заняты. Попросите у пригласившего гостевую ссылку или ещё одно место.",
+  "You join as {name}.": "Вы войдёте под именем {name}.",
   "Give the agent tools from the apps you use. They run on this computer, in the sessions of this project.": "Дайте агенту инструменты из приложений, которыми вы пользуетесь. Они работают на этом компьютере, в сессиях этого проекта.",
   "Problem": "Проблема",
   "Not connected": "Не подключено",

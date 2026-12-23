@@ -3,7 +3,7 @@
 // something shows it at once while it is asked again. Of all this the desktop app writes down only which
 // organizations there are, for its next start.
 import { useCallback, useEffect, useState } from "react";
-import { base64url, createHub, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom } from "@plural/client";
+import { base64url, createHub, HubError, hubProof, parseLink, type HubChannel, type HubInboxItem, type JoinLink, type Organization, type OrganizationView, type OrgBilling, type OrgMember, type SharedRoom } from "@plural/client";
 import { remember, remembered } from "~/lib/remembered";
 import { reason, shell, type Hosted, type SavedSession } from "~/platform";
 import { report, resolve } from "./problems";
@@ -186,8 +186,33 @@ export const canShare = (member: Pick<OrgMember, "billing_role">) => member.bill
 
 /** The plan has no place left for one more person who shares. */
 export function sharingFull(organization: Organization, members: readonly OrgMember[]): boolean {
+  return placesLeft(organization, members) === 0;
+}
+
+/** How many more people who share the plan has room for; null: no limit. */
+export function placesLeft(organization: Organization, members: readonly OrgMember[]): number | null {
   const limit = organization.entitlements.contributor_limit;
-  return limit !== null && members.filter(canShare).length >= limit;
+  return limit === null ? null : Math.max(0, limit - members.filter(canShare).length);
+}
+
+export const isCode = (error: unknown, code: string): boolean => error instanceof HubError && error.code === code;
+
+/** What the account calls this person; null until the hub said it, or while `who` is null. */
+export function useAccountName(who: string | null): string | null {
+  const [found, setFound] = useState<{ who: string; name: string } | null>(null);
+  useEffect(() => {
+    if (who === null) return;
+    let live = true;
+    hub()
+      .profile()
+      .then((profile) => live && setFound({ who, name: profile.display_name }))
+      // The person joins under the next best name, which the invite shows.
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [who]);
+  return found !== null && found.who === who && found.name.trim() !== "" ? found.name : null;
 }
 
 /** What `me` may do about `target` (docs/protocol.md); the hub refuses the rest anyway. */

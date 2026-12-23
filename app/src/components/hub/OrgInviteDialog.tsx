@@ -1,11 +1,12 @@
 // An invite to an organization, opened from its link: where it leads, then Join. Signed out, the person signs in
 // first and comes back to the same invite. Nothing joins before they press Join.
-import { HubError, type InvitePreview } from "@plural/client";
+import type { InvitePreview } from "@plural/client";
 import { CreditCardIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { lang, t } from "~/i18n";
 import { reason } from "~/platform";
-import { hub } from "~/state/hub";
+import { hub, isCode } from "~/state/hub";
+import { untilAnswered, whyNotJoined } from "~/state/invite";
 import { OrgFace } from "../OrgRail";
 import { Button } from "../ui/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -14,6 +15,8 @@ import { Spinner } from "../ui/spinner";
 interface InviteState {
   preview: InvitePreview | null;
   problem: string | null;
+  /** The invite itself no longer works; any other failure passes, and is asked about again. */
+  over: boolean;
   busy: boolean;
   /** Joins, and gives the organization's id; one already in it is only told which it is. */
   join: () => Promise<string | null>;
@@ -24,20 +27,29 @@ function useInvite(code: string, signedIn: boolean, name: string): InviteState {
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const why = (error: unknown) => (expired(error) ? t("This invite has expired or was used up. Ask for a new link.") : t(reason(error)));
+  const [over, setOver] = useState(false);
+  const failed = (error: unknown) => {
+    setProblem(whyNotJoined(error));
+    setOver(isCode(error, "invalid_invite"));
+  };
 
   useEffect(() => {
     setPreview(null);
     setProblem(null);
+    setOver(false);
     if (!signedIn || code === "") return;
-    let live = true;
-    hub()
-      .previewInvite(code)
-      .then((seen) => live && setPreview(seen))
-      .catch((error: unknown) => live && setProblem(why(error)));
-    return () => {
-      live = false;
-    };
+    return untilAnswered(
+      () => hub().previewInvite(code),
+      (seen) => {
+        setPreview(seen);
+        setProblem(null);
+      },
+      (error) => {
+        failed(error);
+        return !isCode(error, "invalid_invite");
+      },
+      window,
+    );
   }, [code, signedIn]);
 
   const join = async () => {
@@ -47,13 +59,13 @@ function useInvite(code: string, signedIn: boolean, name: string): InviteState {
     try {
       return (await hub().acceptInvite(code, name)).organization.id;
     } catch (error) {
-      setProblem(why(error));
+      failed(error);
       return null;
     } finally {
       setBusy(false);
     }
   };
-  return { preview, problem, busy, join };
+  return { preview, problem, over, busy, join };
 }
 
 export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClose }: {
@@ -64,16 +76,19 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
   name: string;
   onSignIn: () => void;
   onOpen: (organization: string) => void;
-  onClose: () => void;
+  /** `over` false: the invite was not answered, so it is kept for the next time the app opens. */
+  onClose: (over: boolean) => void;
 }) {
-  const { preview, problem, busy, join } = useInvite(code, signedIn, name);
+  const { preview, problem, over, busy, join } = useInvite(code, signedIn, name);
   const enter = async () => {
     const organization = await join();
     if (organization !== null) onOpen(organization);
   };
 
+  const close = () => onClose(problem === null || over);
+
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogPopup className="max-w-sm">
         <DialogHeader>
           <DialogTitle>{preview === null ? t("You are invited to an organization") : t("You are invited to {organization}", { organization: preview.name })}</DialogTitle>
@@ -98,12 +113,13 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
               </div>
             </div>
           ) : null}
+          {preview !== null && !preview.member ? <p className="text-sm text-muted-foreground">{t("You join as {name}.", { name })}</p> : null}
           <p className="flex gap-2.5 text-sm text-pretty text-muted-foreground">
             <CreditCardIcon aria-hidden className="mt-0.5 size-4 shrink-0" /> {t("You pay nothing. The owner of the organization pays for its members.")}
           </p>
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={close}>
             {t("Not now")}
           </Button>
           {!signedIn ? (
@@ -118,8 +134,4 @@ export function OrgInviteDialog({ code, signedIn, name, onSignIn, onOpen, onClos
       </DialogPopup>
     </Dialog>
   );
-}
-
-function expired(error: unknown): boolean {
-  return error instanceof HubError && error.code === "invalid_invite";
 }

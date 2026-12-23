@@ -10,7 +10,7 @@ import type { HubChannel, Organization, OrganizationView, OrgMember } from "@plu
 import { t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { folderName, reason, shell } from "~/platform";
-import { canShare, hub, sharingFull } from "~/state/hub";
+import { canShare, hub, placesLeft } from "~/state/hub";
 import { inviteCode, orgLink } from "~/lib/orgInvite";
 import { OrgStudio } from "./hub/OrgStudio";
 import { ConfirmDelete } from "./ConfirmDelete";
@@ -131,10 +131,10 @@ function Ask({ title, description, fields = [], submit, danger = false, blocked 
 const INVITE_DAYS = 7;
 const INVITE_USES = 100;
 
-function Invite({ organization, full, limit, paid, onPlan, onClose }: {
+function Invite({ organization, places, limit, paid, onPlan, onClose }: {
   organization: string;
-  /** The plan has no place for one more person who shares. */
-  full: boolean;
+  /** How many more people who share the plan has room for; null: no limit. */
+  places: number | null;
   limit: number | null;
   /** On the Team plan, where one more person who shares may be one more to pay for. */
   paid: boolean;
@@ -145,17 +145,20 @@ function Invite({ organization, full, limit, paid, onPlan, onClose }: {
   const [copied, setCopied] = useState(false);
   // Who comes in by a link is a guest unless chosen otherwise: a member may be a paid place, given on purpose.
   const [wanted, setWanted] = useState(false);
+  const full = places === 0;
   const billingRole = wanted && !full ? "contributor" : "guest";
+  // A link for more members than fit would turn the rest away.
+  const uses = billingRole === "contributor" ? Math.min(INVITE_USES, places ?? INVITE_USES) : INVITE_USES;
   const link = code === null ? "" : orgLink(code, shell().kind === "desktop" ? null : window.location);
   if (code === null) {
     return (
       <Ask
         title={t("Invite people")}
-        description={t("Makes a link that lets whoever opens it into this organization, for {days} days and up to {uses} people. Treat it like a password.", { days: INVITE_DAYS, uses: INVITE_USES })}
+        description={t("Makes a link that lets whoever opens it into this organization, for {days} days and up to {uses} people. Treat it like a password.", { days: INVITE_DAYS, uses })}
         submit={t("Create invite link")}
         onClose={onClose}
         choice={billingRole}
-        onSubmit={async (_, once) => setCode((await hub().createInvite(organization, { billingRole, maxUses: INVITE_USES, expiresInDays: INVITE_DAYS }, once)).code)}
+        onSubmit={async (_, once) => setCode((await hub().createInvite(organization, { billingRole, maxUses: uses, expiresInDays: INVITE_DAYS }, once)).code)}
         extra={
           <div className="flex flex-col gap-3">
             <div role="radiogroup" aria-label={t("Who they will be")} className="grid gap-2 sm:grid-cols-2">
@@ -317,7 +320,7 @@ export function HubDialogs({ ask, name, view, members, channels, sessions, onAsk
     );
   }
   if (ask.kind === "invite") {
-    return view === null ? null : <Invite organization={ask.organization} full={sharingFull(view.organization, members)} limit={view.organization.entitlements.contributor_limit} paid={view.organization.plan === "team_pro"} onPlan={() => { close(); onPlan(); }} onClose={close} />;
+    return view === null ? null : <Invite organization={ask.organization} places={placesLeft(view.organization, members)} limit={view.organization.entitlements.contributor_limit} paid={view.organization.plan === "team_pro"} onPlan={() => { close(); onPlan(); }} onClose={close} />;
   }
   if (ask.kind === "members") {
     return view === null ? null : <MembersDialog view={view} members={members} onClose={close} onInvite={() => onAsk({ kind: "invite", organization: view.organization.id })} onChanged={onChanged} onLeft={() => { close(); onLeft(); }} />;

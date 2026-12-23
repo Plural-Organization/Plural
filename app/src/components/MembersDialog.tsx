@@ -88,7 +88,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
     try {
       setInvites(await hub().invites(id));
     } catch (error) {
-      setProblem(reason(error));
+      setProblem(t(reason(error)));
     }
   }, [id, manages]);
   useEffect(() => void loadInvites(), [loadInvites]);
@@ -114,7 +114,7 @@ export function MembersDialog({ view, members, onClose, onInvite, onChanged, onL
       // A changed role takes away the invites it could no longer make.
       await loadInvites();
     } catch (error) {
-      setProblem(reason(error));
+      setProblem(t(reason(error)));
     } finally {
       setBusy(false);
     }

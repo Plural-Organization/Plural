@@ -23,7 +23,7 @@ import { usePhone, usePhoneBack } from "./lib/device";
 import { WindowBar } from "./components/WindowBar";
 import { SearchPalette } from "./components/SearchPalette";
 import { TitleActivity, type BellTab } from "./components/TitleActivity";
-import { canShare, hub, useInbox, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
+import { canShare, hub, useAccountName, useInbox, useOrganization, useOrganizations, wayIn, usePluralOn } from "./state/hub";
 import { useInboxAlerts } from "./state/useInboxAlerts";
 import { RoomAccounts, roomAccounts } from "./components/chat/Timeline";
 import { useRuleRunner } from "./state/useRuleRunner";
@@ -538,7 +538,8 @@ export function App() {
   const organizations = demoPreview ? DEMO_BUSY_ORGANIZATIONS : tourPreview ? DEMO_ORGANIZATIONS : polledOrganizations;
   const [orgId, setOrgId] = useState<string | null>(savedOrganization);
   // What to call this person where they join: the hub takes no nameless member.
-  const joinAs = organizations.data?.[0]?.me.name || savedName() || setup.account?.email?.split("@")[0] || t("Member");
+  const accountName = useAccountName(invited === null ? null : who);
+  const joinAs = organizations.data?.[0]?.me.name || accountName || savedName() || setup.account?.email?.split("@")[0] || t("Member");
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
   const polledOrganization = useOrganization(demoPreview ? null : (view?.organization.id ?? null));
   const organization = demoPreview ? demoOrganization(view?.organization.id ?? null) : polledOrganization;
@@ -1729,7 +1730,7 @@ export function App() {
             switchOrganization(id);
             organizations.refresh();
           }}
-          onClose={endInvite}
+          onClose={(over) => (over ? endInvite() : setInvited(null))}
         />
       ) : null}
       <Dialog open={ending !== null} onOpenChange={(open) => !open && ending?.answer(false)}>
