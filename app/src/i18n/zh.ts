@@ -2223,4 +2223,5 @@ export const zh: Record<string, string> = {
   "{name} changed this page while your text was not saved yet.": "{name} 在你的文字尚未保存时更改了此页面。",
   "Show the new one": "显示新版本",
   "Back to mine": "返回我的版本",
+  "The session on screen was stopped outside this window. Open it to go on.": "屏幕上的会话已在此窗口之外停止。打开它即可继续。",
 };

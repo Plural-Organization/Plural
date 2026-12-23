@@ -2236,4 +2236,5 @@ export const ru: Record<string, string> = {
   "{name} changed this page while your text was not saved yet.": "{name}: страница изменена, пока ваш текст ещё не был сохранён.",
   "Show the new one": "Показать новый",
   "Back to mine": "Вернуться к моему",
+  "The session on screen was stopped outside this window. Open it to go on.": "Сессия на экране остановлена не из этого окна. Откройте её, чтобы продолжить.",
 };

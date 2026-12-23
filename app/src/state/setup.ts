@@ -33,6 +33,12 @@ export function needsEngine(browser: boolean, { engine, stuck }: Pick<Setup, "en
   return engine === null ? browser && stuck : !engine.installed || (browser && engine.problem !== null);
 }
 
+/** Whether a call that failed is explained by a screen of its own: an engine that is missing, or in a browser not signed in to. */
+export function hasOwnScreen(error: unknown, engine: Engine | null, browser: boolean): boolean {
+  if (!(error instanceof DaemonError && ["unreachable", "accounts_unreachable", "signin"].includes(error.code))) return false;
+  return browser ? notReady(engine) : engine?.installed !== true;
+}
+
 export function useSetup(): Setup {
   const [loading, setLoading] = useState(true);
   const [engine, setEngine] = useState<Engine | null>(null);

@@ -2212,4 +2212,5 @@ export const kk: Record<string, string> = {
   "{name} changed this page while your text was not saved yet.": "{name} бұл бетті сіздің мәтініңіз сақталмай тұрғанда өзгертті.",
   "Show the new one": "Жаңасын көрсету",
   "Back to mine": "Менікіне оралу",
+  "The session on screen was stopped outside this window. Open it to go on.": "Экрандағы сессия осы терезеден тыс тоқтатылды. Жалғастыру үшін оны ашыңыз.",
 };

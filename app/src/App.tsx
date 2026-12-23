@@ -72,7 +72,7 @@ import { Avatar } from "./components/chat/Timeline";
 import { MyAvatar } from "./components/MyAvatar";
 import { wordsOf } from "./lib/stickers";
 import { cn } from "./lib/utils";
-import { needsEngine, notReady, useSetup } from "./state/setup";
+import { hasOwnScreen, needsEngine, notReady, useSetup } from "./state/setup";
 import { canonicalFolder, deleteSession, isForeign, listForeign, listForeignIn, listHosted, listedUnder, requireSharing, toHosted, listSessions, rememberedSessions, rememberFolderId, rememberSessions, roomsToEnd, startMakingRoom, startRoom, stopRoom, touch } from "./state/rooms";
 import { SetupContext } from "./state/context";
 import { Button } from "./components/ui/button";
@@ -289,21 +289,15 @@ export function App() {
     setHosted((current) => current.filter((item) => item.room !== entry.room));
   };
 
+  // Why the engine gave no lists the last time; the ones shown are from before that.
+  const [unlisted, setUnlisted] = useState<unknown>(null);
   const refresh = useCallback(async () => {
-    // An engine that is not there or not signed in to has screens of its own; any other refusal would
-    // leave the lists empty with no word, so it is said, until the lists load again.
-    let failed: unknown = null;
-    const quiet = <T,>(empty: T) => (error: unknown) => {
-      failed = error;
-      return empty;
-    };
-    const [list, running] = await Promise.all([listSessions().catch(quiet([] as SavedSession[])), listHosted().catch(quiet([] as Hosted[]))]);
-    if (failed === null) {
-      resolve("engine");
-      rememberSessions(list);
-    }
-    else if (!(failed instanceof DaemonError && ["unreachable", "accounts_unreachable", "signin"].includes(failed.code))) report(reason(failed), { key: "engine", sticky: true });
-    setSessions(list);
+    // A failed ask says nothing about the sessions: the last lists stay, and with them the session on screen.
+    const [list, running] = await Promise.allSettled([listSessions(), listHosted()]);
+    if (list.status === "fulfilled") setSessions(list.value);
+    if (running.status === "fulfilled") setHosted(running.value);
+    if (list.status === "fulfilled" && running.status === "fulfilled") rememberSessions(list.value);
+    setUnlisted(list.status === "rejected" ? list.reason : running.status === "rejected" ? running.reason : null);
     if (shell().can.imports) {
       void listForeign()
         .then((rows) => {
@@ -311,11 +305,15 @@ export function App() {
           setForeign(open);
           remember("foreign", open.slice(0, 50));
         })
-        .catch(() => setForeign([]));
+        .catch(() => undefined);
     }
-    setHosted(running);
     setListed(true);
   }, []);
+  const told = unlisted !== null && !hasOwnScreen(unlisted, setup.engine, browser);
+  useEffect(() => {
+    if (unlisted === null) resolve("engine");
+    else if (told) report(reason(unlisted), { key: "engine", sticky: true });
+  }, [unlisted, told]);
 
   useEffect(() => {
     void shell().whoami().then(setMe);
@@ -719,13 +717,17 @@ export function App() {
   };
 
   // Whether the engine stopped it; one it could not stays listed as running, and the person is told why.
+  const endingHere = useRef<string | null>(null);
   const ended = async (entry: Hosted): Promise<boolean> => {
+    endingHere.current = entry.room;
     try {
       await stopRoom(entry);
       return true;
     } catch (error) {
       setProblem(reason(error));
       return false;
+    } finally {
+      endingHere.current = null;
     }
   };
 
@@ -793,6 +795,8 @@ export function App() {
   // One pass, so a session list that lands late (a branch just started) cannot drop the open one.
   useEffect(() => {
     const live = (room: string) => hosted.some((entry) => entry.room === room) || joinedList.some((item) => item.room === room);
+    // Not stopped from here, which leaves no session on screen: the engine went down, or it was stopped elsewhere.
+    if (active !== null && starting === null && endingHere.current !== active && mounted.includes(active) && !live(active)) setProblem(t("The session on screen was stopped outside this window. Open it to go on."));
     setMounted((current) => {
       const kept = current.filter(live);
       return active !== null && live(active) && !kept.includes(active) ? [...kept, active] : kept.length === current.length ? current : kept;
