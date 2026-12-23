@@ -130,7 +130,8 @@ def _put_back(kept: Checkpoints, item: PutBack, prompt_id: str) -> bool | None:
                 path.chmod(item.mode)
         # A change like any other: a later undo starts from it.
         kept.note(prompt_id, path, now, target, mode)
-    except OSError as error:
+    except (OSError, RuntimeError) as error:
+        # RuntimeError: links that lead round in a circle.
         log.warning("undo.failed", path=str(path), error=str(error))
         return False
     return True

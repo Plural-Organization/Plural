@@ -303,6 +303,24 @@ async def test_a_search_goes_past_what_cannot_be_read(ctx: ToolCtx) -> None:
     assert "z.txt" in await run(ctx, "glob", pattern="*.txt")
 
 
+async def test_a_link_that_leads_to_itself_stops_no_tool(
+    ctx: ToolCtx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (ctx.workspace.root / "ok.txt").write_text("needle\n")
+    (ctx.workspace.root / "round").write_text("")
+    resolve = Path.resolve
+
+    def as_python_312_does(self: Path, strict: bool = False) -> Path:
+        if self.name == "round":
+            raise RuntimeError("Symlink loop")
+        return resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", as_python_312_does)
+    assert "ok.txt" in await run(ctx, "ls", path=".")
+    assert "ok.txt" in await run(ctx, "glob", pattern="*.txt")
+    assert "ok.txt:1" in await run(ctx, "grep", pattern="needle")
+
+
 @unix_only
 async def test_only_files_with_contents_are_read(ctx: ToolCtx) -> None:
     root = ctx.workspace.root

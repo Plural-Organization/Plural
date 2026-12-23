@@ -293,3 +293,20 @@ async def test_undo_does_not_wait_for_a_pipe_in_a_files_place(tmp_path: Path) ->
     (agent.root / "a.txt").unlink()
     os.mkfifo(agent.root / "a.txt")
     assert await asyncio.wait_for(agent.back("p1"), 5) == Undone(restored=(), left=("a.txt",))
+
+
+async def test_one_file_that_cannot_be_looked_at_does_not_stop_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = Agent(tmp_path)
+    await agent.write("a.txt", "one")
+    await agent.write("b.txt", "one")
+    resolve = Path.resolve
+
+    def as_python_312_does(self: Path, strict: bool = False) -> Path:
+        if self.name == "a.txt":
+            raise RuntimeError("Symlink loop")
+        return resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", as_python_312_does)
+    assert await agent.back("p1") == Undone(restored=("b.txt",), left=("a.txt",))
