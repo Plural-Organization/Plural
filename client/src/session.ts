@@ -125,6 +125,8 @@ export class SessionClient implements Session {
           }
           // Whether this connection waits at the door is what the host says to its hello.
           this.projection.waiting = false;
+          // Nor is it told who stopped typing while this was away; the host says who types now.
+          this.projection.typing.clear();
           const hello = await this.hello(wire);
           // Closed while connecting: saying hello would let in a person nobody is there to be, spending an invite.
           if (this.closed) return;
@@ -257,9 +259,6 @@ export class SessionClient implements Session {
         this.projection.basePolicy = event.base_policy;
         this.projection.agent = event.agent;
         this.projection.sandbox = event.sandbox ?? false;
-        // Who stopped typing while this was away is never told; who types now comes after this, but not from a host
-        // before 0.4.15 when only the missed events are asked for.
-        this.projection.typing.clear();
         break;
       case "session.snapshot":
         this.projection.load(withDefaults(event.state), event.streaming, event.typing);

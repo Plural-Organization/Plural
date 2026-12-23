@@ -35,15 +35,17 @@ test("beside a token goes the room's link, and a knock only from a room somebody
   expect(await first["hello"](PLAIN)).not.toHaveProperty("knock");
 });
 
-test("a wait somebody gave up is over when they come back", async () => {
+test("a wait somebody gave up is over when they come back, and nobody is typing from before", async () => {
   const projection = new Projection();
   projection.waiting = true;
+  projection.typing = new Set(["p_ann"]);
   const wire = { hostKey: null, transcript: null, close: () => undefined, request: async () => undefined, envelopes: async function* () {} };
   vi.spyOn(Wire, "open").mockResolvedValue(wire as unknown as Wire);
   const client = new SessionClient({ ...door, token: "t" }, { name: "Me", client: CLIENT, projection });
   const online = new Promise<boolean>((resolve) => client.onStatus((status) => status === "online" && resolve(projection.waiting)));
   void client.events().next();
   expect(await online).toBe(false);
+  expect(projection.typing.size).toBe(0);
   client.close();
   vi.restoreAllMocks();
 });
@@ -120,8 +122,8 @@ test("what was being written and who was typing is taken anew after a break", ()
   const client = new SessionClient(link, { name: "Me", client: CLIENT, projection: known });
   const hear = (type: string, payload: object) => client["absorb"]({ v: 1, id: "e", kind: "evt", type, payload } as never);
   hear("session.welcome", { room: "r_1", token: "t", participant: { id: "p_me" }, base_policy: [], agent: "" });
-  // All that a host before 0.4.15 says.
-  expect([...known.typing]).toEqual([]);
+  // A host welcomes again to renew a token, which says nothing about who types.
+  expect([...known.typing]).toEqual(["p_ann"]);
   hear("session.live", { streaming: { m_1: "first drain the queue, then check the backup, " }, typing: ["p_bob"] });
   hear("message.delta", { message_id: "m_1", text: "and migrate.", thinking: false });
   expect(known.streaming).toEqual({ m_1: "first drain the queue, then check the backup, and migrate." });
