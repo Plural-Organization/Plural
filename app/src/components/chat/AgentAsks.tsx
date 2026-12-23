@@ -131,7 +131,7 @@ export function QuestionBanner({ question, state, meId, send }: { question: Ques
               value={typed[step] ?? ""}
               onChange={(event) => setTyped((current) => current.map((text, at) => (at === step ? event.target.value : text)))}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   if (last) submit();
                   else setStep(step + 1);

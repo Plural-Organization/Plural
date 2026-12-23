@@ -45,6 +45,7 @@ export function ContinueFromAgent({ sessions, folder, load, onPick, onClose }: {
   const groups = groupByFolder([...sessions, ...more].filter(matches), first);
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
   const keys = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.nativeEvent.isComposing) return;
     // Enter in the search box takes the first match, as in a command palette.
     if (event.key === "Enter" && event.target instanceof HTMLInputElement && groups[0] !== undefined) {
       event.preventDefault();

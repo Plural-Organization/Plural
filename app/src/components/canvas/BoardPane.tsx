@@ -1017,6 +1017,7 @@ export function BoardPane(props: BoardProps) {
               onChange={(event) => setTyping({ ...typing, value: event.target.value })}
               onBlur={commitText}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   commitText();

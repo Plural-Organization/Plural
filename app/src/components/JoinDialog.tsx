@@ -163,7 +163,7 @@ export function JoinDialog({
                 value={who}
                 maxLength={40}
                 onChange={(event) => setWho(event.target.value)}
-                onKeyDown={(event) => event.key === "Enter" && join()}
+                onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && join()}
                 className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
                 placeholder={t("How people see you")}
               />

@@ -55,7 +55,7 @@ export function ConfirmDelete({ open, title, description, action, typed, layer, 
           <DialogPanel>
             <label className="text-xs text-muted-foreground">
               {t("Type {name} to confirm", { name: typed })}
-              <Input className="mt-1.5" value={text} autoFocus onChange={(event) => setText(event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && ready && !busy && void go()} />
+              <Input className="mt-1.5" value={text} autoFocus onChange={(event) => setText(event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && ready && !busy && void go()} />
             </label>
           </DialogPanel>
         ) : null}

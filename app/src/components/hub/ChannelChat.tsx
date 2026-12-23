@@ -164,6 +164,7 @@ function Editor({ initial, onSave, onCancel }: { initial: string; onSave: (body:
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") onCancel();
           if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
@@ -579,6 +580,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
               void add(files);
             }}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
               if (suggestions.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
                 event.preventDefault();
                 setChosen((at) => (at + (event.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
@@ -590,7 +592,7 @@ function Composer({ thread, placeholder, people, replying, onCancelReply, onSend
                 return;
               }
               if (event.key === "Escape" && replying) onCancelReply();
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !handheld()) {
+              if (event.key === "Enter" && !event.shiftKey && !handheld()) {
                 event.preventDefault();
                 void send();
               }

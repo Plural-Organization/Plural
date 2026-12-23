@@ -145,7 +145,7 @@ export function Settings({ setup, section: asked, onSection: setSection, plans, 
                 aria-label={t("Search settings")}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                     const first = ALL.find(matches);
                     if (first) setSection(first.id);
                   }

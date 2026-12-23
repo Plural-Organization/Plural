@@ -556,6 +556,7 @@ function Title({ value, editable, autoFocus, onChange, onDown }: { value: string
       aria-label={t("Page title")}
       onChange={(event) => onChange(event.target.value.replace(/\n/g, ""))}
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter" || (event.key === "ArrowDown" && event.currentTarget.selectionStart === event.currentTarget.value.length)) {
           event.preventDefault();
           onDown();
