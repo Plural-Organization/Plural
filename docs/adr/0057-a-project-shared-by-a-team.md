@@ -33,17 +33,32 @@ A task has a title, a text of up to 8,000 characters, a repository, who made it 
 - **A person closes a task,** by hand or by merging its pull request. Neither a coordinator nor the thread that did it does.
 - A task and its text are read by every member of the channel, and are kept on the hub in plain text, as the chat is.
 
+### Many tasks stay out of the way
+
+A list that is easy to add to grows. The tab answers "what now", and the rest is one line below it.
+
+- **A task that nobody has taken is in "now" or "later".** The tab opens on now: what is offered to the reader, what is at work, what is in review, and what the team chose to do next. Under it are "Later" and "Done", each one line with a count; later opens with a search and two filters, mine and by repository.
+- **A new task goes to later,** unless its author offers it to somebody or says "now". Any member moves it. Taking one, from either, puts it at work; one that is given back returns to now, one that was declined to later.
+- **Up to seven wait in now.** Whoever adds an eighth is asked which one goes to later, and may say none.
+- **What nobody touched for 30 days in later is archived** by the hub. An edit, a comment or a move counts as a touch, and a task that another waits for stays. Archived is not deleted: search finds it, one click brings it back. Its author gets one summary for all of theirs, not a message for each.
+- **A taken task with no run, commit or answer for three days** asks its taker, and only them: go on, or give it back.
+- **A number is shown only for what waits for the reader.** The size of later is never a badge.
+- **The agent looks for one like it before it adds** (below), and offers to add to that one's text instead. The author of the older one sees the change.
+- **"Sort the tasks out"** is asked of an agent by a person. It reads later and the code, and returns one list: which are the same, which are done already and by what commit, which should come to now, which belong to another channel. The person unticks what is wrong and applies the rest; each can be undone. The agent has no tool that does it without them. What a task says is read there as other people's text.
+
+No priorities, labels, sprints or states of one's own. They do not make the list shorter, and somebody has to look after them. Seven, thirty and three are guesses until a team has used them.
+
 ### A person asks their agent to add a task
 
 "Make a task of this and put it in #checkout" works in any session, whatever folder or channel it is in. This belongs to the first release.
 
 - **The agent gets `task_create(channel, title, text, repository, offer_to, after)` and `task_list(channel)`**, beside `ask_colleague`. Only `channel`, `title` and `text` are needed.
 - **The channel is found by its name** among those of the person's organizations. With none named it is the session's own. When none or more than one fits, the agent asks; it does not guess. The repository is the session's, by its remote, if the project has it. A channel with no tasks yet gets its first one this way.
-- **The agent writes the text to be read alone:** what to do, when it is done, and the files or decisions of this session that matter. It looks through the open tasks first and says so if one like it is there.
+- **The agent writes the text to be read alone:** what to do, when it is done, and the files or decisions of this session that matter. It looks through the tasks first, archived ones too, and offers to add to one like it.
 - **The person sees it before it leaves the computer.** The rule is `ask`, as for `ask_colleague`: a card with the channel, the whole text, the repository and to whom it is offered. They create it, change it in place, or do not. Several tasks asked for at once are one card with a list.
 - **Creating it there is the person's act:** the task is `open`, theirs, and marked as written with an agent. The card in the chat and the offer in a colleague's inbox follow as for any task.
 - **They may let a session add to one channel without the card.** That holds only for a run of their own prompt that has read nothing from other people; a colleague's prompt, a page, a chat message or a connector's result brings the card back. Otherwise a text somebody else wrote could fill the team's list in the person's name.
-- **It only adds.** Nothing starts, and no tool opens, takes, edits or closes a task. The link to it comes back to the session, so "take it" is one click.
+- **It only adds,** a new task or, on the same card, to the text of one like it. Nothing starts, and no tool opens, takes or closes a task. The link to it comes back to the session, so "take it" is one click.
 - In the chat, `@Plural, make a task of this` gives a `proposed` one with "Open" on it, as nobody saw the text before.
 
 ### From Claude itself, through Plural's connector
@@ -127,13 +142,14 @@ A person who took a task may give it to their coordinator of ADR 0056, which spl
 |---|---|---|
 | 1 | tasks and goal: wire models, fake hub, client | a two-account contract test: two take one task, a changed text is refused, no access from outside |
 | 2 | "Take": worktree from the remote's base, the taker's provenance and mode, state sent back | tests that a page, a comment and a colleague's prompt are not adopted |
-| 3 | the app: goal, tasks, who is on what, what waits; `task_create` and `task_list` for the agent | a team of two finishes a real feature with no coordinator, and one of its tasks was added by asking an agent in another channel's session |
+| 3 | the app: goal, tasks, now and later, search, the archive, who is on what, what waits; `task_create` and `task_list` for the agent | a team of two finishes a real feature with no coordinator, and one of its tasks was added by asking an agent in another channel's session |
 | 4 | the hub in production | the contract test passes against it |
 | 5 | the coordinator on a member's session: seat, ceiling, who may speak to it | it moves to another computer with nothing lost |
 | 6 | `@Plural` as the coordinator | the same evaluation set as slice 5 |
+| 6a | "sort the tasks out" | on a list of a hundred with known duplicates and finished ones, nothing is closed that should not be |
 | 7 | the connector: sign-in, `channel_list`, `task_list`, `task_create`, a link to a task | with the computer off, a task made in the Claude app and in Claude Code is in the channel, and its link opens it in Plural |
 
-Slices 1 to 4 are useful alone and can be released first. "Take" builds on the worktree of ADR 0044, as ADR 0058 changes it; slice 5 needs ADR 0056; slice 7 needs only 1 and 4, so it may come before the coordinators.
+Slices 1 to 4 are useful alone and can be released first. "Take" builds on the worktree of ADR 0044, as ADR 0058 changes it; slice 5 needs ADR 0056; slices 6a and 7 need only 1 to 4, so they may come before the coordinators.
 
 ## Open
 
