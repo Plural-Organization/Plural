@@ -548,6 +548,7 @@ export function App() {
   const accountName = useAccountName(invited === null ? null : who);
   const joinAs = organizations.data?.[0]?.me.name || accountName || savedName() || setup.account?.email?.split("@")[0] || t("Member");
   const view = organizations.data?.find((item) => item.organization.id === orgId) ?? null;
+  const manages = view?.me.role === "owner" || view?.me.role === "admin";
   const polledOrganization = useOrganization(demoPreview ? null : (view?.organization.id ?? null));
   const organization = demoPreview ? demoOrganization(view?.organization.id ?? null) : polledOrganization;
   const pluralOn = usePluralOn(view?.organization.id ?? null);
@@ -1477,14 +1478,14 @@ export function App() {
                   topic={chatAt.topic}
                   onTopic={(topic) => setChatAt({ channel: chatAt.channel, topic })}
                   onContext={(from) => (chatDirect !== undefined ? from !== null && setContextFromDirect(from) : setContextFor({ channel: chatAt.channel, from }))}
-                  onInvite={() => setAsking({ kind: "invite", organization: view.organization.id })}
+                  onInvite={manages ? () => setAsking({ kind: "invite", organization: view.organization.id }) : undefined}
                   onShare={() => setAsking({ kind: "share", channel: chatAt.channel, organizationName: view.organization.name })}
                   direct={chatDirect === undefined ? undefined : { group: chatDirect.members.length > 2, face: (size) => <ConversationFace conversation={chatDirect} me={view.me.account_id} nameOf={memberName} size={size} /> }}
                   people={{
                     me: view.me.account_id,
                     members: (organization.data?.members ?? []).filter((member) => chatDirect === undefined || chatDirect.members.includes(member.account_id)),
                     profiles: shownProfiles,
-                    manages: view.me.role === "owner" || view.me.role === "admin",
+                    manages,
                     onEditProfile: () => setEditingProfile(true),
                     plural: pluralOn,
                   }}
@@ -1547,7 +1548,7 @@ export function App() {
           version={contextAt}
           from={contextFor.from ?? null}
           me={view.me.account_id}
-          manages={view.me.role === "owner" || view.me.role === "admin"}
+          manages={manages}
           nameOf={(account) => nameOf(account, organization.data?.members ?? [], shownProfiles)}
           onClose={() => setContextFor(null)}
         />
