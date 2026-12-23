@@ -253,7 +253,11 @@ export class OrgChat {
     const thread = this.state.threads[key];
     if (thread === undefined || thread.before === null || thread.loading) return;
     this.set({ threads: { ...this.state.threads, [key]: { ...thread, loading: true } } });
-    const page = key.startsWith("t:") ? await hub().topicMessages(key.slice(2), thread.before) : await hub().messages(key, thread.before);
+    const page = await (key.startsWith("t:") ? hub().topicMessages(key.slice(2), thread.before) : hub().messages(key, thread.before)).catch((error: unknown) => {
+      // Scrolling to the top again asks again.
+      this.set({ threads: { ...this.state.threads, [key]: { ...(this.state.threads[key] ?? thread), loading: false } } });
+      throw error;
+    });
     const now = this.state.threads[key] ?? thread;
     const known = new Set(now.items.map((item) => item.id));
     this.set({ threads: { ...this.state.threads, [key]: { items: [...page.items.filter((item) => !known.has(item.id)), ...now.items], before: page.before ?? null, loading: false } } });

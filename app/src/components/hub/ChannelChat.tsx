@@ -8,6 +8,7 @@ import { PLURAL_ACCOUNT, type ChatMessage, type Ground, type HubChannel, type Or
 import { lang, t } from "~/i18n";
 import { cn } from "~/lib/utils";
 import { reason, shell } from "~/platform";
+import { report } from "~/state/problems";
 import { prepare, record, type Pending, type Recording } from "~/state/attachments";
 import { changeDraft, sendDraft, useChatDraft } from "~/state/chatDrafts";
 import { threadOf, typers, useChat, type ChatSnapshot, type OrgChat } from "~/state/chat";
@@ -364,7 +365,7 @@ function Messages({ chat, state, thread, people, topicOf, actions, intro }: { ch
     const el = top.current;
     if (el === null) return;
     const seen = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) void chat.older(thread);
+      if (entry?.isIntersecting) chat.older(thread).catch((error: unknown) => report(reason(error), { key: "chat.older" }));
     }, { root: box.current });
     seen.observe(el);
     return () => seen.disconnect();
