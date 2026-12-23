@@ -1,23 +1,29 @@
 import asyncio
 import json
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Self
 
 import aiosqlite
+import structlog
+from pydantic import ValidationError
 
 from plural.protocol.codec import EVENTS
 from plural.protocol.events import Event, EventRecord
 from plural.protocol.models import Span
 from plural.storage.migrations import migrate
 
-_COLUMNS = "seq, id, ts, actor_id, payload"
+log = structlog.get_logger(__name__)
+
+_COLUMNS = "seq, id, ts, actor_id, type, payload"
 
 
 class SqliteEventStore:
     def __init__(self, db: aiosqlite.Connection) -> None:
         self._db = db
+        # Kinds of events met here that this version cannot read, each named once in the log.
+        self._unread: set[str] = set()
 
     @classmethod
     async def open(cls, path: Path) -> Self:
@@ -48,17 +54,32 @@ class SqliteEventStore:
     async def read(
         self, *, after: int = 0, before: int | None = None, limit: int | None = None
     ) -> list[EventRecord]:
-        bound = -1 if limit is None else limit
+        """The records in order. An event this version cannot read, which a newer one wrote, is
+        passed over: the others keep their numbers, and `limit` counts what is returned."""
         if before is None:
-            rows = await self._db.execute_fetchall(
-                f"SELECT {_COLUMNS} FROM events WHERE seq > ? ORDER BY seq LIMIT ?", (after, bound)
-            )
-            return _decode(rows)
-        rows = await self._db.execute_fetchall(
-            f"SELECT {_COLUMNS} FROM events WHERE seq > ? AND seq < ? ORDER BY seq DESC LIMIT ?",
-            (after, before, bound),
+            query, bounds = "WHERE seq > ? ORDER BY seq", (after,)
+        else:
+            query, bounds = "WHERE seq > ? AND seq < ? ORDER BY seq DESC", (after, before)
+        found: list[EventRecord] = []
+        async with self._db.execute(f"SELECT {_COLUMNS} FROM events {query}", bounds) as rows:
+            async for row in rows:
+                if len(found) == limit:
+                    break
+                if (record := self._decode(row)) is not None:
+                    found.append(record)
+        return found if before is None else found[::-1]
+
+    def _decode(self, row: Any) -> EventRecord | None:
+        try:
+            event = EVENTS.validate_json(row[5])
+        except ValidationError:
+            if row[4] not in self._unread:
+                self._unread.add(row[4])
+                log.warning("store.event_skipped", type=row[4], seq=row[0])
+            return None
+        return EventRecord(
+            seq=row[0], id=row[1], ts=datetime.fromisoformat(row[2]), actor_id=row[3], event=event
         )
-        return list(reversed(_decode(rows)))
 
     async def rewrite(self, change: Callable[[object], object]) -> None:
         """Puts `change` of each payload in its place. What was there before leaves the file."""
@@ -130,16 +151,3 @@ class SqliteEventStore:
 
     async def close(self) -> None:
         await self._db.close()
-
-
-def _decode(rows: Iterable[Any]) -> list[EventRecord]:
-    return [
-        EventRecord(
-            seq=row[0],
-            id=row[1],
-            ts=datetime.fromisoformat(row[2]),
-            actor_id=row[3],
-            event=EVENTS.validate_json(row[4]),
-        )
-        for row in rows
-    ]
