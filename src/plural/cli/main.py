@@ -146,6 +146,8 @@ def host(
     workspace: Annotated[
         Path | None, typer.Option(help="Project directory the agent works in.")
     ] = None,
+    # Internal: the daemon names the project a session in a worktree was cut from.
+    notes_in: Annotated[Path | None, typer.Option(hidden=True)] = None,
     bind: Annotated[
         str | None, typer.Option(help="Address a --local room listens on.", hidden=True)
     ] = None,
@@ -234,7 +236,8 @@ def host(
         "admission": admission,
     }
     options = {key: value for key, value in given.items() if value is not None}
-    # Always given, None too: sharing a room is never picked up from the environment.
+    # Always given, None too: neither is ever picked up from the environment.
+    options["notes_in"] = notes_in
     options["channel"] = channel
     options["audience"] = audience
     options["organization"] = organization

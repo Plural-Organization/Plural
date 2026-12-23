@@ -15,7 +15,7 @@ from plural.daemon import worktrees
 from plural.daemon.operations import Operations, Problem
 from plural.daemon.remote.commands import RemoteCommands
 from plural.daemon.remote.store import Project, RemoteState, RemoteStore
-from plural.daemon.rooms import Room, Rooms
+from plural.daemon.rooms import Room, RoomError, Rooms
 from plural.daemon.worktrees import Worktree, WorktreeError
 from plural.protocol.events import ParticipantJoined
 from plural.protocol.models import Participant, Role
@@ -522,3 +522,31 @@ async def test_a_paired_device_uses_a_session_whose_repository_is_shared(
     with pytest.raises(Problem) as refused:
         await commands.run("rooms.stop", {"room": FIRST}, name="me")
     assert refused.value.code == ("no_room" if shared else "no_session")
+
+
+async def test_a_session_in_a_worktree_is_told_whose_notes_to_keep(
+    tmp_path: Path, repo: Path
+) -> None:
+    told: list[object] = []
+
+    class Told(Rooms):
+        async def start(self, *_: object, **given: object) -> Room:
+            told.append(given["notes_in"])
+            raise RoomError("host_failed", "enough")
+
+    class Agent:
+        def config(self, _: object) -> None: ...
+        def current(self) -> None: ...
+
+    state = tmp_path / "state"
+    made = await worktrees.create(state, repo / "api")
+    await two_sessions(state, made)
+    ops = Operations(state, Told(["false"], warm=False), cast("AgentSetup", Agent()))
+    choice = Choice(preset="demo")
+    with pytest.raises(Problem):
+        await ops.start(repo / "api", None, name="me", choice=choice, worktree=True)
+    with pytest.raises(Problem):
+        await ops.resume(FIRST, name="me", here=True)
+    with pytest.raises(Problem):
+        await ops.start(repo, None, name="me", choice=choice)
+    assert told == [Path(real(repo)) / "api", Path(real(repo)) / "api", None]

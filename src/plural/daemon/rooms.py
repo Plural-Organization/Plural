@@ -291,13 +291,15 @@ class Rooms:
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
+        notes_in: Path | None = None,
     ) -> Room:
         """A new room in `folder`, or with `resume` the saved session of that id, continued, or
         with `takeover` a room whose host was offered to this person, taken over (ADR 0019).
         With `local` the room stays on this computer: no relay, and a link only it reaches.
         With `relay_on_request` it is off the relay until `set_relay`, unless others come to it.
         `channel` shares the room on the hub, with `audience` there; without it the room is private,
-        and `organization` says which one it is listed under on this computer."""
+        and `organization` says which one it is listed under on this computer.
+        `notes_in` is the project whose notes the agent keeps, when that is not `folder`."""
         if len(self._rooms) + self._starting >= self._limit:
             raise RoomError("too_many_rooms", f"at most {self._limit} rooms at once")
         self._starting += 1
@@ -314,6 +316,7 @@ class Rooms:
                 channel,
                 audience,
                 organization,
+                notes_in,
             )
         finally:
             self._starting -= 1
@@ -331,6 +334,7 @@ class Rooms:
         channel: str | None = None,
         audience: RoomVisibility | None = None,
         organization: str | None = None,
+        notes_in: Path | None = None,
     ) -> Room:
         arguments = ["--json", "--workspace", str(folder)]
         if local:
@@ -352,6 +356,8 @@ class Rooms:
                 arguments += ["--audience", audience]
         if organization:
             arguments += ["--organization", organization]
+        if notes_in:
+            arguments += ["--notes-in", str(notes_in)]
         try:
             process = await self._spawn(arguments)
         except OSError as error:

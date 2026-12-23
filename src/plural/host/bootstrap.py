@@ -544,7 +544,7 @@ async def _assemble(
         tools.register(tool, exposure=Exposure.DEFERRED)
     tools.register(PreviewTool(InboxPreview(inbox)))
     tools.register(StepsTool(lambda steps: inbox.put(StepsShown(steps))))
-    memory = ProjectMemory(workspace.root)
+    memory = ProjectMemory(settings.notes_in or workspace.root)
     tools.register(RememberTool(memory))
     people = InboxPeople(inbox)
     tools.register(AskUserTool(people))

@@ -266,6 +266,7 @@ class Operations:
                 channel=channel,
                 audience=audience,
                 organization=organization,
+                notes_in=None if made is None else made.project,
             )
         except BaseException as error:
             if made is not None:
@@ -323,6 +324,7 @@ class Operations:
         folder = await asyncio.to_thread(_existing_folder, info.workspace)
         if folder is None:
             raise Problem(409, "folder_missing", "the folder of this session is gone")
+        worktree = await asyncio.to_thread(worktrees.of, self._state, folder)
         own = self._room_config(room)
         # The channel lists the room by name; a session without one of its own stays unnamed.
         title = info.title[:80] if channel and info.title != UNTITLED else None
@@ -339,6 +341,7 @@ class Operations:
                 channel=channel,
                 audience=audience,
                 organization=organization,
+                notes_in=None if worktree is None else worktree.project,
             )
 
         try:

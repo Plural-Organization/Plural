@@ -26,6 +26,9 @@ class HostSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PLURAL_", extra="ignore")
 
     workspace: Path = Field(default_factory=Path.cwd)
+    # Whose `.plural/memory.md` the agent keeps. None: the workspace's own; a session in a git
+    # worktree is given the project it was cut from.
+    notes_in: Path | None = None
     data_dir: Path = Path("~/.plural")
     room: str | None = None
     import_from: str | None = None

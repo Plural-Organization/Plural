@@ -7,6 +7,7 @@ from pydantic import SecretStr
 from plural.agent.providers.api.anthropic.adapter import AnthropicProvider
 from plural.agent.providers.api.openai_compat.adapter import OpenAIProvider
 from plural.agent.providers.demo import DemoProvider
+from plural.host import bootstrap
 from plural.host.bootstrap import build_host
 from plural.host.config import HostSettings
 from plural.host.providers import ConfigError, build_provider, extra_missing, resolve_api_key
@@ -88,6 +89,30 @@ async def test_a_damaged_session_says_so_and_lets_go_of_its_file(tmp_path: Path)
     # A connection's thread left behind would keep the host's process from ever ending.
     left = [thread.name for thread in threading.enumerate() if thread not in before]
     assert [name for name in left if not name.startswith("asyncio_")] == []
+
+
+@pytest.mark.parametrize("given", [None, "project"])
+async def test_the_agent_keeps_the_notes_of_the_project_it_was_told(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, given: str | None
+) -> None:
+    kept: list[Path] = []
+
+    class Stop(Exception): ...
+
+    def memory(root: Path) -> None:
+        kept.append(root)
+        raise Stop
+
+    monkeypatch.setattr(bootstrap, "ProjectMemory", memory)
+    settings = HostSettings(
+        provider="fake",
+        workspace=tmp_path,
+        notes_in=None if given is None else tmp_path / given,
+        data_dir=tmp_path / "data",
+    )
+    with pytest.raises(Stop):
+        await build_host(settings)
+    assert [root.resolve() for root in kept] == [(tmp_path / (given or "")).resolve()]
 
 
 def test_a_missing_sdk_becomes_an_install_hint() -> None:

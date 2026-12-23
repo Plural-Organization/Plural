@@ -505,6 +505,7 @@ async def test_a_session_in_a_worktree_is_listed_with_its_repository_merged_and_
         arguments = daemon.host_arguments()[-1]
         workspace = Path(arguments[arguments.index("--workspace") + 1])
         assert workspace.parent == tmp_path / "state" / "worktrees"
+        assert arguments[arguments.index("--notes-in") + 1] == picked["path"]
         assert (workspace / "app.py").read_text() == "one\n"
 
         _, rooms = await daemon.local("GET", "/v1/rooms")
