@@ -15,8 +15,20 @@ from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.core.bash import Ended, Shells, sandbox_env
 from plural.client.connection import CommandRejected
 from plural.host.jobs import job_text
-from plural.protocol.commands import ApprovalRespond, BackgroundStop, PromptSubmit, RunAbort
-from plural.protocol.events import ApprovalRequested, BackgroundChanged, PromptAccepted, RunEnded
+from plural.protocol.commands import (
+    ApprovalRespond,
+    BackgroundStop,
+    PromptSubmit,
+    RunAbort,
+    TraceGet,
+)
+from plural.protocol.events import (
+    ApprovalRequested,
+    BackgroundChanged,
+    PromptAccepted,
+    RunEnded,
+    TraceFound,
+)
 from plural.protocol.models import ApprovalDecision, BackgroundView, RunEndReason
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import Watcher, running_session
@@ -52,6 +64,9 @@ async def test_the_agent_is_woken_when_what_it_left_in_the_background_ends(tmp_p
         assert 'exit="3"' in woken.text
         assert "built" in woken.text
         assert (await owner.next(RunEnded)).reason is RunEndReason.STOP
+        # The trace calls the run what the room does, not what the agent was told.
+        await owner.client.send(TraceGet())
+        assert (await owner.next(TraceFound)).spans[0].detail == "Build the app"
 
 
 async def test_a_wake_up_with_nothing_to_say_is_no_failure(tmp_path: Path) -> None:

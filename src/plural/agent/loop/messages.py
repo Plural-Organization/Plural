@@ -53,6 +53,8 @@ class UserTurn(Model):
     chat: str = ""
     # Nobody typed it: the host woke the agent, which may have nothing to say to it.
     unasked: bool = False
+    # What the room shows of it, which is what its run is called in the trace; "" for the text.
+    shown: str = ""
 
 
 class AssistantTurn(Model):

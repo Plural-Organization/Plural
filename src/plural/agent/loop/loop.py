@@ -484,7 +484,7 @@ class AgentLoop:
 
     async def run(self, prompt: UserTurn, *, cancel: asyncio.Event) -> AsyncIterator[AgentEvent]:
         """One run: model turns and their tool calls, until the model stops or a limit ends it."""
-        span = self._begin("run", " ".join(prompt.text.split())[:200])
+        span = self._begin("run", " ".join((prompt.shown or prompt.text).split())[:200])
         if span is not self._under:
             span.set(input=clip(prompt.text, INPUT_CHARS))
         ending: RunEnd | None = None

@@ -2762,6 +2762,7 @@ class SessionActor:
                 text=body,
                 images=images,
                 unasked=via == JOB,
+                shown=display or text,
             )
         )
         if self._state.run is None:
