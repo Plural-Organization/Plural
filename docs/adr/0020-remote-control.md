@@ -37,7 +37,8 @@ must not grant it.
   teams, running rooms and saved sessions; start, continue and stop a room; change a room's agent by
   preset and model. An unknown argument is refused. It cannot name a path, a relay or a server address,
   or touch keys, installs, sign-ins, settings or devices.
-- **Projects, not paths.** A device sees and works only in folders shared with it, with links resolved.
+- **Projects, not paths.** A device sees and works only in folders shared with it, with links resolved,
+  and in the worktrees of sessions cut from them (ADR 0044).
   The home folder and anything that holds it cannot be shared. A room started with `--local` is not
   offered. One that is only off the relay is listed among the sessions, and continuing it turns the relay on
   (ADR 0038).
