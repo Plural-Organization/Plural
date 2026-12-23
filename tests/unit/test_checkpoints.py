@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.system_env import full_disk, unix_only
 
 from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
@@ -141,22 +142,17 @@ async def test_a_write_that_failed_is_no_change(tmp_path: Path) -> None:
     assert file.read_text() == "one\n"
 
 
-async def test_a_file_that_could_not_be_put_back_goes_back_the_next_time(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@unix_only
+async def test_a_file_that_could_not_be_put_back_goes_back_the_next_time(tmp_path: Path) -> None:
     agent = Agent(tmp_path)
-    file = agent.root / "a.txt"
-    file.write_text("one\n")
-    await agent.edit("a.txt", "one", "two")
-
-    def refused(_path: Path, _data: bytes) -> int:
-        raise PermissionError(errno.EACCES, "Permission denied")
-
-    with monkeypatch.context() as patched:
-        patched.setattr(Path, "write_bytes", refused)
+    file, long = agent.root / "a.txt", "one\n" * 2000
+    file.write_text(long)
+    await agent.write("a.txt", "two\n" * 1000)
+    with full_disk():
         assert await agent.back("p1") == Undone(restored=(), left=("a.txt",))
+    assert file.read_text() == "two\n" * 1000
     assert await agent.back("p1") == Undone(restored=("a.txt",), left=())
-    assert file.read_text() == "one\n"
+    assert file.read_text() == long
 
 
 class SlowDisk(LocalBackend):

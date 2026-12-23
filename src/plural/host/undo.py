@@ -9,6 +9,7 @@ from pathlib import Path
 import structlog
 
 from plural.agent.sandbox.base import Workspace
+from plural.agent.sandbox.files import write_file
 from plural.agent.tools.base import FileLocks
 from plural.storage.checkpoints import Checkpoints, PutBack, digest
 
@@ -101,8 +102,7 @@ def _put_back(kept: Checkpoints, item: PutBack, prompt_id: str) -> bool | None:
         if target is None:
             path.unlink()
         else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(target)
+            write_file(path, target)
         # A change like any other: a later undo starts from it.
         kept.note(prompt_id, path, now, target)
     except OSError as error:

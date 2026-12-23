@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 
 import pytest
-from tests.system_env import unix_only
+from tests.system_env import full_disk, unix_only
 
 from plural.storage.workspace_files import SHOWN_BYTES, NotShown, read_in, write_in
 
@@ -86,6 +86,16 @@ def test_a_shown_file_is_changed_where_it_is(tmp_path: Path) -> None:
     assert script.stat().st_mode & 0o777 == 0o755
     assert (tmp_path / "link.sh").is_symlink()
     assert read_in(tmp_path, "run.sh").version == version
+
+
+@unix_only
+def test_a_change_the_disk_has_no_room_for_leaves_the_file(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("old\n" * 2000)
+    shown = read_in(tmp_path, "a.md")
+    assert shown.version is not None
+    with full_disk(), pytest.raises(OSError, match="too large"):
+        write_in(tmp_path, "a.md", "new\n" * 2000, shown.version)
+    assert read_in(tmp_path, "a.md") == shown
 
 
 def test_a_file_changed_since_it_was_shown_is_left_alone(tmp_path: Path) -> None:

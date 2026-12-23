@@ -19,6 +19,7 @@ from plural.agent.sandbox.base import (
     OutputSink,
     ProcResult,
 )
+from plural.agent.sandbox.files import write_file
 
 MAX_CAPTURE_BYTES: Final = 5_000_000
 # No profile or rc file: they could put back what the environment scrub took out. PATH is the
@@ -271,7 +272,7 @@ class LocalBackend:
         return await asyncio.to_thread(path.read_bytes)
 
     async def write_file(self, path: Path, data: bytes) -> None:
-        await asyncio.to_thread(_write, path, data)
+        await asyncio.to_thread(write_file, path, data)
 
     async def list_dir(self, path: Path) -> list[DirEntry]:
         return await asyncio.to_thread(_list_dir, path)
@@ -314,11 +315,6 @@ def _let_go(process: asyncio.subprocess.Process) -> None:
     """Stop reading what the command prints. A program that made a session of its own is in no
     group we may kill, and would hold the output open for as long as it runs."""
     process._transport.close()  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
-
-
-def _write(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
 
 
 def _list_dir(path: Path) -> list[DirEntry]:

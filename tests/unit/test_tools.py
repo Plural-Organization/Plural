@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import JsonValue
+from tests.system_env import full_disk, unix_only
 
 from plural.agent.sandbox import local
 from plural.agent.sandbox.base import PathDenied, PathOutsideWorkspace, Workspace
@@ -124,6 +125,17 @@ async def test_a_file_changed_after_reading_is_not_overwritten(ctx: ToolCtx) -> 
     await run(ctx, "edit", path="src/app.py", old="value = 1", new="value = 2")
     await run(ctx, "edit", path="src/app.py", old="value = 2", new="value = 3")
     assert target.read_text().endswith("value = 3\n")
+
+
+@unix_only
+async def test_a_change_the_disk_has_no_room_for_leaves_the_file(ctx: ToolCtx) -> None:
+    target = ctx.workspace.root / "src" / "app.py"
+    target.write_text("value = 1\n" * 1000)
+    with full_disk(), pytest.raises(OSError, match="too large"):
+        await run(ctx, "edit", path="src/app.py", old="1", new="2", replace_all=True)
+    with full_disk(), pytest.raises(OSError, match="too large"):
+        await run(ctx, "write", path="src/app.py", content="value = 2\n" * 1000)
+    assert target.read_text() == "value = 1\n" * 1000
 
 
 async def test_write_grep_glob(ctx: ToolCtx) -> None:

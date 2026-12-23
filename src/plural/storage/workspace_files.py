@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
 
+from plural.agent.sandbox.files import write_file
 from plural.security.paths import real_path
 from plural.security.secrets import is_credential_store, is_denied_path
 
@@ -84,8 +85,7 @@ def write_in(workspace: Path, path: str, text: str, version: str) -> str:
     if _version(target.read_bytes()) != version:
         raise NotShown("file_changed", "the file changed after it was opened")
     data = text.encode()
-    # Written in place, as the agent's own tools do: the file keeps its mode and its links.
-    target.write_bytes(data)
+    write_file(target, data)
     return _version(data)
 
 
