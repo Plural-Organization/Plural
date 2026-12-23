@@ -236,6 +236,7 @@ class Memory:
 
 class Answers:
     machine = "m_dev"
+    account = "a_dev dev@example.com"
 
     def __init__(self) -> None:
         self.error: Exception | None = None
@@ -277,6 +278,28 @@ async def test_an_unreachable_hub_and_a_full_plan_are_waited_out(tmp_path: Path)
     assert await resumed.step() is not None
     assert not resumed.stopped
     assert hub.sent[-1] == "PATCH"
+
+
+async def test_a_room_another_account_shared_is_not_forgotten(tmp_path: Path) -> None:
+    hub, memory = Answers(), Memory()
+    presence = await open_presence(tmp_path, hub, memory, "ch_one")
+    assert presence is not None
+    assert await presence.step() is None
+
+    # Somebody else signed in on this computer: the hub shows them no such room.
+    hub.account, hub.error = "a_two two@example.com", HubRefused(404, "not_found", "no such room")
+    resumed = await open_presence(tmp_path, hub, memory, None)
+    assert resumed is not None
+    said = await resumed.step()
+    assert said is not None
+    assert "sign in as them" in said
+    assert "dev@example.com" in said
+    assert not resumed.stopped
+    assert memory.values["hub_channel"] == "ch_one"
+
+    hub.account = "a_dev new-address@example.com"
+    assert "no longer shown" in (await resumed.step() or "")
+    assert memory.values["hub_channel"] == ""
 
 
 async def test_a_hub_from_before_the_host_key_still_shows_the_room(tmp_path: Path) -> None:

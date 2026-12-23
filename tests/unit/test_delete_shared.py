@@ -12,7 +12,8 @@ from plural.agent_setup import AgentSetup
 from plural.cli.main import app
 from plural.daemon.operations import Operations, Problem
 from plural.daemon.rooms import Rooms
-from plural.host.hub import HubClient, HubRefused, HubUnreachable
+from plural.host.account import AccountStore
+from plural.host.hub import HUB_ACCOUNT, HubClient, HubRefused, HubUnreachable
 from plural.protocol.events import ParticipantJoined
 from plural.protocol.models import Participant, Role
 from plural.storage.session_lock import SessionLock
@@ -35,6 +36,12 @@ async def make(state: Path, channel: str | None) -> Path:
 
 
 class Hub:
+    account = "a_vlad vlad@example.com"
+    sharer: str | None = None  # not known for a session from before it was remembered
+
+    def shared_by(self, room: str) -> str | None:
+        return self.sharer
+
     def __init__(self, fails: Exception | None = None) -> None:
         self.fails = fails
         self.asked: list[tuple[str, str]] = []
@@ -72,6 +79,21 @@ async def test_a_room_the_hub_no_longer_shows_is_deleted_all_the_same(tmp_path: 
     path = await make(tmp_path, "ch_1")
     gone = Hub(HubRefused(404, "not_found", "no such room"))
     await operations(tmp_path, gone).delete_session(ROOM)
+    assert not path.exists()
+
+
+async def test_a_room_another_account_shared_is_kept_and_they_are_named(tmp_path: Path) -> None:
+    path = await make(tmp_path, "ch_1")
+    store = await SqliteEventStore.open(path)
+    await store.set_meta(HUB_ACCOUNT, "a_tam tam@example.com")
+    await store.close()
+    hub = Hub(HubRefused(404, "not_found", "no such room"))
+    hub.sharer = HubClient(AccountStore(tmp_path)).shared_by(ROOM)
+    with pytest.raises(Problem, match=r"still sees .* shared as tam@example\.com, sign in"):
+        await operations(tmp_path, hub).delete_session(ROOM)
+    assert path.exists()
+    hub.account = hub.sharer or ""
+    await operations(tmp_path, hub).delete_session(ROOM)
     assert not path.exists()
 
 
