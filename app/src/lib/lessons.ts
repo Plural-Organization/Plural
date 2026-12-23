@@ -1,10 +1,17 @@
 // The lessons in Settings → Learning, in two parts: working alone and working with a team. Each step points at a
 // real button by its `data-tour` mark and says where it is; components/Guide.tsx shows it, the app opens the place.
+import { createContext } from "react";
 import type { Side } from "./tour";
 
 export type Part = "solo" | "team";
-/** Where a step's button is: the app's own lists, an organization, an open session, or the page of plans in Settings. */
-export type Place = "home" | "organization" | "session" | "plans";
+/**
+ * Where a step's button is: the app's own lists, an organization, an open session with nothing over its chat, the
+ * people or the changes in its details, or the page of plans in Settings.
+ */
+export type Place = "home" | "organization" | "session" | "people" | "changes" | "plans";
+
+/** The place of the step on now, a new object for each step: the open session brings it on the screen itself. */
+export const LessonPlace = createContext<{ place: Place } | null>(null);
 
 /** Said instead of the step while its button is missing, beside the first of `at` that is there. */
 export interface Wait {
@@ -19,8 +26,10 @@ export interface LessonStep {
   side: Side;
   title: string;
   text: string;
-  /** What to do first while the button is not on the screen. */
-  wait?: Wait;
+  /** What to do first while the button is not on the screen: the first of them with something to point at. */
+  wait?: Wait[];
+  /** Pressing its button brings what the next step is about, so the lesson goes on by itself. */
+  opens?: boolean;
   when?: (who: Learner) => boolean;
 }
 
@@ -48,7 +57,8 @@ export interface Learner {
 const OPEN_SESSION: Wait = { title: "First open a session", text: "Press here, and we go on in it.", at: [{ mark: "session", side: "right" }, { mark: "new", side: "right" }] };
 const OPEN_ORGANIZATION: Wait = { title: "First choose an organization", text: "Choose one here or create it with the plus, and we go on there.", at: [{ mark: "orgs", side: "right" }] };
 const RUN_ORGANIZATION: Wait = { title: "First choose an organization you run", text: "Or create one with the plus: only those who run it can invite.", at: [{ mark: "orgs", side: "right" }] };
-const OPEN_PEOPLE: Wait = { title: "First open the details", text: "Press here and choose the first tab: the people of the session.", at: [{ mark: "details", side: "bottom" }] };
+const OPEN_PEOPLE: Wait = { title: "First open the people of the session", text: "They are the first tab in its details.", at: [{ mark: "people-tab", side: "bottom" }, { mark: "details", side: "bottom" }] };
+const OPEN_CHANGES: Wait = { title: "First open the changes", text: "They are a tab in the details of a session on this computer.", at: [{ mark: "changes-tab", side: "bottom" }, { mark: "details", side: "bottom" }] };
 const PICK_PLAN: Wait = { title: "First choose an organization you run", text: "Its people show beside it.", at: [{ mark: "plans-list", side: "right" }] };
 
 export const LESSONS: Lesson[] = [
@@ -72,8 +82,8 @@ export const LESSONS: Lesson[] = [
     hosts: true,
     steps: [
       { mark: "new", at: "home", side: "right", title: "Start a session", text: "Press here and choose the folder of your project. The agent works in it." },
-      { mark: "composer", at: "session", side: "top", title: "Say what to do", text: "In your own words, like to a colleague. Send it, and the agent begins.", wait: OPEN_SESSION },
-      { mark: "rights", at: "session", side: "top", title: "Decide what it may do", text: "Before a risky step the agent asks you. Here you choose what it may do without asking.", wait: OPEN_SESSION },
+      { mark: "composer", at: "session", side: "top", title: "Say what to do", text: "In your own words, like to a colleague. Send it, and the agent begins.", wait: [OPEN_SESSION] },
+      { mark: "rights", at: "session", side: "top", title: "Decide what it may do", text: "Before a risky step the agent asks you. Here you choose what it may do without asking.", wait: [OPEN_SESSION] },
     ],
   },
   {
@@ -83,9 +93,9 @@ export const LESSONS: Lesson[] = [
     note: "Everything is beside the chat",
     hosts: true,
     steps: [
-      { mark: "details", at: "session", side: "bottom", title: "What changed", text: "Open it and choose Changes: you see what the agent added and removed in the files.", wait: OPEN_SESSION, when: (who) => who.desktop },
-      { mark: "preview", at: "session", side: "bottom", title: "The site itself", text: "The page the agent is working on, right beside the chat.", wait: OPEN_SESSION },
-      { mark: "terminal", at: "session", side: "bottom", title: "Your own terminal", text: "For your own commands. Nobody else in the session sees it.", wait: OPEN_SESSION, when: (who) => who.desktop },
+      { mark: "changes", at: "changes", side: "left", title: "What changed", text: "Here you see what the agent added and removed in the files.", wait: [OPEN_CHANGES, OPEN_SESSION], when: (who) => who.desktop },
+      { mark: "preview", at: "session", side: "bottom", title: "The site itself", text: "The page the agent is working on, right beside the chat.", wait: [OPEN_SESSION] },
+      { mark: "terminal", at: "session", side: "bottom", title: "Your own terminal", text: "For your own commands. Nobody else in the session sees it.", wait: [OPEN_SESSION], when: (who) => who.desktop },
     ],
   },
   {
@@ -95,8 +105,8 @@ export const LESSONS: Lesson[] = [
     note: "One link, nothing to install",
     hosts: true,
     steps: [
-      { mark: "link", at: "session", side: "bottom", title: "One link is enough", text: "Whoever opens it watches the session for 24 hours and can ask to write.", wait: OPEN_SESSION },
-      { mark: "invites", at: "session", side: "bottom", title: "Let them write at once", text: "Here is an invite for one person, who can write to the agent straight away.", wait: OPEN_SESSION },
+      { mark: "link", at: "session", side: "bottom", title: "One link is enough", text: "Whoever opens it watches the session for 24 hours and can ask to write.", wait: [OPEN_SESSION] },
+      { mark: "invites", at: "session", side: "bottom", title: "Let them write at once", text: "Here is an invite for one person, who can write to the agent straight away.", wait: [OPEN_SESSION] },
     ],
   },
   {
@@ -106,7 +116,7 @@ export const LESSONS: Lesson[] = [
     note: "Create an organization, invite people",
     steps: [
       { mark: "orgs", at: "home", side: "right", title: "Your organizations", text: "An organization is your team. The plus creates a new one or joins one you were invited to." },
-      { mark: "invite", at: "organization", side: "bottom", title: "Invite people", text: "Send them the link. Members share their own sessions, guests watch and help for free.", wait: RUN_ORGANIZATION },
+      { mark: "invite", at: "organization", side: "bottom", title: "Invite people", text: "Send them the link. Members share their own sessions, guests watch and help for free.", wait: [RUN_ORGANIZATION] },
     ],
   },
   {
@@ -115,8 +125,8 @@ export const LESSONS: Lesson[] = [
     title: "Show a session to the team",
     note: "A channel is one subject of work",
     steps: [
-      { mark: "channels", at: "organization", side: "right", title: "Channels", text: "Each has a chat, pages and the sessions the team sees live.", wait: OPEN_ORGANIZATION },
-      { mark: "new", at: "organization", side: "right", title: "A session in a channel", text: "Start a session and choose its channel. The team sees it live and can step in.", wait: OPEN_ORGANIZATION, when: (who) => who.hosts },
+      { mark: "channels", at: "organization", side: "right", title: "Channels", text: "Each has a chat, pages and the sessions the team sees live.", wait: [OPEN_ORGANIZATION] },
+      { mark: "new", at: "organization", side: "right", title: "A session in a channel", text: "Start a session and choose its channel. The team sees it live and can step in.", wait: [OPEN_ORGANIZATION], when: (who) => who.hosts },
     ],
   },
   {
@@ -126,8 +136,8 @@ export const LESSONS: Lesson[] = [
     note: "Together with all its history",
     hosts: true,
     steps: [
-      { mark: "details", at: "session", side: "bottom", title: "Open the session's details", text: "They show everyone who is in the session now.", wait: OPEN_SESSION },
-      { mark: "people", at: "session", side: "left", title: "Give it to a colleague", text: "When they are in the session, choose “Hand over the host” in the menu beside their name. It goes on at their computer, with their agent.", wait: OPEN_PEOPLE },
+      { mark: "details", at: "session", side: "bottom", title: "Open the session's details", text: "They show everyone who is in the session now.", wait: [OPEN_SESSION], opens: true },
+      { mark: "people", at: "people", side: "left", title: "Give it to a colleague", text: "When they are in the session, choose “Hand over the host” in the menu beside their name. It goes on at their computer, with their agent.", wait: [OPEN_PEOPLE, OPEN_SESSION] },
     ],
   },
   {
@@ -139,7 +149,7 @@ export const LESSONS: Lesson[] = [
       { mark: "plans", at: "plans", side: "right", title: "All plans are here", text: "Each organization has a plan of its own, and its owner pays for it." },
       { mark: "plans-total", at: "plans", side: "bottom", title: "What you pay in all", text: "Only for the organizations you own, with the date of the next charge.", when: (who) => who.organizations > 0 },
       { mark: "plans-list", at: "plans", side: "right", title: "Choose an organization", text: "Beside it you see its plan, its price and until when it is paid.", when: (who) => who.organizations > 0 },
-      { mark: "plans-people", at: "plans", side: "top", title: "Who is paid for", text: "Members are paid for, guests are free. Here you change who is who.", wait: PICK_PLAN, when: (who) => who.manages },
+      { mark: "plans-people", at: "plans", side: "top", title: "Who is paid for", text: "Members are paid for, guests are free. Here you change who is who.", wait: [PICK_PLAN], when: (who) => who.manages },
       { mark: "plans-price", at: "plans", side: "top", title: "Work out the price", text: "Add members and see what it costs. Up to three there is nothing to pay.", when: (who) => who.organizations === 0 },
     ],
   },
@@ -150,9 +160,9 @@ export function lessonsFor(who: Learner): Lesson[] {
   return LESSONS.filter((lesson) => who.hosts || lesson.hosts !== true).map((lesson) => ({ ...lesson, steps: lesson.steps.filter((step) => step.when?.(who) ?? true) }));
 }
 
-/** The step to go on with when what this one waits for is skipped: the next in another place. Null: none. */
-export function afterWait(steps: readonly LessonStep[], index: number): number | null {
-  const next = steps.findIndex((step, at) => at > index && step.at !== steps[index]?.at);
+/** The step to go on with when `wait` is skipped: the next that does not need it too. Null: none. */
+export function afterWait(steps: readonly LessonStep[], index: number, wait: Wait): number | null {
+  const next = steps.findIndex((step, at) => at > index && step.wait?.includes(wait) !== true);
   return next === -1 ? null : next;
 }
 

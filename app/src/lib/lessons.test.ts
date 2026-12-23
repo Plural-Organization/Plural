@@ -22,15 +22,22 @@ describe("lessons", () => {
   it("points only at marks the app has", () => {
     const root = new URL("../components/", import.meta.url);
     const source = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx")).map((file) => readFileSync(new URL(file, root), "utf8")).join("\n");
-    for (const mark of new Set(LESSONS.flatMap((lesson) => lesson.steps.flatMap((step) => [step.mark, ...(step.wait?.at ?? []).map((way) => way.mark)])))) expect(source.includes(`data-tour="${mark}"`) || source.includes(`? "${mark}" : undefined}`), mark).toBe(true);
+    for (const mark of new Set(LESSONS.flatMap((lesson) => lesson.steps.flatMap((step) => [step.mark, ...(step.wait ?? []).flatMap((wait) => wait.at.map((way) => way.mark))])))) expect(source.includes(`data-tour="${mark}"`) || source.includes(`? "${mark}" : `), mark).toBe(true);
   });
   it("always points at something while a step's button may be missing", () => {
-    const stuck = LESSONS.flatMap((lesson) => lesson.steps.filter((step) => step.at === "session" || step.at === "organization")).filter((step) => step.mark !== "new" && (step.wait?.at.length ?? 0) === 0);
+    const stuck = LESSONS.flatMap((lesson) => lesson.steps.filter((step) => !["home", "plans"].includes(step.at))).filter((step) => step.mark !== "new" && (step.wait?.at(-1)?.at.length ?? 0) === 0);
     expect(stuck).toEqual([]);
   });
-  it("skips all that waits for the same place", () => {
-    const task = LESSONS.find((lesson) => lesson.id === "task")!.steps;
-    expect([afterWait(task, 0), afterWait(task, 1), afterWait(task, 2)]).toEqual([1, null, null]);
+  it("skips only what needs the thing that is skipped", () => {
+    const steps = (id: string) => LESSONS.find((lesson) => lesson.id === id)!.steps;
+    const [task, result, handover] = [steps("task"), steps("result"), steps("handover")];
+    const session = task[1]!.wait![0]!;
+    expect(afterWait(task, 1, session)).toBeNull();
+    // The details are inside a session, so without one there is no going on to them.
+    expect(afterWait(result, 0, session)).toBeNull();
+    expect(afterWait(handover, 0, session)).toBeNull();
+    // With a session open, only the closed changes are skipped.
+    expect(afterWait(result, 0, result[0]!.wait![0]!)).toBe(1);
   });
   it("goes through all that is not done, and through all again when everything is", () => {
     const ids = LESSONS.map((lesson) => lesson.id);

@@ -25,11 +25,12 @@ import {
   type StartedRoom,
 } from "@plural/client";
 import { Settings2Icon, DoorOpenIcon, HandHelpingIcon, GitForkIcon, PanelRightIcon, PenToolIcon, AppWindowIcon, RotateCcwIcon, Trash2Icon, WifiOffIcon, CheckIcon, ChevronDownIcon, CopyIcon, EllipsisIcon, FolderIcon, LinkIcon, LockOpenIcon, PowerIcon, ShieldIcon, TerminalIcon, UsersIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { deviceFingerprint } from "~/shell/computers";
 import { pluginHints, skillHints } from "~/lib/commands";
 import { atStart } from "~/lib/startOfRoom";
 import { shareLink } from "~/lib/joinLink";
+import { LessonPlace } from "~/lib/lessons";
 import { cn, sentenceCase } from "~/lib/utils";
 import { usePhone, usePhoneBack } from "~/lib/device";
 import { daemon, shell, folderName, type Hosted } from "~/platform";
@@ -731,6 +732,16 @@ function Connected({ link, source, title, name, onStop, onRestart, onDelete, onO
   }, [session.trace?.tab, session.trace?.waiting]);
   // Git in the folder, where it is on this computer; read while the tab or the wide diff shows it.
   const changes = useChanges(shell().can.git ? (hosted?.room ?? null) : null, feed.items, details === "changes" || canvas === "changes");
+  // A lesson's step is about this session: what it points at is brought in sight, and nothing lies over it. What the
+  // person had open is not forgotten: the next session opens with it.
+  const lessonAt = useContext(LessonPlace);
+  useEffect(() => {
+    if (!active || lessonAt === null) return;
+    const { place } = lessonAt;
+    if (place !== "session" && place !== "people" && place !== "changes") return;
+    setCanvas(null);
+    setDetails(place === "session" || (place === "changes" && changes === null) ? null : place);
+  }, [active, lessonAt]);
   // This person's own terminals, in the folder on this computer; a guest has no way to them (ADR 0043).
   const terminalRoom = shell().can.terminal ? (hosted?.room ?? null) : null;
   const terminals = useTerminals(terminalRoom);

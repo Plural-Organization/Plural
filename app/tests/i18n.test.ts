@@ -18,6 +18,6 @@ test.each(Object.entries({ ru, kk, zh }))("%s has every text", (_, dictionary) =
 });
 
 test.each(Object.entries({ ru, kk, zh }))("%s has every lesson", (_, dictionary) => {
-  const said = LESSONS.flatMap((lesson) => [lesson.title, lesson.note, ...lesson.steps.flatMap((step) => [step.title, step.text, ...(step.wait ? [step.wait.title, step.wait.text] : [])])]);
+  const said = LESSONS.flatMap((lesson) => [lesson.title, lesson.note, ...lesson.steps.flatMap((step) => [step.title, step.text, ...(step.wait ?? []).flatMap((wait) => [wait.title, wait.text])])]);
   expect(said.filter((text) => !(text in dictionary))).toEqual([]);
 });

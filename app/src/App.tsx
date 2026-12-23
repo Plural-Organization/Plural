@@ -56,7 +56,7 @@ import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
 import { firstWindow, markSeen, visitOf } from "./lib/firstWindow";
-import { finishLesson, firstLesson, lessonAfter, LESSONS, lessonsDone, lessonsFor, type Lesson, type Place as LessonPlace } from "./lib/lessons";
+import { finishLesson, firstLesson, lessonAfter, LESSONS, lessonsDone, LessonPlace, lessonsFor, type Lesson, type Place as LessonArea } from "./lib/lessons";
 import { DEMO_ACCOUNT, DEMO_BUSY_ORGANIZATIONS, DEMO_ORGANIZATIONS, demoCards, demoHomes, demoJoined, demoOrganization, demoPreview } from "./lib/demo";
 import { showFixedCards } from "./state/mission";
 import { noteHomes } from "./state/roomHomes";
@@ -216,6 +216,7 @@ export function App() {
     firstRunDone();
   };
   // The lesson shown on the app now, started from Settings.
+  const [lessonAt, setLessonAt] = useState<{ place: LessonArea } | null>(null);
   const [lesson, setLesson] = useState<Lesson | null>(tourPreview && !demoPreview ? LESSONS[0]! : null);
   // A pairing link in the address (kept by `takePairing`) lands on the page that finishes it.
   const [settings, setSettings] = useState<null | SettingsSection>(() => (shell().can.remote && pendingPairing() !== null ? "computers" : null));
@@ -1047,12 +1048,13 @@ export function App() {
   // All of them in a row, from the first not done yet: each ends with a button to the next.
   const startLessons = () => setLesson(firstLesson(lessons, lessonsDone()));
   // Brings the place a lesson's step is about on screen. The step itself says how to get to what is not there yet.
-  const showPlace = (place: LessonPlace) => {
+  const showPlace = (place: LessonArea) => {
+    setLessonAt({ place });
     setMission(false);
     if (place === "plans") return setSettings("plans");
     setSettings(null);
     setChatAt(null);
-    if (place === "session" && active !== null) return;
+    if (place !== "home" && place !== "organization" && active !== null) return;
     if (sidebarHidden) toggleSidebar();
     // A phone shows its lists only with no session over them.
     if (phone) setActive(null);
@@ -1074,6 +1076,7 @@ export function App() {
   return (
     <SetupContext.Provider value={setup}>
     <PhoneBack.Provider value={phone ? back : null}>
+    <LessonPlace value={lesson === null ? null : lessonAt}>
     <OrgProfiles value={shownProfiles}>
     {lesson !== null && opening === null ? (
       <Suspense fallback={null}>
@@ -1758,6 +1761,7 @@ export function App() {
       </Dialog>
     </div>
     </OrgProfiles>
+    </LessonPlace>
     </PhoneBack.Provider>
     </SetupContext.Provider>
   );

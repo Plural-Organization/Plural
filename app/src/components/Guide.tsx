@@ -4,7 +4,7 @@ import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "~/i18n";
-import { afterWait, type Lesson, type LessonStep, type Place } from "~/lib/lessons";
+import { afterWait, type Lesson, type LessonStep, type Place, type Wait } from "~/lib/lessons";
 import { clip, place, type Box, type Side } from "~/lib/tour";
 import { Button } from "./ui/button";
 
@@ -24,7 +24,9 @@ interface Spot {
   /** What is ringed; null while there is nothing to point at. */
   box: Box | null;
   side: Side;
-  /** It is the step's own button, not the way to it. */
+  /** Said instead of the step while its own button is missing; null once it is there. */
+  wait: Wait | null;
+  /** The step's own button is seen. */
   reached: boolean;
   view: { width: number; height: number };
 }
@@ -37,33 +39,60 @@ function find(mark: string, within: ParentNode): HTMLElement | null {
   return null;
 }
 
-/** The step's button, or while it is missing what leads to it. */
-function target(step: LessonStep, within: ParentNode): { element: HTMLElement | null; side: Side; reached: boolean } {
+/** The step's button, or while it is missing the first thing in sight that leads to it. */
+function target(step: LessonStep, within: HTMLElement): { element: HTMLElement | null; side: Side; wait: Wait | null } {
   const own = find(step.mark, within);
-  if (own !== null) return { element: own, side: step.side, reached: true };
-  for (const way of step.wait?.at ?? []) {
-    const element = find(way.mark, within);
-    if (element !== null) return { element, side: way.side, reached: false };
+  if (own !== null) return { element: own, side: step.side, wait: null };
+  for (const wait of step.wait ?? []) {
+    for (const way of wait.at) {
+      const element = find(way.mark, within);
+      if (element !== null && !covered(element, within)) return { element, side: way.side, wait };
+    }
   }
-  return { element: null, side: step.side, reached: false };
+  return { element: null, side: step.side, wait: step.wait?.at(-1) ?? null };
 }
 
 const plain = (rect: DOMRect): Box => ({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
 
-/** The element as it is seen: cut to the scrolled or clipped boxes around it and to the window, then padded. */
-function boxOf(element: HTMLElement): Box | null {
+/** The element as it is seen: cut to the scrolled or clipped boxes around it and to the window. */
+function seenOf(element: HTMLElement): Box | null {
   const clips: Box[] = [{ top: 0, left: 0, width: window.innerWidth, height: window.innerHeight }];
   for (let parent = element.parentElement; parent !== null && parent !== document.body; parent = parent.parentElement) {
     const style = getComputedStyle(parent);
     if (/auto|scroll|hidden|clip/.test(`${style.overflowX} ${style.overflowY}`)) clips.push(plain(parent.getBoundingClientRect()));
   }
   const seen = clip(plain(element.getBoundingClientRect()), clips);
-  if (seen.width === 0 || seen.height === 0) return null;
+  return seen.width === 0 || seen.height === 0 ? null : seen;
+}
+
+/** Whether it is in a notice that floats in a corner of the window for a moment. */
+function floats(element: Element | null): boolean {
+  for (let at = element; at !== null; at = at.parentElement) if (getComputedStyle(at).position === "fixed") return true;
+  return false;
+}
+
+/** Something of the app lies over it, such as the details over the chat in a narrow window. Menus, hints and notices do not count. */
+function covered(element: HTMLElement, within: HTMLElement): boolean {
+  const seen = seenOf(element);
+  if (seen === null) return false;
+  return [0.1, 0.5, 0.9].some((part) => {
+    const hit = document.elementFromPoint(seen.left + seen.width * part, seen.top + seen.height / 2);
+    if (hit === null || !within.contains(hit) || hit.contains(element) || element.contains(hit) || (within.id === "root" && floats(hit))) return false;
+    // A layer over it is taller than it is; what is not is a part of the same row, such as its time or its menu.
+    let layer: Element = hit;
+    while (layer.parentElement !== null && !layer.parentElement.contains(element)) layer = layer.parentElement;
+    return layer.getBoundingClientRect().height > seen.height + 1;
+  });
+}
+
+function boxOf(element: HTMLElement): Box | null {
+  const seen = seenOf(element);
+  if (seen === null) return null;
   // The ring stays whole at the edge of the window.
   return clip({ top: seen.top - PAD, left: seen.left - PAD, width: seen.width + PAD * 2, height: seen.height + PAD * 2 }, [{ top: 3, left: 3, width: window.innerWidth - 6, height: window.innerHeight - 6 }]);
 }
 
-const same = (a: Spot | null, b: Spot | null) => a === b || (a !== null && b !== null && a.sheet === b.sheet && JSON.stringify([a.box, a.view, a.side, a.reached]) === JSON.stringify([b.box, b.view, b.side, b.reached]));
+const same = (a: Spot | null, b: Spot | null) => a === b || (a !== null && b !== null && a.sheet === b.sheet && JSON.stringify([a.box, a.view, a.side, a.wait, a.reached]) === JSON.stringify([b.box, b.view, b.side, b.wait, b.reached]));
 
 export function Guide({ lesson, number, count, more, session, onPlace, onEnd }: {
   lesson: Lesson;
@@ -87,6 +116,8 @@ export function Guide({ lesson, number, count, more, session, onPlace, onEnd }: 
   const last = index === lesson.steps.length - 1;
   const inSettings = step.at === "plans";
   const shown = useRef<{ element: HTMLElement | null; sheet: boolean }>({ element: null, sheet: false });
+  /** The step whose own button was in sight since it began. */
+  const opener = useRef(-1);
   const end = useRef(onEnd);
   end.current = onEnd;
 
@@ -99,11 +130,18 @@ export function Guide({ lesson, number, count, more, session, onPlace, onEnd }: 
     if (inSettings && shown.current.sheet && top === null) return end.current(CLOSED);
     // Another window is open over the step's place: the card waits for it to close.
     if (inSettings ? !settings : top !== null) return setSpot(null);
-    const { element, side, reached } = target(step, top ?? document);
+    const within = top ?? document.getElementById("root")!;
+    const { element, side, wait } = target(step, within);
+    // Its button was pressed, and what the next step is about is there.
+    const following = lesson.steps[index + 1];
+    if (step.opens === true && opener.current === index && following !== undefined && find(following.mark, within) !== null) return setIndex(index + 1);
     if (element !== null && shown.current.element !== element) {
       shown.current.element = element;
       element.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
+    // The person opened something over it: the card waits as it does for a window.
+    if (element !== null && wait === null && covered(element, within)) return setSpot(null);
+    if (wait === null) opener.current = index;
     const sheet = inSettings ? top : null;
     const edge = sheet?.getBoundingClientRect();
     const from = sheet === null || edge === undefined ? { top: 0, left: 0 } : { top: edge.top + sheet.clientTop, left: edge.left + sheet.clientLeft };
@@ -111,15 +149,17 @@ export function Guide({ lesson, number, count, more, session, onPlace, onEnd }: 
     const spot: Spot = {
       sheet,
       side,
-      reached: reached && box !== null,
+      wait,
+      reached: wait === null && box !== null,
       box: box === null ? null : { ...box, top: box.top - from.top, left: box.left - from.left },
       view: sheet === null ? { width: window.innerWidth, height: window.innerHeight } : { width: sheet.clientWidth, height: sheet.clientHeight },
     };
     setSpot((current) => (same(current, spot) ? current : spot));
-  }, [step, inSettings]);
+  }, [lesson, index]);
 
   useEffect(() => {
     shown.current.sheet = false;
+    opener.current = -1;
     onPlace(step.at);
   }, [index]);
 
@@ -164,11 +204,10 @@ export function Guide({ lesson, number, count, more, session, onPlace, onEnd }: 
   }, [session]);
 
   if (spot === null) return null;
-  const { box, view, sheet, side, reached } = spot;
+  const { box, view, sheet, side, wait, reached } = spot;
   // While the step's button is missing the card asks for what leads to it, and the only way past it is to skip.
-  const wait = reached ? undefined : step.wait;
-  const skipTo = wait === undefined ? null : afterWait(lesson.steps, index);
-  const ending = wait === undefined ? last : skipTo === null;
+  const skipTo = wait === null ? null : afterWait(lesson.steps, index, wait);
+  const ending = wait === null ? last : skipTo === null;
   const forward = () => (ending ? onEnd({ done: reached, then: more ? "next" : "close" }) : go(skipTo ?? index + 1));
   // With nothing to point at, it stands at the bottom, in the middle.
   const at = box === null ? { left: Math.max(12, (view.width - size.width) / 2), top: Math.max(12, view.height - size.height - 24) } : place(box, side, size, view);
@@ -216,9 +255,9 @@ export function Guide({ lesson, number, count, more, session, onPlace, onEnd }: 
               {t("All lessons")}
             </Button>
           ) : null}
-          <Button ref={next} size="sm" variant={wait === undefined ? "default" : "outline"} onClick={forward}>
+          <Button ref={next} size="sm" variant={wait === null ? "default" : "outline"} onClick={forward}>
             {ending && !more && reached ? <CheckIcon /> : null}
-            {wait !== undefined ? t("Skip") : !ending ? t("Next") : more ? t("Next lesson") : reached ? t("Done") : t("Close")}
+            {wait !== null ? t("Skip") : !ending ? t("Next") : more ? t("Next lesson") : reached ? t("Done") : t("Close")}
             {!ending || more ? <ArrowRightIcon /> : null}
           </Button>
         </div>
