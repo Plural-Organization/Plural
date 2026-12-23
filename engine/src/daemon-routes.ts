@@ -85,7 +85,7 @@ export const ROUTES: readonly Route[] = [
   // A profile carries its pictures: the avatar and the banner.
   { ...route("PATCH", "/v1/hub/me/profile"), maxBytes: 1024 * 1024 },
   route("PUT", "/v1/hub/me/presence"),
-  route("GET", "/v1/hub/orgs/{id}/profiles"),
+  paged("/v1/hub/orgs/{id}/profiles"),
   { ...route("PATCH", "/v1/hub/orgs/{id}/me/profile"), maxBytes: 512 * 1024 },
   // A picture, a voice message or a file: at most 5 MB, sent as base64.
   { ...route("POST", "/v1/hub/channels/{id}/attachments", 2 * MINUTES), maxBytes: 7 * 1024 * 1024 + 64 * 1024 },

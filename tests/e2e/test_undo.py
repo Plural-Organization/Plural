@@ -165,7 +165,7 @@ async def test_a_store_that_cannot_be_read_still_gets_an_answer(
 
         with monkeypatch.context() as patched:
             patched.setattr(Checkpoints, "back_before", broken)
-            with pytest.raises(CommandRejected, match="went wrong on the host"):
+            with pytest.raises(CommandRejected, match="the host could not do this"):
                 await owner.client.send(FilesRestore(before_prompt_id=first))
         assert await back(owner, first) == (("a.txt",), ())
 

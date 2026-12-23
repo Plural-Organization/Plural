@@ -111,6 +111,11 @@ def key_source(
     return None
 
 
+def _unsure(login: str) -> Readiness:
+    """Installed, but whether it is signed in cannot be told."""
+    return Readiness(state=State.READY, detail=f"If it answers with a sign-in error: {login}")
+
+
 def readiness_of(
     entry: Preset,
     store: AgentStore,
@@ -147,6 +152,8 @@ def readiness_of(
                 detail=f"{spec.label} is not signed in",
                 command=spec.login,
             )
+        if signed_in.get(tool) is None:
+            return _unsure(spec.login)
         return READY
     cli = CLI_PROVIDERS.get(adapter)
     if cli is not None:
@@ -156,9 +163,7 @@ def readiness_of(
                 detail=f"{cli.label} is not installed",
                 command=cli.install,
             )
-        return Readiness(
-            state=State.READY, detail=f"If it answers with a sign-in error: {cli.login}"
-        )
+        return _unsure(cli.login)
     extra = extras.extra_for(adapter)
     if extra is not None and not extras.is_installed(extra):
         return Readiness(
