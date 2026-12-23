@@ -9,7 +9,7 @@ export type FileOpener = (path: string, line: number | null, how?: "edit" | "don
 export const OpenFile = createContext<FileOpener | null>(null);
 
 // A path with a file name that has an extension, and maybe a line: `a/b.ts`, `./b.py:12`, `/x/y.md:3-9`.
-const FILE = /^(?:~?\/|\.{1,2}\/)?(?:[\w.@+-]+\/)*[\w@+-][\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,7}(?::(\d+)(?:[-:]\d+)?)?$/;
+const FILE = /^(?:~?\/|\.{1,2}\/)?(?:[\p{L}\p{M}\p{N}_.@+-]+\/)*[\p{L}\p{M}\p{N}_@+-][\p{L}\p{M}\p{N}_.@+-]*\.[A-Za-z][A-Za-z0-9]{0,7}(?::(\d+)(?:[-:]\d+)?)?$/u;
 
 /** The path and line a piece of text names, or null when it is not a file. */
 export function fileRef(text: string): { path: string; line: number | null } | null {

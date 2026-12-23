@@ -13,6 +13,14 @@ test("never renders raw html from the model", () => {
   expect(html).toContain("&lt;script&gt;");
 });
 
+test("draws a list of tasks as boxes, ticked or not", () => {
+  const html = render("- [x] tests\n- [ ] docs\n- [link] stays");
+  expect(html.match(/type="checkbox"/g)).toHaveLength(2);
+  expect(html.match(/checked=""/g)).toHaveLength(1);
+  expect(html).not.toContain("[x]");
+  expect(html).toContain("[link] stays");
+});
+
 test("links only to http and https", () => {
   expect(render("[docs](https://example.com)")).toContain('href="https://example.com"');
   expect(render("[bad](javascript:alert(1))")).not.toContain("href");
@@ -22,6 +30,7 @@ test("names files as links that open beside the chat, only where a session can o
   const { OpenFile, fileRef } = await import("../src/components/chat/FileLink");
   expect(fileRef("src/plural/adapter.py:130")).toEqual({ path: "src/plural/adapter.py", line: 130 });
   expect(fileRef("plan.md")).toEqual({ path: "plan.md", line: null });
+  expect(fileRef("заметки/план.md:7")).toEqual({ path: "заметки/план.md", line: 7 });
   expect(fileRef("0.4.5")).toBeNull();
   expect(fileRef("npm test")).toBeNull();
   expect(fileRef("src/plural")).toBeNull();
