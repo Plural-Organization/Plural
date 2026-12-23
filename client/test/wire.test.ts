@@ -249,3 +249,31 @@ test.each([
     client.close();
   }
 });
+
+test("a request on a slow link waits while its data still goes out, and gives up when nothing moves", async () => {
+  vi.useFakeTimers();
+  class SlowSocket extends SilentSocket {
+    bufferedAmount = 0;
+    send(text?: string): void {
+      this.bufferedAmount += text?.length ?? 0;
+    }
+  }
+  let socket!: SlowSocket;
+  vi.stubGlobal("WebSocket", class extends SlowSocket {
+    constructor() {
+      super();
+      socket = this;
+    }
+  });
+  const wire = await Wire.open("ws://localhost", "r_1", null);
+  const outcome = expect(wire.request({ type: "prompt.submit", text: "x".repeat(4000) }, null)).rejects.toThrow("request timed out");
+  for (let second = 0; second < 40; second += 1) {
+    await vi.advanceTimersByTimeAsync(1000);
+    socket.bufferedAmount -= 100;
+  }
+  expect(socket.closed).toBe(false);
+  await vi.advanceTimersByTimeAsync(17_000);
+  expect(socket.closed).toBe(true);
+  await outcome;
+  expect(vi.getTimerCount()).toBe(0);
+});

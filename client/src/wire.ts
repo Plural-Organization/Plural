@@ -6,6 +6,7 @@ import { Greeting } from "./room-channel";
 
 export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+const SAMPLE_MS = 1000;
 // A new device of the host's waits for the person to answer the computer's dialog, which gives up after two minutes.
 const PAIRING_TIMEOUT_MS = 150_000;
 // Sealed and in base64 a message is a third longer, and the relay takes MAX_MESSAGE_BYTES.
@@ -81,6 +82,9 @@ export class Wire {
   private seal: Seal | null = null;
   private lost = new ConnectionClosed("connection closed");
   private over = false;
+  private sampler: ReturnType<typeof setInterval> | undefined;
+  private buffered = 0;
+  private movedAt = 0;
 
   private constructor(
     private readonly socket: WebSocket,
@@ -169,6 +173,11 @@ export class Wire {
     const wait = (ms: number) => {
       clearTimeout(timer);
       timer = setTimeout(() => {
+        const quiet = Date.now() - this.movedAt;
+        if (quiet < REQUEST_TIMEOUT_MS) {
+          wait(REQUEST_TIMEOUT_MS - quiet);
+          return;
+        }
         this.settle(envelope.id, new ConnectionClosed("request timed out"));
         this.close();
       }, ms);
@@ -177,6 +186,7 @@ export class Wire {
       this.pending.set(envelope.id, { resolve, reject, wait });
     });
     wait(REQUEST_TIMEOUT_MS);
+    this.sampler ??= setInterval(() => this.sample(), SAMPLE_MS);
     try {
       const text = JSON.stringify(envelope);
       const [ack] = await Promise.all([reply, this.seal === null ? this.socket.send(text) : this.seal.send(text)]);
@@ -186,7 +196,18 @@ export class Wire {
     } finally {
       clearTimeout(timer);
       this.pending.delete(envelope.id);
+      if (this.pending.size === 0) {
+        clearInterval(this.sampler);
+        this.sampler = undefined;
+      }
     }
+  }
+
+  /** What waits to leave gets less: the link is alive, only slow, and an answer waits behind a file on its way out. */
+  private sample(): void {
+    const buffered = this.socket.bufferedAmount;
+    if (buffered < this.buffered) this.movedAt = Date.now();
+    this.buffered = buffered;
   }
 
   async *envelopes(): AsyncGenerator<Envelope> {
