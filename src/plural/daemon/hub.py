@@ -120,7 +120,7 @@ QUERY = {
     "cursor": re.compile(r"[A-Za-z0-9_.:-]{1,512}"),
     "after": re.compile(r"[0-9]{1,12}"),
     "wait": re.compile(r"[0-9]{1,2}"),
-    "before": re.compile(r"[0-9]{1,12}"),
+    "before": re.compile(r"[A-Za-z0-9_.:-]{1,512}"),
     "status": re.compile(r"active|proposed|archived"),
     "channel": re.compile(r"[a-z]+_[A-Za-z0-9]{1,60}"),
     "q": re.compile(r"[^\x00-\x1f\x7f]{1,400}"),

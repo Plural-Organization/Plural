@@ -10,6 +10,7 @@ organization, the last `KEEP` of them; a client that falls further behind is tol
 import asyncio
 import base64
 import binascii
+import json
 import re
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -63,6 +64,7 @@ from plural.protocol.hub import (
     Typing,
     TypingEvent,
 )
+from plural.security.tokens import b64decode, b64encode
 
 if TYPE_CHECKING:
     from plural.fake_hub.app import FakeHub
@@ -342,15 +344,19 @@ class Chat:
         return message
 
     def _page(self, request: Request, ids: list[str]) -> MessagePage:
-        before = request.query_params.get("before")
-        if before is not None and not _CURSOR.fullmatch(before):
-            raise self._error(400, "bad_page", "before is not valid")
-        end = len(ids) if before is None else min(int(before), len(ids))
+        """The newest messages, or those before a page's oldest: named by what the app takes for
+        an opaque word, as the real hub's is."""
+        before, end = request.query_params.get("before"), len(ids)
+        if before is not None:
+            try:
+                _, message_id = json.loads(b64decode(before))
+                end = ids.index(message_id)
+            except (ValueError, TypeError):
+                raise self._error(400, "bad_page", "before is not valid") from None
         start = max(0, end - PAGE)
-        return MessagePage(
-            items=tuple(self.messages[i] for i in ids[start:end]),
-            before=str(start) if start > 0 else None,
-        )
+        items = tuple(self.messages[i] for i in ids[start:end])
+        position = json.dumps([items[0].created_at.isoformat(), items[0].id]) if start else None
+        return MessagePage(items=items, before=position and b64encode(position.encode()))
 
     # -- profiles and presence -------------------------------------------------------------------
 

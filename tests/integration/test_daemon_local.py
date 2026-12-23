@@ -310,13 +310,19 @@ async def test_the_app_runs_an_organization_through_its_computers_account(
             said = f"/v1/hub/channels/{channel['id']}/messages"
             status, message = await daemon.local("POST", said, {"body": "hi"})
             assert (status, message["body"]) == (200, "hi"), message
+            for n in range(50):
+                await daemon.local("POST", said, {"body": f"m{n}"})
+            _, newest = await daemon.local("GET", said)
+            status, older = await daemon.local("GET", f"{said}?before={newest['before']}")
+            assert status == 200, older
+            assert [item["body"] for item in older["items"]] == ["hi"]
             events = f"/v1/hub/orgs/{org}/events?after=0&wait=0"
             status, page = await daemon.local("GET", events)
             assert status == 200, page
             said_ids = [
                 item["message"]["id"] for item in page["items"] if item["kind"] == "message"
             ]
-            assert said_ids == [message["id"]], page
+            assert said_ids[0] == message["id"], page
             status, refused = await daemon.local("GET", f"/v1/hub/orgs/{org}/events?x=1")
             assert (status, refused["error"]["code"]) == (400, "bad_request")
 
