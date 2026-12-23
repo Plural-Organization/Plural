@@ -11,7 +11,6 @@ import { OrgFace } from "../OrgRail";
 import { Spinner } from "../ui/spinner";
 import { Progress } from "./Learning";
 
-/** What the steps need beyond the organization's channels, people and rooms. */
 /** Whether any of these has a page. Asked one by one, since the first page found is the answer. */
 export async function anyPage<S>(scopes: readonly S[], pages: (scope: S) => Promise<readonly unknown[]>): Promise<boolean> {
   for (const scope of scopes) {
@@ -20,7 +19,8 @@ export async function anyPage<S>(scopes: readonly S[], pages: (scope: S) => Prom
   return false;
 }
 
-/** `tick` changes with every poll of the organization. The pages are not asked for again on it: writing one leaves this screen. */
+/** What the steps need beyond the organization's channels, people and rooms.
+ * `tick` changes with every poll of the organization. The pages are not asked for again on it: writing one leaves this screen. */
 function useExtras(organization: string, channels: readonly HubChannel[] | null, tick: unknown): { pages: boolean; plural: boolean } | null {
   const [pages, setPages] = useState<boolean | null>(null);
   const [plural, setPlural] = useState<boolean | null>(null);

@@ -55,9 +55,9 @@ export function warning(action: MemberAction, member: Pick<OrgMember, "name">, o
 }
 
 function loss(action: MemberAction, member: Pick<OrgMember, "name">, organization: string): string | null {
-  if (action === "unshare") return t("{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating.", { name: member.name, organization });
+  if (action === "unshare") return t("{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating. If the link they were invited by lets people share, it stops working for everyone.", { name: member.name, organization });
   if (action === "owner") return t("{name} becomes the owner of {organization} and you become an admin. Only they can give it back.", { name: member.name, organization });
-  if (action === "remove") return t("{name} loses access to {organization}. The sessions they shared there are archived.", { name: member.name, organization });
+  if (action === "remove") return t("{name} loses access to {organization}. The sessions they shared there are archived. The link they were invited by stops working for everyone.", { name: member.name, organization });
   if (action === "leave") return t("You lose access to {organization}. The sessions you shared there are archived.", { organization });
   if (action === "agent_writes") return t("What {name}'s agents write goes into the context of {organization}'s channels at once, without anyone taking it in, and every agent there reads it. The organization's own context still waits for a person.", { name: member.name, organization });
   return null;

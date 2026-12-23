@@ -300,10 +300,10 @@ function seen(stamp: string | null): string {
 
 const CLAIM_POLL_MS = 3000;
 
-/** Link another computer from its terminal with a code that works once; the page notices when the computer appears. */
 /** Whether a computer appeared that was not linked when the code was made; one may have been removed meanwhile. */
 export const appeared = (before: readonly Machine[], now: readonly Machine[]): boolean => now.some((machine) => !before.some((old) => old.id === machine.id));
 
+/** Link another computer from its terminal with a code that works once; the page notices when the computer appears. */
 function LinkComputer({ known, onLinked }: { known: Machine[] | null; onLinked: () => Promise<void> }) {
   const [claim, setClaim] = useState<Claim | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

@@ -75,7 +75,7 @@ export const kk: Record<string, string> = {
   "Leave organization": "Ұйымнан шығу",
   "Remove from organization": "Ұйымнан шығарып тастау",
   "{name} becomes the owner of {organization} and you become an admin. Only they can give it back.": "{name} {organization} иесі болады, ал сіз әкімші боласыз. Иелікті тек жаңа иесі қайтара алады.",
-  "{name} loses access to {organization}. The sessions they shared there are archived.": "{name} {organization} ұйымына қолжетімділігін жоғалтады. Ол бөліскен сессиялар мұрағатқа кетеді.",
+  "{name} loses access to {organization}. The sessions they shared there are archived. The link they were invited by stops working for everyone.": "{name} {organization} ұйымына қолжетімділігін жоғалтады. Ол бөліскен сессиялар мұрағатқа кетеді. Ол келген шақыру сілтемесі ешкімге жұмыс істемейді.",
   "You lose access to {organization}. The sessions you shared there are archived.": "Сіз {organization} ұйымына қолжетімділікті жоғалтасыз. Сіз бөліскен сессиялар мұрағатқа кетеді.",
   "Actions for {name}": "Әрекеттер: {name}",
   "Open invites": "Ашық шақырулар",
@@ -1269,7 +1269,7 @@ export const kk: Record<string, string> = {
   "One run": "Бір іске қосу",
   "Whole session": "Бүкіл сессия",
   "Which run": "Қай іске қосу",
-  "{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating.": "{name} {organization} ұйымында сессиялармен бөлісе алмайды. Бұрын бөліскендері тізімде қалады, бірақ жаңармайды.",
+  "{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating. If the link they were invited by lets people share, it stops working for everyone.": "{name} {organization} ұйымында сессиялармен бөлісе алмайды. Бұрын бөліскендері тізімде қалады, бірақ жаңармайды. Ол келген шақыру сілтемесі бөлісуге рұқсат берсе, ол ешкімге жұмыс істемейді.",
   // Context (ADR 0027)
   "No open invites. Invite someone with a link.": "Ашық шақырулар жоқ. Біреуді сілтеме арқылы шақырыңыз.",
   "{used} of {limit}": "{limit} ішінен {used}",

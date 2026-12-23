@@ -298,7 +298,7 @@ function People({ view, billing, people, onChanged }: { view: OrganizationView; 
               <div className="flex flex-col gap-3 rounded-xl bg-foreground/[0.05] p-3.5">
                 <p className="text-sm text-pretty">
                   {paid
-                    ? `${t("{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating.", { name: member.name, organization: organization.name })}${renews ? ` ${t("The plan gets ${price} a month cheaper.", { price: PRICE[subscription.interval] })}` : ""}`
+                    ? `${t("{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating. If the link they were invited by lets people share, it stops working for everyone.", { name: member.name, organization: organization.name })}${renews ? ` ${t("The plan gets ${price} a month cheaper.", { price: PRICE[subscription.interval] })}` : ""}`
                     : (memberCost(member.name, subscription) ?? t("{name} will be able to share their own sessions in {organization}.", { name: member.name, organization: organization.name }))}
                 </p>
                 {problem !== null ? <Outcome tone="danger">{problem}</Outcome> : null}

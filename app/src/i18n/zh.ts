@@ -75,7 +75,7 @@ export const zh: Record<string, string> = {
   "Leave organization": "退出组织",
   "Remove from organization": "从组织中移除",
   "{name} becomes the owner of {organization} and you become an admin. Only they can give it back.": "{name} 将成为 {organization} 的所有者，你将变为管理员。只有对方能交还所有权。",
-  "{name} loses access to {organization}. The sessions they shared there are archived.": "{name} 将失去对 {organization} 的访问权限，其分享的会话将被归档。",
+  "{name} loses access to {organization}. The sessions they shared there are archived. The link they were invited by stops working for everyone.": "{name} 将失去对 {organization} 的访问权限，其分享的会话将被归档。其加入时使用的邀请链接将对所有人失效。",
   "You lose access to {organization}. The sessions you shared there are archived.": "你将失去对 {organization} 的访问权限，你分享的会话将被归档。",
   "Actions for {name}": "对 {name} 的操作",
   "Open invites": "未过期的邀请",
@@ -1269,7 +1269,7 @@ export const zh: Record<string, string> = {
   "One run": "单次运行",
   "Whole session": "整个会话",
   "Which run": "选择运行",
-  "{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating.": "{name} 将无法在 {organization} 中分享会话。已分享的会话仍会列出，但不再更新。",
+  "{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating. If the link they were invited by lets people share, it stops working for everyone.": "{name} 将无法在 {organization} 中分享会话。已分享的会话仍会列出，但不再更新。如果其加入时使用的邀请链接允许分享，该链接将对所有人失效。",
   // Context (ADR 0027)
   "No open invites. Invite someone with a link.": "没有未使用的邀请。用链接邀请别人。",
   "{used} of {limit}": "{used} / {limit}",

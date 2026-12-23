@@ -1219,7 +1219,7 @@ export const ru: Record<string, string> = {
   "Leave organization": "Выйти из организации",
   "Remove from organization": "Удалить из организации",
   "{name} becomes the owner of {organization} and you become an admin. Only they can give it back.": "{name} станет владельцем {organization}, а вы админом. Вернуть владение сможет только новый владелец.",
-  "{name} loses access to {organization}. The sessions they shared there are archived.": "{name} потеряет доступ к {organization}. Сессии, которыми этот участник делился, уйдут в архив.",
+  "{name} loses access to {organization}. The sessions they shared there are archived. The link they were invited by stops working for everyone.": "{name} потеряет доступ к {organization}. Сессии, которыми этот участник делился, уйдут в архив. Ссылка, по которой этот участник пришёл, перестанет работать для всех.",
   "You lose access to {organization}. The sessions you shared there are archived.": "Вы потеряете доступ к {organization}. Сессии, которыми вы делились, уйдут в архив.",
   "Actions for {name}": "Действия: {name}",
   "Open invites": "Открытые приглашения",
@@ -1288,7 +1288,7 @@ export const ru: Record<string, string> = {
   "One run": "Один запуск",
   "Whole session": "Вся сессия",
   "Which run": "Какой запуск",
-  "{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating.": "{name} больше не сможет делиться сессиями в {organization}. Уже открытые останутся в списке, но перестанут обновляться.",
+  "{name} will not be able to share sessions in {organization}. Sessions they already shared stay listed but stop updating. If the link they were invited by lets people share, it stops working for everyone.": "{name} больше не сможет делиться сессиями в {organization}. Уже открытые останутся в списке, но перестанут обновляться. Если ссылка, по которой этот участник пришёл, даёт право делиться, она перестанет работать для всех.",
   // Context (ADR 0027)
   "No open invites. Invite someone with a link.": "Открытых приглашений нет. Пригласите кого-нибудь по ссылке.",
   "{used} of {limit}": "{used} из {limit}",
