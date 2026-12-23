@@ -143,6 +143,28 @@ async def test_a_provider_that_fails_or_stays_silent_is_reported(
         await probe(Silent())
 
 
+@pytest.mark.parametrize("tested", [FakeProvider([reply("ok")]), Failing()])
+async def test_a_tested_provider_is_closed(
+    monkeypatch: pytest.MonkeyPatch, tested: FakeProvider | Failing
+) -> None:
+    closed: list[bool] = []
+
+    async def close() -> None:
+        closed.append(True)
+
+    provider = SimpleNamespace(stream=tested.stream, close=close)
+
+    def built(_base: HostSettings, _config: AgentConfig) -> tuple[SimpleNamespace, str, None]:
+        return provider, "label", None
+
+    monkeypatch.setattr(control, "provider_for", built)
+    replies: list[dict[str, object]] = []
+    gate = control.Control(SimpleNamespace(), BASE, replies.append)  # pyright: ignore[reportArgumentType]
+    await gate.handle('{"id": "1", "type": "test", "config": {"provider": "fake"}}')
+    assert replies[0]["ok"] is isinstance(tested, FakeProvider)
+    assert closed == [True]
+
+
 def test_a_secret_added_later_is_masked_like_the_first_ones() -> None:
     redactor = Redactor(["first-secret-0123456789"])
     redactor.add("second-secret-9876543210")

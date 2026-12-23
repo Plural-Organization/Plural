@@ -191,7 +191,13 @@ class Control:
                 raise ConfigError(f"{request.type} needs a config")
             if request.type == "test":
                 provider, _, _ = provider_for(self._base, self._resolve(request.config))
-                message = await probe(provider)
+                try:
+                    message = await probe(provider)
+                finally:
+                    # Some keep a process or a folder until they are closed.
+                    close = getattr(provider, "close", None)
+                    if close is not None:
+                        await close()
                 self._reply({"type": "result", "id": request.id, "ok": True, "message": message})
             else:
                 label = await self._configure(request.config)
