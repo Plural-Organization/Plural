@@ -4,9 +4,11 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
-from mcp.types import Tool
+from mcp import Client
+from mcp.types import ListToolsResult, Tool
 from tests.system_env import unix_only
 
 from plural.agent.mcp import (
@@ -18,6 +20,7 @@ from plural.agent.mcp import (
     browser_spec,
     disabled_builtins,
     importable,
+    list_tools,
     read_approvals,
     read_config,
     read_tool_cache,
@@ -116,6 +119,21 @@ def test_a_file_that_cannot_be_read_is_never_written_anew(tmp_path: Path, text: 
     with pytest.raises(McpError, match=r"mcp\.json"):
         write_config(path, {"new": ServerSpec(command="n")})
     assert path.read_text(encoding="utf-8") == text
+
+
+async def test_a_list_of_tools_that_goes_round_in_circles_ends() -> None:
+    class Circle:
+        asked = 0
+
+        async def list_tools(self, *, cursor: str | None) -> ListToolsResult:
+            self.asked += 1
+            tool = Tool(name=cursor or "first", input_schema={})
+            return ListToolsResult(tools=[tool], next_cursor="b" if cursor == "a" else "a")
+
+    client = Circle()
+    listed = await asyncio.wait_for(list_tools(cast("Client", client)), timeout=5)
+    assert set(listed) == {"first", "a", "b"}
+    assert client.asked == 3
 
 
 def test_nulls_in_a_tools_schema_are_left_out(tmp_path: Path) -> None:

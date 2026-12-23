@@ -831,16 +831,7 @@ class McpHub:
             wrote_from = errlog.tell() if errlog is not None else 0
             client = client_class(self._transport(server, errlog))
             await asyncio.wait_for(client.__aenter__(), timeout=CONNECT_TIMEOUT_S)
-            tools: dict[str, ToolInfo] = {}
-            cursor: str | None = None
-            while True:
-                listing = await asyncio.wait_for(
-                    client.list_tools(cursor=cursor), timeout=CONNECT_TIMEOUT_S
-                )
-                tools |= {tool.name: ToolInfo.of(tool) for tool in listing.tools}
-                cursor = listing.next_cursor
-                if not cursor:
-                    break
+            tools = await asyncio.wait_for(list_tools(client), timeout=CONNECT_TIMEOUT_S)
             changed = server.tools != tools
             server.client, server.tools, server.status = client, tools, McpStatus.READY
             await self._remember(server.spec, tools)
@@ -892,6 +883,20 @@ class McpHub:
             await asyncio.to_thread(save)
         except OSError as error:
             log.warning("mcp.cache_unwritable", path=str(cache), error=str(error))
+
+
+async def list_tools(client: Client) -> dict[str, ToolInfo]:
+    """Every page of a server's tools, until the last or one it has named before."""
+    tools: dict[str, ToolInfo] = {}
+    cursor: str | None = None
+    asked = set[str]()
+    while True:
+        listing = await client.list_tools(cursor=cursor)
+        tools |= {tool.name: ToolInfo.of(tool) for tool in listing.tools}
+        cursor = listing.next_cursor
+        if not cursor or cursor in asked:
+            return tools
+        asked.add(cursor)
 
 
 def _last_words(errlog: TextIO | None, start: int) -> str | None:
