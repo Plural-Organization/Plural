@@ -174,7 +174,9 @@ access and removes people. Settled while building it:
 - The host asks the hub before it lets a pass holder in too, not only a token coming back, so "the
   room is shared now" does not rest on the last heartbeat. The ack of the hello waits for the answer.
 - A hub is waited out only once it has answered this host since it started.
-- The preview and briefing rules are about people from the hub only; others keep what they had.
+- No link to the preview before the grant to write is a rule about people from the hub only. Any other
+  viewer sees the host's preview but only looks: the host passes on their GET and HEAD requests and
+  refuses the rest.
 
 Slice 4: `hubProof` and `SessionOptions.hub` in `client/`, and the pass through the daemon on its
 socket only: `daemonHubTransport` in `client/`, the daemon's `/v1/hub/…` forwarding (`daemon/hub.py`,

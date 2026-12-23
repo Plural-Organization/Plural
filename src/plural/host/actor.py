@@ -612,7 +612,9 @@ class SessionActor:
         self._typing: dict[str, asyncio.TimerHandle] = {}
         self._selecting: set[str] = set()
         self._pointing: set[str] = set()
-        self._preview = PreviewProxy(publisher.room, online=publisher.is_online)
+        self._preview = PreviewProxy(
+            publisher.room, online=publisher.is_online, only_watches=self._only_watches
+        )
         self._state = SessionState()
         self._streaming: dict[str, str] = {}
         self._idle_compact_at = idle_compact_at
@@ -3474,6 +3476,10 @@ class SessionActor:
         if account is not None and self._hub is not None:
             self._hub.ban(account)
             await self._store.set_meta("hub_banned", json.dumps(self._hub.banned))
+
+    def _only_watches(self, participant_id: str) -> bool:
+        person = self._state.participants.get(participant_id)
+        return person is None or person.role is Role.VIEWER
 
     def _writes(self, participant_id: str) -> bool:
         account = account_of(participant_id)
