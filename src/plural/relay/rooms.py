@@ -275,7 +275,7 @@ class Rooms:
     async def serve_host(self, socket: WebSocket, room_id: str) -> None:
         await socket.accept()
         peer = self._peer(socket)
-        if not self._gate.take(peer):
+        if not self._gate.take(peer, host=True):
             await socket.close(CLOSE_RATE_LIMITED)
             return
         await self._serve_host(socket, room_id, peer)

@@ -4,10 +4,12 @@ import type { JoinLink } from "./link";
 import { Projection } from "./projection";
 import type { ClientInfo, Command, Envelope, ErrorCode, Event, HubProof } from "./protocol";
 import { type DeviceKey, proveDevice } from "./device-proof";
-import { CommandRejected, ConnectionClosed, HostSilent, JoinRefused, noRoom, ranOut, Wire } from "./wire";
+import { CommandRejected, ConnectionClosed, hostAway, HostSilent, JoinRefused, noRoom, ranOut, Wire } from "./wire";
 
 const INITIAL_DELAY_MS = 250;
 const MAX_DELAY_MS = 2000;
+// A computer that is away may be so for days, and the relay counts every knock from this network.
+const AWAY_MAX_DELAY_MS = 15_000;
 // With no place in the room everybody waits for one: rarely, and not all at the same moment.
 const NO_ROOM_DELAY_MS = 10_000;
 const FATAL = new Set<ErrorCode>(["unauthorized", "forbidden", "version_mismatch"]);
@@ -116,6 +118,7 @@ export class SessionClient implements Session {
   async *events(): AsyncGenerator<Event> {
     let delay = INITIAL_DELAY_MS;
     while (!this.closed) {
+      let longest = MAX_DELAY_MS;
       try {
         const wire = await Wire.open(this.link.url, this.link.room, this.key);
         try {
@@ -163,6 +166,7 @@ export class SessionClient implements Session {
         }
       } catch (error) {
         if (error instanceof HostSilent) this.refused = error.message;
+        if (hostAway(error)) longest = AWAY_MAX_DELAY_MS;
         const full = noRoom(error);
         if (full !== null) {
           this.refused = full;
@@ -180,7 +184,7 @@ export class SessionClient implements Session {
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, delay));
-      delay = Math.min(delay * 2, MAX_DELAY_MS);
+      delay = Math.min(delay * 2, longest);
     }
   }
 

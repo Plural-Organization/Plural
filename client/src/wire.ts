@@ -42,6 +42,8 @@ export class ConnectionClosed extends Error {
 
 /** Closed by the relay with no place for one more connection. */
 const RATE_LIMITED = 4429;
+/** Closed by the relay as the room's host is not connected to it. */
+const NO_HOST = 4404;
 /** What a host and a relay from 0.4.15 on say then; a relay from before says nothing. */
 const NO_ROOM = "There is no room in this session right now. You get in as soon as there is.";
 
@@ -50,6 +52,9 @@ export function noRoom(error: unknown): string | null {
   if (error instanceof CommandRejected) return error.error.code === "rate_limited" ? error.error.message : null;
   return error instanceof ConnectionClosed && error.closed?.code === RATE_LIMITED ? error.closed.reason || NO_ROOM : null;
 }
+
+/** Whether the room's computer is away, as the relay says. */
+export const hostAway = (error: unknown): boolean => error instanceof ConnectionClosed && error.closed?.code === NO_HOST;
 
 /** A host that proves a key answers at once. One that says nothing runs a Plural from before the channel, or is cut off. */
 export class HostSilent extends ConnectionClosed {

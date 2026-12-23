@@ -18,10 +18,14 @@ from plural.protocol.events import Event, JoinRefused, SessionLive, SessionSnaps
 
 INITIAL_DELAY_S: Final = 0.25
 MAX_DELAY_S: Final = 2.0
+# A computer that is away may be so for days, and the relay counts every knock from this network.
+AWAY_MAX_DELAY_S: Final = 15.0
 # With no place in the room everybody waits for one: rarely, and not all at the same moment.
 NO_ROOM_DELAY_S: Final = 10.0
 # The relay's close code for one connection too many (`relay/rooms.py`).
 CLOSE_RATE_LIMITED: Final = 4429
+# And for a room whose host is not connected.
+CLOSE_NO_HOST: Final = 4404
 HOST_KEY = re.compile(r"[A-Za-z0-9_-]{43}")
 FATAL: Final = frozenset({ErrorCode.UNAUTHORIZED, ErrorCode.FORBIDDEN, ErrorCode.VERSION_MISMATCH})
 
@@ -66,11 +70,11 @@ def ran_out(error: ErrorInfo) -> bool:
     )
 
 
-def _no_room(error: BaseException | None) -> bool:
-    """The relay closed the connection before the host let it in, having no place for it."""
+def _closed_with(error: BaseException | None, code: int) -> bool:
+    """Whether the relay closed the connection with this code, itself or as the cause of `error`."""
     if isinstance(error, ConnectionClosed):
-        return error.rcvd is not None and error.rcvd.code == CLOSE_RATE_LIMITED
-    return error is not None and _no_room(error.__cause__)
+        return error.rcvd is not None and error.rcvd.code == code
+    return error is not None and _closed_with(error.__cause__, code)
 
 
 class SessionClient:
@@ -105,6 +109,7 @@ class SessionClient:
     async def events(self) -> AsyncIterator[Event]:
         delay = INITIAL_DELAY_S
         while True:
+            longest = MAX_DELAY_S
             try:
                 opening = Wire.open(self._link.url, room=self._link.room, key=self._key)
                 async with await opening as wire:
@@ -124,12 +129,14 @@ class SessionClient:
                 elif error.error.code is ErrorCode.RATE_LIMITED:
                     delay = NO_ROOM_DELAY_S * (1 + random.random())
             except (OSError, TimeoutError, WebSocketException) as error:
-                if _no_room(error):
+                if _closed_with(error, CLOSE_RATE_LIMITED):
                     delay = NO_ROOM_DELAY_S * (1 + random.random())
+                elif _closed_with(error, CLOSE_NO_HOST):
+                    longest = AWAY_MAX_DELAY_S
             finally:
                 self._wire = None
             await asyncio.sleep(delay)
-            delay = min(delay * 2, MAX_DELAY_S)
+            delay = min(delay * 2, longest)
 
     def _another_way(self, refusal: ErrorInfo) -> bool:
         """Whether this person may get in without the token just refused: with a new pass from the

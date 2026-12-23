@@ -250,6 +250,32 @@ test.each([
   }
 });
 
+test("a room whose computer is away is asked for rarely, and one that only broke off soon", async () => {
+  vi.useFakeTimers();
+  let opened = 0;
+  let code = 4404;
+  class AwaySocket extends SilentSocket {
+    constructor() {
+      super();
+      opened += 1;
+      setTimeout(() => this.dispatchEvent(Object.assign(new Event("close"), { code, reason: "" })), 1);
+    }
+    close(): void {}
+  }
+  vi.stubGlobal("WebSocket", AwaySocket);
+  const knocks = async (closing: number) => {
+    [opened, code] = [0, closing];
+    const client = new SessionClient(parseLink("ws://localhost/r_1?token=a"), { name: "Me", client: { kind: "test", version: "0" } });
+    void client.events().next();
+    await vi.advanceTimersByTimeAsync(300_000);
+    client.close();
+    return opened;
+  };
+  expect(await knocks(4404)).toBeLessThan(30);
+  expect(await knocks(1006)).toBeGreaterThan(100);
+  vi.useRealTimers();
+});
+
 test("a request on a slow link waits while its data still goes out, and gives up when nothing moves", async () => {
   vi.useFakeTimers();
   class SlowSocket extends SilentSocket {
