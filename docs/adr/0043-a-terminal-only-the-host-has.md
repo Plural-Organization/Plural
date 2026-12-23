@@ -13,7 +13,7 @@ Whoever hosts a session often needs a shell in its folder: to start the dev serv
 - **The page names a session, never a folder.** The main process asks the daemon where that session works, as it does for git. Only the app's own page may call, in the window's top frame.
 - **The agent does not read them.** What is selected can be added to a message as a quote. The person sends it, and is told that everyone in the session sees it. Showing a local server in the preview is a click as well, and says the same.
 - **They belong to the session, not to the window.** Hidden, reloaded or with the window closed, the programs go on. They end when the session is deleted, when it has been away from this computer for 20 seconds (stopped, or handed to another host), and with the app, which asks first if something runs. On Windows the system does not say which program is in front, so there the app does not ask, and a tab keeps the shell's name. The 20 seconds let a session that is moved into a channel or started again keep its dev server.
-- **What they print is kept in memory only,** the last 400,000 characters of each, for a page that comes back. It is written nowhere and counted nowhere.
+- **What they print is kept in memory only,** the last 400,000 characters of each and the screen modes set before them, for a page that comes back. It is written nowhere and counted nowhere.
 - **A program waits for the page, not the page for the program.** Output goes out once a frame, and a program that writes faster than the page draws is paused. A terminal that is not on screen sends nothing at all and is not paused; shown again, the page asks for what it missed.
 
 ## Consequences

@@ -76,6 +76,9 @@ interface Terminal {
   exit: number | null;
   kept: string[];
   keptSize: number;
+  /** What the text that is no longer kept switched on or off, and the end of it when that is a half-read code. */
+  modes: Map<string, string>;
+  half: string;
   /** Characters written in all; characters the page has been sent and has not drawn. */
   end: number;
   unseen: number;
@@ -166,6 +169,8 @@ export class Terminals {
       exit: null,
       kept: [],
       keptSize: 0,
+      modes: new Map(),
+      half: "",
       end: 0,
       unseen: 0,
       attached: false,
@@ -296,7 +301,11 @@ export class Terminals {
     terminal.end += text.length;
     terminal.kept.push(text);
     terminal.keptSize += text.length;
-    while (terminal.keptSize > KEPT * 2 && terminal.kept.length > 1) terminal.keptSize -= terminal.kept.shift()!.length;
+    while (terminal.keptSize > KEPT * 2 && terminal.kept.length > 1) {
+      const gone = terminal.kept.shift()!;
+      terminal.keptSize -= gone.length;
+      terminal.half = switched(terminal.modes, terminal.half + gone);
+    }
     if (terminal.attached) {
       terminal.pending.push(text);
       terminal.pendingSize += text.length;
@@ -380,9 +389,22 @@ export class Terminals {
     terminal.keptSize = text.length;
     if (terminal.end === text.length && text.length <= KEPT) return text;
     // The start is gone: begin at a whole line, not in the middle of a colour.
-    const tail = text.slice(-KEPT);
-    return tail.slice(tail.indexOf("\n") + 1);
+    const cut = Math.max(0, text.length - KEPT);
+    const start = text.indexOf("\n", cut) + 1 || cut;
+    // A program sets the screen up once, as it starts: without that it would be drawn over the shell's lines.
+    const modes = new Map(terminal.modes);
+    switched(modes, terminal.half + text.slice(0, start));
+    return [...modes].map(([mode, on]) => `\x1b[?${mode}${on}`).join("") + text.slice(start);
   }
+}
+
+/** Follows the terminal modes a text switches (another screen, a hidden cursor, the mouse); answers with a code its end cuts. */
+function switched(modes: Map<string, string>, text: string): string {
+  for (const [code, list, on] of text.matchAll(/\x1bc|\x1b\[\?([\d;]+)([hl])/g)) {
+    if (code === "\x1bc") modes.clear();
+    else for (const mode of list!.split(";")) modes.set(mode, on!);
+  }
+  return /\x1b(\[(\?[\d;]{0,32})?)?$/.exec(text)?.[0] ?? "";
 }
 
 function info({ id, title, busy, exit }: Terminal): TerminalInfo {

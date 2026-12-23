@@ -119,6 +119,25 @@ test("what is kept is bounded, whole when short, and begins at a line when cut",
   assert.ok(kept.startsWith("0123"));
 });
 
+test("a page that comes back to a full-screen program gets the screen it set up, however long ago", async (t) => {
+  const { terminals, open } = setup(t);
+  const { id, pty } = await open();
+  // One code is cut between two reads, one switches two at once, and one is taken back.
+  pty.data("\x1b[?1049h\x1b[?2004h\x1b[?10");
+  pty.data("06;1002h\x1b[?25l\x1b[?2004l");
+  const frame = `${"0123456789".repeat(10)}\n`;
+  for (let i = 0; i < 4_500; i++) pty.data(frame);
+  // Still kept, but before the part a page gets; then no longer kept at all.
+  const modes = "\x1b[?1049h\x1b[?2004l\x1b[?1006h\x1b[?1002h\x1b[?25l0123";
+  assert.ok(terminals.attach(id)!.text.startsWith(modes));
+  terminals.detach(id);
+  for (let i = 0; i < 20_000; i++) pty.data(frame);
+  assert.ok(terminals.attach(id)!.text.startsWith(modes));
+  pty.data("\x1b[?1049l");
+  for (let i = 0; i < 20_000; i++) pty.data(frame);
+  assert.ok(terminals.attach(id)!.text.startsWith("\x1b[?1049l"));
+});
+
 test("an attach carries what waited to be sent, once", async (t) => {
   const { terminals, open, text, tick } = setup(t);
   const { id, pty } = await open();
