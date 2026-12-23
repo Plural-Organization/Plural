@@ -786,6 +786,26 @@ async def test_a_changed_workspace_script_needs_approval_again(tmp_path: Path) -
         await changed.close()
 
 
+async def test_a_script_changed_while_its_server_was_down_is_not_started(tmp_path: Path) -> None:
+    (tmp_path / "ws").mkdir()
+    script = tmp_path / "ws" / "server.py"
+    script.write_text(f"import runpy\nrunpy.run_path({DYING!r}, run_name='__main__')\n")
+    hub = _workspace_hub(tmp_path, {"own": {"command": sys.executable, "args": ["server.py"]}})
+    hub.start()
+    try:
+        await hub.toggle("own", enabled=True)
+        assert await settled(hub, "own") is McpStatus.READY
+        with pytest.raises(ToolError, match="Connection closed"):
+            await hub.call("own", "ping", {"die": True})
+        script.write_text(script.read_text() + "# changed\n")
+        with pytest.raises(ToolError, match="enable it again"):
+            await hub.call("own", "ping", {})
+        assert {v.name: v for v in hub.views()}["own"].status is McpStatus.OFF
+        assert list(hub.tools()) == []
+    finally:
+        await hub.close()
+
+
 @pytest.mark.parametrize(
     "launch",
     [["tsx", "tools/server.ts"], ["-r", "{ws}/tools/server.ts"], ["--import=./tools/server.ts"]],

@@ -803,6 +803,14 @@ class McpHub:
         async with server.wake:
             if not server.parked:
                 return
+            if not self._allowed(server):
+                # Its script was changed since the host enabled it.
+                server.parked, server.status, server.tools = False, McpStatus.OFF, {}
+                self._on_change()
+                raise ToolError(
+                    f"what the {server.name} MCP server runs has changed since the host enabled "
+                    "it; the host has to enable it again"
+                )
             self._launch(server, keep_tools=True)
             await server.up.wait()
 
