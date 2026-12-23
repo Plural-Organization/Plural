@@ -3,7 +3,7 @@
 // checked to stay inside that folder. The folder may be a repository, hold several, or both: each
 // call works in one of them. Nothing here forces a push, resets hard or cleans.
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { lstat, readdir, readFile } from "node:fs/promises";
 
 const COUNTED = 200;
@@ -130,12 +130,13 @@ export interface Run {
 /** The commands that run the repository's hooks on purpose: a commit's and a push's own checks. */
 const HOOKED = new Set(["commit", "push"]);
 
-export function git(cwd: string, args: string[], input?: string, timeout = 30_000, env: NodeJS.ProcessEnv = {}): Promise<Run> {
+export function git(cwd: string, args: string[], input?: string, timeout = 30_000, env: NodeJS.ProcessEnv = {}, maxBuffer = 32 * 1024 * 1024): Promise<Run> {
   return new Promise((done) => {
     // A repository's own config may name a program as its file monitor; looking at a repository must not run it.
-    // No other command runs a hook, and no remote is reached through a command (`ext::`).
+    // No other command runs a hook, no remote is reached through a command (`ext::`), and a submodule's change is
+    // the commit it moved to, not a diff made inside it.
     const hooks = HOOKED.has(args[0] ?? "") ? [] : ["-c", "core.hooksPath=/dev/null"];
-    const child = execFile("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=user", ...hooks, ...args], { cwd, maxBuffer: 32 * 1024 * 1024, timeout, windowsHide: true, env: { ...process.env, LANGUAGE: "en", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...env } }, (error, stdout, stderr) => {
+    const child = execFile("git", ["-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "core.fsmonitor=false", "-c", "diff.submodule=short", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=user", ...hooks, ...args], { cwd, maxBuffer, timeout, windowsHide: true, env: { ...process.env, LANGUAGE: "en", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", ...env } }, (error, stdout, stderr) => {
       const code = error ? (typeof (error as { code?: unknown }).code === "number" ? ((error as { code: number }).code) : 1) : 0;
       const cut = (error as { code?: unknown } | null)?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
       done({ code, out: String(stdout), err: String(stderr), cut });
@@ -203,10 +204,12 @@ async function countLines(folder: string, rel: string): Promise<{ added: number;
   }
 }
 
+const nowhere = (run: Run) => run.code !== 0 && /not a git repository/.test(run.err);
+
 /** Whether git found a repository to work in; one it refuses to read says why. */
 function found(run: Run): boolean {
   if (run.code === 0) return true;
-  if (run.err === "" || /not a git repository/.test(run.err)) return false;
+  if (run.err === "" || nowhere(run)) return false;
   throw refusal(run, "git could not read this repository");
 }
 
@@ -242,32 +245,35 @@ async function below(folder: string): Promise<string[]> {
   return found.sort((a, b) => a.localeCompare(b)).slice(0, MAX_REPOSITORIES);
 }
 
+/** Does the job for every item, a few at a time: each starts git, and there can be many. */
+async function each<T>(items: T[], job: (item: T, at: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  const reader = async () => {
+    for (let at = next++; at < items.length; at = next++) await job(items[at]!, at);
+  };
+  await Promise.all(Array.from({ length: READERS }, reader));
+}
+
 /** The folder's repositories, each with its branch and how much changed in it: its own first, then those below. */
 export async function repositories(folder: string): Promise<Repository[]> {
   const paths = await below(folder);
   // One git refuses to read is listed too, as unreadable.
   if (await inRepository(folder).catch(() => true)) paths.unshift("");
   const found: Repository[] = [];
-  let next = 0;
-  const reader = async () => {
-    while (next < paths.length) {
-      const at = next++;
-      const path = paths[at]!;
-      const full = join(folder, path);
-      const repository = { path, name: path === "" ? basename(folder) : path };
-      try {
-        await trusted(full);
-        const { branch, files, conflict } = await changes(full);
-        const has = (...groups: ChangeGroup[]) => files.some((file) => groups.includes(file.group));
-        const state = conflict ? "conflict" : has("modified") ? "modified" : has("added", "untracked") ? "added" : has("deleted") ? "deleted" : "clean";
-        found[at] = { ...repository, branch, changed: files.length, state };
-      } catch {
-        // One broken repository does not hide the others; opening it says what is wrong.
-        found[at] = { ...repository, branch: null, changed: 0, state: "unreadable" };
-      }
+  await each(paths, async (path, at) => {
+    const full = join(folder, path);
+    const repository = { path, name: path === "" ? basename(folder) : path };
+    try {
+      await trusted(full);
+      const { branch, files, conflict } = await changes(full);
+      const has = (...groups: ChangeGroup[]) => files.some((file) => groups.includes(file.group));
+      const state = conflict ? "conflict" : has("modified") ? "modified" : has("added", "untracked") ? "added" : has("deleted") ? "deleted" : "clean";
+      found[at] = { ...repository, branch, changed: files.length, state };
+    } catch {
+      // One broken repository does not hide the others; opening it says what is wrong.
+      found[at] = { ...repository, branch: null, changed: 0, state: "unreadable" };
     }
-  };
-  await Promise.all(Array.from({ length: READERS }, reader));
+  });
   return found;
 }
 
@@ -296,7 +302,7 @@ const LFS = new Map([
   ["filter.lfs.required", "true"],
 ]);
 
-export type GitUse = "read" | "commit" | "remote";
+export type GitUse = "read" | "commit" | "switch" | "remote";
 
 /** The repository config keys (its own, its worktree's and what they include) that would run a program for this use. */
 function riskyConfig(run: Run, use: GitUse): string[] {
@@ -309,19 +315,66 @@ function riskyConfig(run: Run, use: GitUse): string[] {
     return LFS.get(key.toLowerCase()) === value ? [] : [key];
   });
   const remote = use === "remote" || keys.some((key) => PARTIAL.test(key));
-  return [...new Set(keys.filter((key) => RUNS.test(key) || (use !== "read" && RUNS_SIGN.test(key)) || (remote && RUNS_REMOTE.test(key))))];
+  return [...new Set(keys.filter((key) => RUNS.test(key) || ((use === "commit" || use === "remote") && RUNS_SIGN.test(key)) || (remote && RUNS_REMOTE.test(key))))];
+}
+
+/**
+ * The same for a repository and every submodule git goes into from it: those checked out, to compare, fetch and push
+ * them, and for a switch or a remote also those only kept in the git folder, which another branch may bring back.
+ */
+async function programs(folder: string, use: GitUse, seen = new Set<string>()): Promise<string[]> {
+  const place = realpathSync.native(folder);
+  if (seen.has(place)) return [];
+  seen.add(place);
+  const [config, index] = await Promise.all([
+    git(folder, ["config", "--show-scope", "-z", "--list"]),
+    // A list of every file: a large project's is longer than what is read of other commands.
+    git(folder, ["ls-files", "--stage", "-z", "--", ":/"], undefined, undefined, undefined, 512 * 1024 * 1024),
+  ]);
+  if (nowhere(index)) return [];
+  if (index.code !== 0) throw refusal({ ...index, out: "" }, "git could not read this repository's list of files");
+  const risky = riskyConfig(config, use);
+  const within = use === "commit" ? "read" : use;
+  const paths = new Set([...`\0${index.out}`.matchAll(/\x00160000 \w+ \d\t([^\0]+)/g)].map((entry) => entry[1]!));
+  // A name that is not text cannot be opened from here, so what it holds is not known.
+  const unknown = [...paths].filter((path) => path.includes("\ufffd"));
+  const submodules = [...paths].filter((path) => existsSync(join(folder, path, ".git")));
+  await each(submodules, async (path) => {
+    risky.push(...(await programs(join(folder, path), within, seen)).map((key) => `${path}: ${key}`));
+  });
+  if (use === "switch" || use === "remote") {
+    const modules = join((await git(folder, ["rev-parse", "--absolute-git-dir"])).out.replace(/\n$/, ""), "modules");
+    await each(await gitFolders(modules), async (at) => {
+      // Its files may not be there, and git would not start without the folder they belong in.
+      const run = await git(at, ["--git-dir=.", "--work-tree=.", "config", "--show-scope", "-z", "--list"]);
+      if (!nowhere(run)) risky.push(...riskyConfig(run, within).map((key) => `${relative(modules, at)}: ${key}`));
+    });
+  }
+  return [...new Set([...risky, ...unknown])];
+}
+
+/** Every git folder below a folder. A submodule's name may put its own anywhere in there, also inside another's. */
+async function gitFolders(at: string): Promise<string[]> {
+  if (!existsSync(at)) return [];
+  const entries = await readdir(at, { recursive: true, withFileTypes: true });
+  const holding = (name: string) => new Set(entries.filter((entry) => entry.name === name).map((entry) => entry.parentPath));
+  for (const entry of entries) {
+    if (entry.isSymbolicLink() && statSync(join(entry.parentPath, entry.name), { throwIfNoEntry: false })?.isDirectory()) throw new Error("this repository keeps a submodule behind a link; use it in a terminal");
+  }
+  const [objects, common] = [holding("objects"), holding("commondir")];
+  return [...holding("HEAD")].filter((folder) => objects.has(folder) || common.has(folder));
 }
 
 /**
  * Refuses a repository git would not stay in: one whose git folder is not its own `.git` (a `.git` file can point
- * anywhere), or whose config makes git run a program. A submodule's git folder in its superproject's
- * `.git/modules`, and a worktree its repository registered (`<common dir>/worktrees/<name>`), are its own.
+ * anywhere), or whose config, or that of a submodule git goes into, makes git run a program. A submodule's git
+ * folder in its superproject's `.git/modules`, and a worktree its repository registered (`<common dir>/worktrees/<name>`), are its own.
  */
 export async function trusted(folder: string, use: GitUse = "read"): Promise<void> {
-  const [paths, config] = await Promise.all([
-    git(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir", "--show-superproject-working-tree"]),
-    git(folder, ["config", "--show-scope", "-z", "--list"]),
-  ]);
+  const reading = programs(folder, use);
+  // Where the repository is comes first; what went wrong in this one is thrown when it is waited for.
+  reading.catch(() => {});
+  const paths = await git(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir", "--show-superproject-working-tree"]);
   // Not a repository: git runs nothing of one.
   if (!found(paths)) return;
   const [top = "", dir = "", common = "", parent = ""] = paths.out.split("\n");
@@ -335,7 +388,7 @@ export async function trusted(folder: string, use: GitUse = "read"): Promise<voi
   const isSubmodule = parent !== "" && gitDir.startsWith(join(real(parent), ".git", "modules") + sep);
   const isWorktree = dirname(gitDir) === join(real(common), "worktrees") && registered(gitDir) === own;
   if (!isOwn && !isSubmodule && !isWorktree) throw new Error("this repository's .git points to a git folder elsewhere; open it in a terminal");
-  const risky = riskyConfig(config, use);
+  const risky = await reading;
   if (risky.length > 0) throw new Error(`this repository's config runs programs (${risky.join(", ")}); use it in a terminal`);
 }
 
@@ -785,6 +838,7 @@ function localName(branch: Branch): string {
 export async function switchBranch(folder: string, ref: string): Promise<void> {
   const branch = (await branches(folder)).find((item) => item.ref === ref);
   if (branch === undefined || branch.name.startsWith("-")) throw new Error("that branch is no longer there; refresh and try again");
+  await trusted(folder, "switch");
   const run = await git(folder, branch.remote ? ["switch", "--quiet", "-c", localName(branch), "--track", branch.ref] : ["switch", "--quiet", "--no-guess", branch.name]);
   if (run.code !== 0) throw refusal(run, "could not switch the branch");
 }

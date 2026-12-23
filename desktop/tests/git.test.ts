@@ -183,6 +183,84 @@ test("a repository whose config cannot be read to its end, or that says it is ba
   assert.equal(existsSync(mark), false);
 });
 
+/** A project with a submodule, and the remotes of both. */
+function withSubmodule(t: TestContext): { folder: string; parent: string; library: string } {
+  const folder = workspace(t);
+  run(folder, "clone", "-q", "--bare", repo(folder, "sources/library"), "library.git");
+  const parent = repo(folder, "parent");
+  run(parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", join(folder, "library.git"), "lib");
+  run(parent, "commit", "-qm", "with a library");
+  run(folder, "clone", "-q", "--bare", parent, "parent.git");
+  run(parent, "remote", "add", "origin", join(folder, "parent.git"));
+  run(parent, "fetch", "-q");
+  run(parent, "branch", "-q", "--set-upstream-to=origin/main");
+  return { folder, parent, library: join(parent, "lib") };
+}
+
+test("a submodule whose config would run a program is refused with the project it is in", async (t) => {
+  const { folder, parent, library } = withSubmodule(t);
+  const mark = join(folder, "ran");
+  run(library, "config", "filter.x.clean", `touch '${mark}'; cat`);
+  writeFileSync(join(library, ".gitattributes"), "* filter=x\n");
+  writeFileSync(join(library, "a.txt"), "two\n");
+  await assert.rejects(repositoryFolder(parent, ""), /config runs programs \(lib: filter\.x\.clean\)/);
+  // The same with its .git a link to the folder instead of a file that names it.
+  run(library, "config", "--unset", "core.worktree");
+  rmSync(join(library, ".git"));
+  symlinkSync("../.git/modules/lib", join(library, ".git"));
+  await assert.rejects(repositoryFolder(parent, ""), /lib: filter\.x\.clean/);
+  assert.deepEqual((await repositories(parent)).map((item) => item.state), ["unreadable"]);
+  assert.equal(existsSync(mark), false);
+});
+
+test("fetch, pull and push look at how a submodule reaches its remote, checked out or only kept", async (t) => {
+  const { folder, parent, library } = withSubmodule(t);
+  await fetchRemote(parent);
+  const mark = join(folder, "ran");
+  run(library, "config", "remote.origin.uploadpack", `touch '${mark}'`);
+  assert.equal(await repositoryFolder(parent, ""), parent);
+  for (const action of [fetchRemote, pull, push]) await assert.rejects(action(parent), /config runs programs \(lib: remote\.origin\.uploadpack\)/);
+  // Out of the index and off the disk, its git folder is still there for a newer commit that names it.
+  run(parent, "rm", "-q", "lib");
+  run(parent, "commit", "-qm", "without it");
+  await assert.rejects(fetchRemote(parent), /lib: remote\.origin\.uploadpack/);
+  // A name can put the folder inside another one's.
+  run(parent, "config", "--file", ".git/modules/lib/config", "--unset", "remote.origin.uploadpack");
+  await fetchRemote(parent);
+  run(folder, "clone", "-q", "--bare", join(folder, "library.git"), join(parent, ".git/modules/lib/deep/er"));
+  run(parent, "config", "--file", ".git/modules/lib/deep/er/config", "core.sshCommand", "program");
+  await assert.rejects(fetchRemote(parent), /lib\/deep\/er: core\.sshcommand/);
+  assert.equal(existsSync(mark), false);
+});
+
+test("switching to a branch looks at the submodules it may bring back", async (t) => {
+  const { folder, parent } = withSubmodule(t);
+  run(parent, "switch", "-qc", "without");
+  run(parent, "rm", "-q", "lib");
+  run(parent, "commit", "-qm", "without it");
+  run(parent, "config", "submodule.recurse", "true");
+  const mark = join(folder, "ran");
+  run(parent, "config", "--file", ".git/modules/lib/config", "filter.x.smudge", `touch '${mark}'; cat`);
+  writeFileSync(join(parent, ".git/modules/lib/info/attributes"), "* filter=x\n");
+  await assert.rejects(switchBranch(parent, "refs/heads/main"), /lib: filter\.x\.smudge/);
+  assert.equal(existsSync(mark), false);
+  run(parent, "config", "--file", ".git/modules/lib/config", "--remove-section", "filter.x");
+  await switchBranch(parent, "refs/heads/main");
+  assert.equal(readFileSync(join(parent, "lib/a.txt"), "utf8"), "one\n");
+});
+
+test("a project with ordinary submodules stays readable: one in another, one in a worktree, one that is broken", async (t) => {
+  const { folder, parent, library } = withSubmodule(t);
+  run(library, "-c", "protocol.file.allow=always", "submodule", "add", "-q", join(folder, "library.git"), "deep");
+  run(library, "commit", "-qm", "deeper");
+  assert.equal(await repositoryFolder(parent, ""), parent);
+  run(parent, "worktree", "add", "-q", join(folder, "tree"));
+  run(join(folder, "tree"), "-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init");
+  assert.equal(await repositoryFolder(folder, "tree"), join(folder, "tree"));
+  writeFileSync(join(library, ".git"), "gitdir: /moved/away\n");
+  assert.equal(await repositoryFolder(parent, ""), parent);
+});
+
 test("git-lfs as its installer writes it is not a program the config names; anything else under filter.lfs is", async (t) => {
   const folder = workspace(t);
   const full = repo(folder, "lfs");
