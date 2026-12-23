@@ -18,12 +18,12 @@ export interface Joined {
   channel?: string;
   /** What the hub lists the room as. */
   title?: string;
+  /** The link was opened and has not let this person in yet: it goes before the pass of an earlier visit. */
+  untried?: boolean;
 }
 
 const KEY = "plural.desktop.joined";
 const LIMIT = 12;
-/** A host gives a pass for a day at most. */
-const PASS_LIFE_MS = 86_400_000;
 
 function load(): Joined[] {
   try {
@@ -63,9 +63,7 @@ export function addJoined(link: JoinLink, name: string, channel?: string, title?
   const known = knownKey(link.room) ?? before?.link.key ?? null;
   const key = link.key !== null && (pass || known === null) ? link.key : known;
   if (pass && link.key !== null) trustKey(link.room, link.key);
-  // A pass that ran out would only knock at the host's door, and a new invite lets this person in at once.
-  if (link.invite !== null && savedRooms().some((item) => item.room === link.room && now - item.savedAt >= PASS_LIFE_MS)) forgetRoom(link.room);
-  const entry: Joined = { room: link.room, link: { ...(keep ? before.link : link), key }, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now };
+  const entry: Joined = { room: link.room, link: { ...(keep ? before.link : link), key }, host: before?.host ?? null, name, joinedAt: before?.joinedAt ?? now, seenAt: now, untried: pass };
   // A link with a pass of its own is a way in by itself; the channel remembered for the room does not ride along.
   const from = channel ?? (link.invite || link.token || link.join ? undefined : before?.channel);
   if (from !== undefined) entry.channel = from;
@@ -81,6 +79,11 @@ export function updateJoined(room: string, change: Partial<Pick<Joined, "host" |
   save(current.map((item) => (item.room === room ? { ...item, ...change } : item)));
 }
 
+/** The room let this person in: from now on the pass from its welcome is their way back. */
+export function entered(room: string): void {
+  if (current.some((item) => item.room === room && item.untried)) save(current.map((item) => (item.room === room ? { ...item, untried: false } : item)));
+}
+
 /** The person compared the code with the host: the room is known by this key from now on. */
 export function trustHost(room: string, key: string): void {
   // The pass was signed with the other key, so this computer would not take it: the link or the hub lets them in again.
@@ -94,13 +97,14 @@ export function leaveJoined(room: string): void {
   save(current.filter((item) => item.room !== room));
 }
 
-/** How to connect now: with the pass from the last welcome if this computer has one. */
+/** How to connect now: with the pass from the last welcome if this computer has one, after a link the person has just opened. */
 export function connectLink(entry: Joined): JoinLink {
   const saved = savedRooms().find((item) => item.room === entry.room);
   // The key this computer saw proven comes first: after a handover it is newer than the link's.
   const key = knownKey(entry.room) ?? entry.link.key;
   // A pass saved at another address belongs to a link the room no longer has.
-  return saved && saved.url === entry.link.url ? { ...linkOf(saved), key } : { ...entry.link, key };
+  if (!saved || saved.url !== entry.link.url) return { ...entry.link, key };
+  return entry.untried ? { ...entry.link, key, back: saved.token } : { ...linkOf(saved), key };
 }
 
 export function useJoined(): Joined[] {

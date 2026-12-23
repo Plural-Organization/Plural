@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("~/platform", () => ({ clientInfo: () => ({}) }));
+vi.mock("~/lib/saved", () => ({ rememberRoom: vi.fn() }));
 vi.mock("~/lib/analytics", () => ({ trackCommand: vi.fn() }));
 
+import { SessionClient } from "@plural/client";
+import { rememberRoom } from "~/lib/saved";
 import { attachLive, keepPlaces, missionCards, setTargets, type Card, type LiveSource } from "~/state/mission";
 
 const card = (room: string, status: Card["status"], lastActivity: number): Card =>
@@ -30,7 +33,7 @@ describe("mission store", () => {
 
   it("works the cards out a few times a second however fast a session's events come", () => {
     vi.useFakeTimers();
-    setTargets([{ room: "r", kind: "hosted", link: null, name: "me", title: "t", place: "", updatedAt: 0 }]);
+    setTargets([{ room: "r", kind: "hosted", link: () => null, name: "me", title: "t", place: "", updatedAt: 0 }]);
     let fire = () => undefined as void;
     const source: LiveSource = {
       subscribe: (listener) => {
@@ -55,5 +58,25 @@ describe("mission store", () => {
     }
     expect(seen).toBeGreaterThan(0);
     expect(seen).toBeLessThanOrEqual(7);
+  });
+
+  it("keeps the pass a host renews for a joined session nobody opened, and tries again with the newest", async () => {
+    vi.useFakeTimers();
+    const used: (string | null)[] = [];
+    vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* (this: SessionClient) {
+      yield* [] as never[];
+      used.push(this["token"]);
+      this["options"].onWelcome?.({ room: "r_2", token: "renewed", key: null });
+      throw new Error("refused");
+    });
+    let pass = "first";
+    const link = () => ({ url: "wss://relay.example/r_2", room: "r_2", invite: null, token: pass, join: null, key: null });
+    setTargets([{ room: "r_2", kind: "joined", link, name: "Alia", title: "t", place: "", updatedAt: 0 }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rememberRoom).toHaveBeenCalledExactlyOnceWith({ room: "r_2", url: "wss://relay.example/r_2", key: null }, "renewed", "Alia");
+    pass = "renewed";
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(used).toEqual(["first", "renewed"]);
+    vi.restoreAllMocks();
   });
 });

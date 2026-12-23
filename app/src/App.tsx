@@ -1341,8 +1341,8 @@ export function App() {
                   <ErrorBoundary>
                     <RoomAccounts value={roomAccounts(Object.values(organization.data?.rooms ?? {}).flat().find((shared) => shared.id === room)?.owner_account_id ?? null)}>
                     <SessionView
-                      // Trusting another key of the host starts the session again, with that key.
-                      key={guest.link.key}
+                      // Trusting another key of the host starts the session again, with that key, and so does opening another link to it.
+                      key={[guest.link.key, guest.link.invite, guest.link.token].join()}
                       onTrustHost={(key) => trustHost(room, key)}
                       source={{ kind: "joined", room, link: connectLink(guest) }}
                       title={joinedTitle(guest)}

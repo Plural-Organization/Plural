@@ -6,14 +6,14 @@ import { alertNotice, flagTitle } from "../src/lib/alert.ts";
 import { track } from "../src/lib/analytics.ts";
 import { forgetRoom } from "../src/lib/saved.ts";
 import { forgetParked, peekParked, previewUrl, SessionStore } from "../src/session/useSession.ts";
-import { joined } from "../src/state/joined.ts";
+import { entered, joined } from "../src/state/joined.ts";
 
 vi.mock("~/i18n", async () => ({ t: (await import("./i18nMock")).t }));
 vi.mock("../src/lib/alert", () => ({ alertMention: vi.fn(), alertNotice: vi.fn(), flagTitle: vi.fn() }));
 vi.mock("../src/lib/saved", () => ({ forgetRoom: vi.fn(), rememberRoom: vi.fn() }));
 vi.mock("../src/lib/analytics", () => ({ peopleIn: () => 1, track: vi.fn(), trackCommand: vi.fn() }));
 vi.mock("../src/state/mission", () => ({ attachLive: () => () => undefined }));
-vi.mock("../src/state/joined", () => ({ joined: vi.fn(() => []) }));
+vi.mock("../src/state/joined", () => ({ joined: vi.fn(() => []), entered: vi.fn() }));
 vi.mock("../src/platform", () => ({ clientInfo: () => ({ kind: "desktop", version: "0.0.0" }) }));
 
 beforeEach(() => vi.stubGlobal("window", { location: { origin: "app://plural" } }));
@@ -123,8 +123,7 @@ test("a pass that ran out is kept, also when nobody answered the knock; a remova
   expect(await end(new CommandRejected({ code: "unauthorized", message: "token expired", expired: true }))).toMatchObject({ kept: true });
   const unanswered = new JoinRefused("the host did not answer in time, ask them again");
   expect(await end(unanswered, { waiting: true })).toEqual({ said: "The host did not answer in time, ask them again.", kept: true });
-  // Someone who was never in has no pass to keep, and neither has a device the computer turned away.
-  expect(await end(unanswered, { waiting: true, link: "wss://relay.plrl.host/r_1?join=code" })).toMatchObject({ kept: false });
+  // A device the computer turned away waited for nobody.
   expect(await end(new JoinRefused("this device has no host rights"))).toMatchObject({ kept: false });
   expect(await end(new CommandRejected({ code: "unauthorized", message: "access revoked" }))).toMatchObject({ kept: false });
 });
@@ -140,6 +139,24 @@ test("an opened room comes back by the link it was joined with, beside its pass"
   new SessionStore({ ...link, join: null, token: "pass" }, "Me", vi.fn()).start();
   await vi.waitFor(() => expect(hello).toMatchObject({ token: "pass", join: "code", knock: true }));
   vi.mocked(joined).mockReturnValue([]);
+});
+
+test("an invite is spent by the first welcome: the view opened again comes in with the pass it gave", async () => {
+  const hellos: unknown[] = [];
+  vi.spyOn(SessionClient.prototype, "events").mockImplementation(async function* (this: SessionClient) {
+    hellos.push(await this["hello"]({ transcript: null, hostKey: null }));
+    yield { type: "session.welcome", room: "r_1", token: "pass", participant: { id: "p_me", name: "Me", role: "viewer", connected: true, sealed: false }, base_policy: [], agent: "Claude", sandbox: false };
+  });
+  const store = new SessionStore({ ...parseLink("wss://relay.plrl.host/r_1?invite=fresh"), back: "old" }, "Me", vi.fn());
+  store.start()();
+  store.start();
+  await vi.waitFor(() => expect(hellos).toHaveLength(2));
+  // Closed before it was let in: the invite is still good.
+  expect(hellos[1]).toMatchObject({ invite: "fresh", token: null });
+  await vi.waitFor(() => expect(entered).toHaveBeenCalledWith("r_1"));
+  store.start();
+  await vi.waitFor(() => expect(hellos).toHaveLength(3));
+  expect(hellos[2]).toMatchObject({ invite: null, token: "pass" });
 });
 
 function offline() {

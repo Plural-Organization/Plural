@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { CommandRejected, parseLink, Projection, ranOut, SessionClient, type Command, type ErrorInfo, type JoinLink } from "../src";
+import { CommandRejected, parseLink, Projection, ranOut, SessionClient, type Command, type ErrorInfo, type HubProof, type JoinLink, type SessionOptions } from "../src";
 import { Wire } from "../src/wire";
 
 const PLAIN = { transcript: null, hostKey: null };
@@ -48,43 +48,66 @@ test("a wait somebody gave up is over when they come back", async () => {
   vi.restoreAllMocks();
 });
 
-/** A host that says the token ran out, and takes anything else. */
-async function comeBack(link: JoinLink, error: ErrorInfo | { code: "unauthorized"; message: string }) {
-  const hellos: Command[] = [];
+type Refusal = ErrorInfo | { code: "unauthorized"; message: string };
+const RAN_OUT: Refusal = { code: "unauthorized", message: "token expired", expired: true };
+const REMOVED: Refusal = { code: "unauthorized", message: "access revoked" };
+
+/** What a client says at a host that refuses these ways in and takes any other. */
+async function hellos(link: JoinLink, refuse: Partial<Record<"invite" | "token", Refusal>>, options: Partial<SessionOptions> = {}) {
+  const said: { invite?: string | null; token?: string | null; join?: string | null; hub?: unknown }[] = [];
   const wire = {
     hostKey: null,
     transcript: null,
     close: () => undefined,
     request: async (hello: Command) => {
-      hellos.push(hello);
-      if (hello.type === "session.hello" && hello.token) throw new CommandRejected(error);
+      if (hello.type !== "session.hello") return;
+      said.push(hello);
+      const error = hello.token ? refuse.token : hello.invite ? refuse.invite : undefined;
+      if (error) throw new CommandRejected(error);
     },
     envelopes: async function* () {
       yield { v: 1, id: "e_1", kind: "evt", type: "session.pending", room: "r_1", ts: "2026-12-23T00:00:00Z", payload: {} };
     },
   };
   vi.spyOn(Wire, "open").mockResolvedValue(wire as unknown as Wire);
-  const client = new SessionClient(link, { name: "Me", client: CLIENT });
+  const client = new SessionClient(link, { name: "Me", client: CLIENT, ...options });
   try {
     for await (const event of client.events()) if (event.type === "session.pending") break;
   } finally {
     client.close();
     vi.restoreAllMocks();
   }
-  return hellos;
+  return said;
 }
 
 test.each([
-  ["a host", { code: "unauthorized", message: "whatever it says", expired: true }],
-  ["a host from before 0.4.15", { code: "unauthorized", message: "token expired" }],
-] as const)("a token that ran out at %s makes way for the room's link", async (_, error) => {
-  const hellos = await comeBack({ ...door, token: "t" }, error);
-  expect(hellos).toMatchObject([{ token: "t" }, { token: null, join: "code" }]);
+  ["a host", { ...RAN_OUT, message: "whatever it says" }],
+  ["a host from before 0.4.15", { code: "unauthorized", message: "token expired" } as Refusal],
+])("a token that ran out at %s makes way for the room's link", async (_, error) => {
+  expect(await hellos({ ...door, token: "t" }, { token: error })).toMatchObject([{ token: "t" }, { token: null, join: "code" }]);
 });
 
-test("a token that ran out ends it when there is no other way in, and a removal always does", async () => {
-  const ended = comeBack({ ...door, join: null, token: "t" }, { code: "unauthorized", message: "token expired", expired: true });
-  await expect(ended).rejects.toSatisfy(ranOut);
-  const removed = comeBack({ ...door, token: "t" }, { code: "unauthorized", message: "access revoked", expired: false });
-  await expect(removed).rejects.toThrow("access revoked");
+test("a token that ran out ends it when there is no other way in, and a removal does so beside the room's link too", async () => {
+  await expect(hellos({ ...door, join: null, token: "t" }, { token: RAN_OUT })).rejects.toSatisfy(ranOut);
+  await expect(hellos({ ...door, token: "t" }, { token: REMOVED })).rejects.toThrow("access revoked");
+});
+
+test("whatever the host has against a stored token, a pass from the hub is asked for in the same try", async () => {
+  const hub = async () => ({ room_pass: "from the hub" }) as HubProof;
+  const link = { ...door, join: null, token: "yesterday" };
+  for (const token of [RAN_OUT, REMOVED]) expect(await hellos(link, { token }, { hub })).toMatchObject([{ token: "yesterday" }, { token: null, hub: { room_pass: "from the hub" } }]);
+});
+
+test("an invite somebody has just opened goes before the pass of an earlier visit, which is the way back", async () => {
+  const opened = { ...door, join: null, invite: "fresh", back: "old" };
+  expect(await hellos(opened, {})).toMatchObject([{ invite: "fresh", token: null }]);
+  const spent = { invite: { code: "unauthorized", message: "invite is invalid or expired" } } as const;
+  expect(await hellos(opened, spent)).toMatchObject([{ invite: "fresh", token: null }, { invite: null, token: "old" }]);
+  await expect(hellos(opened, { ...spent, token: REMOVED })).rejects.toThrow("access revoked");
+});
+
+test("a room's link somebody has just opened asks the host only when the pass of an earlier visit is no good", async () => {
+  const opened = { ...door, back: "old" };
+  expect(await hellos(opened, {})).toMatchObject([{ token: "old" }]);
+  expect(await hellos(opened, { token: REMOVED })).toMatchObject([{ token: "old" }, { token: null, join: "code" }]);
 });

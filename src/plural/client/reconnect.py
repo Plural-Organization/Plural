@@ -105,7 +105,7 @@ class SessionClient:
                         if event is not None:
                             yield event
             except CommandRejected as error:
-                if self._token is not None and ran_out(error.error) and self._goes_on():
+                if self._another_way(error.error):
                     self._token = None
                 elif error.error.code in FATAL:
                     raise
@@ -116,10 +116,12 @@ class SessionClient:
             await asyncio.sleep(delay)
             delay = min(delay * 2, MAX_DELAY_S)
 
-    def _goes_on(self) -> bool:
-        """Whether the room's link or a pass from the hub lets this person in without a token. A
-        one-time invite does not: it was spent the first time."""
-        return self._link.join is not None or self._hub is not None
+    def _another_way(self, refusal: ErrorInfo) -> bool:
+        """Whether this person may get in without the token just refused: with a new pass from the
+        hub, or by the room's link when the token only ran out. A one-time invite is spent."""
+        if self._token is None or refusal.code is not ErrorCode.UNAUTHORIZED:
+            return False
+        return self._hub is not None or (self._link.join is not None and ran_out(refusal))
 
     def _hello(self) -> SessionHello:
         return SessionHello(
@@ -132,7 +134,8 @@ class SessionClient:
             if self._hub and not self._token
             else None,
             token=self._token,
-            since=self.projection.state.last_seq if self.projection.ready else None,
+            # Without a token it may be somebody else who comes in now: they get the whole state.
+            since=self.projection.state.last_seq if self._token and self.projection.ready else None,
             handovers=self.projection.state.handovers,
         )
 

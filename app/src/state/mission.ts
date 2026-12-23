@@ -4,6 +4,7 @@
 // session either way, closed when the session goes away.
 import { useSyncExternalStore } from "react";
 import { trackCommand } from "~/lib/analytics";
+import { rememberRoom } from "~/lib/saved";
 import { clientInfo } from "~/platform";
 import { hostDevice } from "~/shell/computers";
 import {
@@ -32,8 +33,8 @@ import {
 export interface Target {
   room: string;
   kind: "hosted" | "joined";
-  /** How to connect; null when connecting would spend a single-use invite. */
-  link: JoinLink | null;
+  /** How to connect now, asked for at each try as a pass is renewed; null when connecting would spend a single-use invite. */
+  link: () => JoinLink | null;
   name: string;
   title: string;
   /** The project folder of a hosted session, the host's name of a joined one. */
@@ -188,10 +189,19 @@ const RETRY_FIRST_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
 
 function ensureWatcher(target: Target): void {
-  if (live.has(target.room) || watchers.has(target.room) || target.link === null) return;
-  const link = target.link;
-  const connect = () => new SessionClient(link, { name: target.name, client: clientInfo(), device: hostDevice });
-  const watcher: Watcher = { client: connect(), tool: null, status: "connecting", stop: () => undefined };
+  const first = target.link();
+  if (live.has(target.room) || watchers.has(target.room) || first === null) return;
+  const connect = (link: JoinLink) =>
+    new SessionClient(link, {
+      name: target.name,
+      client: clientInfo(),
+      device: hostDevice,
+      // The host renews a pass on the connection that is open, which is this one while nobody opens the session.
+      onWelcome: ({ room, token, key }) => {
+        if (target.kind === "joined") rememberRoom({ room, url: link.url, key }, token, target.name);
+      },
+    });
+  const watcher: Watcher = { client: connect(first), tool: null, status: "connecting", stop: () => undefined };
   let alive = true;
   let off: () => void = () => undefined;
   let retry: ReturnType<typeof setTimeout> | null = null;
@@ -234,7 +244,7 @@ function ensureWatcher(target: Target): void {
       retry = setTimeout(() => {
         retry = null;
         if (!alive) return;
-        watcher.client = connect();
+        watcher.client = connect(target.link() ?? first);
         void run();
       }, delay);
       delay = Math.min(delay * 2, RETRY_MAX_MS);
@@ -370,7 +380,7 @@ export async function decideJoin(room: string, requestId: string, decision: Extr
 }
 
 /** How to connect to a session this app hosts or joined, or null when connecting would spend a single-use invite. */
-export const linkOf = (room: string): JoinLink | null => targets.find((target) => target.room === room)?.link ?? null;
+export const linkOf = (room: string): JoinLink | null => targets.find((target) => target.room === room)?.link() ?? null;
 
 /** Any command to a session this app is connected to; a refusal reaches the caller. */
 export async function sendTo(room: string, command: Command): Promise<void> {

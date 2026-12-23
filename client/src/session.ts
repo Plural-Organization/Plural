@@ -42,7 +42,10 @@ export interface Session {
 
 export class SessionClient implements Session {
   readonly projection: Projection;
+  // The ways in that were not refused yet, tried in this order; the room's link and a pass from the hub come after them.
+  private invite: string | null;
   private token: string | null;
+  private back: string | null;
   private key: string | null;
   private proven = false;
   private wire: Wire | null = null;
@@ -57,7 +60,11 @@ export class SessionClient implements Session {
     private readonly link: JoinLink,
     private readonly options: SessionOptions,
   ) {
+    this.invite = link.invite;
     this.token = link.token;
+    this.back = link.back ?? null;
+    // A room's link only asks the host, so a pass goes before it.
+    if (this.invite === null && this.token === null) this.goBack();
     this.key = link.key;
     this.projection = options.projection ?? new Projection();
   }
@@ -130,11 +137,7 @@ export class SessionClient implements Session {
               if (!this.link.invite && !this.link.join && !this.options.hub) throw new JoinRefused(error.error.message);
               throw new ConnectionClosed(error.error.message);
             }
-            // A one-time invite was spent the first time; the room's link and a pass from the hub let this person in again.
-            if (ranOut(error) && this.token !== null && (this.link.join !== null || this.options.hub)) {
-              this.token = null;
-              throw new ConnectionClosed("token expired");
-            }
+            if (error instanceof CommandRejected && error.error.code === "unauthorized" && this.another(error)) throw new ConnectionClosed(error.error.message);
             // Set before the status changes, so a status listener reads it.
             if (error instanceof CommandRejected) this.refused = error.error.message;
             throw error;
@@ -172,6 +175,25 @@ export class SessionClient implements Session {
     }
   }
 
+  private goBack(): void {
+    this.invite = null;
+    this.token = this.back;
+    this.back = null;
+  }
+
+  /** Whether there is another way in than the one just refused. */
+  private another(refusal: CommandRejected): boolean {
+    if (this.back !== null) {
+      this.goBack();
+      return true;
+    }
+    // Somebody the host removed knocks again only by a link they have just opened.
+    const knocks = this.link.join !== null && (ranOut(refusal) || this.link.back !== undefined);
+    if (this.token === null || !(knocks || this.options.hub)) return false;
+    this.token = null;
+    return true;
+  }
+
   private async hello(wire: Pick<Wire, "transcript" | "hostKey">): Promise<Command> {
     const hub = this.token === null && this.options.hub ? await this.options.hub(this.link.room, this.link.url) : null;
     // Only on a sealed connection, whose handshake it signs; each time, since its token needs it.
@@ -181,7 +203,7 @@ export class SessionClient implements Session {
       type: "session.hello",
       client: this.options.client,
       name: this.options.name,
-      invite: this.token === null ? this.link.invite : null,
+      invite: this.invite,
       // Beside a token too: when that ran out, it lets the same person into an open room.
       join: this.link.join,
       // Sent only when there is one: a host from before ADR 0025 refuses a field it does not know.
@@ -189,7 +211,8 @@ export class SessionClient implements Session {
       ...(device === null ? {} : { device }),
       token: this.token,
       ...(this.token !== null && this.options.knock ? { knock: true } : {}),
-      since: this.projection.ready ? this.projection.state.last_seq : null,
+      // Without a token it may be somebody else who comes in now: they get the whole state.
+      since: this.token !== null && this.projection.ready ? this.projection.state.last_seq : null,
       handovers: this.projection.state.handovers,
     };
   }
@@ -219,6 +242,8 @@ export class SessionClient implements Session {
       case "session.welcome":
         this.projection.waiting = false;
         this.projection.pairing = false;
+        this.invite = null;
+        this.back = null;
         this.token = event.token;
         this.options.onWelcome?.({ room: event.room, token: event.token, key: this.key });
         this.projection.meId = event.participant.id;

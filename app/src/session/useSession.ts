@@ -27,7 +27,7 @@ import { clientInfo, shell } from "../platform";
 import { forgetRoom, rememberRoom } from "../lib/saved";
 import { passFor } from "../state/hub";
 import { hostDevice, offeredDevice } from "../shell/computers";
-import { joined } from "../state/joined";
+import { entered, joined } from "../state/joined";
 import { attachLive } from "../state/mission";
 import { peopleIn, track, trackCommand } from "../lib/analytics";
 
@@ -143,9 +143,6 @@ export class SessionStore {
   private joined = false;
   private readonly listeners = new Set<() => void>();
   private client: SessionClient | null = null;
-  private token: string | null;
-  /** The key to know the host by: the link's, or the one a later host proved (ADR 0037). */
-  private key: string | null;
   private readonly previewRequests = new Map<string, { resolve: (url: string) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
   private clearPreviewRequests(): void {
@@ -157,13 +154,11 @@ export class SessionStore {
   }
 
   constructor(
-    private readonly link: JoinLink,
+    /** The link that was opened; after a welcome the pass it gave, with the key this host proved (ADR 0037). */
+    private link: JoinLink,
     private readonly name: string,
     private readonly onFatal: (reason: string) => void,
-  ) {
-    this.token = link.token;
-    this.key = link.key;
-  }
+  ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -175,7 +170,7 @@ export class SessionStore {
   start(): () => void {
     const entry = joined().find((item) => item.room === this.link.room);
     // The room's own link stays beside the pass, which runs out within a day of being away.
-    const link = { ...this.link, token: this.token, key: this.key, invite: this.token === null ? this.link.invite : null, join: this.link.join ?? entry?.link.join ?? null };
+    const link = { ...this.link, join: this.link.join ?? entry?.link.join ?? null };
     const before = parked.get(this.link.room);
     parked.delete(this.link.room);
     // A room opened from a channel is entered with a pass from the hub, asked for only while there is no token.
@@ -214,10 +209,10 @@ export class SessionStore {
             return;
           }
           if (event.type === "session.welcome") {
-            this.token = event.token;
-            this.key = client.hostKey ?? this.key;
+            this.link = { url: this.link.url, room: this.link.room, invite: null, token: event.token, join: this.link.join, key: client.hostKey ?? this.link.key };
             this.update({ hostKey: client.hostKey });
-            rememberRoom({ ...this.link, key: this.key }, event.token, this.name);
+            rememberRoom(this.link, event.token, this.name);
+            entered(this.link.room);
             if (!this.joined && event.participant.role !== "host") {
               this.joined = true;
               track("room_joined", { role: event.participant.role, via: "link" });
@@ -481,8 +476,8 @@ export class SessionStore {
       return;
     }
     // The pass is kept when it only ran out, also when the knock that followed brought nothing: it says who comes back.
-    const back = ranOut(error) || (error instanceof JoinRefused && this.token !== null && this.view.projection.waiting);
-    if (!back && error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
+    const kept = ranOut(error) || (error instanceof JoinRefused && this.view.projection.waiting);
+    if (!kept && error instanceof CommandRejected && (error.error.code === "unauthorized" || error.error.code === "forbidden")) {
       forgetRoom(this.link.room);
     }
     this.onFatal(error instanceof CommandRejected ? describe(error, this.viaChannel) : messageOf(error));

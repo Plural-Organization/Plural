@@ -8,6 +8,8 @@ export interface JoinLink {
   join: string | null;
   /** The key this room's host proves (ADR 0037). Null: the room is not known to offer the sealed channel. */
   key: string | null;
+  /** The pass of an earlier visit, beside a link the person has just opened: that link's own invite or token goes first, and this is the way back in. */
+  back?: string;
 }
 
 const KEY = /^[A-Za-z0-9_-]{43}$/;

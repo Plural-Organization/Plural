@@ -9,19 +9,34 @@ beforeEach(() => {
 
 const link = (over: Record<string, unknown> = {}) => ({ url: "wss://relay.example/r_1", room: "r_1", invite: null, token: null, join: null, key: null, ...over });
 
-test("a new invite is used once the pass has run out, and until then the pass", async () => {
+test("a link somebody opens goes before the pass kept from an earlier visit, until it has let them in", async () => {
   const { rememberRoom } = await import("../src/lib/saved.ts");
-  const { addJoined, connectLink } = await import("../src/state/joined.ts");
-  vi.useFakeTimers();
-  try {
-    addJoined(link({ invite: "first" }), "Alia");
-    rememberRoom(link(), "pass", "Alia");
-    expect(connectLink(addJoined(link({ invite: "second" }), "Alia"))).toMatchObject({ token: "pass", invite: null });
-    vi.advanceTimersByTime(86_400_000);
-    // The room's link would still ask the host, who then sees the same person.
-    expect(connectLink(addJoined(link({ join: "code" }), "Alia"))).toMatchObject({ token: "pass" });
-    expect(connectLink(addJoined(link({ invite: "third" }), "Alia"))).toMatchObject({ token: null, invite: "third" });
-  } finally {
-    vi.useRealTimers();
+  const { addJoined, connectLink, entered, joined } = await import("../src/state/joined.ts");
+  addJoined(link({ invite: "to watch" }), "Alia");
+  expect(connectLink(joined()[0]!)).toMatchObject({ invite: "to watch", token: null });
+  rememberRoom(link(), "old", "Alia");
+  entered("r_1");
+  expect(connectLink(joined()[0]!)).toEqual(link({ token: "old" }));
+  for (const opened of [{ invite: "to write" }, { token: "mine from the phone" }, { join: "code" }]) {
+    addJoined(link(opened), "Alia");
+    expect(connectLink(joined()[0]!)).toEqual(link({ ...opened, back: "old" }));
   }
+  rememberRoom(link(), "new", "Alia");
+  entered("r_1");
+  expect(connectLink(joined()[0]!)).toEqual(link({ token: "new" }));
+  // From the list or a channel no link was opened: the pass is the way in.
+  addJoined(link(), "Alia", "ch_1");
+  expect(connectLink(joined()[0]!)).toEqual(link({ token: "new" }));
+});
+
+test("a session nobody looks at is watched with a pass alone: it spends no invite and rings at no door", async () => {
+  vi.doMock("../src/i18n", () => ({ t: (text: string) => text, useLang: () => "en" }));
+  vi.doMock("../src/platform", () => ({ clientInfo: () => ({}), shell: () => ({ kind: "desktop" }) }));
+  const { rememberRoom } = await import("../src/lib/saved.ts");
+  const { addJoined } = await import("../src/state/joined.ts");
+  const { watchLink } = await import("../src/state/missionBridge.ts");
+  expect(watchLink(addJoined(link({ invite: "first" }), "Alia"))).toBeNull();
+  expect(watchLink(addJoined(link({ join: "code" }), "Alia"))).toBeNull();
+  rememberRoom(link(), "pass", "Alia");
+  for (const opened of [{ invite: "second" }, { join: "code" }]) expect(watchLink(addJoined(link(opened), "Alia"))).toEqual(link({ token: "pass" }));
 });
