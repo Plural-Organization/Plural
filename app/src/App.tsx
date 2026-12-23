@@ -55,7 +55,7 @@ import { joinedTitle } from "./state/joinedTitle";
 import { DaemonError, parseLink, type ChatMessage, type ForeignSession, type SharedRoom, type StartedRoom } from "@plural/client";
 import { hostOf, sharedOnLoad, withoutShared } from "./lib/joinLink";
 import { forgetInvite, holdInvite, invitedBy, pendingInvite } from "./lib/orgInvite";
-import { linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
+import { forgetRoom, linkOf, rememberName, savedName, savedRooms, type SavedRoom } from "./lib/saved";
 import { ProviderLogo } from "./components/ProviderLogo";
 import { FolderSessions, type FolderPast } from "./components/FolderSessions";
 import { foreignAgent } from "./lib/foreign-agents";
@@ -186,8 +186,9 @@ export function App() {
   const [searching, setSearching] = useState(false);
   // A room link in the address, or rooms joined before: a browser with no engine can still be a guest in them.
   const [shared, setShared] = useState(() => (browser ? sharedOnLoad(window.location) : ""));
-  // An organization's invite is answered from the page itself, before any engine is set up.
-  const [guest, setGuest] = useState(() => browser && (shared !== "" || pendingInvite() !== null || joined().length > 0 || savedRooms().length > 0));
+  // An organization's invite is answered from the page itself, before any engine is set up. A room hosted from here
+  // is remembered too, and makes nobody a guest.
+  const [guest, setGuest] = useState(() => browser && (shared !== "" || pendingInvite() !== null || joined().length > 0 || savedRooms().some((saved) => !sessions.some((session) => session.room === saved.room))));
   // Whether this version's first window is still to be shown (lib/firstWindow.ts).
   const [firstVisit, setFirstVisit] = useState(() => (tourPreview ? "seen" : visitOf()));
   const firstRunOver = () => {
@@ -769,6 +770,7 @@ export function App() {
       forgetBranch(room);
       forgetParked(room);
       forgetEdits(room);
+      forgetRoom(room);
       setDeleting(null);
       void refresh();
       // The daemon took a shared room off the hub as it deleted it: its row goes now, not after the next poll.
