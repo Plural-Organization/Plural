@@ -13,7 +13,8 @@ import pytest
 
 from plural.agent.providers.base import LLMProvider
 from plural.agent_setup import AgentStore, Choice
-from plural.cli.run import Allow, Outcome, carry_out, with_agent
+from plural.cli.run import Allow, Outcome, with_agent
+from plural.cli.run import carry_out as run_task
 from plural.core.state import reduce
 from plural.host.config import HostSettings
 from plural.host.providers import ConfigError
@@ -22,6 +23,14 @@ from plural.storage.sessions import session_path
 from plural.storage.sqlite_store import SqliteEventStore
 from tests.doubles import FakeProvider, reply, use_tool
 from tests.e2e.support import free_port
+
+
+async def carry_out(
+    settings: HostSettings, task: str, allow: Allow, *, provider: LLMProvider
+) -> Outcome:
+    outcome = Outcome()
+    await run_task(settings, task, allow, outcome, provider=provider)
+    return outcome
 
 
 async def carried(tmp_path: Path, allow: Allow) -> Outcome:
@@ -137,8 +146,9 @@ def started(tmp_path: Path, *arguments: str) -> "subprocess.Popen[str]":
     return subprocess.Popen(
         [
             *(sys.executable, "-c", "from plural.cli.main import app; app()", "run"),
-            *("--workspace", str(tmp_path / "ws"), *arguments),
+            *arguments,
         ],
+        cwd=tmp_path / "ws",
         env={**os.environ, "PLURAL_DATA_DIR": str(tmp_path / "data"), "PLURAL_PROVIDER": "fake"},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -167,6 +177,41 @@ def test_a_signal_ends_the_agents_command_too(tmp_path: Path, number: signal.Sig
         os.kill(int(left.read_text()), 0)
     (session,) = (tmp_path / "data" / "sessions").glob("*.db")
     assert asyncio.run(mode_of(tmp_path / "data", session.stem)) is PermissionMode.DEFAULT
+
+
+def test_every_failure_is_one_json_object(tmp_path: Path) -> None:
+    def report(*arguments: str, given: str = "") -> tuple[int, dict[str, object]]:
+        run = started(tmp_path, "--json", *arguments)
+        out, err = run.communicate(given, timeout=30)
+        assert "Traceback" not in err
+        return run.returncode, json.loads(out)
+
+    code, late = report("$ sleep 60", "--allow", "all", "--timeout", "0.05")
+    assert (code, late["ok"], late["reason"]) == (124, False, "aborted")
+    assert late["error"] == "gave up after 0.05 minutes"
+    code, unknown = report("hi", "--room", "r_unknown")
+    assert (code, unknown["reason"]) == (1, "error")
+    assert "There is no session r_unknown" in str(unknown["error"])
+    code, outside = report("hi", "--room", "../../x")
+    assert (code, outside["error"]) == (1, "'../../x' is not a session id")
+    assert not (tmp_path / "x.db").exists()
+    code, long = report("-", given="x" * 32_001)
+    assert code == 1
+    assert "longer than 32000 characters" in str(long["error"])
+    (tmp_path / "data" / "logs" / "run.log").unlink()
+    (tmp_path / "data" / "logs" / "run.log").mkdir()
+    code, unwritable = report("hi")
+    assert (code, unwritable["ok"]) == (1, False)
+
+
+async def test_what_the_rules_refuse_unasked_is_named_too(tmp_path: Path) -> None:
+    (tmp_path / "ws").mkdir()
+    provider = FakeProvider([use_tool("bash", "c1", command="rm -rf build"), reply("Refused.")])
+    settings = HostSettings(
+        workspace=tmp_path / "ws", data_dir=tmp_path / "data", port=free_port(), provider="fake"
+    )
+    outcome = await carry_out(settings, "clean", Allow.ALL, provider=provider)
+    assert outcome.refused == ["bash rm -rf build"]
 
 
 def not_installed(*_: object, **__: object) -> None:

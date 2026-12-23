@@ -19,7 +19,13 @@ import typer
 
 from plural import __version__
 from plural.host.config import HostSettings
-from plural.protocol.models import ApprovalDecision, PermissionMode, RunEndReason, SessionState
+from plural.protocol.models import (
+    ApprovalDecision,
+    PermissionMode,
+    RunEndReason,
+    SessionState,
+    SpanStatus,
+)
 
 if TYPE_CHECKING:
     from plural.agent.providers.base import LLMProvider
@@ -55,10 +61,17 @@ class Outcome:
     reason: RunEndReason = RunEndReason.ERROR
     error: str | None = None
     refused: list[str] = field(default_factory=list[str])
+    # Set when the task was cut off: the last run may have ended well before that.
+    cut_off: int | None = None
 
     @property
     def code(self) -> int:
+        if self.cut_off is not None:
+            return self.cut_off
         return 0 if self.reason is RunEndReason.STOP else FAILED
+
+    def cut(self, code: int, why: str, reason: RunEndReason = RunEndReason.ABORTED) -> None:
+        self.cut_off, self.error, self.reason = code, why, reason
 
     def as_json(self) -> str:
         return json.dumps(
@@ -128,10 +141,16 @@ def with_agent(settings: HostSettings) -> HostSettings:
 
 
 async def carry_out(
-    settings: HostSettings, task: str, allow: Allow, *, provider: "LLMProvider | None" = None
-) -> Outcome:
+    settings: HostSettings,
+    task: str,
+    allow: Allow,
+    outcome: Outcome,
+    *,
+    provider: "LLMProvider | None" = None,
+) -> None:
     """Runs the task to its end: a command the agent left in the background wakes it again when it
-    is over, so the end is the run after which nothing is left."""
+    is over, so the end is the run after which nothing is left. `outcome` is told as it goes, for
+    a task that is cut off."""
     from plural.client.reconnect import JoinLink, SessionClient
     from plural.host.bootstrap import build_host
     from plural.protocol.commands import (
@@ -157,7 +176,7 @@ async def carry_out(
 
     host = await build_host(settings, provider=provider)
     own_mode = host.actor.state.permission_mode
-    outcome = Outcome(room=host.room)
+    outcome.room = host.room
     serving = asyncio.create_task(host.serve())
     client = SessionClient(
         JoinLink.parse(host.host_link),
@@ -166,22 +185,24 @@ async def carry_out(
     )
     # Commands wait for their answer, which comes through the loop below: never awaited in it.
     sending: set[asyncio.Task[None]] = set()
+    unsent: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
     def send(*commands: Any) -> None:
         async def each() -> None:
-            for command in commands:
-                await client.send(command)
+            try:
+                for command in commands:
+                    await client.send(command)
+            except Exception as error:
+                if not unsent.done():
+                    unsent.set_exception(error)
 
         sending.add(asyncio.create_task(each()))
 
-    prompt_id: str | None = None
-    run_id: str | None = None
-    asked = False
-    try:
+    async def follow() -> None:
+        prompt_id: str | None = None
+        run_id: str | None = None
+        asked = False
         async for event in client.events():
-            for done in [task for task in sending if task.done()]:
-                sending.discard(done)
-                done.result()
             match event:
                 case SessionWelcome() if not asked:
                     asked = True
@@ -206,19 +227,35 @@ async def carry_out(
                     send(TraceGet(run_id=run_id))
                 # The host answers only once it is done with what it did before, the start of
                 # another run included: a room that is idle by then stays so.
-                case TraceFound() if _idle(client.projection.state):
-                    break
+                case TraceFound(spans=spans):
+                    # What the rules refused without asking stands only here.
+                    for span in spans:
+                        said = f"{span.name} {span.detail}".strip()
+                        if span.status is SpanStatus.DENIED and not any(
+                            line.startswith(said) for line in outcome.refused
+                        ):
+                            outcome.refused.append(said)
+                    if _idle(client.projection.state):
+                        return
                 case _:
                     pass
+
+    following = asyncio.create_task(follow())
+    try:
+        # A command the host does not take, or a host that fails, sends no event to wait for.
+        first, _ = await asyncio.wait(
+            (following, serving, unsent), return_when=asyncio.FIRST_COMPLETED
+        )
+        for ended in first:
+            ended.result()
     finally:
-        for left in (*sending, serving):
+        for left in (following, *sending, serving):
             left.cancel()
             with suppress(asyncio.CancelledError, Exception):
                 await left
         if own_mode is not MODES[allow]:
             await host.actor.restore_permission_mode(own_mode)
         await host.close()
-    return outcome
 
 
 def run(
@@ -241,45 +278,72 @@ def run(
     ] = False,
 ) -> None:
     """Do one task without a window, print the answer and quit."""
-    text = sys.stdin.read() if task == "-" else task
-    if not text.strip():
-        raise typer.BadParameter("the task is empty")
     if allow is Allow.SANDBOX and sys.platform != "darwin":
         raise typer.BadParameter("the sandbox works on a Mac only")
+    from plural.agent_setup import AgentSetupError
     from plural.cli.main import configure_logging, saved_workspace
+    from plural.client.connection import CommandRejected
     from plural.host.providers import ConfigError
     from plural.host.system import computer_user
+    from plural.protocol.commands import MAX_PROMPT_CHARS
     from plural.storage.session_lock import SessionBusy
+    from plural.storage.sessions import session_path
 
-    options: dict[str, Any] = {"port": _free_port()}
-    if "PLURAL_HOST_NAME" not in os.environ:
-        options["host_name"] = computer_user()
-    if room is not None:
-        options["room"] = room
-    folder = workspace or (saved_workspace(room) if room is not None else None)
-    if folder is not None:
-        options["workspace"] = folder
-    # On this computer only: a task in a script is never shared.
-    settings = HostSettings(**options).model_copy(update={"relay_url": None, "mcp_url": None})
-    configure_logging(settings.state_dir / "logs" / "run.log")
-
+    # Bytes that are not text, in a diff for one, are no reason to refuse the rest.
+    raw = sys.stdin.buffer.read() if task == "-" else os.fsencode(task)
+    text = raw.decode("utf-8", errors="replace")
+    if not text.strip():
+        raise typer.BadParameter("the task is empty")
+    outcome = Outcome()
     received: list[int] = []
 
-    async def within() -> Outcome:
+    async def within(settings: HostSettings) -> None:
         _end_on_signals(received)
         async with asyncio.timeout(timeout * 60):
-            return await carry_out(with_agent(settings), text, allow)
+            await carry_out(with_agent(settings), text, allow, outcome)
 
+    # Every way this can go wrong ends in the same report: a script reads one object, always.
     try:
-        outcome = asyncio.run(within())
+        if len(text) > MAX_PROMPT_CHARS:
+            raise ValueError(
+                f"the task is longer than {MAX_PROMPT_CHARS} characters: put it in a file in the "
+                "project and name that file"
+            )
+        options: dict[str, Any] = {"port": _free_port()}
+        if "PLURAL_HOST_NAME" not in os.environ:
+            options["host_name"] = computer_user()
+        if room is not None:
+            session_path(HostSettings().state_dir, room)  # refuses what is not a session id
+            options["room"] = room
+        folder = workspace or (saved_workspace(room) if room is not None else None)
+        if folder is not None:
+            options["workspace"] = folder
+        # On this computer only: a task in a script is never shared.
+        settings = HostSettings(**options).model_copy(update={"relay_url": None, "mcp_url": None})
+        configure_logging(settings.state_dir / "logs" / "run.log")
+        asyncio.run(within(settings))
+    except KeyboardInterrupt:
+        outcome.cut(128 + signal.SIGINT, "stopped")
     except asyncio.CancelledError:
-        raise typer.Exit(128 + received[0]) from None
+        outcome.cut(128 + received[0], f"stopped by {signal.Signals(received[0]).name}")
     except TimeoutError:
-        _say(f"gave up after {timeout:g} minutes")
-        raise typer.Exit(TIMED_OUT) from None
-    except (ConfigError, SessionBusy) as error:
-        _say(str(error))
-        raise typer.Exit(FAILED) from error
+        outcome.cut(TIMED_OUT, f"gave up after {timeout:g} minutes")
+    except (
+        AgentSetupError,
+        CommandRejected,
+        ConfigError,
+        LookupError,
+        OSError,
+        SessionBusy,
+        ValueError,
+    ) as error:
+        outcome.cut(FAILED, str(error), RunEndReason.ERROR)
+    except Exception as error:
+        # One line for whoever reads the report; the whole of it is in the log.
+        import structlog
+
+        structlog.get_logger(__name__).exception("run.failed")
+        outcome.cut(FAILED, f"{type(error).__name__}: {error}", RunEndReason.ERROR)
     if machine:
         print(outcome.as_json())
     elif outcome.text:

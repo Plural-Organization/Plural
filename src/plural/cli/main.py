@@ -246,7 +246,11 @@ def host(
     if local and channel is not None:
         raise typer.BadParameter("a room that stays on this computer cannot be shared")
     if room is not None and workspace is None and "PLURAL_WORKSPACE" not in os.environ:
-        options["workspace"] = saved_workspace(room)
+        try:
+            options["workspace"] = saved_workspace(room)
+        except (ValueError, LookupError) as error:
+            _say_error(str(error))
+            raise typer.Exit(2 if isinstance(error, ValueError) else 1) from error
     if name is None and "PLURAL_HOST_NAME" not in os.environ:
         from plural.host.system import computer_user
 
@@ -348,25 +352,20 @@ async def _reached_by_others(settings: HostSettings) -> bool:
 
 
 def saved_workspace(room: str) -> Path:
-    data_dir = HostSettings().state_dir
-    try:
-        path = session_path(data_dir, room)
-    except ValueError as error:
-        _say_error(str(error))
-        raise typer.Exit(2) from error
+    """The folder a saved session works in. Raises `ValueError` for what is not a session id, and
+    `LookupError` when there is no such session or its folder is gone."""
+    path = session_path(HostSettings().state_dir, room)
     info = read_session(path) if path.exists() else None
     if info is None:
-        _say_error(f"There is no session {room}. List them with plural sessions.")
-        raise typer.Exit(1)
+        raise LookupError(f"There is no session {room}. List them with plural sessions.")
     if info.workspace is None:
         return Path.cwd()
     folder = Path(info.workspace)
     if not folder.is_dir():
-        _say_error(
+        raise LookupError(
             f"The folder of this session is gone: {folder}. "
             "Pass --workspace to continue it somewhere else."
         )
-        raise typer.Exit(1)
     return folder
 
 
