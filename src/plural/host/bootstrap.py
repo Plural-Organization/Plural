@@ -3,7 +3,7 @@ import json
 import os
 import secrets
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -115,6 +115,7 @@ from plural.security.private import private_dir
 from plural.security.secrets import Redactor
 from plural.security.tokens import TokenSigner
 from plural.storage.checkpoints import checkpoints_dir
+from plural.storage.imports import mask_imported
 from plural.storage.session_lock import SessionBusy, SessionLock
 from plural.storage.sessions import HUB_CHANNEL, KEPT_HERE, ORGANIZATION, RELAY, WATCHING
 from plural.storage.sqlite_store import SqliteEventStore
@@ -413,6 +414,13 @@ async def build_host(settings: HostSettings, *, provider: LLMProvider | None = N
     return host
 
 
+def _saved_keys(state_dir: Path) -> Iterable[str]:
+    # Imported here: the agent setup is built on the host, down to this module.
+    from plural.agent_setup.store import AgentStore
+
+    return AgentStore(state_dir).keys().values()
+
+
 async def _foreign(settings: HostSettings) -> BriefingImport | None:
     """The session of another agent this one starts from, when --import asked for one."""
     if settings.import_from is None:
@@ -484,6 +492,18 @@ async def _assemble(
     tools.add_source(mcp, exposure=Exposure.DEFERRED)
     tools.register(McpAddTool(mcp), exposure=Exposure.DEFERRED)
     mcp.start()
+    redactor = Redactor.from_environment(
+        os.environ,
+        extra=(
+            *provider_secrets(settings, api_key),
+            *(helper.secrets if helper else ()),
+            *mcp.secrets(),
+            *_saved_keys(state_dir),
+        ),
+    )
+    if await mask_imported(store, redactor) and settings.title:
+        # A resumed session is named as it was called until now.
+        settings = settings.model_copy(update={"title": await store.meta("title")})
     plugins = PluginHost(
         state_dir / "plugins",
         workspace=workspace.root,
@@ -721,14 +741,6 @@ async def _assemble(
         else None
     )
     agent_run = AgentRun(loop, inbox)
-    redactor = Redactor.from_environment(
-        os.environ,
-        extra=(
-            *provider_secrets(settings, api_key),
-            *(helper.secrets if helper else ()),
-            *mcp.secrets(),
-        ),
-    )
     ledger = ChangeLedger(workspace.root)
     briefing = BriefingService(
         agent=agent_run,
@@ -785,7 +797,7 @@ async def _assemble(
         handover_desk=handover_desk,
         handed_over=handed_over,
         on_displaced=displaced.set,
-        follower=await Follower.of(store, Path.home()),
+        follower=await Follower.of(store, Path.home(), redactor),
         private=lambda: relay.link is None and (shown is None or shown.channel is None),
     )
     desk.attach(actor.board)

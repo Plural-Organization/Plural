@@ -3,19 +3,24 @@
 import asyncio
 import json
 import os
+import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 import pytest
+from tests.doubles import FakeProvider
 
 from plural.agent_setup import AgentSetup
 from plural.daemon.operations import Operations
 from plural.daemon.rooms import Rooms
+from plural.host.bootstrap import build_host
+from plural.host.config import HostSettings
 from plural.protocol.events import MessageEnded, ToolEnded, ToolStarted
 from plural.protocol.hub import RoomVisibility
 from plural.protocol.models import ToolRisk
+from plural.security.secrets import Redactor
 from plural.storage import imports
 from plural.storage.imports import (
     Call,
@@ -25,6 +30,7 @@ from plural.storage.imports import (
     conversation,
     find,
     imported,
+    mask_imported,
     write_session,
 )
 from plural.storage.sessions import fork_session, read_session, session_path
@@ -142,7 +148,7 @@ def test_both_agents_sessions_are_found_with_their_folder_and_title(tmp_path: Pa
     assert {item.workspace for item in found.values()} == {str(workspace)}
 
     bash = ToolRisk.EXEC
-    assert conversation(found["claude-code:abc"]) == [
+    assert conversation(found["claude-code:abc"], Redactor()) == [
         Exchange(
             "fix the login bug",
             (
@@ -152,7 +158,7 @@ def test_both_agents_sessions_are_found_with_their_folder_and_title(tmp_path: Pa
             ),
         )
     ]
-    assert conversation(found["codex:c1"]) == [
+    assert conversation(found["codex:c1"], Redactor()) == [
         Exchange(
             "add a dark theme",
             (
@@ -170,7 +176,7 @@ async def test_a_session_is_continued_as_a_plural_session(tmp_path: Path) -> Non
     codex(tmp_path, workspace)
     [item] = find(tmp_path)
     data = tmp_path / "data"
-    await write_session(data, item, "r_imported", host_name="Dev", now=NOW)
+    await write_session(data, item, "r_imported", host_name="Dev", now=NOW, redactor=Redactor())
 
     info = read_session(session_path(data, "r_imported"))
     assert info is not None
@@ -238,7 +244,7 @@ async def test_tool_calls_come_in_as_plurals_own_with_their_results(tmp_path: Pa
     )
     [item] = find(tmp_path)
     data = tmp_path / "data"
-    await write_session(data, item, "r_tools", host_name="Dev", now=NOW)
+    await write_session(data, item, "r_tools", host_name="Dev", now=NOW, redactor=Redactor())
 
     store = await SqliteEventStore.open(session_path(data, "r_tools"))
     try:
@@ -290,7 +296,7 @@ def test_pi_sessions_are_found_too(tmp_path: Path) -> None:
     )
     [item] = find(tmp_path)
     assert (item.id, item.title, item.workspace) == ("pi:p1", "hi", str(workspace))
-    [exchange] = conversation(item)
+    [exchange] = conversation(item, Redactor())
     assert exchange.steps == (
         Turn("assistant", "Reading."),
         Call("c_1", "read", {"path": "a"}, "a", ToolRisk.READ),
@@ -367,7 +373,7 @@ def test_calls_that_only_wait_are_left_out(tmp_path: Path) -> None:
         result("c3"),
     )
     [item] = find(tmp_path)
-    [exchange] = conversation(item)
+    [exchange] = conversation(item, Redactor())
     assert exchange.steps == (
         Call("c3", "bash", {"command": "npm test"}, "npm test", ToolRisk.EXEC),
         Result("c3", True, "out"),
@@ -459,7 +465,9 @@ KNOWN = {"bash", "read", "edit", "write", "grep", "glob", "ls", "web_fetch", "we
 
 
 def calls(item: imports.Foreign) -> list[Call]:
-    return [step for ex in conversation(item) for step in ex.steps if isinstance(step, Call)]
+    return [
+        step for ex in conversation(item, Redactor()) for step in ex.steps if isinstance(step, Call)
+    ]
 
 
 def test_other_agents_tools_come_in_by_what_they_did(tmp_path: Path) -> None:
@@ -496,7 +504,7 @@ async def test_a_patch_and_a_multi_edit_show_as_their_diff(tmp_path: Path) -> No
     diffs: dict[str, str | None] = {}
     for item in find(tmp_path):
         room = f"r_{item.source.replace('-', '')}"
-        await write_session(data, item, room, host_name="Dev", now=NOW)
+        await write_session(data, item, room, host_name="Dev", now=NOW, redactor=Redactor())
         store = await SqliteEventStore.open(session_path(data, room))
         try:
             for record in await store.read():
@@ -595,6 +603,10 @@ class NoAgent:
         def relay() -> None:
             return None
 
+        @staticmethod
+        def keys() -> dict[str, str]:
+            return {}
+
     def current(self) -> None:
         return None
 
@@ -677,7 +689,7 @@ def test_a_failed_codex_call_comes_in_failed(tmp_path: Path) -> None:
         ),
     )
     [item_] = find(tmp_path)
-    [exchange] = conversation(item_)
+    [exchange] = conversation(item_, Redactor())
     results = {step.call_id: step.ok for step in exchange.steps if isinstance(step, Result)}
     assert results == {"a": False, "b": False, "c": True, "d": False}
 
@@ -832,7 +844,7 @@ def test_a_prompt_sent_while_claude_worked_is_kept(tmp_path: Path) -> None:
         answer("Will not."),
     )
     [item] = find(tmp_path)
-    assert [(found.prompt, found.reply) for found in conversation(item)] == [
+    assert [(found.prompt, found.reply) for found in conversation(item, Redactor())] == [
         ("fix it", "Looking."),
         ("and do not commit", "Will not."),
     ]
@@ -841,6 +853,119 @@ def test_a_prompt_sent_while_claude_worked_is_kept(tmp_path: Path) -> None:
 async def test_a_fork_is_not_taken_for_the_continued_session(tmp_path: Path) -> None:
     claude(tmp_path, tmp_path / "app")
     [item] = find(tmp_path)
-    await write_session(tmp_path, item, "r_first", host_name="Dev", now=NOW)
+    await write_session(tmp_path, item, "r_first", host_name="Dev", now=NOW, redactor=Redactor())
     fork_session(tmp_path, "r_first", "r_fork", now=NOW)
     assert imported(tmp_path) == {"claude-code:abc": "r_first"}
+
+
+# One that its form gives away, and one only the agent setup knows.
+KNOWN_FORM = "ghp_" + "a1B2" * 9
+SAVED = "Zq7-plain-looking-saved-value-41"
+
+
+def with_keys(home: Path) -> imports.Foreign:
+    (home / "app").mkdir()
+    lines(
+        home / ".claude/projects/-app/keys.jsonl",
+        {
+            "type": "user",
+            "cwd": str(home / "app"),
+            "message": {"content": f"{'deploy it with the token ' * 2} {SAVED} {KNOWN_FORM}"},
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t1",
+                        "name": "Bash",
+                        "input": {"command": f"deploy --token {SAVED}"},
+                    },
+                    {"type": "text", "text": f"Used {KNOWN_FORM}."},
+                ]
+            },
+        },
+        {
+            "type": "user",
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "t1",
+                        # Half of the key is past what is kept of an output.
+                        "content": "x" * (imports.OUTPUT_CHARS - 20) + SAVED,
+                    }
+                ]
+            },
+        },
+    )
+    [item] = find(home)
+    return imports.find_one(home, item.id) or item
+
+
+def kept(data: Path, room: str) -> bytes:
+    path = session_path(data, room)
+    return b"".join(file.read_bytes() for file in path.parent.glob(f"{path.name}*"))
+
+
+async def test_the_keys_in_a_continued_session_are_masked(tmp_path: Path) -> None:
+    item = with_keys(tmp_path)
+    await write_session(
+        tmp_path, item, "r_keys", host_name="Dev", now=NOW, redactor=Redactor([SAVED])
+    )
+    stored = kept(tmp_path, "r_keys")
+    assert b"deploy --token [REDACTED]" in stored
+    assert b"Used [REDACTED]." in stored
+    assert SAVED[:12].encode() not in stored
+    assert KNOWN_FORM[:12].encode() not in stored
+
+
+async def test_a_session_an_older_version_continued_is_masked_when_it_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    item = with_keys(tmp_path)
+
+    class Nothing(Redactor):
+        def redact(self, text: str) -> str:
+            return text
+
+    path = await write_session(
+        tmp_path / "state", item, "r_older", host_name="Dev", now=NOW, redactor=Nothing()
+    )
+    db = sqlite3.connect(path)
+    db.execute("DELETE FROM meta WHERE key = ?", (imports.IMPORTED_MASKED,))
+    db.commit()
+    before = db.execute("SELECT seq, id, ts, type FROM events ORDER BY seq").fetchall()
+    db.close()
+    assert SAVED.encode() in kept(tmp_path / "state", "r_older")
+    (tmp_path / "state/credentials.json").write_text(json.dumps({"keys": {"other": SAVED}}))
+
+    named = read_session(path)
+    assert named is not None
+    settings = HostSettings(
+        data_dir=tmp_path / "state",
+        workspace=tmp_path / "app",
+        room="r_older",
+        provider="fake",
+        mcp_url=None,
+        title=named.title,
+    )
+    host = await build_host(settings, provider=FakeProvider([]))
+    try:
+        assert await host.store.meta(imports.IMPORTED_MASKED)
+        stored = kept(tmp_path / "state", "r_older")
+        assert b"deploy --token [REDACTED]" in stored
+        assert SAVED.encode() not in stored
+        assert KNOWN_FORM[:12].encode() not in stored
+        title = await host.store.meta("title")
+        assert title is not None
+        assert SAVED[:8] not in title
+        assert not await mask_imported(host.store, Redactor())
+    finally:
+        await host.store.close()
+    db = sqlite3.connect(path)
+    after = db.execute("SELECT seq, id, ts, type FROM events ORDER BY seq").fetchall()
+    db.close()
+    assert after[: len(before)] == before

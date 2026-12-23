@@ -17,6 +17,7 @@ from plural.host.config import HostSettings
 from plural.host.inbox import Incoming
 from plural.protocol.commands import ClientInfo, PromptSubmit, SessionHello
 from plural.protocol.events import PromptAccepted, RunEnded, RunStarted, SessionWelcome
+from plural.security.secrets import Redactor
 from plural.storage import imports
 
 NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
@@ -54,7 +55,9 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 async def continued(home: Path, folder: Path, provider: FakeProvider) -> Host:
     [item] = imports.find(home)
-    await imports.write_session(home / "state", item, "r_test", host_name="Dev", now=NOW)
+    await imports.write_session(
+        home / "state", item, "r_test", host_name="Dev", now=NOW, redactor=Redactor()
+    )
     settings = HostSettings(
         data_dir=home / "state", workspace=folder, room="r_test", provider="fake", mcp_url=None
     )

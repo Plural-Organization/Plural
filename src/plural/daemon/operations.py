@@ -23,6 +23,7 @@ from plural.host.hub import HubClient, HubRefused, HubUnreachable, unlist_room
 from plural.host.system import UlidGenerator
 from plural.protocol.hub import RoomVisibility
 from plural.security.private import owner_only
+from plural.security.secrets import Redactor
 from plural.storage.imports import find as find_foreign
 from plural.storage.imports import find_one, imported, write_session
 from plural.storage.running import running_rooms
@@ -455,7 +456,10 @@ class Operations:
             if await asyncio.to_thread(_existing_folder, item.workspace) is None:
                 raise Problem(409, "folder_missing", "the folder of this session is gone")
             room = UlidGenerator().new("r_")
-            await write_session(self._state, item, room, host_name=name, now=datetime.now(UTC))
+            keys = Redactor.from_environment(os.environ, extra=self.agent.store.keys().values())
+            await write_session(
+                self._state, item, room, host_name=name, now=datetime.now(UTC), redactor=keys
+            )
         # Imports are asked for only by an app on this computer.
         return await self.resume(
             room,

@@ -281,17 +281,18 @@ class Redactor:
     def scrub[M: BaseModel](self, model: M) -> M:
         # Field by field: in encoded JSON a quote or a line break hides a secret from the search.
         raw: object = model.model_dump(mode="json")
-        clean = self._clean(raw)
+        clean = self.clean(raw)
         return model if clean == raw else model.model_validate_json(json.dumps(clean))
 
-    def _clean(self, value: object) -> object:
+    def clean(self, value: object) -> object:
+        """A JSON value with every text in it masked."""
         if isinstance(value, str):
             return self.redact(value)
         if isinstance(value, dict):
             items = cast("dict[str, object]", value).items()
-            return {self.redact(key): self._clean(item) for key, item in items}
+            return {self.redact(key): self.clean(item) for key, item in items}
         if isinstance(value, list):
-            return [self._clean(item) for item in cast("list[object]", value)]
+            return [self.clean(item) for item in cast("list[object]", value)]
         return value
 
     def settled(self, text: str) -> int:

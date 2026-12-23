@@ -14,6 +14,7 @@ from typing import Final
 import structlog
 
 from plural.host.inbox import ForeignNews
+from plural.security.secrets import Redactor
 from plural.storage.imports import IMPORTED_AS_OF, IMPORTED_FROM, Foreign, find_one, news
 from plural.storage.sqlite_store import SqliteEventStore
 
@@ -25,9 +26,10 @@ QUIET_S: Final = 60.0
 
 
 class Follower:
-    def __init__(self, home: Path, foreign: str, since: datetime) -> None:
+    def __init__(self, home: Path, foreign: str, since: datetime, redactor: Redactor) -> None:
         self._home = home
         self._foreign = foreign
+        self._redactor = redactor
         self.since = since
         self._item: Foreign | None = None
         # The file's time of change when all of it was taken, and when its turn was found open.
@@ -37,14 +39,14 @@ class Follower:
         self._gone = False
 
     @classmethod
-    async def of(cls, store: SqliteEventStore, home: Path) -> "Follower | None":
+    async def of(cls, store: SqliteEventStore, home: Path, redactor: Redactor) -> "Follower | None":
         """The follower of the session `store` keeps, if it was continued from another agent."""
         foreign = await store.meta(IMPORTED_FROM)
         # A session imported before this was kept holds what there was when it was made.
         since = await store.meta(IMPORTED_AS_OF) or await store.meta("created_at")
         if foreign is None or since is None or await store.meta("forked_from"):
             return None
-        return cls(home, foreign, datetime.fromisoformat(since))
+        return cls(home, foreign, datetime.fromisoformat(since), redactor)
 
     async def run(self, put: Callable[[ForeignNews], None], ready: Callable[[], bool]) -> None:
         """Looks for news while `ready`: the agent here is idle and the room is the host's own."""
@@ -74,7 +76,7 @@ class Follower:
         quiet = time.time() - changed / 1e9 >= QUIET_S
         if changed == self._taken or (changed == self._open and not quiet):
             return None
-        found = news(self._item, self.since)
+        found = news(self._item, self._redactor, self.since)
         if not found.settled and not quiet:
             self._open = changed
             return None

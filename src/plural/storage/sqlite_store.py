@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import Iterable, Sequence
+import json
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Self
@@ -58,6 +59,20 @@ class SqliteEventStore:
             (after, before, bound),
         )
         return list(reversed(_decode(rows)))
+
+    async def rewrite(self, change: Callable[[object], object]) -> None:
+        """Puts `change` of each payload in its place. What was there before leaves the file."""
+        rows = await self._db.execute_fetchall("SELECT payload, seq FROM events")
+        changed: list[tuple[str, int]] = []
+        for payload, seq in rows:
+            before = json.loads(payload)
+            if (after := change(before)) != before:
+                changed.append((json.dumps(after, ensure_ascii=False), seq))
+        await self._db.executemany("UPDATE events SET payload = ? WHERE seq = ?", changed)
+        await self._db.commit()
+        # The old text would otherwise stay in the free space of the file and in its journal.
+        await self._db.execute("VACUUM")
+        await self._db.execute_fetchall("PRAGMA wal_checkpoint(TRUNCATE)")
 
     async def last_seq(self) -> int:
         cursor = await self._db.execute("SELECT COALESCE(MAX(seq), 0) FROM events")

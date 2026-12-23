@@ -43,6 +43,7 @@ from plural.protocol.models import (
     ToolCallView,
     ToolRisk,
 )
+from plural.security.secrets import Redactor
 from plural.storage.sessions import TITLE_CHARS, session_path, sessions_dir
 from plural.storage.sqlite_store import SqliteEventStore
 
@@ -69,6 +70,8 @@ HOST: Final = "p_host"
 IMPORTED_FROM: Final = "imported_from"
 # The moment up to which the other agent's session is in the Plural one.
 IMPORTED_AS_OF: Final = "imported_as_of"
+# Set when its keys are masked: a session imported by an older version may still hold them.
+IMPORTED_MASKED: Final = "imported_masked"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +82,7 @@ class Foreign:
     source: Source
     path: Path
     workspace: str | None
+    # One line, whole: it is cut only where it is shown or kept, after its keys are masked.
     title: str
     updated_at: datetime
 
@@ -139,8 +143,12 @@ def _when(path: Path) -> datetime:
     return datetime.fromtimestamp(path.stat().st_mtime, UTC)
 
 
-def _one_line(text: str, limit: int = TITLE_CHARS) -> str:
-    line = " ".join(text.split())
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _clip(text: str, limit: int = TITLE_CHARS) -> str:
+    line = _one_line(text)
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
@@ -336,7 +344,7 @@ def find(home: Path, folder: Path | None = None) -> list[Foreign]:
     for item in sorted(_heads(home, folder), key=lambda item: item.updated_at, reverse=True):
         newest.setdefault(item.id, item)
     names = _codex_names(home)
-    return [replace(item, title=names.get(item.id, item.title)) for item in newest.values()]
+    return [replace(item, title=_clip(names.get(item.id, item.title))) for item in newest.values()]
 
 
 _ID_KEY: Final = re.compile(r"[A-Za-z0-9_.-]+")
@@ -675,7 +683,7 @@ def _calls(call_id: str, name: str, raw: object) -> list[Call]:
         )
         own_id = call_id if index == len(found) - 1 else f"{call_id}_{plural}"
         calls.append(
-            Call(_safe(own_id, "call"), plural, kept, _one_line(subject, TOOL_CHARS), risk, diff)
+            Call(_safe(own_id, "call"), plural, kept, _clip(subject, TOOL_CHARS), risk, diff)
         )
     if calls:
         return calls
@@ -696,7 +704,7 @@ def _calls(call_id: str, name: str, raw: object) -> list[Call]:
             _safe(call_id, "call"),
             _safe(name, "tool"),
             args,
-            _one_line(subject, TOOL_CHARS),
+            _clip(subject, TOOL_CHARS),
             ToolRisk.EXEC,
         )
     ]
@@ -936,10 +944,11 @@ class News:
     settled: bool
 
 
-def news(item: Foreign, since: datetime | None = None) -> News:
+def news(item: Foreign, redactor: Redactor, since: datetime | None = None) -> News:
     """Each prompt with the agent's replies, tool calls and their results, in order. The lines of
     every agent's file say when they were written, which is how what is new is told apart: it
-    holds for a file the agent rewrote or moved, too."""
+    holds for a file the agent rewrote or moved, too. Keys are masked before anything is cut: half
+    of one would pass for text."""
     steps_of, settled_by = _READERS[item.source]
     as_of, settled = since, False
 
@@ -953,7 +962,7 @@ def news(item: Foreign, since: datetime | None = None) -> News:
                 as_of = at
             if (ended := settled_by(line)) is not None:
                 settled = ended
-            yield number, line
+            yield number, cast("Json", redactor.clean(line))
 
     dropped: set[str] = set()
     exchanges: list[tuple[str, list[Step]]] = []
@@ -979,8 +988,8 @@ def news(item: Foreign, since: datetime | None = None) -> News:
     return News(found, as_of, settled)
 
 
-def conversation(item: Foreign) -> list[Exchange]:
-    return news(item).exchanges
+def conversation(item: Foreign, redactor: Redactor) -> list[Exchange]:
+    return news(item, redactor).exchanges
 
 
 # -- writing it as a Plural session --------------------------------------------------------------
@@ -1114,10 +1123,17 @@ def exchange_events(exchange: Exchange, prompt_id: str, run_id: str, prefix: str
 
 
 async def write_session(
-    data_dir: Path, item: Foreign, room: str, *, host_name: str, now: datetime
+    data_dir: Path,
+    item: Foreign,
+    room: str,
+    *,
+    host_name: str,
+    now: datetime,
+    redactor: Redactor,
 ) -> Path:
-    """A Plural session holding `item`'s conversation, in the folder it worked in."""
-    found = await asyncio.to_thread(news, item)
+    """A Plural session holding `item`'s conversation, in the folder it worked in. Its events are
+    masked by `redactor` as a host masks its own: whoever joins the room reads them."""
+    found = await asyncio.to_thread(news, item, redactor)
     left_out = max(0, len(found.exchanges) - KEPT_TURNS)
     exchanges = newest(found.exchanges)
     name = NAMES[item.source]
@@ -1138,12 +1154,13 @@ async def write_session(
     store = await SqliteEventStore.open(target)
     try:
         for seq, event in enumerate(events):
-            await store.append(event, event_id=f"ev_i{seq}", ts=now, actor_id=HOST)
+            await store.append(redactor.scrub(event), event_id=f"ev_i{seq}", ts=now, actor_id=HOST)
         for key, value in (
             ("created_at", now.isoformat()),
-            ("title", item.title[:TITLE_CHARS]),
+            ("title", _clip(redactor.redact(item.title))),
             (IMPORTED_FROM, item.id),
             (IMPORTED_AS_OF, (found.as_of or now).isoformat()),
+            (IMPORTED_MASKED, "1"),
             *([("workspace", item.workspace)] if item.workspace else []),
         ):
             await store.set_meta(key, value)
@@ -1153,3 +1170,18 @@ async def write_session(
         raise
     await store.close()
     return target
+
+
+async def mask_imported(store: SqliteEventStore, redactor: Redactor) -> bool:
+    """Masks the keys in a session an older version imported as it was. Once: False when there
+    was nothing to do."""
+    if await store.meta(IMPORTED_FROM) is None or await store.meta(IMPORTED_MASKED):
+        return False
+    if title := await store.meta("title"):
+        if title.endswith("…"):
+            # It was cut before it was masked, so it may end with the start of a key.
+            title = title[: redactor.settled(title[:-1])] + "…"
+        await store.set_meta("title", redactor.redact(title))
+    await store.rewrite(redactor.clean)
+    await store.set_meta(IMPORTED_MASKED, "1")
+    return True
