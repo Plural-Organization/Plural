@@ -8,6 +8,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from plural.protocol.running import RunningRoom
+from plural.security.paths import real_path
 from plural.security.processes import alive
 
 FOLDER = "running"
@@ -34,7 +35,8 @@ def announce(
         host_link=host_link,
         guest_link=guest_link,
         local_link=local_link,
-        workspace=str(workspace),
+        # Whole: whoever reads this works in a folder of its own.
+        workspace=str(real_path(workspace.expanduser())),
         pid=os.getpid(),
         started_at=datetime.now(UTC),
     )

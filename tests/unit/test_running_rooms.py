@@ -1,8 +1,10 @@
 import os
 from pathlib import Path
 
+import pytest
 from tests.system_env import unix_only
 
+from plural.security.paths import real_path
 from plural.storage.running import announce, readdress, running_dir, running_rooms, withdraw
 
 
@@ -14,6 +16,12 @@ def test_a_room_is_listed_while_its_host_lives_and_gone_after(tmp_path: Path) ->
     assert path.stat().st_mode & 0o777 == 0o600
     withdraw(path)
     assert running_rooms(tmp_path) == []
+
+
+def test_a_folder_is_announced_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    announce(tmp_path, room="r_a", host_link="ws://h/r_a", workspace=Path("."))
+    assert [entry.workspace for entry in running_rooms(tmp_path)] == [str(real_path(tmp_path))]
 
 
 def test_a_file_left_by_a_dead_host_is_cleaned_up(tmp_path: Path) -> None:
