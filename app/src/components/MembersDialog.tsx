@@ -23,7 +23,7 @@ function RolePill({ role }: { role: "owner" | "admin" }) {
   return (
     <span className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium", role === "owner" ? "bg-primary/12 text-primary" : "bg-muted text-foreground")}>
       <Icon className="size-3" />
-      {roleName(role)}
+      <span className="phone:sr-only">{roleName(role)}</span>
     </span>
   );
 }

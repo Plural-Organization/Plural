@@ -47,7 +47,7 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="h-[min(46rem,calc(100dvh-4rem))] max-w-6xl overflow-hidden p-0" bottomStickOnMobile={false}>
         <div className="flex h-full min-h-0 phone:flex-col">
-          <nav aria-label={t("Organization settings")} className="flex w-52 shrink-0 flex-col gap-0.5 border-e bg-sidebar p-3 phone:w-full phone:flex-row phone:gap-1 phone:overflow-x-auto phone:border-e-0 phone:border-b phone:[scrollbar-width:none]">
+          <nav aria-label={t("Organization settings")} className="flex w-52 shrink-0 flex-col gap-0.5 border-e bg-sidebar p-3 phone:me-11 phone:w-auto phone:flex-row phone:gap-1 phone:overflow-x-auto phone:border-e-0 phone:[scrollbar-width:none]">
             <div className="mb-3 flex items-center gap-2 px-2 pt-1 phone:hidden">
               <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold text-white" style={{ background: organization.banner_color }}>
                 <OrgFace name={organization.name} logo={organization.logo} />
@@ -70,7 +70,7 @@ export function OrgSettings({ view, members, channels, section, onSection, onPag
               </button>
             ))}
           </nav>
-          <div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto phone:border-t">
             {shown === "profile" ? (
               <OrgStudio embedded organization={organization} owner={owner} members={members} channels={channels} onSaved={onChanged} onDeleted={onLeft} onClose={onClose} />
             ) : (
