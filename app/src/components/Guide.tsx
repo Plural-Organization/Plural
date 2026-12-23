@@ -10,6 +10,7 @@ import { Button } from "./ui/button";
 
 const PAD = 6;
 const EVERY_MS = 200;
+const CLOSED = { done: false, lessons: false };
 
 /** What a step is drawn over: the window, or the sheet of settings when its button is there. */
 interface Spot {
@@ -48,8 +49,8 @@ export function Guide({ lesson, onPlace, onEnd }: {
   lesson: Lesson;
   /** Opens where the step's button is. */
   onPlace: (place: Place) => void;
-  /** `done` only when the person went through to the end; `lessons` also asks for the list of lessons. */
-  onEnd: (how: "done" | "closed" | "lessons") => void;
+  /** `done` only at the last step, with its button on the screen; `lessons` asks for the list of lessons. */
+  onEnd: (end: { done: boolean; lessons: boolean }) => void;
 }) {
   const [index, setIndex] = useState(0);
   const [spot, setSpot] = useState<Spot | null>(null);
@@ -69,7 +70,7 @@ export function Guide({ lesson, onPlace, onEnd }: {
     const settings = top?.classList.contains("settings-panel") === true;
     if (inSettings && settings) shown.current.sheet = true;
     // The settings were closed in the middle of a step about them: so is the lesson.
-    if (inSettings && shown.current.sheet && top === null) return end.current("closed");
+    if (inSettings && shown.current.sheet && top === null) return end.current(CLOSED);
     // Another window is open over the step's place: the card waits for it to close.
     if (inSettings ? !settings : top !== null) return setSpot(null);
     const element = find(step.mark, top ?? document);
@@ -128,6 +129,8 @@ export function Guide({ lesson, onPlace, onEnd }: {
 
   if (spot === null) return null;
   const { box, view, sheet } = spot;
+  // A lesson that had nothing to show at its end was not learned, so it is closed, not ticked.
+  const done = last && box !== null;
   // With nothing to point at, it stands at the bottom, in the middle, and says how to get there.
   const at = box === null ? { left: Math.max(12, (view.width - size.width) / 2), top: Math.max(12, view.height - size.height - 24) } : place(box, step.side, size, view);
   return createPortal(
@@ -143,7 +146,7 @@ export function Guide({ lesson, onPlace, onEnd }: {
           if (event.key !== "Escape") return;
           event.preventDefault();
           event.stopPropagation();
-          onEnd("closed");
+          onEnd(CLOSED);
         }}
       >
         <div className="flex items-start gap-2">
@@ -151,7 +154,7 @@ export function Guide({ lesson, onPlace, onEnd }: {
             <p className="truncate text-xs font-medium text-muted-foreground">{t(lesson.title)}</p>
             {lesson.steps.length > 1 ? <p className="mt-0.5 text-2xs text-muted-foreground tabular-nums">{t("Step {step} of {count}", { step: index + 1, count: lesson.steps.length })}</p> : null}
           </div>
-          <Button size="icon-xs" variant="ghost-muted" className="-me-1.5 -mt-1 phone:size-9" aria-label={t("Close the lesson")} onClick={() => onEnd("closed")}>
+          <Button size="icon-xs" variant="ghost-muted" className="-me-1.5 -mt-1 phone:size-9" aria-label={t("Close the lesson")} onClick={() => onEnd(CLOSED)}>
             <XIcon />
           </Button>
         </div>
@@ -167,13 +170,13 @@ export function Guide({ lesson, onPlace, onEnd }: {
           ) : null}
           <span className="grow" />
           {last ? (
-            <Button size="sm" variant="ghost" onClick={() => onEnd("lessons")}>
+            <Button size="sm" variant="ghost" onClick={() => onEnd({ done, lessons: true })}>
               {t("All lessons")}
             </Button>
           ) : null}
-          <Button ref={next} size="sm" onClick={() => (last ? onEnd("done") : go(index + 1))}>
-            {last ? <CheckIcon /> : null}
-            {last ? t("Done") : t("Next")}
+          <Button ref={next} size="sm" onClick={() => (last ? onEnd({ done, lessons: false }) : go(index + 1))}>
+            {done ? <CheckIcon /> : null}
+            {done ? t("Done") : last ? t("Close") : t("Next")}
             {last ? null : <ArrowRightIcon />}
           </Button>
         </div>

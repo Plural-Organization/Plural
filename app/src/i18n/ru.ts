@@ -2104,4 +2104,5 @@ export const ru: Record<string, string> = {
   "You and your agent. Free.": "Вы и ваш агент. Бесплатно.",
   "Shared channels, sessions and a plan.": "Общие каналы, сессии и тариф.",
   "Each of these has a short lesson.": "По каждой новинке есть короткий урок.",
+  "Choose an organization you run, and its people show here.": "Выберите организацию, которой вы управляете, и здесь появятся её люди.",
 };

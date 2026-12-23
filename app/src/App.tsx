@@ -1052,7 +1052,9 @@ export function App() {
     if (sidebarHidden) toggleSidebar();
     // A phone shows its lists only with no session over them.
     if (phone) setActive(null);
-    const first = organizations.data?.[0];
+    // One's own sessions are apart from every organization; an invite needs an organization the person runs.
+    if (place === "home" && view !== null) switchOrganization(null);
+    const first = organizations.data?.find((item) => item.me.role !== "member") ?? organizations.data?.[0];
     if (place === "organization" && view === null && first !== undefined) switchOrganization(first.organization.id);
   };
 
@@ -1075,11 +1077,11 @@ export function App() {
           key={lesson.id}
           lesson={lesson}
           onPlace={showPlace}
-          onEnd={(how) => {
-            if (how !== "closed") finishLesson(lesson.id);
+          onEnd={({ done, lessons }) => {
+            if (done) finishLesson(lesson.id);
             setLesson(null);
             // The list again, with this one ticked: after a lesson about the settings the person is in them already.
-            if (how === "lessons" || (how === "done" && settings !== null)) setSettings("learning");
+            if (lessons || (done && settings !== null)) setSettings("learning");
           }}
         />
       </Suspense>

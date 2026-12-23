@@ -2080,4 +2080,5 @@ export const kk: Record<string, string> = {
   "You and your agent. Free.": "Сіз және агентіңіз. Тегін.",
   "Shared channels, sessions and a plan.": "Ортақ арналар, сессиялар және тариф.",
   "Each of these has a short lesson.": "Әр жаңалықтың қысқа сабағы бар.",
+  "Choose an organization you run, and its people show here.": "Өзіңіз басқаратын ұйымды таңдаңыз, сонда мұнда оның адамдары шығады.",
 };

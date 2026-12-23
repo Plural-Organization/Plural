@@ -129,7 +129,7 @@ export const LESSONS: Lesson[] = [
       { mark: "plans", at: "plans", side: "right", title: "All plans are here", text: "Each organization has a plan of its own, and its owner pays for it." },
       { mark: "plans-total", at: "plans", side: "bottom", title: "What you pay in all", text: "Only for the organizations you own, with the date of the next charge.", when: (who) => who.organizations > 0 },
       { mark: "plans-list", at: "plans", side: "right", title: "Choose an organization", text: "Beside it you see its plan, its price and until when it is paid.", when: (who) => who.organizations > 0 },
-      { mark: "plans-people", at: "plans", side: "top", title: "Who is paid for", text: "Members are paid for, guests are free. Here you change who is who.", when: (who) => who.manages },
+      { mark: "plans-people", at: "plans", side: "top", title: "Who is paid for", text: "Members are paid for, guests are free. Here you change who is who.", wait: "Choose an organization you run, and its people show here.", when: (who) => who.manages },
       { mark: "plans-price", at: "plans", side: "top", title: "Work out the price", text: "Add members and see what it costs. Up to three there is nothing to pay.", when: (who) => who.organizations === 0 },
     ],
   },
