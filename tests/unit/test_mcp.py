@@ -36,7 +36,8 @@ from plural.agent.sandbox.base import Workspace
 from plural.agent.sandbox.local import LocalBackend
 from plural.agent.tools.base import ToolCtx, ToolError
 from plural.agent.tools.core.bash import use_login_path
-from plural.agent.tools.truncation import MAX_BYTES, FullOutputs
+from plural.agent.tools.core.read import ReadArgs, ReadTool
+from plural.agent.tools.truncation import MAX_BYTES
 from plural.protocol.models import McpStatus, SkillScope, ToolRisk
 
 GLOBAL = SkillScope.GLOBAL
@@ -129,15 +130,22 @@ def test_a_file_that_cannot_be_read_is_never_written_anew(tmp_path: Path, text: 
     assert path.read_text(encoding="utf-8") == text
 
 
-def test_a_long_answer_in_one_line_shows_its_start_and_can_be_read_whole() -> None:
+async def test_a_long_answer_in_one_line_shows_its_start_and_can_be_read_whole() -> None:
     answer = json.dumps(["x" * 70, "é" * 70] * 1000, ensure_ascii=False)
-    outputs = FullOutputs()
+    outputs = CTX.outputs
     shown = _result(CallToolResult(content=[TextContent(text=answer)]), outputs).content
     line, note = shown.splitlines()
     assert answer.startswith(line)
     assert len(line.encode()) > MAX_BYTES - 4
-    assert "[truncated one long line; the whole output is output:1" in note
-    assert outputs.get("output:1") == answer
+    assert "[truncated one long line; the whole output is output:1, long lines broken" in note
+    whole, offset = "", 0
+    while len(whole) < len(answer):
+        part = await ReadTool().run(ReadArgs(path="output:1", offset=offset), CTX)
+        lines = [line[8:] for line in part.content.splitlines() if not line.startswith("[lines ")]
+        assert lines
+        whole += "".join(lines)
+        offset += len(lines)
+    assert whole == answer
 
 
 async def test_a_list_of_tools_that_goes_round_in_circles_ends() -> None:
